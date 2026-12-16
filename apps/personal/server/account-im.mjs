@@ -111,6 +111,26 @@ export class AccountIM {
       .run(owner, source, thread, executor, localThread, clientId, id, payload);
   }
 
+  // Only committed earlier messages from other executors belong here. The
+  // current Mac already supplies its own local turns to the model.
+  context(owner, executor, clientId) {
+    const current = this.db.prepare('SELECT sequence FROM account_im_events WHERE owner=? AND executor=? AND client_id=?')
+      .get(owner, executor, clientId);
+    if (!current) return [];
+    const rows = this.db.prepare(`SELECT payload FROM account_im_events WHERE owner=? AND source=? AND thread=?
+      AND sequence<? AND executor<>? AND local_id IS NOT NULL ORDER BY sequence DESC LIMIT 100`)
+      .all(owner, accountSource, scoutThread, current.sequence, executor);
+    const history = [];
+    let remaining = 240_000;
+    for (const row of rows) {
+      remaining -= Buffer.byteLength(row.payload);
+      if (remaining < 0) break;
+      const { id, role, text, createdAt } = JSON.parse(row.payload);
+      history.unshift({ id, role, text, createdAt });
+    }
+    return history;
+  }
+
   summary(owner, source, thread) {
     const row = this.db.prepare(`SELECT max(sequence) AS tail, sum(revision) AS revision,
       count(*) FILTER (WHERE json_extract(payload,'$.role')='assistant') AS replies

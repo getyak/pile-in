@@ -2,7 +2,7 @@
 
 ## Account conversations
 
-With `accountIMProtocol: 1`, an authorized publisher can add `accountKind` (scout, agent, group, pair or human) to a versioned mobile source thread. Use `owned-history-read` and `owned-workspace-send-enqueue` with the indexed source, agent and thread. Scout uses `pile-in-account`, `pile-in-scout` and `scout`. A user row marked `queued` confirms server acceptance only. See [account conversations](personal/account-im.md) for scope and migration.
+With `accountIMProtocol: 1`, an authorized publisher can add `accountKind` (scout, agent, group, pair or human) to a versioned mobile source thread. Group, pair and local contact entries provide a membership digest in `audience`. The execution worker checks it again inside the delivery transaction. Use `owned-history-read` and `owned-workspace-send-enqueue` with the indexed source, agent and thread. Scout uses `pile-in-account`, `pile-in-scout` and `scout`. A user row marked `queued` confirms server acceptance only. See [account conversations](personal/account-im.md) for scope and migration.
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 

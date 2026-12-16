@@ -163,8 +163,20 @@ try {
   await expect(b.page.getByTestId('web-owned-chat-message').last()).toContainText(send.text, { timeout: 12000 });
   await expect.poll(() => hosts.flatMap(host => host.store.list('thread')).flatMap(thread =>
     thread.messages.filter(message => message.text === send.text)).length, { timeout: 12000 }).toBe(1);
+  await a.page.getByTestId('im-execution-thread').click();
+  await expect(a.page.getByTestId('im-message-input')).toBeVisible();
+  // An unrepresentable reply must never erase the last complete history.
+  const original = hosts[0].store.require('setting', 'workspace-guide');
+  const local = hosts[0].store.require('thread', original.threadId);
+  hosts[0].store.put('thread', { ...local, messages: [...local.messages, {
+    id: 'oversize', role: 'assistant', text: 'x'.repeat(181000), createdAt: new Date().toISOString(),
+  }] });
+  await a.api('friends', { action: 'local-history-sync', expectedProfileCode: a.account,
+    origin: friends.origin, sourceId: a.source, enabled: true, accountIM: true });
+  await expect.poll(async () => (await a.api('friends')).accountSyncFailed).toBe(true);
+  assert.equal((await read(b)).thread.messages.filter(row => row.outgoingClientId === send.clientId).length, 1);
   assert.deepEqual(errors, []);
-  console.log('PASS two desktop hosts, account directory, pin/unpin, read marker, recovery after 502');
+  console.log('PASS two desktop hosts, directory, pins, read, recovery, one Scout, durable sends, local controls and oversized history');
 } finally {
   await browser?.close();
   for (const host of hosts) await host.close();

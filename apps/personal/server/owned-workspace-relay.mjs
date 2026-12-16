@@ -1,4 +1,4 @@
-import { accountSource, scoutAgent, scoutThread } from './account-im.mjs';
+import { accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { randomUUID } from 'node:crypto';
@@ -265,7 +265,20 @@ export class OwnedWorkspaceRelay {
       END;`);
     this.sendQueue = new OwnedWorkspaceSendQueue(this.db, dataDir);
     this.im = directory.mobileSources.im;
-    this.db.exec(`CREATE TRIGGER IF NOT EXISTS account_im_send_state AFTER UPDATE OF state ON owned_workspace_sends
+    // A source retirement or ordinary receipt expiry must never authorize a
+    // second execution of the same account request on a different Mac.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS account_scout_receipts (
+        owner TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE, client_id TEXT NOT NULL,
+        source_id TEXT NOT NULL, thread_id TEXT NOT NULL, request_hash TEXT, state TEXT NOT NULL, message_id TEXT,
+        PRIMARY KEY(owner,client_id)
+      );
+      CREATE TRIGGER IF NOT EXISTS account_scout_retire AFTER DELETE ON owned_workspace_sends
+      WHEN OLD.agent_id='${scoutAgent}' BEGIN
+        INSERT OR IGNORE INTO account_scout_receipts VALUES (OLD.owner,OLD.client_id,OLD.source_id,OLD.thread_id,
+          OLD.request_hash,CASE WHEN OLD.state='queued' THEN 'unknown' ELSE OLD.state END,OLD.message_id);
+      END;
+      CREATE TRIGGER IF NOT EXISTS account_im_send_state AFTER UPDATE OF state ON owned_workspace_sends
       WHEN NEW.state IN ('canceled','unavailable','unknown') BEGIN
         DELETE FROM account_im_events WHERE NEW.state='canceled' AND owner=NEW.owner AND executor=NEW.source_id
           AND client_id=NEW.client_id AND local_id IS NULL;
@@ -273,7 +286,6 @@ export class OwnedWorkspaceRelay {
           CASE WHEN NEW.state='unknown' THEN 'needs-check' ELSE 'failed' END)
           WHERE NEW.state<>'canceled' AND owner=NEW.owner AND executor=NEW.source_id AND client_id=NEW.client_id AND local_id IS NULL;
       END;`);
-
   }
 
   expireSends() {
@@ -314,11 +326,22 @@ export class OwnedWorkspaceRelay {
         };
         if (input.action === 'owned-history-read') return this.im.read(session.code, input, routes.some(online), null, conflicted);
         if (!['owned-workspace-send-enqueue','owned-workspace-send-status','owned-workspace-send-cancel'].includes(input.action)) throw unavailable();
-        const target = this.im.executor(session.code, validate(input.clientId, receipt), online);
+        const clientId = validate(input.clientId, receipt);
+        const prior = this.db.prepare('SELECT * FROM account_scout_receipts WHERE owner=? AND client_id=?').get(session.code, clientId);
+        if (prior) {
+          if (input.action === 'owned-workspace-send-enqueue' && prior.request_hash) {
+            if (typeof input.text !== 'string') throw invalid();
+            return this.sendQueue.enqueue(prior, { clientId, agentId: scoutAgent, threadId: prior.thread_id },
+              input.text.trim(), prior, digest(token), false, now);
+          }
+          return this.sendQueue.project(prior, false);
+        }
+        const target = this.im.executor(session.code, clientId, online);
         if (!target) throw unavailable();
         sourceId = target.source_id;
         input = { ...input, sourceId, threadId: target.thread_id };
-      } else if (!isPublisher && input.agentId === scoutAgent) throw unavailable();
+      } else if (!isPublisher && (input.agentId === scoutAgent ||
+          input.agentId === dialogAgent && input.action === 'owned-workspace-submit')) throw unavailable();
       const source = this.db.prepare('SELECT * FROM mobile_sources WHERE owner=? AND source_id=?').get(session.code, sourceId);
       if (!source || (isPublisher && source.publisher_device !== session.device)) throw unavailable();
       const agents = new Set(JSON.parse(source.agents).map(agent => agent.id));
@@ -475,9 +498,13 @@ export class OwnedWorkspaceRelay {
         !agents.has(target.agentId))) throw unavailable();
     if (typeof input.text !== 'string' || input.text.length > 30_000 || !input.text.trim()) throw invalid();
     if (input.directoryKey !== undefined && (typeof input.directoryKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.directoryKey))) throw invalid();
-    const payload = input.directoryKey ? { text: input.text.trim(), directoryKey: input.directoryKey } : input.text.trim();
+    let payload = input.directoryKey ? { text: input.text.trim(), directoryKey: input.directoryKey } : input.text.trim();
     const route = this.im.route(source.owner, source.source_id, target.threadId);
-    if (target.agentId === scoutAgent && !route) throw unavailable();
+    if ([scoutAgent, dialogAgent].includes(target.agentId) && !route) throw unavailable();
+    if (target.agentId === dialogAgent) {
+      if (input.directoryKey) throw invalid();
+      payload = { text: input.text.trim(), audience: route.audience };
+    }
     if (route && route.agent_id !== target.agentId) throw unavailable();
     const result = this.sendQueue.enqueue(source, target, payload, row, sessionHash, sourceOnline, now);
     if (!row && route && result.state === 'queued') {
@@ -495,7 +522,11 @@ export class OwnedWorkspaceRelay {
         now - presence.seen_at >= heartbeatLifetime) throw unavailable();
     if (input.action === 'owned-workspace-send-claim') {
       const publisherDeadline = Math.min(presence.session_expires_at, presence.seen_at + heartbeatLifetime);
-      return this.sendQueue.claim(source, agents, epoch, proof, now, claimLifetime, publisherDeadline, input.directories === true);
+      const claim = this.sendQueue.claim(source, agents, epoch, proof, now, claimLifetime, publisherDeadline, input.directories === true);
+      if (claim.request?.agentId === scoutAgent) {
+        claim.request.scoutHistory = this.im.context(source.owner, source.source_id, claim.request.clientId);
+      }
+      return claim;
     }
     const target = sendTarget(input);
     const { result } = input;

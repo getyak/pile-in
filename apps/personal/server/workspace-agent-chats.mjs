@@ -8,6 +8,17 @@ const durableReceiptKind = 'owned_workspace_send_receipt';
 const terminalRunFailures = new Set(['failed', 'blocked', 'cancelled']);
 const temporaryExecutionErrors = new Set(['agent_unavailable', 'unknown_execution', 'local_agent_stop_unconfirmed']);
 
+export function audienceVersion(thread) {
+  return digest(JSON.stringify([thread.version, thread.memberIds, thread.members]));
+}
+
+function privateDialog(store, thread) {
+  if (!thread.memberIds?.includes('self') || thread.messages?.some(m => m.groupShareId || m.contactSnapshot?.externalGuest) ||
+      thread.runs?.some(run => run.sharedGroup || run.participantSnapshot?.some(member => member.externalGuest)) ||
+      store.list('play_room').some(room => room.threadId === thread.id)) return false;
+  return !thread.members?.some(member => store.get('contact', member.contactId)?.externalGuest);
+}
+
 export function projectWorkspaceAgentThread(store, thread, agentId, { includeReadPosition = true } = {}) {
   const { id, title, summary, updatedAt, status } = thread;
   const result = { id, agentId, title, summary, updatedAt, status };
@@ -41,7 +52,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
       const guide = store.get('setting', 'workspace-guide');
       const members = thread.memberIds?.filter(id => id !== 'self') ?? [];
       if (thread.id === guide?.threadId && members.length === 1 && members[0] === guide.contactId && availableAgent(scoutAgent)) return scoutAgent;
-      if (members.length && members.every(id => {
+      if (members.length && privateDialog(store, thread) && members.every(id => {
         const person = store.get('contact', id);
         return person && !person.systemRole && !person.externalGuest && !person.groupLegacy &&
           (person.kind === 'human' || availableAgent(id));
@@ -102,7 +113,10 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
       const { id, role, text, createdAt } = message;
       const receipt = scope && (message.ownedWorkspaceExecution || agentId === dialogAgent) && store.get(durableReceiptKind, id);
       const outgoingClientId = receipt?.ownerCode === scope?.ownerCode && receipt?.sourceId === scope?.sourceId ? receipt?.clientId : undefined;
-      return { id, role, text, createdAt, ...executionStatus(thread, message, contact), ...(outgoingClientId && { outgoingClientId }) };
+      const author = agentId === dialogAgent && role === 'assistant' && message.contactId &&
+        (message.contactSnapshot?.name || store.get('contact', message.contactId)?.name);
+      const display = author ? author.slice(0, 80).toWellFormed() + ' · ' + text : text;
+      return { id, role, text: display, createdAt, ...executionStatus(thread, message, contact), ...(outgoingClientId && { outgoingClientId }) };
     });
     // Read metadata belongs to the newest page, where the current reply can be visible.
     const summary = projectWorkspaceAgentThread(store, thread, agentId, { includeReadPosition: beforeMessageId === undefined });
@@ -145,7 +159,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
     return threadAgent(thread);
   }
 
-  function receiveDurableSend({ agentId, threadId, clientId, text, directoryKey }, assertGrantCurrent) {
+  function receiveDurableSend({ agentId, threadId, clientId, text, directoryKey, audience, scoutHistory }, assertGrantCurrent) {
     if (directoryKey !== undefined && (!executionProjects || typeof directoryKey !== 'string' || !/^[a-f0-9]{64}$/.test(directoryKey))) throw missing();
     const directory = directoryKey ? { directoryKey } : {};
     const scope = durableSendScope?.();
@@ -159,7 +173,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
           const thread = requireThread(threadId);
           if (durableThreadAgent(thread) !== agentId) throw missing();
           if (agentId === dialogAgent) {
-            if (directoryKey || !thread.memberIds.includes('self')) throw missing();
+            if (directoryKey || audience !== audienceVersion(thread) || !privateDialog(store, thread)) throw missing();
             const accepted = appendMessage(thread, { text });
             const messageId = accepted.messages.findLast(m => m.contactId === 'self' && m.role === 'user')?.id;
             if (!messageId) throw missing();
@@ -171,7 +185,8 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
           const binding = bindingFingerprint(requireAgent(agentId), directoryKey);
           const accepted = appendMessage(thread, { text }, { deferredExecutionKey: executionKey(scope, binding) });
           const messageId = accepted.messages.at(-1).id;
-          store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope, ...directory });
+          store.put(deferredSendKind, { id: messageId, threadId, agentId, binding, ...scope, ...directory,
+            ...(agentId === scoutAgent && Array.isArray(scoutHistory) && { scoutHistory }) });
           store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });
           inserted = true;
           return { messageId };
@@ -212,7 +227,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
       // Recheck after offline delivery or a login wait. Never fall back to a different folder.
       if (send.directoryKey && !executionProjects) return failDeferredSend(send);
       const workingProject = send.directoryKey && executionProjects.remoteSelection(thread, send.directoryKey);
-      appendMessage(thread, { text: message.text }, { resumeMessageId: send.id, ...(workingProject && { workingProject }) });
+      appendMessage(thread, { text: message.text }, { resumeMessageId: send.id, scoutHistory: send.scoutHistory, ...(workingProject && { workingProject }) });
     } catch (error) {
       if (temporaryExecutionErrors.has(error?.code)) return;
       if (![400, 403, 404, 409].includes(error?.status)) throw error;
@@ -272,6 +287,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
 
   function run(request) {
     if (request.operation === 'open') return open(request.agentId, request.clientId);
+    if ([dialogAgent, scoutAgent].includes(request.agentId)) throw missing();
     const thread = requireThread(request.threadId);
     if (threadAgent(thread) !== request.agentId) throw missing();
     if (request.operation === 'read') return threadDetail(thread, undefined, true);

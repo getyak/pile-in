@@ -1,4 +1,4 @@
-import { AccountIM, accountSource, scoutAgent, scoutThread } from './account-im.mjs';
+import { AccountIM, accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { randomBytes } from 'node:crypto';
 import { readSharedAppearance } from './peer-avatars.mjs';
 import { APIError, digest } from './store.mjs';
@@ -126,6 +126,7 @@ export class FriendsMobileSources {
     if (!threadColumns.includes('read_sequence')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN read_sequence INTEGER');
     if (!threadColumns.includes('history_version')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN history_version TEXT');
     if (!threadColumns.includes('account_kind')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN account_kind TEXT');
+    if (!threadColumns.includes('audience')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN audience TEXT');
     this.im = new AccountIM(db);
     if (!threadColumns.includes('read_baseline')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN read_baseline INTEGER');
   }
@@ -275,8 +276,8 @@ export class FriendsMobileSources {
       throw changedIndex();
     }
     const insert = this.db.prepare(`
-      INSERT OR IGNORE INTO mobile_source_threads(owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      INSERT OR IGNORE INTO mobile_source_threads(owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
     `);
     const prior = this.db.prepare(`
       SELECT read_baseline FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation=? AND thread_id=?
@@ -286,10 +287,13 @@ export class FriendsMobileSources {
       AND thread_id=? AND agent_id=? AND staged=? ORDER BY position DESC LIMIT 1`);
     for (const thread of threads) {
       if (!thread || typeof thread !== 'object' || Array.isArray(thread) ||
-          Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion', 'accountKind'].includes(key)) ||
+          Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion', 'accountKind', 'audience'].includes(key)) ||
           !indexedId(thread.id) || !agents.has(thread.agentId) ||
           typeof thread.title !== 'string' || !thread.title.trim() || thread.title.length > 80 ||
           !Number.isSafeInteger(thread.updatedAt) || thread.updatedAt < 0 || thread.updatedAt > 8.64e15) throw invalid();
+      if ((thread.agentId === dialogAgent) !== ['group','pair','human'].includes(thread.accountKind) ||
+          (thread.agentId === dialogAgent ? typeof thread.audience !== 'string' || !/^[a-f0-9]{64}$/.test(thread.audience) :
+            thread.audience !== undefined)) throw invalid();
       if ((thread.agentId === scoutAgent) !== (thread.accountKind === 'scout') ||
           thread.accountKind !== undefined && (!['scout', 'agent', 'human', 'group', 'pair'].includes(thread.accountKind) ||
             !thread.historyVersion)) throw invalid();
@@ -310,7 +314,7 @@ export class FriendsMobileSources {
       const baseline = prior.get(owner, sourceId, previous, thread.id)?.read_baseline ??
         readBaseline ?? (readSequence === undefined ? null : 0);
       if (!insert.run(owner, sourceId, generation, thread.id, thread.agentId, thread.title.trim(), thread.updatedAt,
-        readSequence ?? null, baseline, thread.historyVersion ?? null, thread.accountKind ?? null).changes) throw invalid();
+        readSequence ?? null, baseline, thread.historyVersion ?? null, thread.accountKind ?? null, thread.audience ?? null).changes) throw invalid();
     }
     if (!complete) {
       this.db.prepare('UPDATE mobile_source_thread_indexes SET next_batch=? WHERE owner=? AND source_id=?').run(batch + 1, owner, sourceId);

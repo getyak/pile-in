@@ -1797,6 +1797,7 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   const { request } = await a.post('owned-workspace-send-claim', renewed);
   assert.equal(request.clientId, clientId);
   assert.equal(request.threadId, a.target.threadId);
+  assert.deepEqual(request.scoutHistory.map(row => row.text), ['mac-b']);
   const local = { id: 'local-message', role: 'user', text: send.text, createdAt: new Date(now()).toISOString(), outgoingClientId: clientId };
   const generation = randomUUID();
   const version = digest(a.historyVersion + JSON.stringify(local));
@@ -1807,5 +1808,8 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   assert.equal(delivered.thread.messages.length, 3);
   assert.equal(delivered.thread.messages.at(-1).id, queued.thread.messages.at(-1).id);
   assert.equal((await a.post('owned-agent-source-remove', {})).status, 200);
+  assert.deepEqual((await read()).thread.messages.map(m => m.text), ['mac-b']);
+  assert.equal((await call('owned-workspace-send-enqueue', second.token, send)).state, 'unknown');
+  assert.equal((await call('owned-workspace-send-enqueue', second.token, { ...send, text: 'Edited' })).status, 409);
   assert.deepEqual((await read()).thread.messages.map(m => m.text), ['mac-b']);
 });

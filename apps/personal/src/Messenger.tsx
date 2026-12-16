@@ -23,7 +23,7 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { Laptop, ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -334,7 +334,10 @@ function Messenger() {
   const guideThreadId = rooThreadId ?? data?.workspace?.guideThreadId ?? data?.workspace?.guide?.threadId;
   if (accountScout && guideThreadId && friendsState?.localAccountIM) localAccountThreads.set(guideThreadId, accountScout);
   const [friendsOpen, setFriendsOpen] = useState<boolean | "add" | "agents">(false);
-  const accountThread = selected && localAccountThreads.get(selected);
+  const [localDetail, setLocalDetail] = useState<string>();
+  const accountThread = selected && selected !== localDetail && localAccountThreads.get(selected);
+  const executionThread = ownedWorkspaceEntry?.accountKind === "scout" && friendsState?.localAccountIM ? guideThreadId :
+    ownedWorkspaceEntry?.accountKind && ownedWorkspaceEntry.sourceId === friendsState?.localOwnedWorkspaceId ? ownedWorkspaceEntry.id : undefined;
   useEffect(() => {
     if (roomieOpen || !accountThread || !ownedWorkspaceAccount || screen !== "chats" || ownedWorkspaceRequest || friendsOpen || matrixRoomId) return;
     setSelected(null);
@@ -634,6 +637,7 @@ function Messenger() {
   };
   const refreshSafely = useCallback(() => void refresh().catch(e => { if (mounted.current) setError(errorText(e)); }), [refresh]);
   const openThread = useCallback((id: string, push = true, fromNotification = false) => {
+    setLocalDetail(fromNotification ? id : undefined);
     setAgentActivity(undefined);
     setMatrixRoomId(null);
     setMatrixAgent(undefined);
@@ -1723,6 +1727,7 @@ function Messenger() {
   const openOwnedWorkspace = (chat?: OwnedWorkspaceTarget) => {
     if (!ownedWorkspaceAccount) return;
     cancelNotificationRouting();
+    setLocalDetail(undefined);
     setOwnedWorkspace({ account: ownedWorkspaceAccount, chat });
     if (chat) {
       setAgentActivity(undefined);
@@ -2091,6 +2096,8 @@ function Messenger() {
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
+        {accountState?.accountSyncFailed && <div className="im-list-note" role="status" data-testid="im-account-history-error">
+          {translate("webworkspace.owned.syncFailed")}</div>}
         {(directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
           <div className="im-list-note" role="status" data-testid="im-account-sync">
             {translate(friendsOffline ? "contacts.desktop.offline" : "contacts.desktop.syncing")}
@@ -2332,7 +2339,11 @@ function Messenger() {
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
-        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} onConversationReady={conversationReady}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={<>{focusControl}
+          {executionThread && <button type="button" className="im-icon" data-testid="im-execution-thread"
+            title={translate("messenger.contact.openLocalChat")} aria-label={translate("messenger.contact.openLocalChat")}
+            onClick={() => { void openThread(executionThread); setLocalDetail(executionThread); }}><Laptop size={18} /></button>}
+        </>} onConversationReady={conversationReady}
         indexedVersion={ownedWorkspaceEntry?.historyVersion} appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>

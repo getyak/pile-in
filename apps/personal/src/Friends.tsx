@@ -133,6 +133,7 @@ export type FriendsState = {
   localHistorySync?: boolean;
   accountIMProtocol?: number;
   localAccountIM?: boolean;
+  accountSyncFailed?: boolean;
   requestActors?: boolean;
   friendJoinActor?: boolean;
   socialProfile?: SocialProfile;

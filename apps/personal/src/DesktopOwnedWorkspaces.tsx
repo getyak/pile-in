@@ -39,6 +39,7 @@ function HistorySync({ actorCode, sourceId }: { actorCode: string; sourceId: str
   if (!origin || state.profile?.code !== actorCode || state.localOwnedWorkspaceId !== sourceId ||
       state.localHistorySync === undefined) return null;
   const central = state.accountIMProtocol === 1;
+  const legacy = central && state.localHistorySync && !state.localAccountIM;
   async function change(enabled: boolean) {
     setSaving(true);
     setFailure("");
@@ -52,6 +53,11 @@ function HistorySync({ actorCode, sourceId }: { actorCode: string; sourceId: str
     }
   }
   return <div className="im-history-sync">
+    {legacy && <>
+      <label><input type="checkbox" role="switch" data-testid="im-legacy-history-sync" checked
+        disabled={saving} onChange={() => void change(false)} />{t("webworkspace.owned.historySync")}</label>
+      <small>{t("webworkspace.owned.historyScope", { origin })}</small>
+    </>}
     <label><input type="checkbox" role="switch" data-testid="im-history-sync" checked={central ? state.localAccountIM === true : state.localHistorySync}
       disabled={saving} aria-describedby="history-sync-scope" onChange={event => void change(event.target.checked)} />
       {t(central ? "webworkspace.owned.accountSync" : "webworkspace.owned.historySync")}</label>

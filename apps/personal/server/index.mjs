@@ -872,7 +872,8 @@ export async function createPersonalServer(options = {}) {
           const state = await friends.state();
           const localOwnedWorkspaceId = state.auth?.signedIn ? mobileCompanion?.ownedSourceId() : undefined;
           const localHistorySync = localOwnedWorkspaceId && !configuredMobileCompanion && state.ownedHistoryProtocol === 1 ? mobileCompanion.historySync() : undefined;
-          return json(response, 200, localFriendState({ ...state, localOwnedWorkspaceId, localHistorySync, localAccountIM: mobileCompanion?.accountIM() }));
+          return json(response, 200, localFriendState({ ...state, localOwnedWorkspaceId, localHistorySync, localAccountIM: mobileCompanion?.accountIM(),
+            accountSyncFailed: !!localOwnedWorkspaceId && mobileCompanion.accountSyncFailed() }));
         }
         if (method === 'POST') {
           const { expectedProfileCode, ...body } = await readJSON(request);

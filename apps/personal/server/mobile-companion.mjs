@@ -10,7 +10,7 @@ import { APIError, digest, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
 import { desktopRows, directoryContactName, publishDesktopRows } from './desktop-directory.mjs';
 import { assistantReadPosition } from './unread.mjs';
-import { createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
+import { audienceVersion, createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
 import { createOwnedRoomApprovals, originalOnly } from './owned-workspace-approval.mjs';
 import { maximumOwnedApprovalPreviews } from './owned-workspace-relay.mjs';
@@ -270,6 +270,7 @@ export function createMobileCompanion({
   let catalogTask, catalogTimer, catalogQueued = false, lastPublished, publishedAt = 0;
   let indexTimer, lastThreadIndex, lastDesktop;
   let indexedThreads = new Set();
+  let accountSyncFailed = false;
   let noticeTask, noticeTimer, noticeDirty = false, refreshCardNotices = false;
   const sentNotices = new Set();
   const source = () => {
@@ -504,8 +505,11 @@ export function createMobileCompanion({
         internal.push({ id: dialogAgent, name: 'Pile In', description: '', status: 'ready' });
       }
     }
-    return internal.concat((config.agentIds ? [...config.agentIds] : store.list('contact').map(contact => contact.id))
-    .map(availableAgent).filter(Boolean).slice(0, 100 - internal.length).map(contact => {
+    const candidates = (config.agentIds ? [...config.agentIds] : store.list('contact').map(contact => contact.id))
+      .map(availableAgent).filter(Boolean);
+    // Never replace a complete server directory with a truncated one.
+    if (config.accountIM && candidates.length + internal.length > 100) throw invalid();
+    return internal.concat(candidates.slice(0, 100 - internal.length).map(contact => {
       const info = messenger.publicContact(contact);
       return { id: info.id, name: directoryContactName(store, contact, info.name) || 'Agent', description: info.card?.description ?? (info.description || ''), status: info.availability || 'unknown',
         appearance: sharedAppearance(info),
@@ -539,10 +543,13 @@ export function createMobileCompanion({
         }
       }
       const accountKind = !config.accountIM || !historyVersion ? null : agentId === scoutAgent ? 'scout' :
-        agentId !== dialogAgent ? 'agent' : thread.kind === 'group' ? 'group' :
+        agentId !== dialogAgent ? 'agent' : thread.agentDirect ? 'pair' : thread.kind === 'group' ? 'group' :
           thread.memberIds.filter(id => id !== 'self').length > 1 ? 'pair' : 'human';
+      if (config.accountIM && !accountKind && !thread.sharedAgent && !thread.federatedAgentScope &&
+          !thread.friendAgentGrant && !thread.taskTeam) throw invalid();
       if (!accountKind && [scoutAgent, dialogAgent].includes(agentId)) return [];
-      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), ...(accountKind && { accountKind }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
+      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), ...(accountKind && { accountKind }),
+        ...(agentId === dialogAgent && { audience: audienceVersion(thread) }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
         updatedAt: Date.parse(thread.updatedAt) || Date.parse(thread.createdAt) || 0, readSequence, readBaseline }];
     }).sort((first, second) => first.id.localeCompare(second.id));
   }
@@ -592,7 +599,7 @@ export function createMobileCompanion({
     if (closing || !publishThreadIndex || !canPublishCatalog() || indexTimer) return;
     indexTimer = setTimeout(() => {
       indexTimer = null;
-      publish(catalog());
+      publish();
     }, 150);
     indexTimer.unref();
   }
@@ -635,12 +642,15 @@ export function createMobileCompanion({
         lastDesktop = { generation, hash: desktopHash };
         onThreadIndexChanged();
       }
+      accountSyncFailed = false;
       lastPublished = fingerprint;
       publishedAt = Date.now();
       changed(true);
-    })().catch(error => {
-      // Registration and the first heartbeat can race at login.
-      if (config.accountIM && error?.code === 'owned_workspace_unavailable') scheduleThreadIndex();
+    })().catch(() => {
+      if (config.accountIM && !closing && !accountSyncFailed) {
+        accountSyncFailed = true;
+        onThreadIndexChanged();
+      }
     }).finally(() => {
       catalogTask = null;
       if (catalogQueued) {
@@ -1105,6 +1115,7 @@ export function createMobileCompanion({
     conversationPreferenceReady: threadId => indexedThreads.has(threadId),
     historySync: () => Boolean(config.syncHistory),
     accountIM: () => Boolean(config.accountIM),
+    accountSyncFailed: () => Boolean(config.accountIM && accountSyncFailed),
     setHistorySync(enabled, accountIM = false) {
       config.accountIM = accountIM;
       config.syncHistory = enabled;
