@@ -522,13 +522,17 @@ describe("real connector personal-turn association with synthetic providers", ()
   });
 
   it.each(["Muse", "Dots"])("%s requires a quiescent baseline and own page echo, then invalidates manual turns", async (name) => {
-    const { events, emitter } = sink(); let busy = true; let failedSubmit = false;
+    const { events, emitter } = sink(); let busy = true; let failedSubmit = false; let preflight = false;
     const snap = () => ({ signedIn: true, ready: true, busy, messages: [{ id: "old", role: "assistant", text: "old page answer", actions: [] }] });
-    const session = { eval: async (script: string) => script.startsWith("typeof ") ? true : script.includes("snapshot()") ? snap() : { ok: !failedSubmit, error: "synthetic submit failure" }, pressEnter: async () => {} } as unknown as WebSession;
+    const session = { eval: async (script: string) => script.startsWith("typeof ") ? true : script.includes("snapshot()") ? snap() : { ok: !failedSubmit, notSent: preflight, error: "synthetic submit failure" }, pressEnter: async () => {} } as unknown as WebSession;
     const connector = new WebChatConnector({ name, description: "Synthetic", partition: "persist:synthetic", url: "https://synthetic.invalid", driver: "", pollMs: 100, openLabel: "Open", fallbackAvatar: async () => null }, { connectedAt: message.sent_at }, session);
     const harness = connector as unknown as { emitter: Emitter; baselined: boolean; process(snapshot: unknown): void };
-    harness.emitter = emitter; harness.baselined = true;
-    await expect(connector.send(message)).rejects.toThrow("unfinished");
+    harness.emitter = emitter;
+    Object.assign(connector, { status: { status: "ready" } });
+    expect(connector.state().status).toBe("starting");
+    harness.baselined = true;
+    expect(connector.state().status).toBe("ready");
+    await expect(connector.send(message)).rejects.toBeInstanceOf(NotSentError);
     busy = false; await connector.send({ ...message, text: "line 1\r\n  line 2\rline 3" });
     const own = { id: "own", role: "user", text: "line 1\n  line 2\nline 3", actions: [] };
     const answer = { id: "answer", role: "assistant", text: `${name} result`, actions: [] };
@@ -539,7 +543,10 @@ describe("real connector personal-turn association with synthetic providers", ()
     const manual = { ...snap(), messages: [{ id: "manual_user", role: "user", text: "manual input", actions: [] }, { id: "manual_answer", role: "assistant", text: "manual answer", actions: [] }] };
     harness.process(manual); harness.process(manual);
     expect(events).toContainEqual({ type: "message", text: "manual answer" });
-    failedSubmit = true; await expect(connector.send({ ...message, message_id: "failed_message" })).rejects.toThrow("synthetic submit failure");
+    failedSubmit = true; preflight = true;
+    await expect(connector.send(message)).rejects.toMatchObject({ name: "NotSentError", reason: "not_ready" });
+    preflight = false;
+    await expect(connector.send({ ...message, message_id: "failed_message" })).rejects.toThrow("synthetic submit failure");
     const late = { ...snap(), messages: [{ id: "late", role: "assistant", text: "late page reply", actions: [] }] };
     harness.process(late); harness.process(late);
     expect(events).toContainEqual({ type: "message", text: "late page reply" });

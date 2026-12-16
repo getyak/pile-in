@@ -53,7 +53,10 @@ export class UnknownApprovalError extends Error {
   }
 }
 /** A connector proved that a local preflight stopped before provider mutation. */
-export class NotSentError extends Error { override name = "NotSentError"; }
+export class NotSentError extends Error {
+  override name = "NotSentError";
+  constructor(message: string, readonly reason: "not_ready" | "pending" = "pending") { super(message); }
+}
 
 /** Progress of a connect flow, polled by the renderer. */
 export type LoginProgress =
