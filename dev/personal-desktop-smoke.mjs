@@ -68,7 +68,9 @@ const waitCompleted = async (id, artifactCount = 1) => {
   let thread;
   await expect.poll(async () => {
     thread = await request(`/threads/${id}`);
-    return ["completed", "blocked", "failed", "unknown", "cancelled"].includes(thread.status);
+    // The previous run may still be marked complete while the next send is accepted.
+    if (thread.status === "completed") return thread.artifacts.length >= artifactCount;
+    return ["blocked", "failed", "unknown", "cancelled"].includes(thread.status);
   }, { timeout: 20_000, intervals: [100, 250, 500] }).toBe(true);
   verify(thread.status === "completed" && thread.artifacts.length === artifactCount, `local task completes with ${artifactCount} artifact(s)`);
   verify(thread.runs.every((run) => run.mode === "local" && (!run.chosenExecutor || run.chosenExecutor === "local")), "every synthetic run stays local; no AI execution");
@@ -228,8 +230,9 @@ try {
   metadata.local = { threadId: sampleId, status: sample.status, artifacts: sample.artifacts };
   // Never overwrite a rich clipboard or return its contents to the test process.
   const restore = await application.evaluateHandle(async ({ clipboard }, probe) => {
+    // macOS exposes the separate Find pasteboard even when the general one is empty.
     const items = await clipboard.read();
-    if (items.length > 1 || items.some(item => item.types.some(type => type !== "text/plain"))) return false;
+    if (items.length > 1 || items.some(item => item.types.some(type => type !== "text/plain" && type !== "electron application/findtext"))) return false;
     const previous = await clipboard.readText();
     if (previous === probe) return false;
     return async () => {
