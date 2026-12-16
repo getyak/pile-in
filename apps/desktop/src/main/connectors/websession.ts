@@ -7,6 +7,7 @@ import { BrowserWindow, app, session as electronSession, shell, type WebContents
 import { automationWindowOptions, backgroundAutomation } from "../automation";
 import { traceNetwork } from "./nettrace";
 
+export const DOTS_HOME = "https://chatgpt.com/dots/home";
 const DRIVER_WORLD = "agentstudio-webchat-driver";
 
 export type WebSessionOptions = {
@@ -240,6 +241,14 @@ export class WebSession {
     signal.addEventListener("abort", abort, { once: true });
     win.once("closed", closed);
     const deadline = setTimeout(() => rejectWait(new Error("Sign-in page load timed out; check the connection and try again.")), 90_000);
+    // Dots can spend minutes fetching scripts after committing its HTML.
+    // Bound the first response, not the full download. Neither a successful
+    // response nor showing the form counts as authentication.
+    if (this.opts.url === DOTS_HOME) {
+      win.webContents.once("did-navigate", (_event, url, status) => {
+        if (url === DOTS_HOME && status >= 200 && status < 300) clearTimeout(deadline);
+      });
+    }
     const showReady = () => {
       if (finished || signal.aborted || win.isDestroyed() || shown) return;
       clearTimeout(deadline);

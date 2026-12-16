@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 import { createContext, runInContext } from "node:vm";
 import type { WebContents } from "electron";
+import { DOTS_DRIVER, DOTS_LOGIN_READY } from "../src/main/connectors/drivers";
 import { WebSession } from "../src/main/connectors/websession";
 
 const fake = vi.hoisted(() => ({ windows: [] as FakeWindow[], loads: [] as Deferred<void>[] }));
@@ -89,9 +90,9 @@ class FakeWindow extends EventEmitter {
 }
 
 type SignInWithReady = (check: (wc: WebContents) => Promise<boolean>, signal: AbortSignal, onReady?: () => void, isReady?: (wc: WebContents) => Promise<boolean>) => Promise<void>;
-function fixture(check = vi.fn(async (_wc: WebContents) => false), isReady?: (wc: WebContents) => Promise<boolean>) {
+function fixture(check = vi.fn(async (_wc: WebContents) => false), isReady?: (wc: WebContents) => Promise<boolean>, url = "https://example.invalid/") {
   const load = deferred<void>(); fake.loads.push(load);
-  const session = new WebSession({ partition: "persist:synthetic-websession", url: "https://example.invalid/", title: "Synthetic service" });
+  const session = new WebSession({ partition: "persist:synthetic-websession", url, title: "Synthetic service" });
   const controller = new AbortController(), onReady = vi.fn();
   // The previous signature has no readiness callback. Calling it still gives a
   // behavioral RED result instead of a TypeScript argument-count failure.
@@ -233,6 +234,31 @@ describe("background session startup", () => {
   });
 });
 
+it("distinguishes an available login action and ordinary ChatGPT from a signed-in Dot", () => {
+  const location = new URL("https://chatgpt.com/dots/home");
+  const composer = { getBoundingClientRect: () => ({ width: 100, height: 20 }) };
+  const link = { getClientRects: () => [{}], getAttribute: () => null };
+  let login = true;
+  const document = {
+    querySelector: () => null,
+    querySelectorAll: (selector: string) => selector === "#prompt-textarea" ? [composer]
+      : login && selector.includes('a[href^="/auth/login"]') ? [link] : [],
+    createTreeWalker: () => ({ nextNode: () => null }),
+  };
+  const context = createContext({ location, document, NodeFilter: { SHOW_TEXT: 4 } });
+  runInContext(DOTS_DRIVER, context);
+  const signedIn = () => runInContext("__agentstudio.snapshot().signedIn", context);
+  expect(runInContext(DOTS_LOGIN_READY, context)).toBe(true);
+  expect(signedIn()).toBe(false);
+  expect(runInContext('__agentstudio.submit("test")', context)).toMatchObject({ ok: false, notSent: true });
+  login = false;
+  expect(runInContext(DOTS_LOGIN_READY, context)).toBe(false);
+  expect(signedIn()).toBe(true);
+  location.pathname = "/";
+  expect(signedIn()).toBe(false);
+  expect(runInContext('__agentstudio.submit("test")', context)).toMatchObject({ ok: false, notSent: true });
+});
+
 describe("web sign-in readiness and cancellation", () => {
   it("does not expose an interactive login window while its initial page is still loading", async () => {
     const f = fixture();
@@ -363,6 +389,30 @@ describe("web sign-in readiness and cancellation", () => {
     f.controller.abort(); await turn();
     expect(f.outcome.state).toBe("rejected");
   });
+
+  it("keeps the Dots document alive past the initial deadline without claiming authentication", async () => {
+    const url = "https://chatgpt.com/dots/home";
+    const f = fixture(undefined, undefined, url);
+    f.login().webContents.emit("did-navigate", {}, url, 200, "OK");
+    await vi.advanceTimersByTimeAsync(90_001);
+    expect(f.outcome.state).toBe("pending");
+    expect(f.login().destroyed).toBe(false);
+    expect(f.onReady).not.toHaveBeenCalled();
+    f.load.resolve(); await turn();
+    expect(f.onReady).toHaveBeenCalledTimes(1);
+    expect(f.outcome.state).toBe("pending");
+    f.controller.abort(); await turn();
+    expect(f.login().destroyed).toBe(true);
+  });
+
+  it.each([["https://chatgpt.com/dots/home", 503], ["https://example.invalid/", 200]] as const)(
+    "keeps the Dots timeout for an unsuccessful or unrelated navigation", async (url, status) => {
+      const f = fixture(undefined, undefined, "https://chatgpt.com/dots/home");
+      f.login().webContents.emit("did-navigate", {}, url, status, "");
+      await vi.advanceTimersByTimeAsync(90_001);
+      expect(f.outcome.error?.message).toMatch(/timed out/);
+      expect(f.login().destroyed).toBe(true);
+    });
 
   it("bounds the initial loading stage instead of waiting indefinitely", async () => {
     const f = fixture();
