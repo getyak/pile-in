@@ -24,7 +24,7 @@ export type NativeIntegrationRequest =
   | { kind: "open" | "remove" | "reconnect"; instanceId: string }
   | { kind: "local-login"; agentId: "codex" | "claude" }
   | { kind: "local-login-status" | "local-login-cancel"; flowId: string };
-export type ServiceAccount = { number: number; label?: string; name?: string; email?: string; persona?: string };
+export type ServiceAccount = { number: number; shared?: boolean; label?: string; name?: string; email?: string; persona?: string };
 export type NativeIntegrationReply = {
   state: "catalog" | "waiting" | "choose" | "input" | "ready" | "failed" | "cancelled";
   flowId?: string;

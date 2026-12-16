@@ -103,7 +103,9 @@ export class WebChatConnector implements Connector {
 
   /** Personal mode must open the selected account, independent of the default browser. */
   open() {
-    if (this.cfg.openOwnedSession) return this.session.show();
+    if (this.cfg.openOwnedSession) return this.session.showViewer(() => {
+      if (this.running && this.status.status === "needs_login") void this.session.recover().catch(() => {});
+    });
     if (!backgroundAutomation()) void shell.openExternal(this.cfg.url);
   }
 

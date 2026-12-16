@@ -129,8 +129,8 @@ export class PersonalServices {
   accountInfo(id: string) {
     const info = this.manager?.accountInfo?.(id);
     if (!info) return;
-    const { number, label, name, email, persona } = info;
-    return this.cleanValue({ number, label, name, email, persona });
+    const { number, shared, label, name, email, persona } = info;
+    return this.cleanValue({ number, shared, label, name, email, persona });
   }
   async setAccountLabel(id: string, label: string) {
     await this.initialize();

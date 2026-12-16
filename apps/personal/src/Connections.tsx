@@ -437,12 +437,16 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const current = flow?.progress;
 
   const providers = (showNativeProviders ? PROVIDERS : []).map(provider => {
-    const instances = (catalog?.instances || []).filter(item => item.service === provider.id);
-    const accountText = (item: typeof instances[number]) => {
+    const allInstances = (catalog?.instances || []).filter(item => item.service === provider.id);
+    const accountText = (item: typeof allInstances[number]) => {
       const account = item.account;
       if (!account) return "";
-      return [t("connections.instance.account", { number: account.number }), account.label, account.name, account.email].filter(Boolean).join(" · ");
+      return [t("connections.instance.account", { number: account.number }), account.shared && t("connections.instance.shared"), account.label, account.name, account.email].filter(Boolean).join(" · ");
     };
+    const query = assistants?.query ?? "";
+    const names = (item: typeof allInstances[number]) => [item.name, item.account?.persona || "", accountText(item)];
+    const instances = provider.name.toLowerCase().includes(query) ? allInstances :
+      allInstances.filter(item => names(item).some(value => value.toLowerCase().includes(query)));
     const InstanceGroup = instances.length > 2 ? "details" : "div";
     const needsAttention = instances.filter(item => item.status !== "ready" || !item.connectionId).length;
     const row = <div key={provider.id} className="integration-provider">
@@ -489,7 +493,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       })}
       </InstanceGroup>
     </div>;
-    return { id: provider.id, name: provider.name, names: instances.flatMap(item => [item.name, item.account?.persona || "", accountText(item)]), saved: instances.length > 0, row };
+    return { id: provider.id, name: provider.name, names: instances.flatMap(names), saved: instances.length > 0, row };
   });
   const presets = (integrations?.presets || []).map(preset => {
     const authorized = preset.auth === "oauth";

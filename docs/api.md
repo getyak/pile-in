@@ -159,7 +159,7 @@ type NativeIntegrationReply = {
   flowId?: string; message?: string
   providers?: {id: PersonalServiceId; name: string; description: string}[]
   instances?: {id?: string; instanceId?: string; service?: PersonalServiceId;
-    account?: {number: number; label?: string; name?: string; email?: string; persona?: string}
+    account?: {number: number; shared?: boolean; label?: string; name?: string; email?: string; persona?: string}
     name: string; status?: string; canOpen?: boolean; hasCredentials?: boolean; connectionId?: string; avatarDataUrl?: string}[]
   connectionIds?: string[]
   actions?: {id: string; label: string}[]

@@ -194,6 +194,7 @@ export class ConnectorManager {
       for (const record of records) {
         if (record.account) continue;
         const same = records.find(other => other.account && other.service === record.service && (
+          ((record.service === "muse" || record.service === "dots") && other.partitionId === record.partitionId) ||
           (record.service === "grokbot" && (other.data as GrokData).machineId === (record.data as GrokData).machineId) ||
           (record.service === "cue" && (other.data as CueData).apiKey === (record.data as CueData).apiKey)));
         record.account = same?.account ?? { number: nextNumber(records, record.service) };
@@ -284,7 +285,9 @@ export class ConnectorManager {
     const account = item?.record.account;
     if (!account) return;
     const persona = item?.connector instanceof WebChatConnector ? item.connector.personaName : undefined;
-    return { ...account, ...(persona ? { persona } : {}) };
+    const shared = item && !item.record.partitionId && (item.record.service === "muse" || item.record.service === "dots")
+      && this.records().some(r => r.id !== id && r.service === item.record.service && !r.partitionId);
+    return { ...account, ...(shared ? { shared: true } : {}), ...(persona ? { persona } : {}) };
   }
 
   setAccountLabel(id: string, label: string) {
@@ -326,7 +329,10 @@ export class ConnectorManager {
     await r.connector.stop().catch(() => {});
     if (r.record.service === "cue") this.releaseUnusedCueClients();
     this.persist();
-    if (r.record.partitionId && r.connector instanceof WebChatConnector) await r.connector.session.clearAccount();
+    if (r.record.partitionId && r.connector instanceof WebChatConnector) {
+      // The registration is gone. Never resurrect it on a browser cleanup failure.
+      await r.connector.session.clearAccount().catch(() => console.warn("[connectors] Removed session data cleanup failed"));
+    }
   }
 
   /** Starts a connect flow; poll progress(loginId) for its state. */
@@ -660,8 +666,8 @@ export class ConnectorManager {
       const existing = this.records().filter(r => r.service === "grokbot" &&
         (!ownerHash || !r.ownerHash || r.ownerHash === ownerHash));
       const have = new Set(existing.map(r => (r.data as GrokData).agent.id));
-      const account = existing.find(r => ownerHash && r.ownerHash === ownerHash)?.account ??
-        existing.find(r => res.agents.some(a => a.id === (r.data as GrokData).agent.id))?.account;
+      // Matching bot IDs alone cannot establish that two sign-ins share an owner.
+      const account = existing.find(r => ownerHash && r.ownerHash === ownerHash)?.account;
       const fresh = res.agents.filter((a) => !have.has(a.id));
       login.progress = { state: "waiting", message: `Connecting ${fresh.length} ${fresh.length === 1 ? "bot" : "bots"}…` };
       await this.finish(

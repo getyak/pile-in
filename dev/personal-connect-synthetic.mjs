@@ -291,12 +291,24 @@ async function checkAccounts() {
       i.account.label === label && i.status === 'ready'), { timeout: 45000 }).toBe(true);
   }
   verify(true, 'login sessions, labels and registrations survive restart');
+  phase = 'viewer-isolation';
+  const drivers = application.windows().filter(win => win.url().startsWith(fakeOrigin + '/dots/'));
+  expect(drivers).toHaveLength(2);
+  const target = (await catalog('dots'))[0];
+  const opened = application.waitForEvent('window');
+  await native({ kind: 'open', instanceId: target.id });
+  const viewer = await opened;
+  await viewer.waitForURL(fakeOrigin + '/dots/');
+  await expect(viewer.getByTestId('fake-service-login')).toHaveCount(0);
+  await viewer.goto(fakeOrigin + '/dots/other');
+  verify(drivers.every(win => win.url() === fakeOrigin + '/dots/'), 'viewer navigation leaves both automation pages at their original targets');
   for (const service of ['muse', 'dots']) {
     const [first, second] = await catalog(service);
     await native({ kind: 'remove', instanceId: first.id });
     const remaining = await catalog(service);
     verify(remaining.length === 1 && remaining[0].id === second.id && remaining[0].status === 'ready', service + ' retains the other account');
   }
+  await expect.poll(() => viewer.isClosed()).toBe(true);
   verify(!errors.length, 'no renderer exceptions in account management');
   console.log(JSON.stringify({ evidence, checks: checks.length, passed: true }));
 }

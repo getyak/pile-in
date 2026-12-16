@@ -3,12 +3,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnectorManager, connectorsEnvFromProcess } from "../src/main/connectors/manager";
+import { WebChatConnector } from "../src/main/connectors/webchat";
 import { ConnectorStore } from "../src/main/connectors/store";
 import { CueClient, CueConnector } from "../src/main/connectors/cue";
 import { GrokBotConnector, GrokClient } from "../src/main/connectors/grokbot";
 import { readNativeIntegration } from "../src/shared/personal-api";
 
-vi.mock("electron", () => ({ shell: {}, BrowserWindow: vi.fn(), app: {}, nativeImage: {},
+vi.mock("electron", () => ({ shell: {}, BrowserWindow: vi.fn(), app: { userAgentFallback: "Test" },
+  session: { fromPartition: () => ({ setUserAgent() {}, setPermissionRequestHandler() {} }) }, nativeImage: {},
   safeStorage: { isEncryptionAvailable: () => true, encryptString: (s: string) => Buffer.from(s), decryptString: (b: Buffer) => b.toString() } }));
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -84,4 +86,34 @@ it("accepts only bounded local account labels and an instance ID", () => {
   expect(readNativeIntegration(action)).toEqual(action);
   for (const label of [null, "\n", "\u202e", "x".repeat(49)]) expect(() => readNativeIntegration({ ...action, label })).toThrow();
   expect(() => readNativeIntegration({ ...action, email: "owner@example.org" })).toThrow();
+});
+
+it("shows shared legacy web sessions without changing chat registrations", async () => {
+  vi.spyOn(WebChatConnector.prototype, "start").mockResolvedValue(undefined);
+  const { open, store } = await fixture();
+  store.save(["first", "second"].map(id => ({
+    id, service: "muse", name: "Muse", token: id, createdAt: "2026-11-12", data: { connectedAt: "2026-11-12" },
+  })));
+  const manager = await open();
+  manager.setAccountLabel("first", "Personal");
+  expect(manager.accountInfo("second")).toEqual({ number: 1, shared: true, label: "Personal" });
+  expect(manager.registrations().map(r => r.name)).toEqual(["Muse", "Muse"]);
+  await manager.remove("first");
+  expect(manager.accountInfo("second")).toEqual({ number: 1, label: "Personal" });
+});
+
+it.each([undefined, "other"])("does not inherit a legacy Grok label from a bot ID alone (%s)", async authId => {
+  vi.spyOn(GrokBotConnector.prototype, "start").mockResolvedValue(undefined);
+  vi.spyOn(GrokClient.prototype, "listAgents").mockResolvedValue(["shared", "fresh"].map(id =>
+    ({ id, name: "Helper", description: "", sessionId: "test" })));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ authId, accessToken: "synthetic-access" }))));
+  const { open, store } = await fixture();
+  store.save([{ id: "old", name: "Helper", service: "grokbot", token: "local", createdAt: "2026-11-12",
+    data: { machineId: "legacy", agent: { id: "shared", name: "Helper" }, accessToken: "synthetic-old" } }]);
+  const manager = await open();
+  manager.setAccountLabel("old", "Work");
+  Object.assign(manager, { openExternal: async () => {} });
+  const flow = manager.begin("grokbot");
+  await vi.waitFor(() => expect(manager.progress(flow).state).toBe("ready"));
+  expect(manager.list().map(r => manager.accountInfo(r.id))).toEqual([{ number: 1, label: "Work" }, { number: 2 }]);
 });
