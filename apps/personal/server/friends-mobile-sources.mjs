@@ -43,7 +43,8 @@ function matrixConnection(value) {
 }
 
 function agentCatalog(agents) {
-  if (!Array.isArray(agents) || agents.length > 100) throw invalid();
+  if (!Array.isArray(agents) || agents.length > 102 ||
+      agents.filter(agent => ![scoutAgent, dialogAgent].includes(agent?.id)).length > 100) throw invalid();
   const ids = new Set();
   return agents.map(agent => {
     if (!agent || typeof agent !== 'object' || Object.keys(agent).some(key => !['id', 'name', 'description', 'status', 'appearance'].includes(key)) ||
@@ -286,6 +287,17 @@ export class FriendsMobileSources {
     const cursor = this.db.prepare(`SELECT position,hash FROM workspace_history WHERE owner=? AND source_id=?
       AND thread_id=? AND agent_id=? AND staged=? ORDER BY position DESC LIMIT 1`);
     for (const thread of threads) {
+      // An oversized local transcript is not a withdrawal. Carry forward only
+      // this publisher's previous row for the same thread and Agent.
+      if (thread?.retainHistory === true) {
+        if (!indexedId(thread.id) || !agents.has(thread.agentId) || Object.keys(thread).length !== 3) throw invalid();
+        this.db.prepare(`INSERT INTO mobile_source_threads
+          (owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience)
+          SELECT owner,source_id,?,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience
+          FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation=? AND thread_id=? AND agent_id=?
+          AND history_version IS NOT NULL`).run(generation, owner, sourceId, previous, thread.id, thread.agentId);
+        continue;
+      }
       if (!thread || typeof thread !== 'object' || Array.isArray(thread) ||
           Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion', 'accountKind', 'audience'].includes(key)) ||
           !indexedId(thread.id) || !agents.has(thread.agentId) ||

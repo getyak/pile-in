@@ -167,13 +167,22 @@ try {
   await expect(a.page.getByTestId('im-message-input')).toBeVisible();
   // An unrepresentable reply must never erase the last complete history.
   const original = hosts[0].store.require('setting', 'workspace-guide');
-  const local = hosts[0].store.require('thread', original.threadId);
+  const local = hosts[0].store.require('thread', a.id);
+  const human = { actorCode: a.account, sourceId: a.source, threadId: local.id, agentId: 'pile-in-dialog' };
+  const readHuman = () => b.api('friends', { action: 'owned-history-read', ...human });
+  const humanBefore = await readHuman();
+  const freshGuide = hosts[0].store.require('thread', original.threadId);
+  hosts[0].store.put('thread', { ...freshGuide, messages: [...freshGuide.messages, {
+    id: 'good', role: 'assistant', text: 'Still available', createdAt: new Date().toISOString(),
+  }] });
   hosts[0].store.put('thread', { ...local, messages: [...local.messages, {
     id: 'oversize', role: 'assistant', text: 'x'.repeat(181000), createdAt: new Date().toISOString(),
   }] });
   await a.api('friends', { action: 'local-history-sync', expectedProfileCode: a.account,
     origin: friends.origin, sourceId: a.source, enabled: true, accountIM: true });
   await expect.poll(async () => (await a.api('friends')).accountSyncFailed).toBe(true);
+  await expect.poll(async () => (await read(b)).thread.messages.some(row => row.text === 'Still available')).toBe(true);
+  assert.equal((await readHuman()).version, humanBefore.version);
   assert.equal((await read(b)).thread.messages.filter(row => row.outgoingClientId === send.clientId).length, 1);
   assert.deepEqual(errors, []);
   console.log('PASS two desktop hosts, directory, pins, read, recovery, one Scout, durable sends, local controls and oversized history');

@@ -327,6 +327,7 @@ export class OwnedWorkspaceRelay {
         if (input.action === 'owned-history-read') return this.im.read(session.code, input, routes.some(online), null, conflicted);
         if (!['owned-workspace-send-enqueue','owned-workspace-send-status','owned-workspace-send-cancel'].includes(input.action)) throw unavailable();
         const clientId = validate(input.clientId, receipt);
+        this.sendQueue.expire(now);
         const prior = this.db.prepare('SELECT * FROM account_scout_receipts WHERE owner=? AND client_id=?').get(session.code, clientId);
         if (prior) {
           if (input.action === 'owned-workspace-send-enqueue' && prior.request_hash) {

@@ -1761,7 +1761,9 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
     const message = { id: 'same-id', role: 'assistant', text: sourceId, createdAt: new Date(now()).toISOString() };
     const historyVersion = digest(digest('') + JSON.stringify(message));
     const post = (action, fields) => call(action, device.token, { actorCode, sourceId, ...fields });
-    assert.equal((await call('mobile-source-publish', device.token, { sourceId, sourceName: sourceId, agents: [agent] })).status, 200);
+    const ordinary = Array.from({ length: 100 }, (_, i) => ({ ...agent, id: 'agent-' + i }));
+    const agents = [agent, { ...agent, id: 'pile-in-dialog' }, ...ordinary];
+    assert.equal((await call('mobile-source-publish', device.token, { sourceId, sourceName: sourceId, agents })).status, 200);
     assert.equal((await post('mobile-source-thread-index', { generation, previous: null, batch: 0, complete: true,
       threads: [{ id: threadId, agentId, accountKind: 'scout', title: 'Scout', updatedAt: now(), readSequence: 1, historyVersion }] })).status, 200);
     assert.equal((await post('owned-history-append', { ...target, generation, previousHash: digest(''), messages: [message], complete: true })).status, 200);
