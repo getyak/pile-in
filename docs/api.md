@@ -146,6 +146,7 @@ type DesktopMethod = "GET" | "POST" | "DELETE"
 type PersonalServiceId = "grokbot" | "muse" | "dots" | "cue"
 type NativeIntegrationRequest =
   | {kind: "services"}
+  | {kind: "account-label"; instanceId: string; label: string}
   | {kind: "connect"; serviceId: PersonalServiceId}
   | {kind: "progress" | "cancel"; flowId: string}
   | {kind: "choose"; flowId: string; choiceId: string}
@@ -158,7 +159,8 @@ type NativeIntegrationReply = {
   flowId?: string; message?: string
   providers?: {id: PersonalServiceId; name: string; description: string}[]
   instances?: {id?: string; instanceId?: string; service?: PersonalServiceId;
-    name: string; status?: string; canOpen?: boolean; connectionId?: string; avatarDataUrl?: string}[]
+    account?: {number: number; label?: string; name?: string; email?: string; persona?: string}
+    name: string; status?: string; canOpen?: boolean; hasCredentials?: boolean; connectionId?: string; avatarDataUrl?: string}[]
   connectionIds?: string[]
   actions?: {id: string; label: string}[]
   choices?: {id: string; label: string}[]
@@ -181,6 +183,8 @@ interface PersonalDesktopBridge {
   nativeIntegration?(request: NativeIntegrationRequest): Promise<NativeIntegrationReply>
 }
 ```
+
+Only the local `services` catalog projects account details. `account-label` updates the local label of the account behind a live instance (up to 48 UTF-16 code units, no controls, format characters or line separators, empty clears). It does not rename provider agents or change registration, delivery or approval identity.
 
 Native `services` catalog instances may include `avatarDataUrl`, a main-generated PNG data URL (at most 512,000 image bytes, 256 px maximum side). Provider photo URLs, authentication and filesystem paths are never returned. An unavailable avatar is omitted. This is presentation metadata, separate from contact configuration and model context; see [Grok Bot avatars](personal/grok-bot-avatars.md).
 

@@ -143,7 +143,7 @@ export function readNativeIntegration(value: unknown): NativeIntegrationRequest 
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid native integration");
   const input = value as Record<string, unknown>;
   const keys: Record<string, string[]> = {
-    services: [], connect: ["serviceId"], progress: ["flowId"], cancel: ["flowId"], choose: ["flowId", "choiceId"],
+    "account-label": ["instanceId", "label"], services: [], connect: ["serviceId"], progress: ["flowId"], cancel: ["flowId"], choose: ["flowId", "choiceId"],
     submit: ["flowId", "value"], open: ["instanceId"], remove: ["instanceId"], reconnect: ["instanceId"],
     "local-login": ["agentId"], "local-login-status": ["flowId"], "local-login-cancel": ["flowId"],
   };
@@ -152,6 +152,10 @@ export function readNativeIntegration(value: unknown): NativeIntegrationRequest 
   if (Object.keys(input).some(key => key !== "kind" && !allowed.includes(key))) throw new Error("Unsupported native action field");
   for (const key of allowed) {
     const item = input[key];
+    if (key === "label") {
+      if (typeof item !== "string" || item.length > 48 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(item)) throw new Error("Invalid account label");
+      continue;
+    }
     if (typeof item !== "string" || !item || item.length > (key === "value" ? 8000 : 200) || (key !== "value" && !/^[A-Za-z0-9_-]+$/.test(item))) throw new Error("Invalid native action parameter");
   }
   if (input.kind === "connect" && !["grokbot", "muse", "dots", "cue"].includes(input.serviceId as string)) throw new Error("Unknown personal service");

@@ -26,6 +26,13 @@
 .im-app .integration-button.is-selected:disabled { opacity: 1; }
 .connections h3 { scroll-margin-top: 70px; }
 .integration-instances { margin: 0 0 12px 48px; border-left: 1px solid var(--im-line); padding-left: 12px; }
+.integration-instance .pa-info { min-width: 0; flex: 1 1 155px; overflow-wrap: anywhere; }
+.pa-title, .pa-label-form { display: flex; align-items: center; gap: 6px; }
+.pa-edit { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border: 0; background: transparent; color: var(--im-muted); border-radius: 6px; cursor: pointer; }
+.pa-edit:hover, .pa-edit:focus-visible { color: var(--im-blue); background: var(--im-paper); }
+.integration-instance .pa-identity { margin-top: 0; color: var(--im-text); }
+.pa-label-form { flex-wrap: wrap; margin-block: 6px; }
+.pa-label-form input { min-width: 0; width: 100%; flex: 1 1 120px; padding: 6px 8px; border: 1px solid var(--im-line); border-radius: 6px; background: var(--im-paper); color: inherit; font: inherit; }
 .integration-instances > summary { cursor: pointer; padding: 8px 0; color: var(--im-blue); font-size: 12px; line-height: 1.7; }
 .integration-instances > summary small { display: block; color: var(--attention); }
 .integration-instances .integration-instance { margin-left: 0; }

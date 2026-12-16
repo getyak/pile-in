@@ -113,6 +113,11 @@ export class WebSession {
     this.closing = false;
   }
 
+  async clearAccount() {
+    const session = electronSession.fromPartition(this.opts.partition);
+    await session.clearData();
+  }
+
   /** Shows the session window so the user can act in the service directly. */
   show() {
     if (!this.webContents) void this.open();

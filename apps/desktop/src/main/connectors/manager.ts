@@ -45,6 +45,14 @@ const FALLBACK = {
   cue: bundledImage(cueIcon, "image/png"),
 };
 
+function nextNumber(records: InstanceRecord[], service: ServiceId) {
+  return records.reduce((max, item) => item.service === service ? Math.max(max, item.account?.number ?? 0) : max, 0) + 1;
+}
+
+function registrationName(record: InstanceRecord) {
+  return record.registrationName ?? record.name;
+}
+
 type Running = { record: InstanceRecord; connector: Connector };
 
 /**
@@ -55,14 +63,16 @@ type Running = { record: InstanceRecord; connector: Connector };
  */
 function repairGrokNames(records: InstanceRecord[]) {
   const grok = records.filter((r) => r.service === "grokbot");
+  // The same provider-local bot id can legitimately appear under different owners.
+  const botKey = (r: InstanceRecord) => JSON.stringify([r.ownerHash, (r.data as GrokData).agent.id]);
   const count = new Map<string, number>();
   for (const r of grok) {
-    const id = (r.data as GrokData).agent.id;
+    const id = botKey(r);
     count.set(id, (count.get(id) ?? 0) + 1);
   }
   for (const r of grok) {
     const agent = (r.data as GrokData).agent;
-    if ((count.get(agent.id) ?? 0) > 1 && r.name) {
+    if ((count.get(botKey(r)) ?? 0) > 1 && r.name) {
       agent.name = r.name;
       agent.id = ""; // found again by name
     }
@@ -179,6 +189,16 @@ export class ConnectorManager {
     if (!this.options.eventSink) await this.host.listen();
     const records = this.store.load();
     repairGrokNames(records);
+    if (this.options.eventSink) {
+      // Group legacy bots by their existing shared client, without moving cookies.
+      for (const record of records) {
+        if (record.account) continue;
+        const same = records.find(other => other.account && other.service === record.service && (
+          (record.service === "grokbot" && (other.data as GrokData).machineId === (record.data as GrokData).machineId) ||
+          (record.service === "cue" && (other.data as CueData).apiKey === (record.data as CueData).apiKey)));
+        record.account = same?.account ?? { number: nextNumber(records, record.service) };
+      }
+    }
     // Until a record is running, it is kept as stored: saving while others start
     // (or after one fails to start) must not drop it.
     for (const record of records) this.dormant.set(record.id, record);
@@ -220,7 +240,7 @@ export class ConnectorManager {
 
   /** Private main-process registration only; never expose this to a renderer. */
   registrations() {
-    return [...this.running.values()].map(({ record }) => ({ instanceId: record.id, name: record.name, token: record.token, service: record.service }));
+    return [...this.running.values()].map(({ record }) => ({ instanceId: record.id, name: registrationName(record), token: record.token, service: record.service }));
   }
 
   sendDirect(id: string, message: InboundMessage) {
@@ -257,6 +277,34 @@ export class ConnectorManager {
     }));
   }
 
+  // Only the local catalog may see account details. Never include them in
+  // registrations, worker snapshots, chat names or protocol messages.
+  accountInfo(id: string) {
+    const item = this.running.get(id);
+    const account = item?.record.account;
+    if (!account) return;
+    const persona = item?.connector instanceof WebChatConnector ? item.connector.personaName : undefined;
+    return { ...account, ...(persona ? { persona } : {}) };
+  }
+
+  setAccountLabel(id: string, label: string) {
+    const target = this.running.get(id)?.record;
+    if (!target?.account || this.stopping) throw new Error("Unknown account");
+    const number = target.account.number;
+    const records = this.records().filter(r => r.service === target.service && r.account?.number === number);
+    const previous = records.map(record => record.account);
+    for (const record of records) record.account = { ...record.account!, label: label.trim() || undefined };
+    try { this.persist(); }
+    catch (error) {
+      records.forEach((record, i) => { record.account = previous[i]; });
+      throw error;
+    }
+  }
+
+  private records() {
+    return [...this.dormant.values(), ...[...this.running.values()].map(r => r.record)];
+  }
+
   /** Remembers which agents-bridge connection this instance became. */
   attach(id: string, connectionId: string) {
     const r = this.running.get(id);
@@ -278,6 +326,7 @@ export class ConnectorManager {
     await r.connector.stop().catch(() => {});
     if (r.record.service === "cue") this.releaseUnusedCueClients();
     this.persist();
+    if (r.record.partitionId && r.connector instanceof WebChatConnector) await r.connector.session.clearAccount();
   }
 
   /** Starts a connect flow; poll progress(loginId) for its state. */
@@ -349,12 +398,14 @@ export class ConnectorManager {
     await openSystemBrowser(url, { signal, inApp: target => this.openSignInWindow(target, signal) });
   };
 
-  private webConfig(service: "muse" | "dots"): WebChatConfig {
+  private webConfig(service: "muse" | "dots", partitionId?: string): WebChatConfig {
+    const partition = `${this.options.partitionPrefix ?? "persist:agentstudio"}-${service}${partitionId ? "-" + partitionId : ""}`;
+    const openOwnedSession = Boolean(this.options.eventSink);
     return service === "muse"
       ? {
           name: "Muse",
           description: "Meta's Muse, through your own muse.ai session on this Mac.",
-          partition: `${this.options.partitionPrefix ?? "persist:agentstudio"}-muse`,
+          partition, openOwnedSession,
           url: this.env.museUrl,
           driver: MUSE_DRIVER,
           pollMs: 800,
@@ -367,7 +418,7 @@ export class ConnectorManager {
       : {
           name: "Dots",
           description: "ChatGPT Dots, through your own ChatGPT session on this Mac.",
-          partition: `${this.options.partitionPrefix ?? "persist:agentstudio"}-dots`,
+          partition, openOwnedSession,
           url: this.env.dotsUrl,
           driver: DOTS_DRIVER,
           pollMs: 800,
@@ -394,7 +445,7 @@ export class ConnectorManager {
       }
       case "muse":
       case "dots":
-        return new WebChatConnector(this.webConfig(record.service), record.data as WebChatData);
+        return new WebChatConnector(this.webConfig(record.service, record.partitionId), record.data as WebChatData);
       case "cue": {
         const data = record.data as CueData;
         return new CueConnector({ ...this.env.cue, trace: this.trace }, data, this.cueClient(data.apiKey), () => this.persist(), FALLBACK.cue);
@@ -495,12 +546,24 @@ export class ConnectorManager {
     const client = this.cueClient(apiKey);
     this.pendingCueClients.set(login, client);
     try {
-      await client.me();
+      const profile = await client.me();
       const agents = await client.listAgents();
-      const have = new Set([...this.running.values()].filter((r) => r.record.service === "cue").map((r) => (r.record.data as CueData).agent.taskId));
+      const field = (value: string) => value && !value.includes(apiKey) && !/[\p{Cc}\p{Cf}]/u.test(value) ? value.trim() : "";
+      const email = field(profile.email);
+      const owner = {
+        name: field(profile.name).slice(0, 80) || undefined,
+        email: email.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(email) ? email : undefined,
+      };
+      const existing = this.records().filter(r => r.service === "cue" && (!this.options.eventSink ||
+        (r.data as CueData).apiKey === apiKey || !owner.email || !r.account?.email ||
+        r.account.email.toLowerCase() === owner.email.toLowerCase()));
+      const have = new Set(existing.map(r => (r.data as CueData).agent.taskId));
       const fresh = agents.filter((a) => !have.has(a.taskId));
       login.progress = { state: "waiting", message: `Connecting ${fresh.length} ${fresh.length === 1 ? "agent" : "agents"}…` };
-      await this.finish(login, fresh.map((agent) => ({ record: this.newRecord("cue", agent.name || "Cue", { apiKey, agent } satisfies CueData) })));
+      const match = existing.find(r => (r.data as CueData).apiKey === apiKey ||
+        (owner.email && r.account?.email?.toLowerCase() === owner.email.toLowerCase()));
+      const account = this.options.eventSink ? { number: nextNumber(this.records(), "cue"), ...match?.account, ...owner } : undefined;
+      await this.finish(login, fresh.map((agent) => ({ record: { ...this.newRecord("cue", agent.name || "Cue", { apiKey, agent } satisfies CueData), account } })));
     } finally {
       this.pendingCueClients.delete(login);
       this.releaseUnusedCueClients();
@@ -536,6 +599,15 @@ export class ConnectorManager {
 
   /** Starts the new instances and hands the renderer what it needs to register them. */
   private async finish(login: Login, items: { record: InstanceRecord; connector?: Connector }[]) {
+    if (this.options.eventSink && items.length === 0) {
+      login.progress = { state: "failed", message: "No new assistants" };
+      return;
+    }
+    const number = nextNumber(this.records(), login.service);
+    for (const { record } of items) if (this.options.eventSink) {
+      record.account ??= { number };
+      if (record.account.number > 1) record.registrationName = `${record.name.slice(0, 65)} · #${record.account.number}`;
+    }
     for (const { record, connector } of items) {
       if (login.abort.signal.aborted) throw new Error("cancelled");
       await this.run(record, connector);
@@ -547,7 +619,7 @@ export class ConnectorManager {
     this.persist();
     login.progress = {
       state: "ready",
-      instances: items.map(({ record }) => ({ instanceId: record.id, name: record.name, url: this.host.urlFor(record.id), token: record.token })),
+      instances: items.map(({ record }) => ({ instanceId: record.id, name: registrationName(record), url: this.host.urlFor(record.id), token: record.token })),
     };
   }
 
@@ -584,21 +656,27 @@ export class ConnectorManager {
       }); }
       finally { login.choose = undefined; startUrl = ""; }
       // Every bot of the account becomes its own contact; already connected bots are skipped.
-      const have = new Set(
-        [...this.running.values()].filter((r) => r.record.service === "grokbot").map((r) => (r.record.data as GrokData).agent.id),
-      );
+      const ownerHash = this.options.eventSink ? res.ownerHash : undefined;
+      const existing = this.records().filter(r => r.service === "grokbot" &&
+        (!ownerHash || !r.ownerHash || r.ownerHash === ownerHash));
+      const have = new Set(existing.map(r => (r.data as GrokData).agent.id));
+      const account = existing.find(r => ownerHash && r.ownerHash === ownerHash)?.account ??
+        existing.find(r => res.agents.some(a => a.id === (r.data as GrokData).agent.id))?.account;
       const fresh = res.agents.filter((a) => !have.has(a.id));
       login.progress = { state: "waiting", message: `Connecting ${fresh.length} ${fresh.length === 1 ? "bot" : "bots"}…` };
       await this.finish(
         login,
-        fresh.map((agent) => ({ record: this.newRecord("grokbot", agent.name || "Grok Bot", { ...res.tokens, machineId: res.machineId, agent } satisfies GrokData) })),
+        fresh.map((agent) => ({ record: { ...this.newRecord("grokbot", agent.name || "Grok Bot", { ...res.tokens, machineId: res.machineId, agent } satisfies GrokData), account, ownerHash } })),
       );
       return;
     }
     if (login.service === "cue") return this.cueLogin(login);
     const service = login.service;
-    const cfg = this.webConfig(service);
-    const connector = new WebChatConnector(cfg, { connectedAt: new Date().toISOString() });
+    const data = { connectedAt: new Date().toISOString() };
+    const record = this.newRecord(service, service === "muse" ? "Muse" : "Dots", data);
+    if (this.options.eventSink) record.partitionId = randomBytes(16).toString("hex");
+    const cfg = this.webConfig(service, record.partitionId);
+    const connector = new WebChatConnector(cfg, data);
     login.progress = {
       state: "waiting",
       message: "Loading sign-in page…",
@@ -611,8 +689,9 @@ export class ConnectorManager {
       }, service === "muse" ? async (wc) => Boolean((await wc.mainFrame.executeJavaScript(MUSE_LOGIN_STATE) as { ready: boolean }).ready) : undefined);
     } catch (err) {
       connector.session.close();
+      if (record.partitionId) await connector.session.clearAccount();
       throw err;
     }
-    await this.finish(login, [{ record: this.newRecord(service, cfg.name, { connectedAt: new Date().toISOString() }), connector }]);
+    await this.finish(login, [{ record, connector }]);
   }
 }

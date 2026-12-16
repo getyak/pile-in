@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { activeLocale, dateTimeFormat, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { ArrowUpRight, Bot, Check, ChevronRight, FileText, KeyRound, Laptop, LibraryBig, Link2, Loader2, Plus, RefreshCw, Search, Terminal, Trash2, Unplug, X } from "lucide-react";
+import { ArrowUpRight, Bot, Check, ChevronRight, FileText, KeyRound, Pencil, Laptop, LibraryBig, Link2, Loader2, Plus, RefreshCw, Search, Terminal, Trash2, Unplug, X } from "lucide-react";
 import grokIcon from "@agentstudio/brand/assets/grokbot.png";
 import museIcon from "@agentstudio/brand/assets/muse-mark.png";
 import chatgptIcon from "@agentstudio/brand/assets/chatgpt.png";
@@ -132,6 +132,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const personalOnly = Boolean(assistants);
   const nativeAvailable = !directory && Boolean(desktop?.nativeIntegration);
   const [integrations, setIntegrations] = useState<Integrations | null>(null);
+  const [editingAccount, setEditingAccount] = useState<{ id: string; label: string } | null>(null);
   const [catalog, setCatalog] = useState<NativeIntegrationReply | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -437,27 +438,58 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
 
   const providers = (showNativeProviders ? PROVIDERS : []).map(provider => {
     const instances = (catalog?.instances || []).filter(item => item.service === provider.id);
-    const connected = instances.some(item => item.status === "ready" && item.connectionId);
+    const accountText = (item: typeof instances[number]) => {
+      const account = item.account;
+      if (!account) return "";
+      return [t("connections.instance.account", { number: account.number }), account.label, account.name, account.email].filter(Boolean).join(" · ");
+    };
     const InstanceGroup = instances.length > 2 ? "details" : "div";
     const needsAttention = instances.filter(item => item.status !== "ready" || !item.connectionId).length;
     const row = <div key={provider.id} className="integration-provider">
       <Row icon={<img src={provider.icon} alt="" />} name={provider.name} description={t(provider.descriptionId)}
-        action={<button className="integration-button" data-testid={`personal-service-connect-${provider.id}`} disabled={!nativeAvailable || Boolean(busy) || activeFlow || connected} onClick={() => void beginService(provider.id, provider.name)}>{connected ? <><Check size={14} />{t("contacts.availability.ready")}</> : busy === `service-${provider.id}` ? t("connections.services.opening") : instances.length ? t("connections.services.reconnect") : t("connections.connect")}</button>} />
-      <InstanceGroup className={instances.length > 2 ? "integration-instances" : undefined} data-testid={`personal-service-instances-${provider.id}`}>
+        action={<button className="integration-button" data-testid={`personal-service-connect-${provider.id}`} disabled={!nativeAvailable || Boolean(busy) || activeFlow} onClick={() => void beginService(provider.id, provider.name)}>
+          {busy === `service-${provider.id}` ? t("connections.services.opening") : instances.length ? <><Plus size={14} />{t("connections.services.addAccount")}</> : t("connections.connect")}
+        </button>} />
+      <InstanceGroup key={assistants?.query ? "search" : "all"} {...(instances.length > 2 && assistants?.query ? { open: true } : {})} className={instances.length > 2 ? "integration-instances" : undefined} data-testid={`personal-service-instances-${provider.id}`}>
       {instances.length > 2 && <summary data-testid={`personal-service-instances-toggle-${provider.id}`}>{t("connections.services.instances", { count: instances.length })}{needsAttention > 0 && <small>{t("connections.services.needsAttention", { count: needsAttention })}</small>}</summary>}
       {instances.map(instance => {
         const instanceId = instance.id || instance.instanceId;
-        return <div key={instanceId || instance.name} className="integration-instance" data-testid="personal-service-instance"><Avatar contact={{ name: instance.name, kind: "agent", color: "teal", avatarService: instance.service, avatarDataUrl: instance.avatarDataUrl }} size="small" /><div><strong title={instance.name}>{instance.name}</strong><p>{instance.status === "ready" ? (instance.connectionId ? t("contacts.availability.ready") : t("connections.instance.savedNotLinked")) : instance.hasCredentials === false ? t("connections.instance.credentialsLost") : instance.status === "needs_login" ? t("connections.instance.needsLogin") : ["starting", "reconnecting"].includes(instance.status || "") ? t("connections.instance.connecting") : t("connections.instance.needsCheck")}{!instance.canOpen && t("connections.instance.confirmInApp")}</p>{instance.connectionId && connectionRunFact(instance.connectionId)}</div><div className="integration-actions">
+        const identity = accountText(instance);
+        const name = instance.account?.persona && instance.account.persona !== instance.name ? instance.account.persona : instance.name;
+        const accessibleName = [name, identity].filter(Boolean).join(" · ");
+        return <div key={instanceId || instance.name} className="integration-instance" data-testid="personal-service-instance"><Avatar contact={{ name: instance.name, kind: "agent", color: "teal", avatarService: instance.service, avatarDataUrl: instance.avatarDataUrl }} size="small" /><div className="pa-info">
+          <div className="pa-title"><strong title={name}>{name}</strong>
+            {instanceId && instance.account && <button type="button" className="pa-edit" data-testid={`personal-service-edit-${instanceId}`}
+              aria-label={`${t("connections.instance.label")} · ${accessibleName}`} title={t("connections.instance.label")}
+              disabled={Boolean(busy)} onClick={() => setEditingAccount({ id: instanceId, label: instance.account?.label ?? "" })}><Pencil size={13} /></button>}
+          </div>
+          {identity && <p className="pa-identity" data-testid={`personal-service-account-${instanceId}`}>{identity}</p>}
+          {instanceId && editingAccount?.id === instanceId && <form className="pa-label-form" onSubmit={event => {
+            event.preventDefault();
+            void perform(`label-${instanceId}`, async () => {
+              await nativeAction({ kind: "account-label", instanceId, label: editingAccount.label.trim() });
+              setEditingAccount(null);
+              await reload();
+            }, false);
+          }}>
+            <input autoFocus autoComplete="off" maxLength={48} disabled={Boolean(busy)} data-testid="personal-service-label"
+              aria-label={t("connections.instance.label")} placeholder={t("connections.instance.label")} value={editingAccount.label}
+              onChange={event => setEditingAccount({ id: instanceId, label: event.target.value })}
+              onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); setEditingAccount(null); } }} />
+            <button type="submit" className="integration-button" data-testid="personal-service-label-save" disabled={Boolean(busy)}>{t("common.save")}</button>
+            <button type="button" className="text-button" disabled={Boolean(busy)} onClick={() => setEditingAccount(null)}>{t("common.cancel")}</button>
+          </form>}
+          <p>{instance.status === "ready" ? (instance.connectionId ? t("contacts.availability.ready") : t("connections.instance.savedNotLinked")) : instance.hasCredentials === false ? t("connections.instance.credentialsLost") : instance.status === "needs_login" ? t("connections.instance.needsLogin") : ["starting", "reconnecting"].includes(instance.status || "") ? t("connections.instance.connecting") : t("connections.instance.needsCheck")}{!instance.canOpen && t("connections.instance.confirmInApp")}</p>{instance.connectionId && connectionRunFact(instance.connectionId)}</div><div className="integration-actions">
           {instance.status === "ready" && !instance.connectionId && instanceId && <button className="integration-button" data-testid="personal-service-reconnect" disabled={Boolean(busy)} onClick={() => void perform(`reconnect-${instanceId}`, () => nativeAction({ kind: "reconnect", instanceId }))}>{t("connections.instance.continue")}</button>}
           {assistants && instance.status === "ready" && instance.connectionId && <button className="integration-button"
             data-testid={`discovery-service-chat-${instance.connectionId}`} onClick={() => assistants.open(instance.connectionId!)}>{t("approvals.decision.openChat")}</button>}
           {instance.canOpen && instanceId && <button className="integration-button" disabled={Boolean(busy)} onClick={() => void perform(`open-${instanceId}`, () => nativeAction({ kind: "open", instanceId }), false)}>{t("connections.instance.open")}<ArrowUpRight size={13} /></button>}
-          {instanceId && instance.hasCredentials !== false && <button className="icon-button" data-testid={`personal-service-remove-${instanceId}`} aria-label={t("connections.remove", { name: instance.name })} disabled={Boolean(busy)} onClick={() => void perform(`remove-${instanceId}`, () => nativeAction({ kind: "remove", instanceId }))}><Trash2 size={16} /></button>}
+          {instanceId && instance.hasCredentials !== false && <button className="icon-button" data-testid={`personal-service-remove-${instanceId}`} aria-label={t("connections.remove", { name: accessibleName })} disabled={Boolean(busy)} onClick={() => void perform(`remove-${instanceId}`, () => nativeAction({ kind: "remove", instanceId }))}><Trash2 size={16} /></button>}
         </div></div>;
       })}
       </InstanceGroup>
     </div>;
-    return { id: provider.id, name: provider.name, names: instances.map(item => item.name), saved: instances.length > 0, row };
+    return { id: provider.id, name: provider.name, names: instances.flatMap(item => [item.name, item.account?.persona || "", accountText(item)]), saved: instances.length > 0, row };
   });
   const presets = (integrations?.presets || []).map(preset => {
     const authorized = preset.auth === "oauth";
@@ -506,7 +538,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const missing = (catalog?.instances || []).filter(instance => !instance.service).map(instance => <div className="integration-instance" data-testid="personal-service-missing" key={instance.id}>
     <div><strong>{instance.name}</strong><p>{t("connections.instance.missing")}</p></div>
   </div>);
-  const login = flow && current && <div className={`integration-flow flow-${current.state}`} data-testid="personal-integration-flow" aria-label={flow.title}>
+  const login = flow && current && !(flow.scope === "service" && current.state === "ready") && <div className={`integration-flow flow-${current.state}`} data-testid="personal-integration-flow" aria-label={flow.title}>
     <div className="integration-flow-heading"><strong>{flow.title}</strong>{terminal(current.state) && <button className="icon-button" aria-label={t("connections.flow.close")} onClick={() => { rememberFlow(null); flowRef.current = null; setFlow(null); setInputValue(""); }}><X size={16} /></button>}</div>
     <p role="status" aria-live="polite">{current.message || (current.state === "ready" ? t("connections.flow.ready") : current.state === "cancelled" ? t("connections.flow.cancelled") : current.state === "failed" ? t("connections.flow.failed") : t("connections.flow.waiting"))}</p>
     {current.state === "waiting" && <div className="integration-flow-actions"><Loader2 className="working" size={15} /><span>{t("connections.flow.waitingLocal")}</span></div>}

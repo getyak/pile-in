@@ -165,7 +165,7 @@ async function grok(req: IncomingMessage, res: ServerResponse, path: string, url
 // ---- Muse and Dots pages ----------------------------------------------------------------
 
 const LOGIN_PAGE = (cookie: string, title: string) => `<!doctype html><html><head><title>${title}</title></head><body>
-<h1>${title}</h1><button id="login" data-testid="fake-service-login" onclick="document.cookie='${cookie}=1; path=/'; location.reload()">Log in</button></body></html>`;
+<h1>${title}</h1><button id="login" data-testid="fake-service-login" onclick="document.cookie='${cookie}=1; path=/; max-age=3600'; location.reload()">Log in</button></body></html>`;
 
 const MUSE_PAGE = `<!doctype html><html><head><title>Chat — Black</title>
 <style>body{font-family:sans-serif;margin:0} [role=log]{height:600px;overflow:auto;padding:12px} .hatch-chat-groupable-bubble{padding:6px;margin:4px 0;border:1px solid #ccc}</style>

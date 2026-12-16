@@ -266,7 +266,7 @@ export class GrokClient {
 
 // ---- sign-in ------------------------------------------------------------------
 
-export type GrokLoginResult = { tokens: GrokTokens; machineId: string; agents: GrokAgentRef[] };
+export type GrokLoginResult = { ownerHash?: string; tokens: GrokTokens; machineId: string; agents: GrokAgentRef[] };
 
 /**
  * Runs the browser sign-in: opens the login page, then polls until the user
@@ -322,7 +322,9 @@ export async function grokLogin(
         const agents = await new GrokClient(cfg, tokens, machineId, () => {}).listAgents();
         if (signal.aborted) throw new Error("cancelled");
         if (agents.length === 0) throw new Error("This account has no Grok Bot yet. Create one in the Grok Bot app first.");
-        return { tokens, machineId, agents };
+        const ownerHash = typeof body.authId === "string" && body.authId.trim()
+          ? createHash("sha256").update(body.authId).digest("hex") : undefined;
+        return { tokens, machineId, agents, ownerHash };
       }
       if (res.status === 401 || res.status === 403) throw new Error("Grok sign-in was rejected; start a new sign-in");
       if (res.status !== 404) cfg.trace?.("grokbot.poll", { status: res.status });
