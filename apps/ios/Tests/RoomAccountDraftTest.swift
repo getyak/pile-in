@@ -2,7 +2,15 @@ import Foundation
 
 @main
 struct RoomAccountDraftTest {
-    static func main() {
+    static func main() throws {
+        let data = Data(#"{"draft":{"key":"group/A","version":3,"text":"first chat"}}"#.utf8)
+        let reply = try JSONDecoder().decode(RoomAccountDraftReply.self, from: data)
+        let value = try reply.value(for: "group/A")
+        precondition(value == .init(version: 3, text: "first chat"))
+        precondition((try? reply.value(for: "group/B")) == nil)
+        let malformed = RoomAccountDraftReply(draft: .init(key: "group/A", version: -1, text: "ignored"))
+        precondition((try? malformed.value(for: "group/A")) == nil)
+
         var draft = RoomAccountDraft()
         draft.receive(.init(version: 1, text: "From another device"))
         precondition(draft.text == "From another device")

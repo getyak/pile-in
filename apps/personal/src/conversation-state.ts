@@ -73,3 +73,37 @@ export function restoreDraft(modern: unknown, legacy: unknown, create = false): 
   }
   return draft;
 }
+
+// Cache ordinary edits even when storage is full. A send or a migration needs
+// a durable write before it can replace the last recoverable draft.
+export function createDraftStore(storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem">) {
+  const cache = new Map<string, ConversationDraft>();
+  const key = (id: string) => `agentstudio.messenger.draft.${id}`;
+  function load(name: string) {
+    try { return JSON.parse(storage().getItem(name) || "null"); } catch { return null; }
+  }
+  function save(id: string, value: ConversationDraft, requireSaved = false) {
+    try {
+      storage().setItem(key(id), JSON.stringify(value));
+    } catch {
+      if (!requireSaved) cache.set(id, value);
+      return false;
+    }
+    cache.set(id, value);
+    return true;
+  }
+  function read(id: string, guide = false): ConversationDraft {
+    const draft = cache.get(id) ?? restoreDraft(load(key(id)), load(`agentstudio.personal.draft.${id}`), id === "new");
+    cache.set(id, draft);
+    if (!guide || draft.text || draft.pending) return draft;
+    const oldKey = "agentroom.roomie.draft";
+    let text;
+    try { text = storage().getItem(oldKey); } catch { return draft; }
+    if (!text) return draft;
+    const migrated = { ...draft, text, revision: draft.revision + 1 };
+    if (!save(id, migrated, true)) return draft;
+    try { storage().removeItem(oldKey); } catch { /* The new draft is already durable. */ }
+    return migrated;
+  }
+  return { read, save };
+}

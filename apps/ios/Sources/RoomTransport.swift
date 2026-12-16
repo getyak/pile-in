@@ -268,6 +268,15 @@ struct FriendsTransport: Sendable {
                                    includeOrigin: true, maximumResponseBytes: maximumResponseBytes, loginDevice: device)
     }
 
+    func conversationDraft(token: String, actorCode: String, key: String,
+                           pending: RoomAccountDraftValue?) async throws -> RoomAccountDraftValue {
+        var fields = ["actorCode": actorCode, "key": key]
+        if let pending { fields["text"] = pending.text }
+        let reply = try await action(RoomAccountDraftReply.self, pending == nil ? "conversation-draft" : "conversation-draft-set",
+                                     token: token, fields: fields, numbers: pending.map { ["version": $0.version] } ?? [:])
+        return try reply.value(for: key)
+    }
+
     @MainActor
     func accountWorkspaceThread(
         account: AccountCredentials, sourceID: String, agentID: String,

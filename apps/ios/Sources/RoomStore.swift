@@ -5339,27 +5339,17 @@ final class RoomStore {
     }
 
     private func requestDraft(_ access: RoomDraftAccess, pending: RoomAccountDraftValue?) async throws -> RoomAccountDraftValue {
-        struct Reply: Decodable {
-            struct Draft: Decodable {
-                let key: String
-                let version: Int
-                let text: String
-            }
-            let draft: Draft
+        func stillAccessible() -> Bool {
+            guard !Task.isCancelled, access.sessionID == accountSessionID,
+                  let chat = chats.first(where: { $0.id == access.chatID }) else { return false }
+            return draftAccess(in: chat) == access
         }
-        guard let current = account, access.sessionID == accountSessionID,
-              let chat = chats.first(where: { $0.id == access.chatID }),
-              draftAccess(in: chat) == access, !Task.isCancelled else { throw CancellationError() }
+        guard let current = account, stillAccessible() else { throw CancellationError() }
         let service = FriendsTransport(http: http, origin: current.origin)
-        var fields = ["actorCode": current.profile.code, "key": access.key]
-        if let pending { fields["text"] = pending.text }
-        let reply = try await service.action(Reply.self, pending == nil ? "conversation-draft" : "conversation-draft-set",
-            token: current.token, fields: fields, numbers: pending.map { ["version": $0.version] } ?? [:])
-        guard accountSessionID == access.sessionID, account?.token == current.token,
-              let currentChat = chats.first(where: { $0.id == access.chatID }),
-              draftAccess(in: currentChat) == access, reply.draft.key == access.key,
-              reply.draft.version >= 0, !Task.isCancelled else { throw CancellationError() }
-        return .init(version: reply.draft.version, text: reply.draft.text)
+        let value = try await service.conversationDraft(token: current.token, actorCode: current.profile.code,
+                                                        key: access.key, pending: pending)
+        guard account?.token == current.token, stillAccessible() else { throw CancellationError() }
+        return value
     }
 
     func canMute(_ chat: RoomChat) -> Bool {

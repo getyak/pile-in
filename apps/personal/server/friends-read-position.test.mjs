@@ -353,6 +353,36 @@ test('conversation drafts sync privately across devices and reject stale writes 
   assert.equal((await write(mac, 8, 'No access')).status, 403);
 });
 
+test('recovering a lost group send response never clears a newer edit or another conversation', async t => {
+  const login = await fixture(t);
+  const owner = await login('draft-recovery'), otherDevice = await login('draft-recovery', true);
+  const peer = await login('draft-member');
+  await befriend(owner, peer);
+  const { room } = await owner.act('group-create', { title: 'Drafts', people: [peer.code], clientId: randomUUID() });
+  await peer.act('group-answer', { groupId: room.id, decision: 'join' });
+  const key = 'group/' + room.id, otherKey = 'direct/' + peer.code;
+  const write = (key, version, text, editId) => otherDevice.act('conversation-draft-set',
+    { actorCode: owner.code, key, version, text, editId });
+  const editId = randomUUID();
+  const { draft } = await write(key, 0, 'Ready to send', editId);
+  const request = { groupId: room.id, clientId: randomUUID(), text: draft.text, receiptVersion: 1 };
+  await owner.act('group-send', request); // Discard the response after commit.
+  await write(otherKey, 0, 'Typing in another chat', randomUUID());
+  await write(key, draft.version, 'Newer group edit', randomUUID());
+
+  const retried = await owner.act('group-send', request);
+  const history = await otherDevice.act('group-view', { groupId: room.id, includeOutgoingReceipts: true });
+  assert.equal(history.messages.length, 1);
+  assert.deepEqual(history.messages[0].receipt, retried.receipt);
+  assert.equal(retried.receipt.clientId, request.clientId);
+  const clear = { actorCode: owner.code, key, version: draft.version, editId };
+  assert.equal((await owner.call('conversation-draft-clear', clear)).status, 409);
+  assert.equal((await peer.call('conversation-draft-clear', clear)).status, 409);
+  assert.deepEqual((await owner.act()).conversationDraftPreviews, {
+    [key]: 'Newer group edit', [otherKey]: 'Typing in another chat',
+  });
+});
+
 test('the account snapshot previews only the author\'s own unsent drafts', async t => {
   const login = await fixture(t);
   const owner = await login('preview-owner'), web = await login('preview-owner', true);
