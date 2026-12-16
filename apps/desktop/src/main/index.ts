@@ -760,7 +760,7 @@ function registerPersonalIpc() {
           try { await nativeInstanceRegistration.get(action.instanceId); } catch { /* Recover the original receipt below. */ }
           let connectionId = nativeConnections.get(action.instanceId);
           const registration = nativeRegistrationInputs.get(action.instanceId);
-          if (!connectionId && registration) connectionId = await registerNativeInstance(registration, true);
+          if (!connectionId && registration) connectionId = await registerNativeInstance(registration, "remove");
           if (connectionId) {
             const response = await personalHost.request({ path: `/api/connections/${connectionId}`, method: "DELETE" });
             if (response.status >= 300) return { state: "failed", message: t("desktopstatus.connection.pendingWork") };
@@ -778,8 +778,8 @@ function registerPersonalIpc() {
   });
 }
 
-async function registerNativeInstance(instance: { instanceId: string; name: string; url: string; token: string; service?: string }, recoveringRemoval = false): Promise<string> {
-  if ((nativeRemovals.has(instance.instanceId) && !recoveringRemoval) || quitting) throw new Error("Native instance is being removed");
+async function registerNativeInstance(instance: { instanceId: string; name: string; url: string; token: string; service?: string }, mode: "connect" | "restore" | "remove" = "connect"): Promise<string> {
+  if ((nativeRemovals.has(instance.instanceId) && mode !== "remove") || quitting) throw new Error("Native instance is being removed");
   const registering = nativeInstanceRegistration.get(instance.instanceId);
   if (registering) return registering;
   const identity = createHash("sha256").update(JSON.stringify(instance)).digest("hex");
@@ -793,6 +793,13 @@ async function registerNativeInstance(instance: { instanceId: string; name: stri
     const connection = response.body as { id?: string };
     if (response.status >= 300 || !connection.id) throw new Error("Native registration failed");
     if (instance.service === "grokbot") await personalHost!.registerNativeSource({ connectionId: connection.id, instanceId: instance.instanceId, service: instance.service });
+    // A first DM can arrive before the renderer ever requests the service catalog.
+    if (mode === "connect") {
+      const catalog = await personalHost!.syncNativeServices(await personalServices!.snapshot());
+      if (!catalog?.some(item => item.id === instance.instanceId && item.connectionId === connection.id)) {
+        throw new Error("Native registration was not synchronized");
+      }
+    }
     nativeConnections.set(instance.instanceId, connection.id);
     mainWindow?.webContents.send(PERSONAL_IPC.changed, {});
     return connection.id;
@@ -1138,7 +1145,7 @@ if (!gotLock) {
       catch { personalStartupFailed = true; return; }
       await personalHost?.start();
       personalHost?.updateWorkspaceMatrixConnection(matrixHost?.workspaceMatrixConnection(matrixDiscoveryOrigin));
-      if (restored) for (const instance of await personalServices!.registrations()) await registerNativeInstance(instance);
+      if (restored) for (const instance of await personalServices!.registrations()) await registerNativeInstance(instance, "restore");
       if (restored) await personalHost!.syncNativeServices(await personalServices!.snapshot());
     })().catch(() => { /* request() exposes runtime errors without exposing provider diagnostics */ });
     else void connectors.start().catch(() => console.error("[agentstudio] connectors failed to start"));

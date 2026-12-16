@@ -54,7 +54,8 @@ function fixture(outcomes = ['success'], service = 'cue') {
     personalStartup: Promise.resolve(), personalStartupFailed: false, quitting: false, switchingWorkspace: false, nativeOperations: 0,
     createHash, localLogin: {}, mainWindow: { webContents: { send() {} } },
     personalServices: {
-      list: async () => present ? [{ id: instance.instanceId, service: 'cue', name: instance.name, status: 'ready', canOpen: false }] : [],
+      list: async () => present ? [{ id: instance.instanceId, service, name: instance.name, status: 'ready', canOpen: false }] : [],
+      snapshot: async () => ({ port: 19455, instances: await context.personalServices.list(), tasks: [] }),
       services: () => [],
       registrations: async () => present ? [instance] : [],
       progress: async () => state === 'ready' ? { state: 'ready', instances: [instance] } : { state },
@@ -64,7 +65,8 @@ function fixture(outcomes = ['success'], service = 'cue') {
       cancel: async () => { state = 'cancelled'; },
       remove: async id => { assert.equal(id, instance.instanceId); present = false; },
     },
-    personalHost: { registerNativeSource: async source => { nativeSources.push(source); }, request: async request => {
+    personalHost: { syncNativeServices: async snapshot => snapshot.instances.map(item => ({ ...item, connectionId: [...connections.keys()][0] })),
+      registerNativeSource: async source => { nativeSources.push(source); }, request: async request => {
       if (request.method === 'POST') {
         assert.equal(request.path, '/api/connections');
         const body = JSON.stringify(request.body), key = request.body.clientId;
@@ -218,6 +220,16 @@ test('native connection requests cannot start while a workspace switch is reserv
   await assert.rejects(() => f.invoke({kind: 'connect', serviceId: 'cue'}), /forbidden/);
   assert.equal(f.providerLogins(), 0);
   assert.equal(f.postBodies.length, 0);
+});
+
+test('first native chat cannot start with an unsynchronized service identity', async () => {
+  const f = fixture(['success'], 'muse');
+  const sync = f.context.personalHost.syncNativeServices;
+  f.context.personalHost.syncNativeServices = async () => [];
+  assert.equal((await f.invoke({ kind: 'progress', flowId: 'synthetic_flow' })).state, 'failed');
+  f.context.personalHost.syncNativeServices = sync;
+  assert.equal((await f.invoke({ kind: 'reconnect', instanceId: f.instance.instanceId })).state, 'ready');
+  assert.equal(f.connections.size, 1);
 });
 
 test('Grok native readiness privately registers its source without forwarding credentials',async()=>{

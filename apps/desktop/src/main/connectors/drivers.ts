@@ -27,12 +27,14 @@ const SKIP = 'button,svg,script,style,[aria-hidden="true"],[role="toolbar"],[rol
 const BLOCK = /^(P|DIV|LI|UL|OL|H[1-6]|PRE|BLOCKQUOTE|TABLE|TR|SECTION|ARTICLE|HR)$/;
 // Text with paragraph and list breaks kept. innerText can't be used on a detached
 // clone (no layout), so walk the live tree and skip chrome.
-const clean = (el) => {
+// User turns are matched exactly against the submitted text. Collapsing their
+// whitespace can make our own multiline message look like a manual intervention.
+const clean = (el, role) => {
   const out = [];
   const walk = (n, depth) => {
     if (n.nodeType === 3) {
       const ws = n.parentElement ? getComputedStyle(n.parentElement).whiteSpace : 'normal';
-      out.push(/pre/.test(ws) ? n.textContent : n.textContent.replace(/[ \t\r\n]+/g, ' '));
+      out.push(role === 'user' || /pre/.test(ws) ? n.textContent : n.textContent.replace(/[ \t\r\n]+/g, ' '));
       return;
     }
     if (n.nodeType !== 1 || n.matches(SKIP)) return;
@@ -45,6 +47,7 @@ const clean = (el) => {
     if (block) out.push('\n');
   };
   walk(el, 0);
+  if (role === 'user') return out.join('').trim();
   return out.join('').split('\n').map((l) => l.trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 };
 // Chat chrome, not decisions.
@@ -125,7 +128,7 @@ globalThis.__agentstudio = {
       const role = e.getAttribute('data-message-role');
       if (!id || (role !== 'user' && role !== 'assistant')) return [];
       const bubbles = [...e.querySelectorAll('.hatch-chat-groupable-bubble')].filter((n) => n.closest('[data-message-item]') === e && !n.parentElement.closest('.hatch-chat-groupable-bubble'));
-      let text = bubbles.length ? bubbles.map(clean).join('\n').trim() : clean(e);
+      let text = bubbles.length ? bubbles.map(bubble => clean(bubble, role)).join('\n').trim() : clean(e, role);
       const surrogate = e.querySelector('[data-message-accessibility-surrogate="true"]');
       if (!text && surrogate) text = (surrogate.textContent || '').replace(/^(User|Assistant) message: /, '').trim();
       const widget = e.getAttribute('data-message-has-presentation') === 'true' && !e.querySelector('.prose');
@@ -167,14 +170,14 @@ const busy = () => !![...document.querySelectorAll('[data-testid="stop-button"],
 const classic = () => [...document.querySelectorAll('[data-message-author-role]')].map((e, i) => {
   const role = e.getAttribute('data-message-author-role') === 'user' ? 'user' : 'assistant';
   const turn = e.closest('[data-testid^="conversation-turn"],article') || e;
-  return { id: e.getAttribute('data-message-id') || 'm' + i, role, text: clean(e), actions: role === 'assistant' ? buttonsIn(turn) : [] };
+  return { id: e.getAttribute('data-message-id') || 'm' + i, role, text: clean(e, role), actions: role === 'assistant' ? buttonsIn(turn) : [] };
 });
 const octane = () => {
   const turns = [...document.querySelectorAll('[data-user-message-actions],[data-assistant-message-actions]')];
   return turns.map((actions, i) => {
     const role = actions.hasAttribute('data-user-message-actions') ? 'user' : 'assistant';
     const turn = actions.parentElement;
-    return { id: turn.getAttribute('data-message-id') || turn.getAttribute('data-turn-id') || 't' + i, role, text: clean(turn), actions: role === 'assistant' ? buttonsIn(turn) : [] };
+    return { id: turn.getAttribute('data-message-id') || turn.getAttribute('data-turn-id') || 't' + i, role, text: clean(turn, role), actions: role === 'assistant' ? buttonsIn(turn) : [] };
   }).filter((m) => m.text);
 };
 globalThis.__agentstudio = {
@@ -191,7 +194,15 @@ globalThis.__agentstudio = {
     if (busy()) return { ok: false, error: 'Dots is still working on the last message.' };
     c.focus();
     if (c instanceof HTMLTextAreaElement || c instanceof HTMLInputElement) setNative(c, text);
-    else { document.execCommand('selectAll', false); document.execCommand('insertText', false, text); }
+    else if (c.isContentEditable && !c.matches('.ProseMirror') && !c.childElementCount && /[\r\n\t]|  /.test(text)) {
+      // Chromium turns blank lines into extra paragraphs and spaces into NBSP
+      // when inserting multiline text into a bare contenteditable.
+      const span = document.createElement('span');
+      span.style.whiteSpace = 'pre-wrap';
+      span.textContent = text;
+      c.replaceChildren(span);
+      c.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text }));
+    } else { document.execCommand('selectAll', false); document.execCommand('insertText', false, text); }
     const b = submitButton();
     if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { b.click(); return { ok: true }; }
     return { ok: true, pressEnter: true };
