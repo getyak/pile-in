@@ -28,6 +28,10 @@
 .im-append { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--im-border, rgba(0, 0, 0, 0.08)); font-size: 12px; }
 .im-append [role="group"] { display: inline-flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .im-append [aria-pressed="true"] { font-weight: 600; }
+.im-message.outgoing:has(+ .im-steering) { margin-bottom: 3px; }
+.im-append-state.im-steering { text-align: end; margin-bottom: 12px; }
+.im-message-group.im-joined > .im-message.incoming,
+.im-message.im-streaming:has(+ .im-streaming) { margin-bottom: 5px; }
 .im-append-state { margin: 2px 0 0; font-size: 11px; color: var(--im-muted); }
 .im-rail { display: flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 10px 14px; min-height: 56px; }
 .im-drag-area { display: none; }

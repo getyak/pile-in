@@ -1585,14 +1585,23 @@ export async function createPersonalServer(options = {}) {
           const originalLength = thread.messages.length;
           if (thread.kind) {
             const workingProject = Object.hasOwn(body, 'workingProjectId') ? executionProjects.accept(thread, body.workingProjectId) : null;
-            return recordChatSend(appendChatMessage(thread, body, { workingProject: managedOnce ? null : workingProject, managedOnce, ownerArtifactHandoff: true }), originalLength, body.clientId);
+            const accepted = appendChatMessage(thread, body, { workingProject: managedOnce ? null : workingProject, managedOnce, ownerArtifactHandoff: true });
+            const next = accepted.runs.at(-1);
+            if (typeof body.steerRunId === 'string' && accepted.kind === 'direct' && next?.status === 'queued' &&
+                next.messageId === accepted.messages[originalLength]?.id && !body.workspaceFiles?.length &&
+                accepted.runs.some(run => run.id === body.steerRunId && run.status === 'running' && run.localAgentId === 'codex')) {
+              next.steerRunId = body.steerRunId;
+              store.put('thread', accepted);
+            }
+            return recordChatSend(accepted, originalLength, body.clientId);
           }
           const input = acceptedLocalInput(body, detected);
           store.appendRun(thread, input);
           return recordChatSend(store.put('thread', thread), originalLength, body.clientId);
         });
+        if (typeof body.steerRunId === 'string' && result.runs?.at(-1)?.steerRunId === body.steerRunId) worker.offerSteering(body.steerRunId);
         notify({ threadId }); worker.kick();
-        const thread = result.ownedMessageId ? store.require('thread', threadId) : result;
+        const thread = result.ownedMessageId || body.steerRunId ? store.require('thread', threadId) : result;
         return json(response, 200, { ...thread, ...projectTimeline(thread) });
       }
       if (method === 'GET' && (match = path.match(/^\/api\/threads\/([^/]+)\/append-options$/))) {

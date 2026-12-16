@@ -380,6 +380,9 @@ export class PersonalStore {
   recover() {
     for (const thread of this.list('thread')) {
       let changed = false;
+      for (const message of thread.messages) {
+        if (message.steering?.state === 'sending') { message.steering.state = 'unknown'; changed = true; }
+      }
       for (const decision of thread.decisions) if (decision.kind === 'acp_permission' && decision.state === 'pending') {
         decision.state = 'cancelled'; decision.version++; changed = true;
       }

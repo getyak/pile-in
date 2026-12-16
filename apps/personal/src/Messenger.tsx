@@ -1073,9 +1073,13 @@ function Messenger() {
     const retried = pending?.workingDirectoryRejected && destination !== undefined
       ? { ...retryWorkingDirectory(pending, destination, key(), managedOnce), timeline: timelinePosition() } : undefined;
     const handoff = snapshot.artifactHandoff;
+    const steer = thread?.id === id && thread.kind === "direct" && !thread.purpose && !snapshot.forwardedText &&
+      !snapshot.replyTo && !snapshot.attachments.length && !snapshot.workspaceFiles?.length && !handoff &&
+      thread.runs.find(run => run.status === "running" && run.mode === "codex" && run.localAgentId === "codex");
     const request: NonNullable<Draft["pending"]> = retried || pending || { body: task
       ? { text, clientId: key(), attachments: snapshot.attachments.map(({ name, text }) => ({ name, text })), mode: snapshot.mode ?? (thread?.runs.at(-1)?.requestedMode || thread?.runs.at(-1)?.mode) ?? "local", connectionId: (snapshot.connectionId ?? thread?.runs.at(-1)?.connectionId) || undefined, memoryIds: data?.memories.map(m => m.id) || [] }
       : { text, attachments: snapshot.attachments.map(attachment => attachment.media ? { mediaId: attachment.media.id } : attachment), replyTo: snapshot.replyTo, memoryIds: data?.memories.map(m => m.id) || [], clientId: key(),
+        ...(steer && { steerRunId: steer.id }),
         ...(!handoff && workingProjectId !== undefined && { workingProjectId, ...(managedOnce && { managedOnce }) }),
         ...(handoff ? { artifactHandoff: { artifactId: handoff.artifactId, revisionId: handoff.revisionId, agentId: handoff.agentId } } : {}),
         ...(workspaceContact && snapshot.workspaceFiles?.length ? { workspaceFiles: snapshot.workspaceFiles } : {}) }, revision: snapshot.revision,

@@ -256,6 +256,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Contact editor / fields | `im-contact-editor`, `im-contact-name`, `im-contact-handle`, `im-contact-description`, `im-contact-backend`, `im-contact-instructions`, `im-contact-save` |
 | Per-Agent model and thinking depth | `im-agent-options`, `im-model-select`, `im-model-thinking`, `im-profile-refresh`, `im-model-provider`, `im-model-name` |
 | Explicit Pi identity / avatar choices | `im-extract-identity`, `im-avatar-icon-<icon>` |
+| Follow-up in the active native Codex turn | `im-steering` below the sent text, with `data-state="sending|accepted|unknown"`. Queued inputs keep `im-run-status`. Multiple `im-streaming-message` drafts can share one live slot. Saved public updates and final paragraphs each have their own `im-message` and message ID. |
 | Live reply slot / partial | `im-response-<runId>`, `im-streaming-message` |
 | Group editor / name / members / policy | `im-group-editor`, `im-group-name`, `im-group-search`, `im-member-<contactId>`, `im-policy-<contactId>`, `im-group-save` |
 | Automatic group portrait / member tiles | `im-group-avatar-editor`, `im-group-avatar-preview`, `im-group-avatar-collage`, `im-group-member-avatar` |

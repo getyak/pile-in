@@ -4,7 +4,7 @@ import { readChatMedia } from "./ChatAttachmentContent";
 import { ReplyAction, ReplyQuote } from "./MessageReply";
 import { GroupJoin } from "./GroupJoin";
 import { MessageActions } from "./MessageActions";
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Clock3, FileText, NotebookPen, Reply, Send } from "lucide-react";
 import { ChatWebLink } from "./ChatWebLink";
 import { ChatBubble, CopyMessageButton } from "./ChatMessage";
@@ -378,9 +378,16 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       case "message": {
         if (row.message.taskTeamReceipt && (!ownerControls || cardTeamIds.has(row.message.taskTeamReceipt.threadId))) return null;
         const waiting = workspaceWaiting(row.message);
+        const steering = row.message.steering;
+        const parent = steering && thread.runs.find(candidate => candidate.id === steering.runId);
+        const state = steering?.state === "sending" && parent?.status !== "running" ? "unknown"
+          : steering?.state === "accepted" && parent?.status === "completed" ? undefined : steering?.state;
         const origin = !row.message.replyTo && row.sourceMessageId !== latestQuestion ? row.sourceMessageId : undefined;
         return <>
           {bubble(row.message, row.run, false, origin)}
+          {state && <p role="status" className="im-append-state im-steering" data-testid="im-steering" data-state={state}>
+            {state === "accepted" ? t("timeline.steer.accepted") : state === "sending" ? t("timeline.steer.sending") : t("timeline.steer.unknown")}
+          </p>}
           {(() => { const applied = row.message.role === "user" ? supplementState(thread, row.message) : null;
             return applied ? <p className="im-append-state" data-testid="im-message-append-state" data-state={applied.state}>{applied.label}</p> : null; })()}
           {workspaceMessages.has(row.message.id) && <div className="im-workspace-delivery">
@@ -395,8 +402,9 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
         const { run } = row;
         const preview = run.mode !== "connection" || runningStatuses.includes(run.status) ? run.progress?.text : undefined;
         return <>
-          {preview && bubble({ id: `preview-${run.id}`, text: preview, role: "assistant",
-            createdAt: row.at || run.createdAt, contactId: run.contactId, contactSnapshot: run.contactSnapshot }, run, true)}
+          {preview && (run.progress?.bubbles || [preview]).map((text, index) =>
+            <Fragment key={index}>{bubble({ id: `preview-${run.id}-${index}`, text, role: "assistant",
+              createdAt: row.at || run.createdAt, contactId: run.contactId, contactSnapshot: run.contactSnapshot }, run, true)}</Fragment>)}
           {runStatus(run, false)}
         </>;
       }
@@ -426,7 +434,9 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       const content = renderRow(row, latestQuestion);
       if (row.type === "message" && row.message.role === "user") latestQuestion = row.message.id;
       if (content === null) return null;
-      return <div key={row.key} className="im-message-group" data-timeline-key={row.key}
+      const next = rows[index + 1];
+      const joined = row.type === "message" && row.run && next?.type === "message" && next.run?.id === row.run.id;
+      return <div key={row.key} className={joined ? "im-message-group im-joined" : "im-message-group"} data-timeline-key={row.key}
         data-testid={run ? `im-response-${run.id}` : undefined} data-notification-run-id={run?.id}>
         {showDate && <div className="im-date"><span>{date(row.at!)}</span></div>}
         {content}

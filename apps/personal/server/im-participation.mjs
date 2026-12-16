@@ -55,8 +55,9 @@ export function acknowledgeInput(thread, run) {
   const membership = thread.members?.find(member => member.contactId === run.contactId);
   if (!membership || !audienceForRun(thread, run).includes(run.contactId)) return;
   const previous = thread.messages.findIndex(message => message.id === membership.lastReadMessageId);
-  const current = thread.messages.findIndex(message => message.id === run.messageId);
-  if (current >= previous) membership.lastReadMessageId = run.messageId;
+  const current = thread.messages.findLastIndex(message => message.id === run.messageId ||
+    (message.steering?.runId === run.id && message.steering.state === 'accepted'));
+  if (current >= 0 && current >= previous) membership.lastReadMessageId = thread.messages[current].id;
 }
 
 // A turn stores two independently addressable messages. Never pass reactions to the model or runner.

@@ -100,6 +100,14 @@ export class ConversationSessions {
     this.publishSummary({...manifest,state:'sending'});
   }
 
+  recordSteering(runId, message) {
+    const manifest = this.store.require('conversation_input', runId);
+    if (manifest.state !== 'sending') throw new APIError(409, 'conversation_receipt_conflict', t('servererrors.conversationReceiptConflict'));
+    const entry = { key: 'message:' + message.id, hash: hash(messageBody(message)) };
+    this.store.put('conversation_input', { ...manifest, materials: [...manifest.materials, entry],
+      messageCount: manifest.messageCount + 1, bytes: manifest.bytes + Buffer.byteLength(message.text) });
+  }
+
   recordResult(runId,receipt) {
     const manifest=this.store.require('conversation_input',runId);
     if (!['sending','unknown','result_received'].includes(manifest.state)) throw new APIError(409,'conversation_receipt_conflict',t('servererrors.conversationReceiptConflict'));
