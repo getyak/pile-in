@@ -96,18 +96,23 @@ export class GatewayConnector implements Connector {
       });
       if (!response.ok) {
         await response.body?.cancel();
-        if ([401, 403, 404, 405].includes(response.status)) throw new NotSentError("Gateway rejected request", "not_ready");
+        if ([401, 403, 404, 405, 409, 429].includes(response.status)) throw new NotSentError("Gateway rejected request", "not_ready");
         throw Error("gateway.response");
       }
       const result = await body(response);
       const choice = result?.choices?.[0];
       const message = choice?.message;
-      if (result?.error || choice?.finish_reason !== "stop" || message?.role !== "assistant" ||
+      if (result?.error || result?.hermes?.completed === false || response.headers.get("X-Hermes-Completed") === "false" ||
+          choice?.finish_reason !== "stop" || message?.role !== "assistant" ||
           message.tool_calls?.length || message.function_call || typeof message.content !== "string" ||
           !message.content.trim() || message.content.includes(key)) throw Error("gateway.response");
       text = message.content;
     } catch (error) {
       if (error instanceof NotSentError) throw error;
+      const cause = error instanceof TypeError ? error.cause as NodeJS.ErrnoException | undefined : undefined;
+      if (cause?.code && ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"].includes(cause.code)) {
+        throw new NotSentError("Gateway unreachable", "not_ready");
+      }
       // Never replay an ambiguous turn or expose provider errors, URLs or request details.
       throw Error("Unconfirmed gateway response");
     }

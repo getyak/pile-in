@@ -12,6 +12,10 @@ import type { NamespaceCatalogs } from "../types.js";
  * is split around it, so the spaces next to it belong to the message.
  */
 const en = {
+  "gateway.operator": "A gateway token can grant owner access. ",
+  "gateway.check": "No confirmed result for the message at {time}. Check that the task has stopped on the gateway before continuing.",
+  "gateway.resume": "I checked. Continue without resending",
+  "gateway.reviewed": "You checked the gateway. No result was received and the message was not resent.",
   "gateway.heading": "Self-hosted PAs",
   "gateway.intro": "Each chat starts a separate session on your gateway. No history is imported.",
   "provider.openclaw": "Enable Chat Completions on your OpenClaw Gateway.",
@@ -178,6 +182,10 @@ const en = {
 export default {
   en,
   "zh-Hans": {
+    "gateway.operator": "网关令牌可授予所有者权限。",
+    "gateway.check": "{time} 的消息结果未知。请到网关核对，确认任务已结束后再继续。",
+    "gateway.resume": "已核对，继续且不重发",
+    "gateway.reviewed": "你已核对网关。未收到完整结果，消息没有重发。",
     "gateway.heading": "自托管 PA",
     "gateway.intro": "每个聊天在你的网关上使用独立会话，不导入历史。",
     "provider.openclaw": "连接已启用 Chat Completions 的 OpenClaw 网关",
@@ -341,6 +349,10 @@ export default {
     "own.detecting": "正在识别…",
   },
   "zh-Hant": {
+    "gateway.operator": "閘道權杖可授予擁有者權限。",
+    "gateway.check": "{time} 的訊息結果未知。請到閘道核對，確認任務已結束後再繼續。",
+    "gateway.resume": "已核對，繼續且不重送",
+    "gateway.reviewed": "你已核對閘道。未收到完整結果，訊息沒有重送。",
     "gateway.heading": "自託管 PA",
     "gateway.intro": "每個聊天在你的閘道上使用獨立對話，不匯入歷史。",
     "provider.openclaw": "連接已啟用 Chat Completions 的 OpenClaw 閘道",
@@ -504,6 +516,10 @@ export default {
     "own.detecting": "正在辨識…",
   },
   ja: {
+    "gateway.operator": "ゲートウェイトークンは所有者権限を付与できます。",
+    "gateway.check": "{time} のメッセージの結果は不明です。ゲートウェイで処理が終了したことを確認してください。",
+    "gateway.resume": "確認済み。再送せず続ける",
+    "gateway.reviewed": "ゲートウェイを確認済みです。完全な結果は届かず、メッセージは再送されませんでした。",
     "gateway.heading": "セルフホストの PA",
     "gateway.intro": "チャットごとにゲートウェイで別のセッションを開始します。履歴は取り込みません。",
     "provider.openclaw": "Chat Completions を有効にした OpenClaw Gateway に接続",

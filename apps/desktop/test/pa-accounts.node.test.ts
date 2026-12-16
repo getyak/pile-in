@@ -182,8 +182,9 @@ it("limits gateway discovery to agent targets and isolates credentials and sessi
 
 it("never treats partial, secret-bearing or ambiguous Hermes turns as complete or retries them", async () => {
   const key = "fixture-secret";
+  const model = "a".repeat(125);
   const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ data: [
-    { id: "hermes-agent", owned_by: "hermes" }, { id: "fast", parent: "hermes-agent", owned_by: "hermes" },
+    { id: model, owned_by: "hermes" }, { id: "fast", parent: "hermes-agent", owned_by: "hermes" },
   ] }));
   vi.stubGlobal("fetch", fetcher);
   const manager = await (await fixture()).open();
@@ -197,5 +198,11 @@ it("never treats partial, secret-bearing or ambiguous Hermes turns as complete o
   fetcher.mockRejectedValueOnce(new Error(key));
   await expect(send()).rejects.toThrow("Unconfirmed gateway response");
   expect(fetcher).toHaveBeenCalledTimes(4);
+  expect(manager.registrations()[0]!.name.length).toBeLessThanOrEqual(100);
+  expect(JSON.parse(fetcher.mock.calls[1]![1].body).model).toBe(model);
+  fetcher.mockRejectedValueOnce(new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } }));
+  await expect(send()).rejects.toMatchObject({ name: "NotSentError", reason: "not_ready" });
+  fetcher.mockResolvedValueOnce(new Response("", { status: 429 }));
+  await expect(send()).rejects.toMatchObject({ name: "NotSentError" });
   expect(fetcher).toHaveBeenLastCalledWith("https://example.org/p/work/v1/chat/completions", expect.objectContaining({ redirect: "error" }));
 });

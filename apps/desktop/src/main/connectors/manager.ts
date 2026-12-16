@@ -668,7 +668,9 @@ export class ConnectorManager {
       if (records.some(r => (r.data as GatewayData).model === model)) throw Error("No new assistants");
       const name = service === "openclaw" ? "OpenClaw · " + model.slice(9)
         : model === "hermes-agent" ? "Hermes Agent" : "Hermes Agent · " + model;
-      const record = this.newRecord(service, name, { base, key, model } satisfies GatewayData);
+      // Registration names are limited to 100 characters. Route on the full private id.
+      const display = name.length > 90 ? name.slice(0, 76) + "…" + name.slice(-12) : name;
+      const record = this.newRecord(service, display, { base, key, model } satisfies GatewayData);
       const host = new URL(base).host;
       record.account = records[0]?.account ?? { number: nextNumber(this.records(), service), name: host.includes(key) ? undefined : host };
       return this.finish(login, [{ record }]);

@@ -149,7 +149,8 @@ type NativeIntegrationRequest =
   | {kind: "services"}
   | {kind: "account-label"; instanceId: string; label: string}
   | {kind: "connect"; serviceId: Exclude<PersonalServiceId, GatewayServiceId>}
-  | {kind: "connect-gateway"; serviceId: GatewayServiceId; endpoint: string; value: string}
+  | {kind: "connect-gateway"; serviceId: GatewayServiceId; endpoint: string; value: string }
+  | { kind: "review-gateway"; instanceId: string; taskId: string}
   | {kind: "progress" | "cancel"; flowId: string}
   | {kind: "choose"; flowId: string; choiceId: string}
   | {kind: "submit"; flowId: string; value: string}
@@ -162,7 +163,7 @@ type NativeIntegrationReply = {
   providers?: {id: PersonalServiceId; name: string; description: string}[]
   instances?: {id?: string; instanceId?: string; service?: PersonalServiceId;
     account?: {number: number; shared?: boolean; label?: string; name?: string; email?: string; persona?: string}
-    name: string; status?: string; canOpen?: boolean; hasCredentials?: boolean; connectionId?: string; avatarDataUrl?: string}[]
+    name: string; status?: string; canOpen?: boolean; gatewayReview?: { taskId: string; createdAt: string }; hasCredentials?: boolean; connectionId?: string; avatarDataUrl?: string}[]
   connectionIds?: string[]
   actions?: {id: string; label: string}[]
   choices?: {id: string; label: string}[]

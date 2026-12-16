@@ -14,7 +14,7 @@ import { t } from "../shared/locale";
 export type PersonalServiceInstance = { instanceId: string; name: string; url: string; token: string; service?: ServiceId };
 export type PersonalServicesProgress = Exclude<LoginProgress, { state: "ready" }> | { state: "ready"; instances: PersonalServiceInstance[] };
 export type PublicPersonalServicesProgress = Exclude<LoginProgress, { state: "ready" }> | { state: "ready"; instances: { instanceId: string; name: string }[] };
-export type PersonalServiceSummary = Omit<ConnectorSummary, "url" | "connectionId"> & { avatarDataUrl?: string };
+export type PersonalServiceSummary = Omit<ConnectorSummary, "url" | "connectionId"> & { avatarDataUrl?: string; gatewayReview?: { taskId: string; createdAt: string } };
 export interface PersonalServicesManager {
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -45,7 +45,7 @@ type TaskState = "submitted" | "working" | "input-required" | "completed" | "fai
 type TaskRecord = {
   id: string; instanceId: string; messageId: string; requestHash: string;
   state: TaskState; createdAt: string; updatedAt: string; text: string[];
-  explanation?: string; uncertain?: boolean; approvalWait?: boolean;
+  explanation?: string; gatewayReviewedAt?: string; uncertain?: boolean; approvalWait?: boolean;
 };
 type ApprovalResponse = { id: string; instanceId: string; hash: string; cardId: string; revision: string; requestGeneration?: string; unboundGeneration?: string; state: "sending" | "accepted" | "unknown" | "stale" };
 type Manifest = { version: 1; chosenPort: number; tasks: TaskRecord[]; approvals?: (NativeApproval & { instanceId: string })[]; responses?: ApprovalResponse[] };
@@ -105,14 +105,18 @@ export class PersonalServices {
     return this.manager!.list().map(({ id, service, name, status, message, canOpen }) => {
       this.refreshAvatar(id);
       const avatarDataUrl = this.avatarImages.get(id);
-      return { id, service, name: this.clean(name), status, ...(message ? { message: this.clean(message) } : {}), canOpen, ...(avatarDataUrl ? { avatarDataUrl } : {}) };
+      const task = service === "openclaw" || service === "hermes" ? this.manifest.tasks.find(item =>
+        item.instanceId === id && item.state === "unknown" && !this.sends.has(item.id)) : undefined;
+      return { id, service, name: this.clean(name), status,
+        ...(task ? { gatewayReview: { taskId: task.id, createdAt: task.createdAt } } : {}), ...(message ? { message: this.clean(message) } : {}), canOpen, ...(avatarDataUrl ? { avatarDataUrl } : {}) };
     });
   }
   /** Owner-only ledger metadata; no prompts, provider URLs or credentials. */
   async snapshot(instances?: PersonalServiceSummary[]) {
     await this.initialize();
     return { port: this.manifest.chosenPort, startedAt: this.startedAt, instances: instances ?? await this.list(),
-      tasks: this.manifest.tasks.map(({ id, instanceId, messageId, state }) => ({ id, instanceId, messageId, state })) };
+      tasks: this.manifest.tasks.map(({ id, instanceId, messageId, state, gatewayReviewedAt }) =>
+        ({ id, instanceId, messageId, state, ...(gatewayReviewedAt ? { gatewayReviewedAt } : {}) })) };
   }
   private refreshAvatar(id: string) {
     const manager = this.manager;
@@ -132,6 +136,22 @@ export class PersonalServices {
     if (!info) return;
     const { number, shared, label, name, email, persona } = info;
     return this.cleanValue({ number, shared, label, name, email, persona });
+  }
+  // A closed HTTP request has no callback channel. Only an explicit owner
+  // acknowledgment of this exact receipt can release an ambiguous gateway turn.
+  async reviewGateway(instanceId: string, taskId: string) {
+    await this.initialize();
+    const service = this.manager?.list().find(item => item.id === instanceId)?.service;
+    const task = this.manifest.tasks.find(item => item.instanceId === instanceId && item.id === taskId);
+    if ((service !== "openclaw" && service !== "hermes") || !task || task.state !== "unknown" ||
+        this.sends.has(taskId) || this.stopping || this.storageFault) throw Error("No gateway receipt to review");
+    const previous = { ...task };
+    task.state = "failed";
+    task.uncertain = false;
+    task.gatewayReviewedAt = task.updatedAt = now();
+    task.explanation = t("connections.gateway.reviewed");
+    try { this.save(); }
+    catch (error) { delete task.gatewayReviewedAt; Object.assign(task, previous); throw error; }
   }
   async setAccountLabel(id: string, label: string) {
     await this.initialize();

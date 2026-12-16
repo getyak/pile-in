@@ -55,7 +55,7 @@ function GatewayForm({ service, busy, cancel, connect }: {
     <label>{service === "openclaw" ? t("connections.gateway.token") : "API_SERVER_KEY"}
       <input type="password" autoComplete="new-password" spellCheck={false} required maxLength={8000} value={value} disabled={busy}
         data-testid="personal-gateway-key" onChange={event => setValue(event.target.value)} /></label>
-    <p className="field-help">{t("connections.gateway.help")}</p>
+    <p className="field-help">{service === "openclaw" && t("connections.gateway.operator")}{t("connections.gateway.help")}</p>
     <div className="form-actions">
       <button className="text-button" type="button" disabled={busy} onClick={cancel} data-testid="personal-gateway-cancel">{t("common.cancel")}</button>
       <button className="integration-button" disabled={busy || !endpoint.trim() || !value.trim()} data-testid="personal-gateway-submit">{t("connections.connect")}</button>
@@ -488,7 +488,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     const instances = provider.name.toLowerCase().includes(query) ? allInstances :
       allInstances.filter(item => names(item).some(value => value.toLowerCase().includes(query)));
     const InstanceGroup = instances.length > 2 ? "details" : "div";
-    const needsAttention = instances.filter(item => item.status !== "ready" || !item.connectionId).length;
+    const needsAttention = instances.filter(item => item.status !== "ready" || !item.connectionId || item.gatewayReview).length;
     const row = <div key={provider.id} className="integration-provider">
       <Row icon={<img src={provider.icon} alt="" />} name={provider.name} description={t(provider.descriptionId)}
         action={<button className="integration-button" data-testid={`personal-service-connect-${provider.id}`} disabled={!nativeAvailable || Boolean(busy) || activeFlow} onClick={() => void beginService(provider.id, provider.name)}>
@@ -513,6 +513,13 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
               aria-label={`${t("connections.instance.label")} · ${accessibleName}`} title={t("connections.instance.label")}
               disabled={Boolean(busy)} onClick={() => setEditingAccount({ id: instanceId, label: instance.account?.label ?? "" })}><Pencil size={13} /></button>}
           </div>
+          {instanceId && instance.gatewayReview && <div className="gateway-review">
+            <p>{t("connections.gateway.check", { time: runTime().format(new Date(instance.gatewayReview.createdAt)) })}</p>
+            <button type="button" className="integration-button" data-testid="personal-gateway-reviewed" disabled={Boolean(busy)}
+              onClick={() => void perform(`review-${instanceId}`, () => nativeAction({ kind: "review-gateway", instanceId, taskId: instance.gatewayReview!.taskId }))}>
+              {t("connections.gateway.resume")}
+            </button>
+          </div>}
           {identity && <p className="pa-identity" data-testid={`personal-service-account-${instanceId}`}>{identity}</p>}
           {instanceId && editingAccount?.id === instanceId && <form className="pa-label-form" onSubmit={event => {
             event.preventDefault();

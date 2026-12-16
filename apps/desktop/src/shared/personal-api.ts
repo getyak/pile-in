@@ -143,6 +143,7 @@ export function readNativeIntegration(value: unknown): NativeIntegrationRequest 
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid native integration");
   const input = value as Record<string, unknown>;
   const keys: Record<string, string[]> = {
+    "review-gateway": ["instanceId", "taskId"],
     "connect-gateway": ["serviceId", "endpoint", "value"],
     "account-label": ["instanceId", "label"], services: [], connect: ["serviceId"], progress: ["flowId"], cancel: ["flowId"], choose: ["flowId", "choiceId"],
     submit: ["flowId", "value"], open: ["instanceId"], remove: ["instanceId"], reconnect: ["instanceId"],

@@ -412,6 +412,7 @@ async function checkConnections() {
 
 async function checkGateways() {
   const turns = [], key = randomUUID();
+  let failure = 0;
   const server = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer ' + key) return res.writeHead(401).end();
     const claw = req.url.startsWith('/claw/');
@@ -426,6 +427,7 @@ async function checkGateways() {
     for await (const chunk of req) body += chunk;
     const { messages, user, model } = JSON.parse(body);
     turns.push({ messages, model, session: claw ? user : req.headers['x-hermes-session-id'], memory: req.headers['x-hermes-session-key'] });
+    if (failure) return res.writeHead(failure).end();
     res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: marker } }] }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -477,6 +479,29 @@ async function checkGateways() {
         (model !== 'hermes-agent' || pair.every(t => t.session === t.memory)), model + ' resumes the same chat after restart');
     }
     verify(new Set(turns.map(t => t.session)).size === 2 && !errors.length, 'distinct gateway sessions and no renderer exceptions');
+    phase = 'gateway-recovery';
+    const send = async (index, expected) => {
+      const path = '/threads/' + chats[0].id;
+      await api(path + '/messages', { text: marker, clientId: randomUUID() });
+      await expect.poll(async () => (await api(path)).runs[index]?.status, { timeout: 15000 }).toBe(expected);
+    };
+    failure = 409;
+    await send(2, 'failed');
+    failure = 502;
+    await send(3, 'unknown');
+    await application.close(); application = undefined;
+    await launch();
+    await page.getByTestId('im-nav-discover').click();
+    await page.getByTestId('discovery-tab-personal').click();
+    const reviewed = page.getByTestId('personal-gateway-reviewed');
+    await reviewed.click();
+    await expect(reviewed).toHaveCount(0);
+    await expect.poll(async () => (await api('/threads/' + chats[0].id)).runs[3]?.status).toBe('failed');
+    verify(turns.length === 6, 'review after restart settles only the ambiguous receipt without another POST');
+    failure = 0;
+    await send(4, 'completed');
+    await native({ kind: 'remove', instanceId: instances[0].id });
+    verify(turns.length === 7 && (await native({ kind: 'services' })).instances.length === 1, 'new chat turns and removal work after review');
     console.log(JSON.stringify({ evidence, checks: checks.length, passed: true }));
   } finally { server.close(); }
 }
