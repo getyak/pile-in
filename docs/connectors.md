@@ -132,6 +132,8 @@ Pile In's own messages appear in each service's transcript too; connectors skip 
 
 In the personal desktop, the service catalog also returns each Bot's raster avatar through fixed IPC. The main process converts it to a bounded PNG; no provider URL or credential is exposed. Automatic contact avatars use that image before the service logo, while explicit persona icons retain precedence. Grok Bot 0.79.4's still-image renderer is discovered independently of its minified export names. See [the avatar investigation and acceptance](personal/grok-bot-avatars.md).
 
+For local avatar rendering the compatibility build uses a fresh sandboxed Electron session with web security enabled. It handles a private HTTPS origin entirely in memory, serves only indexed local JavaScript modules and permits data images. Missing assets still fall back to an icon. Cue agents on the same account share a live client and its polling budget. The client pool stores no credential fingerprints.
+
 Each connector gives its agent a real picture. The host serves it at `GET /c/{instance}/agentstudio/v0/avatar`. This route needs no token (instance ids are random and the host listens on loopback only). `info` and `profile` events point the bridge there, with a version query that changes with the image. The bridge stores the picture as the agent's Matrix avatar, so every client shows it.
 
 | Service | Picture |

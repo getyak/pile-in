@@ -36,6 +36,15 @@ Out of scope:
 - The local development stack's default settings (dev-mode email codes shown in `/v1/dev/outbox`, plain HTTP on loopback). It isn't meant to face a network.
 - Attacks that need someone who already controls your Mac account.
 
+## Offline avatar rendering
+
+Compatibility builds keep Chromium web security and an isolated, non-persistent
+session for local avatar rendering. The desktop suite exercises the resource
+allowlist in `avatar-source.node.test.ts` and client key isolation in
+`connectors.node.test.ts`. No personal service login is needed for these checks. Run
+`node dev/offline-avatar-acceptance.mjs` after a compatibility build for the
+hidden Electron check with a synthetic ASAR.
+
 ## Supported versions
 
 Pile In is alpha. Fixes land on the main development branch; there are no maintained release branches yet.

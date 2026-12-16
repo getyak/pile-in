@@ -17,7 +17,7 @@ import { DOTS_DRIVER, MUSE_DRIVER, MUSE_LOGIN_STATE } from "./drivers";
 import { openSystemBrowser } from "./system-browser";
 import { grokAvatar } from "./grokavatar";
 import { cueWebSignIn, createCueApiKey, handleCueLink, type CueWebConfig } from "./cueweb";
-import { CUE_DEFAULTS, CueAuthError, CueClient, CueConnector, cueAccountKey, type CueConfig, type CueData } from "./cue";
+import { CUE_DEFAULTS, CueAuthError, CueClient, CueConnector, sharedCueClient, type CueConfig, type CueData } from "./cue";
 import { SERVICES, type AvatarImage, type Connector, type ConnectorSummary, type DirectConnectorEvent, type LoginProgress, type ServiceId, type Trace } from "./types";
 import type { InboundMessage } from "./protocol";
 const personalAvatars = new WeakMap<Buffer, AvatarImage>();
@@ -135,7 +135,8 @@ export class ConnectorManager {
   /** One client per Grok Bot account (keyed by machine id), shared by all its bots. */
   private readonly grokClients = new Map<string, GrokClient>();
   /** One client per Manus API key, shared by all its Cue agents (they share a rate limit). */
-  private readonly cueClients = new Map<string, CueClient>();
+  private readonly cueClients = new Set<CueClient>();
+  private readonly pendingCueClients = new Map<Login, CueClient>();
 
   constructor(
     private readonly env: ConnectorsEnv,
@@ -208,6 +209,8 @@ export class ConnectorManager {
     await Promise.all([...this.grokClients.values()].map(client => client.close()));
     this.stopped = true;
     this.running.clear();
+    this.pendingCueClients.clear();
+    this.cueClients.clear();
     await this.host.close();
   }
 
@@ -273,6 +276,7 @@ export class ConnectorManager {
     this.running.delete(id);
     this.host.remove(id);
     await r.connector.stop().catch(() => {});
+    if (r.record.service === "cue") this.releaseUnusedCueClients();
     this.persist();
   }
 
@@ -408,14 +412,17 @@ export class ConnectorManager {
     return c;
   }
 
-  private cueClient(apiKey: string): CueClient {
-    const key = cueAccountKey(apiKey);
-    let c = this.cueClients.get(key);
-    if (!c) {
-      c = new CueClient({ ...this.env.cue, trace: this.trace }, apiKey);
-      this.cueClients.set(key, c);
+  private releaseUnusedCueClients() {
+    for (const client of this.cueClients) {
+      if ([...this.pendingCueClients.values()].includes(client)) continue;
+      const active = [...this.running.values()].some(({ record }) =>
+        record.service === "cue" && (record.data as CueData).apiKey === client.apiKey);
+      if (!active) this.cueClients.delete(client);
     }
-    return c;
+  }
+
+  private cueClient(apiKey: string): CueClient {
+    return sharedCueClient(this.cueClients, { ...this.env.cue, trace: this.trace }, apiKey);
   }
 
   /**
@@ -486,6 +493,7 @@ export class ConnectorManager {
   private async cueConnect(login: Login, apiKey: string) {
     login.progress = { state: "waiting", message: "Checking the key…" };
     const client = this.cueClient(apiKey);
+    this.pendingCueClients.set(login, client);
     try {
       await client.me();
       const agents = await client.listAgents();
@@ -493,10 +501,9 @@ export class ConnectorManager {
       const fresh = agents.filter((a) => !have.has(a.taskId));
       login.progress = { state: "waiting", message: `Connecting ${fresh.length} ${fresh.length === 1 ? "agent" : "agents"}…` };
       await this.finish(login, fresh.map((agent) => ({ record: this.newRecord("cue", agent.name || "Cue", { apiKey, agent } satisfies CueData) })));
-    } catch (err) {
-      const inUse = [...this.running.values()].some((r) => r.record.service === "cue" && (r.record.data as CueData).apiKey === apiKey);
-      if (!inUse) this.cueClients.delete(cueAccountKey(apiKey));
-      throw err;
+    } finally {
+      this.pendingCueClients.delete(login);
+      this.releaseUnusedCueClients();
     }
   }
 
