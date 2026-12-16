@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { json } from 'node:stream/consumers';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { openFriendsService } from './friends-service.mjs';
+import { directImageBodyLimit, openFriendsService } from './friends-service.mjs';
 import { FriendsClient } from './friends-client.mjs';
 import { PersonalStore } from './store.mjs';
 
@@ -268,10 +270,23 @@ test('malformed, inflated, oversized and late unauthenticated image requests lea
     [Buffer.from('text served as an image').toString('base64'), 400],
     [redJpeg.subarray(0, 60).toString('base64'), 400],
     [inflated.toString('base64')],
-    [Buffer.alloc(1024 * 1024, 0x31).toString('base64'), 413],
+    // One decoded byte over the image limit, still within the JSON body limit.
+    [Buffer.alloc(512 * 1024 + 1, 0x31).toString('base64'), 413],
   ]) {
     denied(await f.call(imagePath, sender.auth, sendImage(sender, receiver, { base64 })), status);
   }
+  // An oversized Content-Length must be rejected before reading the body.
+  // Streaming a full upload here races the server closing the connection.
+  const oversized = request(f.origin + imagePath, {
+    method: 'POST', signal: AbortSignal.timeout(13000),
+    headers: { ...sender.auth, Origin: f.origin, 'Content-Type': 'application/json', 'Content-Length': directImageBodyLimit + 1 },
+  });
+  try {
+    const reply = once(oversized, 'response');
+    oversized.flushHeaders();
+    const [response] = await reply;
+    denied({ status: response.statusCode, body: await json(response) }, 413);
+  } finally { oversized.destroy(); }
   assert.equal((await sender.act()).revision, senderBefore);
   const body = JSON.stringify(sendImage(sender, receiver));
   let pendingRequest;
