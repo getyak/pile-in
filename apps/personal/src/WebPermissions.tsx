@@ -11,6 +11,13 @@ const modes = ["ask", "standard", "auto"] as const;
 type Mode = typeof modes[number];
 type Policy = { revision: string; mode: Mode; rules: { id: string; tool: WebTool; expiresAt: number | null }[] };
 
+function validPolicy(value: Policy | null): value is Policy {
+  return !!value && modes.includes(value.mode) && typeof value.revision === "string" && Array.isArray(value.rules) &&
+    value.rules.every(rule => rule && typeof rule.id === "string" &&
+      ["web_fetch", "web_search", "web_fetch_exa", "web_search_exa"].includes(rule.tool) &&
+      (rule.expiresAt === null || Number.isFinite(new Date(rule.expiresAt).getTime())));
+}
+
 export function WebPermissions({ threadId, binding }: { threadId: string; binding: string }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
@@ -24,7 +31,7 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
     const token = ++sequence.current;
     try {
       const result = await api<Policy | null>(path);
-      if (sequence.current === token) setPolicy(result);
+      if (sequence.current === token) setPolicy(validPolicy(result) ? result : null);
     } catch {
       if (sequence.current === token) setError(t("common.error.cannotComplete"));
     }
@@ -40,6 +47,7 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
     setError("");
     try {
       const next = await api<Policy>(path, { ...change, revision: policy.revision, clientId: key() });
+      if (!validPolicy(next)) throw new Error(t("common.error.cannotComplete"));
       setPolicy(next);
       if ("mode" in change) setOpen(false);
     } catch (cause) {

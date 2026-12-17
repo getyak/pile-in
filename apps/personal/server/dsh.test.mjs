@@ -534,6 +534,7 @@ test('remember a web tool across URLs and restart, revoke it and recheck before 
   await f.send('LOCAL_PAGE_TEST');
   const first = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
   const path = '/threads/' + first.id + '/web-permissions';
+  assert.equal((await f.api('/bootstrap')).webPermissions, true);
   const initial = await f.api(path);
   assert.equal(initial.mode, 'standard');
   const d = first.decisions[0];

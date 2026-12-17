@@ -1928,7 +1928,7 @@ function Messenger() {
     <button type="button" className="dsh-switch" data-testid="dsh-switch" onClick={() => setNativeAgent(person)}>
       <span>{person.providerName}</span><ChevronRight size={14}/>
     </button>;
-  const permissions = (id: string, person?: Contact) => person?.binding?.type === "local" &&
+  const permissions = (id: string, person?: Contact) => data?.webPermissions && person?.binding?.type === "local" &&
     <WebPermissions key={id} threadId={id} binding={JSON.stringify([person.binding, data?.threads.find(item => item.id === id)?.webPermissionRevision])} />;
   const execution = executionThread && data?.threads.find(item => item.id === executionThread);
   const executionContact = execution && execution.kind === "direct" ? contacts.find(c =>

@@ -312,6 +312,7 @@ export type Approval = Decision & {
     matrix?: { roomId: string; requesterMxid: string } };
 };
 export type Bootstrap = {
+  webPermissions?: boolean;
   friendsAccountReady?: boolean;
   workspace?: { onboardingCompleted: boolean; displayName: string; guideContactId?: string; guideThreadId?: string; guide?: { contactId: string; threadId: string; agentId: LocalAgentId | null; providerName: string | null; reason: string; executionVerified: false; communityWelcome?: true } | null };
   threads: ThreadSummary[];

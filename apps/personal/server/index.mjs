@@ -1516,6 +1516,7 @@ export async function createPersonalServer(options = {}) {
         const localCodex = registry?.current('codex');
         const permissionRevisions = new Map(store.list('web_policy').map(policy => [policy.id, policy.revision]));
         return json(response, 200, {
+          webPermissions: true,
           friendsAccountReady: Boolean(friends.session),
           workspace: { onboardingCompleted: Boolean(store.get('setting', 'workspace-onboarding')?.completed), displayName: store.get('contact', 'self')?.name || '你', guide: guideState, guideContactId: roomie.contactId,
             guideThreadId: store.get('setting', 'roomie')?.threadId ?? guideState?.threadId },
