@@ -70,7 +70,7 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
           <span>{t(`approvals.web.${rule.tool}`)}<small>{rule.expiresAt === null ? t("approvals.web.always") :
             t("approvals.web.until", { time: dateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(rule.expiresAt) })}</small></span>
           <button type="button" disabled={saving} data-testid={`im-web-revoke-${rule.tool}`}
-            onClick={() => void update({ revoke: rule.id })}>{t("approvals.grant.revoke")}</button>
+            onClick={() => void update({ revoke: rule.id })}>{t(policy.mode === "auto" ? "approvals.web.stopAndRevoke" : "approvals.grant.revoke")}</button>
         </div>)}
         {error && <p role="alert">{error}</p>}
       </Popover.Content>

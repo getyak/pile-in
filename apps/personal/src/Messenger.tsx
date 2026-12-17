@@ -333,11 +333,12 @@ function Messenger() {
   const [pinJump, setPinJump] = useState<{ id: string; threadId: string; timeline: HTMLElement }>();
   const [rooThreadId, setRooThreadId] = useState<string | null>(null);
   const guideThreadId = rooThreadId ?? data?.workspace?.guideThreadId ?? data?.workspace?.guide?.threadId;
-  if (accountScout && guideThreadId && friendsState?.localAccountIM) localAccountThreads.set(guideThreadId, accountScout);
+  const localAccountIM = friendsState?.localOwnedWorkspaceId && friendsState.localAccountIM;
+  if (accountScout && guideThreadId && localAccountIM) localAccountThreads.set(guideThreadId, accountScout);
   const [friendsOpen, setFriendsOpen] = useState<boolean | "add" | "agents">(false);
   const [localDetail, setLocalDetail] = useState<string>();
   const accountThread = selected && selected !== localDetail && localAccountThreads.get(selected);
-  const executionThread = ownedWorkspaceEntry?.accountKind === "scout" && friendsState?.localAccountIM ? guideThreadId :
+  const executionThread = ownedWorkspaceEntry?.accountKind === "scout" ? (localAccountIM ? guideThreadId : undefined) :
     ownedWorkspaceEntry?.accountKind && ownedWorkspaceEntry.sourceId === friendsState?.localOwnedWorkspaceId ? ownedWorkspaceEntry.id : undefined;
   useEffect(() => {
     if (roomieOpen || !accountThread || !ownedWorkspaceAccount || screen !== "chats" || ownedWorkspaceRequest || friendsOpen || matrixRoomId) return;
@@ -1928,7 +1929,7 @@ function Messenger() {
       <span>{person.providerName}</span><ChevronRight size={14}/>
     </button>;
   const permissions = (id: string, person?: Contact) => person?.binding?.type === "local" &&
-    <WebPermissions key={id} threadId={id} binding={JSON.stringify(person.binding)} />;
+    <WebPermissions key={id} threadId={id} binding={JSON.stringify([person.binding, data?.threads.find(item => item.id === id)?.webPermissionRevision])} />;
   const execution = executionThread && data?.threads.find(item => item.id === executionThread);
   const executionContact = execution && execution.kind === "direct" ? contacts.find(c =>
     c.id !== "self" && execution.memberIds?.includes(c.id)) : undefined;

@@ -1022,6 +1022,17 @@ test('a desktop without companion configuration publishes its own catalog after 
   assert.equal(catalog.sourceOrigin, undefined);
   assert.ok(catalog.agents.some(agent => agent.name === 'Codex'));
   assert.ok(!catalog.agents.some(agent => agent.name === 'Pi'));
+  await ok(desktop({ action: 'local-history-sync', expectedProfileCode: owner.profile.code,
+    origin: friends.origin, sourceId: (await ok(desktop())).localOwnedWorkspaceId, enabled: true, accountIM: true }));
+  assert.equal((await ok(desktop())).localAccountIM, true);
+  await ok(desktop({ action: 'auth-logout', actorCode: owner.profile.code }));
+  const second = 'second-owner@example.test';
+  const next = await ok(desktop({ action: 'auth-start', email: second }));
+  await ok(desktop({ action: 'auth-verify', challengeId: next.challengeId, code: codes.get(second), name: 'Second' }));
+  const state = await ok(desktop());
+  assert.notEqual(state.profile.code, owner.profile.code);
+  assert.equal(state.localOwnedWorkspaceId, undefined);
+  assert.equal(state.localAccountIM, false);
   assert.equal(app.mobileCompanion, null);
 });
 

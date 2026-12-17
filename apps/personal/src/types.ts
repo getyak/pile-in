@@ -196,6 +196,7 @@ export type Decision = {
 };
 export type GroupAvatar = { kind: "preset"; icon: "room" | "spark" | "code" | "compass" | "leaf" | "coffee"; color: "teal" | "blue" | "violet" | "orange" | "rose" } | { kind: "image"; dataUrl: string };
 export type ThreadSummary = {
+  webPermissionRevision?: string;
   agentDirect?: { fromContactId: string; toContactId: string };
   conversationPreferenceKey?: string;
   conversationPreferenceReady?: boolean;

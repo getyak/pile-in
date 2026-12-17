@@ -408,21 +408,21 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
       {desktopToolbar}
       {localControls?.identity ?? <>
-      <span className="web-identity" aria-hidden="true">{portrait
-        ? <SyncedAgentAvatar name={title} appearance={portrait} actorCode={actorCode} sourceId={sourceId} agentId={agentId} size="small" />
-        : <Bot size={21} aria-hidden="true" />}</span>
-      {desktopToolbar
-        ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || t("webworkspace.chat.source.fallback")}</small></div>
-        : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || t("webworkspace.chat.source.fallback")}</span></div>}
+        <span className="web-identity" aria-hidden="true">{portrait
+          ? <SyncedAgentAvatar name={title} appearance={portrait} actorCode={actorCode} sourceId={sourceId} agentId={agentId} size="small" />
+          : <Bot size={21} aria-hidden="true" />}</span>
+        {desktopToolbar
+          ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || t("webworkspace.chat.source.fallback")}</small></div>
+          : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || t("webworkspace.chat.source.fallback")}</span></div>}
       </>}
       <div className={desktopToolbar ? "im-header-actions" : "web-owned-header-actions"}>
-      {localControls?.actions}
-      <ChatHistory key={visibleThread?.id} title={title} timeline={timeline} limited={visibleThread?.truncated}
-        paging={{ hasMore: Boolean(thread?.historyCursor && thread.historyVersion), loading: readingOlder, older: loadEarlier }}
-        rows={() => (visibleThread?.messages ?? []).map(message => ({ id: message.id, text: message.text,
-          at: message.createdAt, name: message.role === "user" ? t("timeline.sender.you") : title }))} />
-      {(thread || localControls) && <WebConversationOptions organization={organization} title={thread?.title ?? title} inHeader
-        openLocal={localControls?.openLocal} conversation={thread ? `workspace/${sourceId}/${thread.id}` : undefined} />}
+        {localControls?.actions}
+        <ChatHistory key={visibleThread?.id} title={title} timeline={timeline} limited={visibleThread?.truncated}
+          paging={{ hasMore: Boolean(thread?.historyCursor && thread.historyVersion), loading: readingOlder, older: loadEarlier }}
+          rows={() => (visibleThread?.messages ?? []).map(message => ({ id: message.id, text: message.text,
+            at: message.createdAt, name: message.role === "user" ? t("timeline.sender.you") : title }))} />
+        {(thread || localControls) && <WebConversationOptions organization={organization} title={thread?.title ?? title} inHeader
+          openLocal={localControls?.openLocal} conversation={thread ? `workspace/${sourceId}/${thread.id}` : undefined} />}
       </div>
     </header>
     <div className="web-chat-scroll" ref={timeline} onScroll={event => {

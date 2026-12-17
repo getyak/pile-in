@@ -204,7 +204,7 @@ function taskTeamWorkView(thread) {
 
 export async function createPersonalServer(options = {}) {
   const build = { ref: String(options.buildRef || process.env.PERSONAL_BUILD_REF || 'development').slice(0, 200), serverFiles: {} };
-  for (const filename of ['index.mjs', 'native-workspace.mjs', 'dsh.mjs', 'dsh-tools.mjs', 'web-tools.mjs', 'web-url.mjs', 'web-providers.mjs', 'dsh-worker.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agent-direct.mjs', 'chat-tool-transport.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs', 'mcp-oauth.mjs', 'append-options.mjs', 'task-identity.mjs']) {
+  for (const filename of ['index.mjs', 'native-workspace.mjs', 'dsh.mjs', 'dsh-tools.mjs', 'web-tools.mjs', 'web-approval.mjs', 'web-url.mjs', 'web-providers.mjs', 'dsh-worker.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agent-direct.mjs', 'chat-tool-transport.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs', 'mcp-oauth.mjs', 'append-options.mjs', 'task-identity.mjs']) {
     build.serverFiles[filename] = digest(await readFile(new URL(filename, import.meta.url), 'utf8'));
   }
   try { build.uiEntrySha256 = digest(await readFile(join(options.staticDir || join(appDir, 'dist'), 'index.html'), 'utf8')); }
@@ -881,9 +881,9 @@ export async function createPersonalServer(options = {}) {
       if (path === '/api/friends') {
         if (method === 'GET') {
           const state = await friends.state();
-          const localOwnedWorkspaceId = state.auth?.signedIn ? mobileCompanion?.ownedSourceId() : undefined;
+          const localOwnedWorkspaceId = state.auth?.signedIn && state.profile?.code === friends.session?.profileCode ? mobileCompanion?.ownedSourceId() : undefined;
           const localHistorySync = localOwnedWorkspaceId && !configuredMobileCompanion && state.ownedHistoryProtocol === 1 ? mobileCompanion.historySync() : undefined;
-          return json(response, 200, localFriendState({ ...state, localOwnedWorkspaceId, localHistorySync, localAccountIM: mobileCompanion?.accountIM(),
+          return json(response, 200, localFriendState({ ...state, localOwnedWorkspaceId, localHistorySync, localAccountIM: Boolean(localOwnedWorkspaceId && mobileCompanion.accountIM()),
             accountSyncFailed: !!localOwnedWorkspaceId && mobileCompanion.accountSyncFailed() }));
         }
         if (method === 'POST') {
@@ -1514,6 +1514,7 @@ export async function createPersonalServer(options = {}) {
         else if (!guide.state()) guide.sync({ agents: [] });
         const guideState = guide.state();
         const localCodex = registry?.current('codex');
+        const permissionRevisions = new Map(store.list('web_policy').map(policy => [policy.id, policy.revision]));
         return json(response, 200, {
           friendsAccountReady: Boolean(friends.session),
           workspace: { onboardingCompleted: Boolean(store.get('setting', 'workspace-onboarding')?.completed), displayName: store.get('contact', 'self')?.name || '你', guide: guideState, guideContactId: roomie.contactId,
@@ -1522,6 +1523,7 @@ export async function createPersonalServer(options = {}) {
             const pair = agentPair(thread, store);
             const last = pair ? messages.findLast(message => message.chatActionReceipt?.threadId !== threadId) : messages.at(-1);
             return { ...(pair && { agentDirect: thread.agentDirect }), id: threadId, title, status, summary, updatedAt,
+            webPermissionRevision: permissionRevisions.get(threadId),
             conversationPreferenceKey: mobileCompanion?.conversationPreferenceKey(thread),
             conversationPreferenceReady: mobileCompanion?.conversationPreferenceReady(threadId),
             ...(kind ? { kind, memberIds, version } : {}), ...(kind === 'group' ? { groupAvatar: groupAvatar ?? null } : {}), ...(thread.taskTeam ? { taskTeam: thread.taskTeam } : {}), lastMessage: last ? { text: (last.text || (last.attachments || []).map(file => file.name).join('、')).slice(0, 160), contactId: last.contactId, ...(last.chatActionReceipt?.messageId && { actionTargetId: last.chatActionReceipt.threadId }) } : null,

@@ -36,15 +36,32 @@ export function webApprovalPlugin(store, access, clock) {
 
   function update(threadId, command) {
     return store.idempotent('web-policy:' + threadId, command.clientId, command, () => {
-      const policy = policyFor(store.require('thread', threadId));
+      const thread = store.require('thread', threadId);
+      const policy = policyFor(thread);
       if (!policy || command.revision !== policy.revision) changed();
       if (modes.includes(command.mode) && command.revoke === undefined) {
         policy.mode = command.mode;
         policy.modeId = id('mode');
       } else if (command.mode === undefined && policy.rules.some(rule => rule.id === command.revoke)) {
         policy.rules = policy.rules.filter(rule => rule.id !== command.revoke);
+        // Revocation must also stop a broader automatic grant.
+        if (policy.mode === 'auto') {
+          policy.mode = 'standard';
+          policy.modeId = id('mode');
+        }
       } else invalid();
       save(policy);
+      let changedCard = false;
+      for (const card of thread.decisions) {
+        if (card.state !== 'pending' || !card.webPermission) continue;
+        const canRemember = policy.mode === 'standard';
+        if (card.webPermission.canRemember !== canRemember) {
+          card.webPermission.canRemember = canRemember;
+          card.version++;
+          changedCard = true;
+        }
+      }
+      if (changedCard) store.put('thread', thread);
       return view(policy);
     });
   }
