@@ -84,10 +84,39 @@ export function confirmedRoomSend(receipt: unknown): boolean {
 }
 
 
-export type UnconfirmedRoomSend = { scope: string; fingerprint: string; transaction: string };
+export type UnconfirmedRoomSend = { scope: string; fingerprint: string; transaction: string; rejectedStatus?: number };
 
 export function matchesSendDraft(receipt: UnconfirmedRoomSend, scope: string, fingerprint: string) {
   return receipt.scope === scope && receipt.fingerprint === fingerprint;
+}
+
+// A definitive server rejection is evidence, not ambiguity: keep the receipt and
+// record the status so the failure stays distinguishable from a lost response.
+// The receipt is cleared only by a confirmed send or an explicit discard.
+export function noteRoomSendResponse(receipt: UnconfirmedRoomSend, status: number) {
+  if (rejectedRoomSend(status)) receipt.rejectedStatus = status;
+  return receipt;
+}
+
+export function roomSendAwaitingConfirmation(receipt: UnconfirmedRoomSend | undefined) {
+  return receipt !== undefined && receipt.rejectedStatus === undefined;
+}
+
+export function isRoomSendAuthFailure(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current && typeof current === 'object'; depth++) {
+    const record = current as Record<string, unknown>;
+    if (record.httpStatus === 401 || record.errcode === 'M_UNKNOWN_TOKEN' || record.name === 'TokenRefreshError') return true;
+    current = record.cause;
+  }
+  return false;
+}
+
+export type EncryptionPreparationState = { key: string; failed: boolean };
+
+export function shouldStartEncryptionPreparation(
+  existing: EncryptionPreparationState | undefined, key: string, retryFailed = false) {
+  return !existing || existing.key !== key || existing.failed && retryFailed;
 }
 
 export type RoomSendFailureKind = 'timeout' | 'key-distribution' | 'authentication' | 'server' | 'rate-limit' | 'network' | 'unknown';
