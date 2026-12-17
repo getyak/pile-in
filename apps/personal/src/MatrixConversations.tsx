@@ -1,3 +1,4 @@
+import { communityHost } from "./community-host";
 import { memberServer } from "../../desktop/src/shared/group-directory";
 import { ChatHistory } from "./ChatHistory";
 import { MatrixGroupInfo, groupPortraits } from "./MatrixGroupInfo";
@@ -954,6 +955,9 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
   const contact = canSend && room?.kind === "contact" ? room : undefined;
   const contactCardRoom = room && isEstablishedMatrixContact(room) && room.peerMembership === "join";
   const cardSharing = contactCardRoom || Boolean(isGroup && canSend);
+  // The built-in feedback contact has no Matrix DM, but is a real member here.
+  const mentionContacts = official && isGroup && chatTimeline.mentionableMxids?.includes(communityHost.mxid) &&
+    !shareContacts.some(person => person.mxid === communityHost.mxid) ? [communityHost, ...shareContacts] : shareContacts;
   const contactRelationships = new Map(contactRooms.filter(candidate => isEstablishedMatrixContact(candidate) ||
     candidate.kind === "contact" && (isMatrixOutgoingRequest(candidate) || isMatrixInvitation(candidate)))
     .map(candidate => [candidate.peerMxid ?? candidate.inviterMxid, candidate]));
@@ -1118,7 +1122,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
       agents={contact ? ownAgents : undefined} groupRoom={isGroup} friendAgents={friendAgents} groupAgents={chatTimeline.groupParticipation?.agents}
       groupProactive={chatTimeline.groupParticipation?.proactive && chatTimeline.groupParticipation.agents.some(agent => agent.proactive)}
       shareAgents={cardSharing ? shareAgents : undefined}
-      shareContacts={cardSharing ? shareContacts : undefined}
+      shareContacts={cardSharing ? mentionContacts : undefined}
       mentionableMxids={chatTimeline.mentionableMxids ?? (room?.peerMxid && room.peerMembership === "join" ? [room.peerMxid] : [])} contactRoom={Boolean(contactCardRoom)}
       act={act} draft={draft} draftKey={draftKey} mediaDrafts={mediaDrafts}
       original={draft.replyTo ? messagesById.get(draft.replyTo) : undefined}

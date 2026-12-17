@@ -24,6 +24,7 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
 const room = { id: '!friend:example.test', title: 'Neo', kind: 'contact', membership: 'join', accepted: true, encrypted: true,
   peerMxid: '@neo:example.test', peerMembership: 'join', updatedAt: Date.now() };
+const feedbackMxid = '@ar_48b3daf2e36a1f85c0b6246d37f7aec14c0ad5893cb992858c9d63a7943ba47b:agentroom-matrix.roamorrow.com';
 const group = { id: '!group:example.test', title: '周末计划', kind: 'group', membership: 'join', encrypted: true, updatedAt: room.updatedAt };
 group.portraits = [{ mxid: '@owner:example.test', name: '小雨' }, { mxid: room.peerMxid, name: 'Neo' }, { mxid: '@lin:studio.test:8448', name: '小林' }];
 const snapshot = { state: 'ready', account: { mxid: '@owner:example.test', deviceId: 'SYNTHETIC', homeserver: 'https://example.test' }, rooms: [room, group] };
@@ -109,7 +110,7 @@ try {
         publicationId: publication.publicationId, state: 'pending', purpose: command.purpose, createdAt: Date.now(), sentAt: Date.now() }];
     }
     return { ...snapshot, messages: command.action === 'timeline' && command.roomId === room.id ? messages : [],
-      ...(command.roomId === group.id && { mentionableMxids: [room.peerMxid],
+      ...(command.roomId === group.id && { mentionableMxids: [room.peerMxid, feedbackMxid],
         messages: command.history ? [{ ...peerMessage, id: '$old', text: '上次的集合地点', sentAt: peerMessage.sentAt - 86400000 }, ...groupMessages] : groupMessages,
         hasEarlier: !command.history,
         pins: { eventIds: pinned, canEdit: true, timelineRevision: 1 },
@@ -385,6 +386,8 @@ try {
   await expect(page.getByTestId('im-chat-pins-item')).toContainText('上次的集合地点');
   await page.getByTestId('im-chat-pins-close').click();
   await expect(older).toContainText('上次的集合地点');
+  await composer.fill('@反馈小助手');
+  await expect(page.getByTestId('matrix-mention-option').filter({ hasText: '反馈小助手' })).toHaveCount(0);
   await composer.fill('@Neo');
   const groupFriend = page.getByTestId('matrix-mention-option').filter({ hasText: 'Neo' });
   await expect(groupFriend).toContainText('提及好友');
@@ -474,6 +477,13 @@ try {
     window.dispatchEvent(new Event('focus'));
   }, { id: group.id, mxid: snapshot.account.mxid });
   await page.getByTestId('matrix-room-row').filter({ hasText: group.title }).click();
+  await composer.fill('@反馈小助手');
+  await page.getByTestId('matrix-mention-option').filter({ hasText: 'Pile In 反馈小助手' }).click();
+  await composer.pressSequentially('怎么加好友？');
+  await page.getByTestId('matrix-send').click();
+  await expect.poll(() => composerCommands.length).toBe(11);
+  assert.deepEqual(composerCommands[10].mentionMxids, [feedbackMxid]);
+  assert.equal(composerCommands[10].action, 'send');
   await page.getByTestId('matrix-group-title').click();
   if (evidence) await page.screenshot({ path: resolve(evidence, 'community-info.png'), animations: 'disabled' });
   await page.getByTestId('matrix-group-examples').click();
