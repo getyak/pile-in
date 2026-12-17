@@ -1,3 +1,4 @@
+import { webApprovalPlugin } from './web-approval.mjs';
 import { previewFork, forkAgent } from './agent-forks.mjs';
 import { LocalAgentRegistration } from './local-agent-registration.mjs';
 import { requestedTurn } from './agent-turn-control.mjs';
@@ -361,6 +362,8 @@ export async function createPersonalServer(options = {}) {
     authorizeFederated: (jobId, phase) => federatedAgentHost?.authorizeMCP(jobId, phase) });
   if (federatedAgentHost) federatedAgentHost.options.mcpAccess = mcpAccess;
   worker.options.mcpAccess = mcpAccess; creation.runtime.options.mcpAccess = mcpAccess;
+  const webApproval = webApprovalPlugin(store, mcpAccess, decisions.clock);
+  decisions.options.webApproval = webApproval;
   decisions.options.assertMCPRequest = (thread, run) => mcpAccess.assertRequest(thread, run, true);
   const chatTools = new ChatTools(store, messenger, { creation, notify, assertSharedAgentRun });
   Object.assign(roomie.options, { chatTools, kick: () => worker.kick(), canSchedule: () => !shuttingDown && !switchPrepared,
@@ -1301,6 +1304,13 @@ export async function createPersonalServer(options = {}) {
         if (action === 'cancel') { const job = onboarding.get(jobId), thread = store.require('thread', job.threadId); worker.cancel(thread.id, thread.runs[0].id); }
         if (action === 'adopt') mobileCompanion?.publish();
         notify({ onboardingId: jobId }); worker.kick(); return json(response, 200, result);
+      }
+      if (['GET', 'POST'].includes(method) && (match = path.match(/^\/api\/threads\/([^/]+)\/web-permissions$/))) {
+        const threadId = match[1];
+        if (method === 'GET') return json(response, 200, webApproval.read(threadId));
+        const result = webApproval.update(threadId, await readJSON(request));
+        notify({ threadId });
+        return json(response, 200, result);
       }
       if (method === 'GET' && path === '/api/approvals') return json(response, 200, { approvals: decisions.read(), collaboration: creation.approvalInbox() });
       if (method === 'GET' && path === '/api/agent-work') {

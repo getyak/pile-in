@@ -34,6 +34,15 @@ import { clearOwnedExcerptReceipt, readOwnedExcerptReceipt, writeOwnedExcerptRec
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 
+export type LocalChatControls = {
+  openLocal: () => void;
+  identity?: ReactNode;
+  actions?: ReactNode;
+  permissions?: ReactNode;
+  approvals?: ReactNode;
+  pendingKey: string;
+};
+
 type PendingSend = { receipt: OwnedSendReceipt; text?: string; state: "checking" | "unknown"; expiredDuringLookup?: true };
 
 const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: OwnedSendReceipt) =>
@@ -41,7 +50,7 @@ const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: Ow
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, indexedVersion, desktopToolbar, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
@@ -53,6 +62,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   initialDirectory?: string;
   appearance?: SyncedAgentAppearance | null;
   desktopToolbar?: ReactNode;
+  localControls?: LocalChatControls;
   returnToInbox?: boolean;
   excerptTargets?: ReturnType<typeof useReceivedConversations>;
   onClose: () => void;
@@ -262,7 +272,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
 
   useLayoutEffect(() => {
     if (timeline.current && stickToBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
-  }, [pending?.receipt.clientId, pending?.state, outgoing.length, visibleThread?.messages.length,
+  }, [localControls?.pendingKey, pending?.receipt.clientId, pending?.state, outgoing.length, visibleThread?.messages.length,
     visibleThread?.messages.at(-1)?.id, thread?.messages.at(-1)?.executionState, visibleThread?.id]);
 
   // Live-only capabilities never derive authority from an archived response.
@@ -397,18 +407,23 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
         aria-label={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")}
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
       {desktopToolbar}
+      {localControls?.identity ?? <>
       <span className="web-identity" aria-hidden="true">{portrait
         ? <SyncedAgentAvatar name={title} appearance={portrait} actorCode={actorCode} sourceId={sourceId} agentId={agentId} size="small" />
         : <Bot size={21} aria-hidden="true" />}</span>
       {desktopToolbar
         ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || t("webworkspace.chat.source.fallback")}</small></div>
         : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || t("webworkspace.chat.source.fallback")}</span></div>}
+      </>}
+      <div className={desktopToolbar ? "im-header-actions" : "web-owned-header-actions"}>
+      {localControls?.actions}
       <ChatHistory key={visibleThread?.id} title={title} timeline={timeline} limited={visibleThread?.truncated}
         paging={{ hasMore: Boolean(thread?.historyCursor && thread.historyVersion), loading: readingOlder, older: loadEarlier }}
         rows={() => (visibleThread?.messages ?? []).map(message => ({ id: message.id, text: message.text,
           at: message.createdAt, name: message.role === "user" ? t("timeline.sender.you") : title }))} />
-      {thread && <WebConversationOptions organization={organization} title={thread.title} inHeader
-        conversation={`workspace/${sourceId}/${thread.id}`} />}
+      {(thread || localControls) && <WebConversationOptions organization={organization} title={thread?.title ?? title} inHeader
+        openLocal={localControls?.openLocal} conversation={thread ? `workspace/${sourceId}/${thread.id}` : undefined} />}
+      </div>
     </header>
     <div className="web-chat-scroll" ref={timeline} onScroll={event => {
       const pane = event.currentTarget;
@@ -473,6 +488,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           <MessageDeliveryReceipt status={{ state: pending.state }} destination={sourceName}
             action={pending.state === "unknown" ? { label: t("webworkspace.chat.action.newDraft"), testId: "web-owned-chat-new-draft", onClick: startNewDraft } : undefined} />
         </div>}
+        {localControls?.approvals}
       </div>
     </div>
     <form className="web-composer" onSubmit={send}>
@@ -491,6 +507,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
         limit={10000} locked={draftBlocked || !!pending} />}
       {replyTarget && <ReplyPreview {...replyTarget} cancel={() => setReplyTarget(undefined)} />}
       <ChatComposer tools={<><ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />
+        {localControls?.permissions}
         {(choices.length > 0 || directoryKey) && <select className="web-owned-directory" data-testid="web-owned-directory"
           aria-label={t("webworkspace.chat.directory.label")} disabled={!thread} title={sourceName} value={directoryKey}
           onChange={event => setSelection({ scope: directoryScope, key: event.target.value })}>

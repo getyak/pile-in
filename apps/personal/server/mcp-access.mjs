@@ -294,6 +294,9 @@ export class MCPAccess {
         pin.identity !== digest(canonical(connectionIdentity(connection)))) return null;
     return allowed;
   }
+  canRememberWeb(thread, contact) {
+    return local(contact) && this.#builtinWeb(thread, { contactId: contact.id });
+  }
   #builtinWeb(thread, run) {
     return privateChat(thread) && thread.kind === 'direct' && thread.memberIds.length === 2 &&
       thread.memberIds.includes(run.contactId) && !thread.taskTeam && !run.sharedGroup && !run.agentSchedule &&

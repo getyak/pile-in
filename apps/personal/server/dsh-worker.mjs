@@ -55,6 +55,28 @@ function remoteTool({ name, description, inputSchema }) {
   };
 }
 
+// Register host-backed calls as one scoped Cordis plugin. This guard can
+// deny an unoffered provider, never authorize a call. Only the host can
+// resolve its approval and reserve the actual dispatch.
+const hostTools = {
+  name: 'pile-host-tools',
+  inject: ['tools'],
+  apply(ctx, { descriptors }) {
+    const providers = new Map();
+    for (const descriptor of descriptors) {
+      ctx.tools.register(remoteTool(descriptor));
+      if (['web_search', 'web_fetch'].includes(descriptor.name)) {
+        providers.set(descriptor.name, descriptor.inputSchema.properties.provider.enum);
+      }
+    }
+    ctx.tools.guard(call => {
+      const allowed = providers.get(call.name);
+      const selected = call.arguments?.provider;
+      if (allowed && selected !== undefined && !allowed.includes(selected)) return 'Web provider unavailable in this chat.';
+    });
+  },
+};
+
 function providers(profile) {
   const { provider, model, url, protocol, reasoning, contextWindow } = profile;
   const overrides = contextWindow ? { contextWindow } : {};
@@ -103,7 +125,8 @@ async function run({ profile, key, tools, prompt, skills, verify, root }) {
       await mount('tool-subagent-control');
     }
     await mount('llm-pi-ai', { providers: providers(profile) });
-    for (const descriptor of tools) ctx.tools.register(remoteTool(descriptor));
+    const registration = await ctx.plugin(hostTools, { descriptors: tools });
+    if (registration?.error) throw registration.error;
     ctx.on('tools/pre-execute', async (call, next) => {
       send({ type: 'activity', name: call.name });
       return next();

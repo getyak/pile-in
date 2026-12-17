@@ -47,18 +47,22 @@ export class Decisions {
       const exactOnly = thread.purpose === 'federated_tool' || this.store.get('mcp_request', runId)?.web === true;
       const grant = !exactOnly && spec.operationType === 'mcp' && spec.schemaFingerprint ? this.store.list('decision_grant').find(item =>
         item.scopeFingerprint === scopeFingerprint && item.state === 'active' && item.expiresAt > this.clock() && item.used < item.maxUses) : null;
+      const web = this.options.webApproval?.request(thread, run, spec);
+      const basis = web?.authorization?.basis ?? (grant ? 'grant' : null);
       const decision = { id: id('dec'), runId, version: 1, requestType: 'authorization', authority: 'agentroom', operationType: spec.operationType,
         title: spec.title, summary: spec.summary, preview: spec.preview, payload: structuredClone(spec.payload), endpoint: connection.url,
         identity: { label: connection.name, authentication: connection.credentialRef || connection.profileId ? 'bearer' : 'none', identityVerified: false },
         ...(spec.schemaFingerprint ? { schemaFingerprint: spec.schemaFingerprint } : {}), ...(exactOnly ? { exactOnly: true } : {}),
         choices: [{ key: 'approve', label: spec.operationType !== 'a2a' ? '允许这次调用' : '发送这次内容' }, { key: 'reject', label: '不执行' }],
-        state: grant ? 'decided' : 'pending', decision: grant ? { choice: 'approve', decidedAt: now(), basis: 'grant' } : null,
+        ...(web && { webPermission: { tool: web.tool, canRemember: web.canRemember } }),
+        state: basis ? 'decided' : 'pending', decision: basis ? { choice: 'approve', decidedAt: now(), basis } : null,
         ...(grant ? { grantId: grant.id } : {}), deliveryState: 'not_sent', actionState: 'not_started', verificationState: 'not_started', createdAt: now() };
       this.store.put('decision_identity', { id: decision.id, ...connectionIdentity(connection), binding: identity,
+        ...(web?.authorization && { webAuthorization: web.authorization }),
         payloadHash: fingerprint, scopeFingerprint, schemaFingerprint: spec.schemaFingerprint || null });
-      thread.decisions.push(decision); run.status = grant ? 'running' : 'needs_input'; run.phase = 'prepare';
-      thread.status = run.status; thread.summary = grant ? '沿用已明确授权的相同操作' : spec.summary; thread.updatedAt = now();
-      this.store.event(thread, grant ? 'decision' : 'needs_input', thread.summary, { runId, decisionId: decision.id });
+      thread.decisions.push(decision); run.status = basis ? 'running' : 'needs_input'; run.phase = 'prepare';
+      thread.status = run.status; thread.summary = web?.authorization ? '已按本次对话的联网权限批准' : grant ? '沿用已明确授权的相同操作' : spec.summary; thread.updatedAt = now();
+      this.store.event(thread, basis ? 'decision' : 'needs_input', thread.summary, { runId, decisionId: decision.id });
       this.store.refreshThread(thread);
       this.store.put('thread', thread); return decision;
     });
@@ -156,10 +160,17 @@ export class Decisions {
         return this.options.chatTools.respond(thread, decision, command);
       }
       if (!['approve','reject'].includes(command.choice)) fail('bad_request', t('serverchat.decisions.chooseApproveOrReject'), 400);
-      if (command.grantDuration !== undefined && !['once','conversation_exact'].includes(command.grantDuration)) fail('invalid_grant', t('serverchat.decisions.invalidGrantScope'), 400);
+      if (command.grantDuration !== undefined && !['once','conversation_exact','web_always','web_hour'].includes(command.grantDuration)) fail('invalid_grant', t('serverchat.decisions.invalidGrantScope'), 400);
       const run = thread.runs.find(item => item.id === decision.runId);
       if (!run || run.status !== 'needs_input') fail('inactive_decision', t('serverchat.decisions.taskCannotAccept'));
       if (command.choice === 'approve') this.assertIdentity(decision, run, thread);
+      if (['web_always', 'web_hour'].includes(command.grantDuration)) {
+        if (command.choice !== 'approve' || !this.options.webApproval) fail('invalid_grant', t('serverchat.decisions.invalidGrantScope'), 400);
+        const identity = this.store.require('decision_identity', decision.id);
+        const webAuthorization = this.options.webApproval.remember(thread, run, decision, command.grantDuration);
+        this.store.put('decision_identity', { ...identity, webAuthorization });
+        decision.webPermission.duration = command.grantDuration;
+      }
       if (command.grantDuration === 'conversation_exact') {
         const identity = this.store.require('decision_identity', decision.id);
         if (decision.exactOnly || thread.purpose === 'federated_tool' || command.choice !== 'approve' || decision.operationType !== 'mcp' || !identity.schemaFingerprint) fail('invalid_grant', t('serverchat.decisions.noPersistentGrant'), 400);
@@ -220,6 +231,10 @@ export class Decisions {
       if (grant && grant.used >= grant.maxUses) fail('grant_exhausted', t('serverchat.decisions.grantExhausted'));
       if (!run || !['running','queued'].includes(run.status)) fail('inactive_decision', t('serverchat.decisions.runCannotDispatch'));
       const { connection, stored } = this.assertIdentity(decision, run, thread);
+      if (stored?.webAuthorization) {
+        if (!this.options.webApproval) fail('grant_revoked', t('serverchat.decisions.grantRevoked'));
+        this.options.webApproval.guard(thread, run, decision, stored.webAuthorization);
+      }
       if (catalogBinding && canonical(catalogBinding) !== canonical(connectionBinding(connection))) fail('approval_identity_changed', t('serverchat.decisions.catalogFromOtherIdentity'));
       if (grant && (grant.threadId !== threadId || grant.scopeFingerprint !== stored?.scopeFingerprint)) fail('grant_scope_changed', t('serverchat.decisions.grantScopeMismatch'));
       if (stored?.payloadHash && stored.payloadHash !== payloadHash(decision.payload)) fail('effect_changed', t('serverchat.decisions.approvedContentChanged'));
