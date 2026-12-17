@@ -935,6 +935,8 @@
 "Public · Kubbot → getyak/pile-in" = "公开 · Kubbot → getyak/pile-in";
 "Check for private details. Send edits to replace this draft." = "请检查有无隐私内容。继续发送修改意见可替换草稿。";
 "Publish issue" = "公开新建 Issue";
+"GitHub rejected this submission." = "GitHub 拒绝了这次提交。";
+"Couldn’t reach GitHub. Try again later." = "暂时无法连接 GitHub，请稍后重试。";
 "Post comment" = "公开追加评论";
 "Comment on #%@" = "追加评论到 #%@";
 "View comment" = "查看评论";

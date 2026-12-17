@@ -53,6 +53,7 @@ async function fixture(t, origin = official) {
     }
     assert.equal(options.method, 'POST');
     if (url === issue.url + '/comments') {
+      if (config.reject) return new Response(null, { status: 403 });
       posts.push(JSON.parse(options.body));
       return Response.json({ id: 789, issue_url: issue.url, user: { login } }, { status: 201 });
     }
@@ -194,9 +195,17 @@ test('a comment needs a read, an unchanged discussion and exact consent for that
   assert.equal((await user.call('feedback-view')).items.at(-1).state, 'changed');
   assert.deepEqual(f.posts, []);
   const confirm = await send();
+  f.config.reject = true;
+  await user.call('feedback-decide', confirm);
+  const failed = (await user.call('feedback-view')).items.at(-1);
+  assert.equal(failed.reply, 'New reproduction');
+  assert.equal(failed.publishError, 'rejected');
+  f.config.reject = false;
   await user.call('feedback-decide', confirm);
   const result = (await user.call('feedback-decide', confirm)).items.at(-1);
   assert.equal(result.state, 'published');
+  assert.equal(result.publishError, null);
+  assert.equal(result.reply, 'New reproduction');
   assert.equal(result.url, 'https://github.com/getyak/pile-in/issues/236#issuecomment-789');
   assert.deepEqual(f.posts, [{ body: draft.body }]);
 });

@@ -12,7 +12,7 @@ import { RequestError } from "./api";
 import { friendAction } from "./friend-api";
 import { useI18n } from "./use-i18n";
 
-type Item = { id: string; text: string; reply?: string; title?: string; body?: string; state: string; url?: string; issue?: number; createdAt: number };
+type Item = { id: string; text: string; reply?: string; title?: string; body?: string; state: string; url?: string; issue?: number; publishError?: string; createdAt: number };
 type History = { items: Item[]; canPublish: boolean };
 export const feedbackContact = { name: "Pile In 反馈小助手", code: "pile-in-feedback" };
 export function supportsFeedback(enabled?: boolean, origin?: string) {
@@ -185,6 +185,9 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
                 {l("Comment on", "追加评论到", "追加留言到", "コメント先")} #{item.issue} <ExternalLink size={12}/></a>
                 : <strong dir="auto">{item.title}</strong>}<div dir="auto">{item.body}</div>
               {(item.state === "draft" || item.state === "comment_draft") && <>
+                {item.publishError && <small role="alert">{item.publishError === "rejected"
+                  ? l("GitHub rejected this submission.", "GitHub 拒绝了这次提交。", "GitHub 拒絕了這次提交。", "GitHub が投稿を拒否しました。")
+                  : l("Couldn’t reach GitHub. Try again later.", "暂时无法连接 GitHub，请稍后重试。", "暫時無法連線 GitHub，請稍後重試。", "GitHub に接続できません。後でもう一度お試しください。")}</small>}
                 <small>{l("Check for private details. Send edits here to replace this draft.", "请检查有无隐私内容。继续发送修改意见可替换草稿。", "請確認無個人資料，或傳送修改意見。", "個人情報を確認し、修正はチャットで送ってください。")}</small>
                 <footer><button disabled={!verified || busy || error || waiting} data-testid="feedback-cancel" onClick={() => void update("feedback-decide", { id: item.id, decision: "cancel" })}>{l("Cancel", "取消", "取消", "キャンセル")}</button>
                   <button className="agent-tool-confirm" disabled={!verified || busy || waiting || error || !history?.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body,

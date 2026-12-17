@@ -26,7 +26,7 @@ function supportTools(chapters, list, read) {
   const targets = [...read.values()].filter(item => item?.canComment).map(item => item.number);
   return [
     chapters.length && tool('read_docs', 'Read a public product guide section. Use for setup, version and troubleshooting details.',
-    { topic: { type: 'string', enum: chapters } }),
+      { topic: { type: 'string', enum: chapters } }),
     !list && tool('list_issues', 'Check recent public open and closed reports before drafting. No search text is sent.'),
     unread.length && tool('read_issue', 'Read a listed issue and comments to verify a match.', { number: { type: 'integer', enum: unread } }),
     list && tool('draft_issue', 'Prepare a new issue for review. reply is private. Cannot publish.', { title: string, body: string, reply: string }),
@@ -138,6 +138,7 @@ export class Feedback {
     const columns = this.db.prepare('PRAGMA table_info(pile_feedback)').all();
     if (!columns.some(c => c.name === 'issue')) this.db.exec('ALTER TABLE pile_feedback ADD COLUMN issue INTEGER');
     if (!columns.some(c => c.name === 'version')) this.db.exec('ALTER TABLE pile_feedback ADD COLUMN version TEXT');
+    if (!columns.some(c => c.name === 'publish_error')) this.db.exec('ALTER TABLE pile_feedback ADD COLUMN publish_error TEXT');
     // A crash after POST may have created the issue. Never replay an uncertain write.
     this.db.exec("UPDATE pile_feedback SET state='uncertain' WHERE state='publishing'; UPDATE pile_feedback SET state='failed' WHERE state='thinking'");
   }
@@ -150,7 +151,7 @@ export class Feedback {
 
   view(owner) {
     const items = this.db.prepare(`
-      SELECT id,text,created_at AS createdAt,state,reply,title,body,url,issue FROM pile_feedback
+      SELECT id,text,created_at AS createdAt,state,reply,title,body,url,issue,publish_error AS publishError FROM pile_feedback
       WHERE owner=? AND (state<>'registration' OR ?=1) ORDER BY seq DESC LIMIT 40
     `).all(owner, Number(owner === this.config.admin)).reverse();
     return { items, canPublish: Boolean(this.config.getToken) };
@@ -158,9 +159,9 @@ export class Feedback {
 
   start(owner, id, operation, fallback) {
     const task = operation().catch(() => ({ state: fallback })).then(result => {
-      const { state, title, body, reply, url, issue, version } = result;
-      this.db.prepare('UPDATE pile_feedback SET state=?,title=coalesce(?,title),body=coalesce(?,body),reply=coalesce(?,reply),url=?,issue=coalesce(?,issue),version=coalesce(?,version) WHERE owner=? AND id=?')
-        .run(state, title ?? null, body ?? null, reply ?? null, url ?? null, issue ?? null, version ?? null, owner, id);
+      const { state, title, body, reply, url, issue, version, publishError } = result;
+      this.db.prepare('UPDATE pile_feedback SET state=?,title=coalesce(?,title),body=coalesce(?,body),reply=coalesce(?,reply),url=?,issue=coalesce(?,issue),version=coalesce(?,version),publish_error=? WHERE owner=? AND id=?')
+        .run(state, title ?? null, body ?? null, reply ?? null, url ?? null, issue ?? null, version ?? null, publishError ?? null, owner, id);
       this.directory.bump(owner);
     }).finally(() => this.tasks.delete(task));
     this.tasks.add(task);
@@ -178,7 +179,7 @@ export class Feedback {
       const id = randomUUID();
       this.directory.transaction(() => {
         if (this.db.prepare("SELECT 1 FROM pile_feedback WHERE owner=? AND state IN ('thinking','publishing')").get(owner)) throw conflict();
-        this.db.prepare("UPDATE pile_feedback SET state='superseded' WHERE owner=? AND state IN ('draft','comment_draft')").run(owner);
+        this.db.prepare("UPDATE pile_feedback SET state='superseded',publish_error=NULL WHERE owner=? AND state IN ('draft','comment_draft')").run(owner);
         this.db.prepare("INSERT INTO pile_feedback (owner,id,client_id,text,created_at,state) VALUES (?,?,?,?,?,'thinking')")
           .run(owner, id, client, text, this.directory.clock());
       });
@@ -204,7 +205,7 @@ export class Feedback {
       if (publish && (!this.config.getToken || input.reviewedTitle !== item.title || input.reviewedBody !== item.body)) throw conflict();
       const target = item.issue ? 'comment:' + repo + '#' + item.issue : undefined;
       if (publish && (input.reviewedTarget !== target || Boolean(item.issue) !== (item.state === 'comment_draft'))) throw conflict();
-      if (!this.db.prepare("UPDATE pile_feedback SET state=? WHERE owner=? AND id=? AND state=?")
+      if (!this.db.prepare("UPDATE pile_feedback SET state=?,publish_error=NULL WHERE owner=? AND id=? AND state=?")
         .run(publish ? 'publishing' : 'cancelled', owner, id, item.state).changes) throw conflict();
       if (publish) this.start(owner, id, () => this.publish(item), 'uncertain');
     }
@@ -215,18 +216,18 @@ export class Feedback {
   async publish({ state, title, body, issue: target, version }) {
     let headers;
     try { headers = await kubbotHeaders(this.config.getToken, this.request); }
-    catch { return { state, reply: 'Kubbot unavailable' }; }
+    catch { return { state, publishError: 'unavailable' }; }
     if (target) {
       let current;
       try { current = await this.github.read(target, true); }
-      catch { return { state, reply: 'GitHub unavailable' }; }
+      catch { return { state, publishError: 'unavailable' }; }
       if (!current.canComment || current.version !== version) return { state: 'changed' };
     }
     const result = await this.request(target ? issueAPI + '/' + target + '/comments' : issueAPI, {
       method: 'POST', redirect: 'error', headers, signal: AbortSignal.timeout(30000),
       body: JSON.stringify(target ? { body } : { title, body }),
     });
-    if (result.status >= 400 && result.status < 500) return { state, reply: 'GitHub rejected this request' };
+    if (result.status >= 400 && result.status < 500) return { state, publishError: 'rejected' };
     if (result.status !== 201) return { state: 'uncertain' };
     this.github.clear();
     const issue = await result.json();

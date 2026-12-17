@@ -2788,6 +2788,7 @@ struct FeedbackHistory: Decodable, Equatable, Sendable {
         let reply: String?
         let url: String?
         let issue: Int?
+        let publishError: String?
         var pendingReview: Bool { state == "draft" || state == "comment_draft" }
         let createdAt: Double
     }
@@ -2862,6 +2863,10 @@ struct RoomIssueToolResult: View {
                     }
                     Text(verbatim: body).font(.callout).textSelection(.enabled)
                     if item.pendingReview {
+                        if let error = item.publishError {
+                            if error == "rejected" { Text("GitHub rejected this submission.") }
+                            else { Text("Couldn’t reach GitHub. Try again later.") }
+                        }
                         Text("Check for private details. Send edits to replace this draft.").font(.footnote)
                         HStack {
                             Button("Cancel") { decide(false) }.accessibilityIdentifier("room-feedback-cancel")
