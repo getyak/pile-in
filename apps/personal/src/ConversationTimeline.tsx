@@ -96,7 +96,10 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
   continueWithResult?: (run: Run) => { action: () => void; label: string } | undefined;
 }) {
   useI18n();
-  const allRows = useMemo(() => orderedRows ?? conversationRows(thread, pending), [orderedRows, thread, pending]);
+  // Automatically granted calls keep their receipt in Approvals and chat details.
+  const allRows = useMemo(() => (orderedRows ?? conversationRows(thread, pending)).filter(row =>
+    row.type !== "decision" || !row.decision.webPermission || !row.decision.decision?.basis?.startsWith("web_")),
+  [orderedRows, thread, pending]);
   const windowStart = useRef<{ threadId: string; key: string } | undefined>(undefined);
   const nominalStart = Math.max(0, allRows.length - Math.max(1, limit) * 2);
   const retained = preserveWindow && windowStart.current?.threadId === thread.id

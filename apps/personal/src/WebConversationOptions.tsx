@@ -1,18 +1,19 @@
-import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Mail, MailOpen, Pin, PinOff } from "lucide-react";
+import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Laptop, Mail, MailOpen, Pin, PinOff } from "lucide-react";
 import type { ConversationOrganization, ConversationPreferenceField } from "./conversation-preferences";
 import { t } from "@agentstudio/i18n";
 import { useInboxMenu } from "./inbox-menu";
 import { useI18n } from "./use-i18n";
 
-export function WebConversationOptions({ organization, conversation, title, inHeader = false, reading, earlier, later }: {
+export function WebConversationOptions({ organization, conversation, title, inHeader = false, openLocal, reading, earlier, later }: {
   organization: ConversationOrganization; conversation?: string; title: string; inHeader?: boolean;
+  openLocal?: () => void;
   earlier?: string; later?: string;
   reading?: { unread: boolean; pending: boolean; toggle(): void };
 }) {
   useI18n();
   const onToggle = useInboxMenu();
   const key = organization.available(conversation) ? conversation : undefined;
-  if (!key && !reading) return null;
+  if (!key && !reading && !openLocal) return null;
   const preference = key ? organization.preferences?.get(key) : undefined;
   const pending = key ? organization.pending.has(key) : false;
   const actions: [ConversationPreferenceField, string, typeof Pin][] = key ? [
@@ -33,6 +34,9 @@ export function WebConversationOptions({ organization, conversation, title, inHe
       <Ellipsis size={18} aria-hidden="true" />
     </summary>
     <div className="web-conversation-option-actions">
+      {openLocal && <button type="button" className="web-button" data-testid="im-execution-thread" onClick={openLocal}>
+        <Laptop size={16} aria-hidden="true" />{t("messenger.contact.openLocalChat")}
+      </button>}
       {reading && <button type="button" className="web-button" disabled={reading.pending}
         data-testid={reading.unread ? "web-chat-mark-read" : "web-chat-mark-unread"}
         onClick={event => {

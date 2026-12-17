@@ -1,0 +1,34 @@
+.im-app .web-permission-trigger {
+  display: inline-flex; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 9px;
+  font-size: 12px; color: var(--im-muted);
+}
+.im-app .web-permission-trigger:is(:hover, [data-state="open"]) { background: var(--im-hover); }
+.im-app .web-permission-trigger[data-mode="auto"] { background: var(--im-blue-soft); color: var(--im-blue); }
+.web-permission-menu, .web-approval-card {
+  background: var(--im-paper); color: var(--im-ink); border: 1px solid var(--im-line); border-radius: 14px;
+  font-size: 13px; line-height: 1.5; overflow-wrap: anywhere;
+}
+.web-permission-menu {
+  z-index: 60; width: min(320px, var(--radix-popover-content-available-width)); padding: 6px;
+  max-height: var(--radix-popover-content-available-height); overflow: auto; box-shadow: 0 6px 24px #14213421;
+}
+.web-permission-menu > strong { display: block; padding: 8px 10px; font-size: 12px; color: var(--im-muted); }
+.web-permission-menu > button, .web-permission-menu > div {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; text-align: start;
+  gap: 12px; border-radius: 9px; padding: 8px 10px;
+}
+.web-permission-menu button:hover, .web-approval-card footer button:hover { background: var(--im-hover); }
+.web-permission-menu button[aria-pressed="true"] { background: var(--im-blue-soft); color: var(--im-blue); }
+.web-permission-menu svg, .web-approval-card svg { flex: none; color: var(--im-blue); }
+.web-permission-menu small, .web-approval-card small { display: block; font-size: 12px; color: var(--im-muted); }
+.web-permission-menu > div button { flex: none; padding: 6px; color: var(--im-blue); }
+.web-approval-card { display: grid; gap: 8px; padding: 14px 16px; max-width: 560px; min-width: 0; margin-block: 8px; }
+.web-approval-card > div, .web-approval-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.web-approval-card p { margin: 0; }
+.web-approval-card bdi { font-size: 14px; font-weight: 550; white-space: pre-wrap; }
+.web-approval-card details { min-width: 0; font-size: 12px; color: var(--im-muted); }
+.web-approval-card summary, .web-approval-history > summary { cursor: pointer; }
+.web-approval-card pre { white-space: pre-wrap; max-height: 220px; overflow: auto; }
+.web-approval-card footer button { padding: 7px 12px; border-radius: 9px; background: var(--im-well); }
+.web-approval-card footer button:first-child { color: white; background: var(--im-outgoing); }
+.web-approval-history { color: var(--im-muted); font-size: 12px; margin-block: 10px; }

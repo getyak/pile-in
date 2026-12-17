@@ -857,3 +857,4 @@ a.web-roo-action:hover { background: var(--web-hover); }
   border: 1px solid var(--web-line);
   border-radius: 12px;
 }
+.web-owned-header-actions { display: contents; }

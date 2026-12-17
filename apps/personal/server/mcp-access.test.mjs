@@ -559,3 +559,56 @@ test('DeepSeek search and local fetch are the owner defaults and have no depende
   f.store.put('dsh_profile', { ...profile, provider: 'custom' });
   assert.deepEqual(providers(), [['exa'], ['local', 'exa']]);
 });
+
+test('web permission guard isolates owner chats and checks mode and revocation again before claim', async t => {
+  const { webApprovalPlugin } = await import('./web-approval.mjs');
+  const f = await fixture(t);
+  const web = webApprovalPlugin(f.store, f.access, Date.now);
+  assert.equal(web.read('chat'), null);
+  f.store.updateThread('chat', thread => {
+    thread.kind = 'direct';
+    thread.members.pop();
+    thread.memberIds.pop();
+    thread.runs[0].participantMemberships = thread.members;
+  });
+  const decisions = new Decisions(f.store, { webApproval: web, assertMCPRequest: (thread, run) => f.access.assertRequest(thread, run) });
+  const read = async (callId, schemaFingerprint = 'reader-v1') => {
+    const result = await f.access.requestWeb(f.context, 'web_fetch', { url: 'https://example.com/' + callId }, callId);
+    const run = f.store.require('thread', 'chat').runs.find(r => r.id === result.runId);
+    return decisions.request('chat', run.id, { operationType: 'web', schemaFingerprint, payload: run.action });
+  };
+  const update = change => web.update('chat', { revision: web.read('chat').revision, clientId: crypto.randomUUID(), ...change });
+  const first = await read('one');
+  decisions.respond(first.id, { clientId: 'remember-read', version: 1, choice: 'approve', grantDuration: 'web_always' }, { type: 'owner' });
+  const { rules } = web.read('chat');
+  assert.equal(rules.length, 1);
+  assert.equal((await read('changed', 'reader-v2')).state, 'pending');
+  const automatic = await read('two');
+  assert.equal(automatic.decision.basis, 'web_always');
+  update({ mode: 'auto' });
+  const broad = await read('broad');
+  assert.equal(update({ revoke: rules[0].id }).mode, 'standard');
+  assert.throws(() => decisions.executor.claim('chat', broad.runId, 'reader-v1'), { code: 'grant_revoked' });
+  assert.equal((await read('after-revoke')).state, 'pending');
+  assert.throws(() => decisions.executor.claim('chat', automatic.runId, 'reader-v1'), { code: 'grant_revoked' });
+  update({ mode: 'auto' });
+  const third = await read('three');
+  assert.equal(third.decision.basis, 'web_auto');
+  update({ mode: 'ask' });
+  assert.throws(() => decisions.executor.claim('chat', third.runId, 'reader-v1'), { code: 'grant_revoked' });
+  const pending = await read('four');
+  assert.equal(pending.webPermission.canRemember, false);
+  update({ mode: 'standard' });
+  const refreshed = decisions.read().find(item => item.id === pending.id);
+  assert.equal(refreshed.webPermission.canRemember, true);
+  assert.equal(refreshed.version, pending.version + 1);
+  assert.equal(f.store.list('decision_attempt').length, 0);
+  update({ mode: 'auto' });
+  const chat = f.store.require('thread', 'chat');
+  f.store.put('thread', { ...chat, id: 'other' });
+  assert.equal(web.read('other').mode, 'standard');
+  f.store.put('contact', { ...f.store.require('contact', 'planner'), binding: { type: 'local', localAgentId: 'pi' } });
+  assert.equal(web.read('chat').mode, 'standard');
+  f.store.put('thread', { ...chat, sharedAgent: {} });
+  assert.equal(web.read('chat'), null);
+});

@@ -23,7 +23,8 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { contactDescription, contactPresenceBadge, contactStatus } from "./contact-presence";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { Laptop, ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { WebPermissions } from "./WebPermissions";
+import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -332,11 +333,12 @@ function Messenger() {
   const [pinJump, setPinJump] = useState<{ id: string; threadId: string; timeline: HTMLElement }>();
   const [rooThreadId, setRooThreadId] = useState<string | null>(null);
   const guideThreadId = rooThreadId ?? data?.workspace?.guideThreadId ?? data?.workspace?.guide?.threadId;
-  if (accountScout && guideThreadId && friendsState?.localAccountIM) localAccountThreads.set(guideThreadId, accountScout);
+  const localAccountIM = friendsState?.localOwnedWorkspaceId && friendsState.localAccountIM;
+  if (accountScout && guideThreadId && localAccountIM) localAccountThreads.set(guideThreadId, accountScout);
   const [friendsOpen, setFriendsOpen] = useState<boolean | "add" | "agents">(false);
   const [localDetail, setLocalDetail] = useState<string>();
   const accountThread = selected && selected !== localDetail && localAccountThreads.get(selected);
-  const executionThread = ownedWorkspaceEntry?.accountKind === "scout" && friendsState?.localAccountIM ? guideThreadId :
+  const executionThread = ownedWorkspaceEntry?.accountKind === "scout" ? (localAccountIM ? guideThreadId : undefined) :
     ownedWorkspaceEntry?.accountKind && ownedWorkspaceEntry.sourceId === friendsState?.localOwnedWorkspaceId ? ownedWorkspaceEntry.id : undefined;
   useEffect(() => {
     if (roomieOpen || !accountThread || !ownedWorkspaceAccount || screen !== "chats" || ownedWorkspaceRequest || friendsOpen || matrixRoomId) return;
@@ -1313,6 +1315,7 @@ function Messenger() {
     const signature = `${decision.id}:${decision.version}:${choice}`, clientId = actionRequests.current.get(signature) || key();
     actionRequests.current.set(signature, clientId); setBusy(decision.id); setError("");
     const command = decision.kind !== "provider_approval" && choice === "revoke" ? { action: "revoke" }
+      : decision.webPermission && (choice === "web_always" || choice === "web_hour") ? { choice: "approve", grantDuration: choice }
       : decision.kind !== "provider_approval" && choice === "approve_conversation" ? { choice: "approve", grantDuration: "conversation_exact" } : { choice };
     try {
       await api(`/decisions/${decision.id}`, { ...command, version: decision.version, clientId });
@@ -1921,6 +1924,24 @@ function Messenger() {
     matrixContacts.find(room => room.peerMxid === matrixProfileTrigger.peer) : undefined;
   const friendInvitationCount = (matrix.snapshot?.rooms.filter(isMatrixInvitation).length ?? 0) +
     (friendsState?.relationships.filter(item => item.state === "pending" && item.direction === "incoming").length ?? 0);
+  const modelSwitcher = (person?: Contact) => person?.binding?.type === "local" && person.binding.localAgentId === "dsh" &&
+    <button type="button" className="dsh-switch" data-testid="dsh-switch" onClick={() => setNativeAgent(person)}>
+      <span>{person.providerName}</span><ChevronRight size={14}/>
+    </button>;
+  const permissions = (id: string, person?: Contact) => data?.webPermissions && person?.binding?.type === "local" &&
+    <WebPermissions key={id} threadId={id} binding={JSON.stringify([person.binding, data?.threads.find(item => item.id === id)?.webPermissionRevision])} />;
+  const execution = executionThread && data?.threads.find(item => item.id === executionThread);
+  const executionContact = execution && execution.kind === "direct" ? contacts.find(c =>
+    c.id !== "self" && execution.memberIds?.includes(c.id)) : undefined;
+  const chatDecisions = executionThread ? approvals.filter(item => item.threadId === executionThread) : [];
+  const waiting = chatDecisions.filter(item => item.state === "pending");
+  const approvalHistory = chatDecisions.filter(item => item.state !== "pending");
+  const inlineApproval = (item: Approval) => <div className="im-inline-decision" key={item.id}
+    data-testid="im-inline-decision" data-decision-id={item.id}>
+    {item.contact && <div className="im-inline-decision-source"><Avatar contact={item.contact} size="small" />{item.contact.name}</div>}
+    <DecisionView decision={item} busy={busy === item.id} onDecide={choice => void decide(item, choice)}
+      onOpenOriginal={originalAction(item)} onOpenChat={openThread} />
+  </div>;
   const scopedInbox = approvalAgentId ? inbox.filter(item => item.agentId === approvalAgentId) : inbox;
   const approvalView = JSON.stringify([screen, friendsState?.profile?.code, matrix.snapshot?.account?.mxid]);
   const currentApprovalView = useRef(approvalView);
@@ -2340,11 +2361,23 @@ function Messenger() {
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
-        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={<>{focusControl}
-          {executionThread && <button type="button" className="im-icon" data-testid="im-execution-thread"
-            title={translate("messenger.contact.openLocalChat")} aria-label={translate("messenger.contact.openLocalChat")}
-            onClick={() => { void openThread(executionThread); setLocalDetail(executionThread); }}><Laptop size={18} /></button>}
-        </>} onConversationReady={conversationReady}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl}
+        localControls={executionThread ? {
+          openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
+          identity: executionContact && <ConversationIdentity testId="im-chat-info" name={ownedWorkspaceChat.title}
+            status={ownedWorkspaceChat.sourceName} portrait={<Avatar contact={executionContact} size="small" />}
+            onOpen={() => setProfileId(executionContact.id)} />,
+          actions: modelSwitcher(executionContact),
+          permissions: permissions(executionThread, executionContact),
+          pendingKey: waiting.map(item => item.id).join(","),
+          approvals: <>
+            {approvalHistory.length > 0 && <details className="web-approval-history" data-testid="im-chat-approval-history">
+              <summary>{translate("approvals.web.history")} · {approvalHistory.length}</summary>
+              {approvalHistory.map(inlineApproval)}
+            </details>}
+            {waiting.map(inlineApproval)}
+          </>,
+        } : undefined} onConversationReady={conversationReady}
         indexedVersion={ownedWorkspaceEntry?.historyVersion} appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
@@ -2353,10 +2386,7 @@ function Messenger() {
             portrait={pair ? <AgentPairAvatar ids={pair} contacts={contacts} /> : <Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
             testId="im-chat-info" onOpen={() => pair || thread?.taskTeam ? setDetails(true) : thread?.kind === "group" ? setGroupEditor(thread) : directContact ? setProfileId(directContact.id) : setDetails(true)} />
           <div className="im-header-actions">
-            {thread?.kind === "direct" && !thread.sharedAgent && directContact?.binding?.type === "local" && directContact.binding.localAgentId === "dsh" &&
-              <button type="button" className="dsh-switch" data-testid="dsh-switch" onClick={() => setNativeAgent(directContact)}>
-                <span>{directContact.providerName}</span><ChevronRight size={14}/>
-              </button>}
+            {thread?.kind === "direct" && !thread.sharedAgent && modelSwitcher(directContact)}
             {!thread && selected === "new" && <ChatHistory title={translate("messenger.header.organize")} rows={() => []} timeline={timeline} />}
             {thread && <ThreadHistory thread={thread} contacts={contacts} timeline={timeline}
               jump={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
@@ -2471,6 +2501,7 @@ function Messenger() {
                 onMouseDown={e => e.preventDefault()} onClick={openMentions}><AtSign size={18} aria-hidden="true" /></button>}
               <ComposerEmojiButton input={input} disabled={!connected || Boolean(draft.recoveryError)}
                 onChange={text => { setMentionCaretAtEnd(false); editDraft({ text }); }} />
+              {thread?.id === selected && !thread.purpose && !thread.sharedAgent && permissions(thread.id, directContact)}
               {thread?.id === selected && !thread.purpose && thread.memberIds?.some(id =>
                 contacts.some(person => person.id === id && person.binding?.type === "local")) &&
                 <button type="button" className="im-icon" data-testid="im-open-quick-chat-tools" aria-label={translate("messenger.composer.addTools")} title={translate("messenger.composer.addTools")}

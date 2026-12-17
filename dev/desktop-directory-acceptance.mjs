@@ -163,6 +163,8 @@ try {
   await expect(b.page.getByTestId('web-owned-chat-message').last()).toContainText(send.text, { timeout: 12000 });
   await expect.poll(() => hosts.flatMap(host => host.store.list('thread')).flatMap(thread =>
     thread.messages.filter(message => message.text === send.text)).length, { timeout: 12000 }).toBe(1);
+  await expect(a.page.getByTestId('im-execution-thread')).toBeHidden();
+  await a.page.getByTestId('im-owned-workspace-chat').getByTestId('web-chat-organization-menu').click();
   await a.page.getByTestId('im-execution-thread').click();
   await expect(a.page.getByTestId('im-message-input')).toBeVisible();
   // An unrepresentable reply must never erase the last complete history.

@@ -5,7 +5,7 @@ import { friendAction, friendError } from "./friend-api";
 import { Modal } from "./ConversationPanels";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import { WebOwnedAgentSources } from "./WebOwnedAgentSources";
-import { WebOwnedWorkspaceChat } from "./WebOwnedWorkspaceChat";
+import { WebOwnedWorkspaceChat, type LocalChatControls } from "./WebOwnedWorkspaceChat";
 import "./web-workspace.css";
 import "./desktop-owned-workspaces.css";
 
@@ -13,19 +13,20 @@ type OwnedWorkspaceAgent = { sourceId: string; sourceName: string; agentId: stri
 
 export type OwnedWorkspaceTarget = OwnedWorkspaceAgent & { threadId?: string; title: string };
 
-export function DesktopOwnedConversation({ actorCode, chat, appearance, indexedVersion, toolbar, onBack, onSessionChanged, onConversationReady }: {
+export function DesktopOwnedConversation({ actorCode, chat, appearance, indexedVersion, toolbar, localControls, onBack, onSessionChanged, onConversationReady }: {
   actorCode: string;
   chat: OwnedWorkspaceTarget;
   indexedVersion?: string;
   appearance?: SyncedAgentAppearance | null;
   toolbar: ReactNode;
+  localControls?: LocalChatControls;
   onBack: () => void;
   onSessionChanged: () => void;
   onConversationReady: (key: string) => void;
 }) {
   return <div className="im-owned-workspace-chat im-owned-workspace-pane" data-testid="im-owned-workspace-chat">
     <WebOwnedWorkspaceChat actorCode={actorCode} sourceId={chat.sourceId} sourceName={chat.sourceName} agentId={chat.agentId}
-      initialThreadId={chat.threadId} indexedVersion={indexedVersion} initialTitle={chat.title} appearance={appearance} desktopToolbar={toolbar} returnToInbox onClose={onBack}
+      initialThreadId={chat.threadId} indexedVersion={indexedVersion} initialTitle={chat.title} appearance={appearance} desktopToolbar={toolbar} localControls={localControls} returnToInbox onClose={onBack}
       onSessionChanged={onSessionChanged} onConversationReady={onConversationReady} />
   </div>;
 }

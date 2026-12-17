@@ -26,7 +26,7 @@ test('model routes reject insecure remote URLs, embedded credentials and unknown
 });
 
 // Real DSH and pi-ai, with a deterministic local streaming provider and MCP peer.
-async function fixture(t) {
+async function fixture(t, decisionClock) {
   const dataDir = await mkdtemp(join(tmpdir(), 'pile-native-test-'));
   let app, calls = 0, requests = 0, error;
   const events = new EventEmitter();
@@ -83,7 +83,7 @@ async function fixture(t) {
         if (raw.includes('Resume from this recorded operation')) {
           assert.match(raw, /Example Domain/);
           delta = { content: 'local evidence' };
-        } else if (last.role !== 'tool') delta = call('web_fetch', { url: 'https://example.com/' });
+        } else if (last.role !== 'tool') delta = call('web_fetch', { url: raw.includes('NEXT_PAGE') ? 'https://example.org/new' : 'https://example.com/' });
         else {
           const receipt = JSON.parse(last.content);
           assert.equal(receipt.status, 'succeeded');
@@ -175,7 +175,7 @@ async function fixture(t) {
   await new Promise(resolve => remote.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + remote.address().port;
   const start = async () => {
-    app = await createPersonalServer({ dataDir, port: 0, maxConcurrentRuns: 1,
+    app = await createPersonalServer({ dataDir, port: 0, maxConcurrentRuns: 1, decisionClock,
       toolPresets: [{ id: 'exa', name: 'Exa', type: 'mcp', auth: 'none', url: url + '/exa' }],
       discoverLocalAgents: async () => ({ agents: [] }), onChange: () => events.emit('change') });
     await app.listen();
@@ -519,4 +519,68 @@ for (const stop of ['restart', 'cancel']) test('native fetch interrupted after d
   await f.send('FOLLOWUP_AFTER_READ');
   await f.wait(thread => thread.messages.at(-1).text === 'chat available');
   assert.equal(reads, 1);
+});
+
+test('remember a web tool across URLs and restart, revoke it and recheck before the next read', async t => {
+  const f = await fixture(t);
+  const urls = [];
+  t.mock.method(https, 'get', (url, options, done) => {
+    urls.push(url.href);
+    done(Object.assign(Readable.from([Buffer.from('Example Domain')]), {
+      statusCode: 200, headers: { 'content-type': 'text/plain' },
+    }));
+    return new EventEmitter();
+  });
+  await f.send('LOCAL_PAGE_TEST');
+  const first = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const path = '/threads/' + first.id + '/web-permissions';
+  assert.equal((await f.api('/bootstrap')).webPermissions, true);
+  const initial = await f.api(path);
+  assert.equal(initial.mode, 'standard');
+  const d = first.decisions[0];
+  await f.api('/decisions/' + d.id, { version: 1, choice: 'approve', grantDuration: 'web_always' });
+  await f.wait(thread => thread.runs[0].status === 'completed');
+  await f.restart();
+  await f.send('LOCAL_PAGE_TEST NEXT_PAGE');
+  const second = await f.wait(thread => thread.decisions.length === 2 && thread.runs.every(r => r.status === 'completed'));
+  assert.equal(second.decisions[1].decision.basis, 'web_always');
+  assert.deepEqual(urls, ['https://example.com/', 'https://example.org/new']);
+  const policy = await f.api(path);
+  assert.equal(policy.rules.length, 1);
+  await assert.rejects(f.api(path, { revision: initial.revision, mode: 'auto' }), { code: 'version_conflict' });
+  await f.api(path, { revision: policy.revision, revoke: policy.rules[0].id });
+  await f.send('LOCAL_PAGE_TEST');
+  await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  assert.equal(urls.length, 2);
+  await f.send('/stop');
+});
+
+test('automatic web permission never approves an arbitrary MCP operation', async t => {
+  const f = await fixture(t);
+  const path = '/threads/' + f.read().id + '/web-permissions';
+  const { revision } = await f.api(path);
+  await f.api(path, { revision, mode: 'auto' });
+  const d = await f.pending();
+  await assert.rejects(f.api('/decisions/' + d.id, { version: 1, choice: 'approve', grantDuration: 'web_always' }), { code: 'invalid_grant' });
+  assert.equal(f.calls(), 0);
+  await f.send('/stop');
+});
+
+test('one hour search rule excludes fetch, expires and leaves separate dispatch records', async t => {
+  let time = Date.now();
+  const f = await fixture(t, () => time);
+  await f.send('WEB_TEST');
+  const pending = () => f.wait(thread => thread.decisions.some(d => d.state === 'pending'))
+    .then(thread => thread.decisions.find(d => d.state === 'pending'));
+  const search = await pending();
+  await f.api('/decisions/' + search.id, { version: 1, choice: 'approve', grantDuration: 'web_hour' });
+  const fetch = await pending();
+  assert.equal(fetch.payload.toolName, 'web_fetch_exa');
+  await f.api('/decisions/' + fetch.id, { version: 1, choice: 'approve' });
+  await f.wait(thread => thread.runs.every(r => r.status === 'completed'));
+  time += 3600001;
+  await f.send('WEB_TEST');
+  assert.equal((await pending()).payload.toolName, 'web_search_exa');
+  assert.equal(f.calls(), 2);
+  await f.send('/stop');
 });

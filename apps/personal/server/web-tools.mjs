@@ -5,9 +5,9 @@ import { validateArtifactInput } from './artifact-tools.mjs';
 const text = { type: 'string', minLength: 1, maxLength: 4096 };
 const schema = (properties, required) => ({ type: 'object', properties, required, additionalProperties: false });
 export const WEB_TOOLS = [
-  { name: 'web_search', description: 'Search public sources. Requires owner approval. Send only public search terms, never private context.',
+  { name: 'web_search', description: 'Search public sources. Subject to the owner’s web permissions. Send only public search terms, never private context.',
     inputSchema: schema({ query: text, provider: { type: 'string', enum: ['deepseek', 'exa'] }, numResults: { type: 'integer', minimum: 1, maximum: 10 } }, ['query']) },
-  { name: 'web_fetch', description: 'Read a public web page. Requires owner approval. Use a public URL without credentials or access tokens. For long pages continue at the returned offset.',
+  { name: 'web_fetch', description: 'Read a public web page. Subject to the owner’s web permissions. Use a public URL without credentials or access tokens. For long pages continue at the returned offset.',
     inputSchema: schema({ url: text, provider: { type: 'string', enum: ['local', 'exa'] }, offset: { type: 'integer', minimum: 0 } }, ['url']) },
 ];
 export const isWebTool = name => WEB_TOOLS.some(tool => tool.name === name);

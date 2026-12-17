@@ -13,6 +13,7 @@ import { LanguageSettings } from "./LanguageSettings";
 import { useI18n } from "./use-i18n";
 import type { AgentPickerTarget } from "./LocalAgentPicker";
 import type { Artifact, Attachment, Bootstrap, Decision, Run } from "./types";
+import { WebApprovalCard } from "./WebPermissions";
 import "./preferences.css";
 
 type PreferenceTab = "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
@@ -506,6 +507,7 @@ export function DecisionView({
   onEditTaskTeam?: () => void;
 }) {
   useI18n();
+  if (decision.webPermission) return <WebApprovalCard decision={decision} onDecide={onDecide} busy={busy} />;
   const pending = decision.state === "pending";
   const provider = decision.kind === "provider_approval";
   const localPermission = decision.kind === "acp_permission";
