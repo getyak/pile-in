@@ -7,7 +7,8 @@ import { composerShortcut } from './composer-keyboard.ts';
 import { prepareMatrixImage } from './image-send.ts';
 import { prepareMatrixTextFile } from './text-file-send.ts';
 import type { MatrixMediaUpload } from './media-send.ts';
-import { matrixSendTransaction, RoomSendUnconfirmed } from './outbound.ts';
+import { matrixSendTransaction, RoomSendFailure, RoomSendUnconfirmed } from './outbound.ts';
+import { readPendingSends, writePendingSends, type PendingScope } from './pending-sends.ts';
 import { replyExcerpt } from './replies.ts';
 import { MatrixWorkspace, type AttachmentKind, type MatrixAttachmentContent, type WorkspaceView } from './workspace.ts';
 import type { MessageRow, RoomRow } from './rooms.ts';
@@ -67,9 +68,12 @@ let historyRevision = 0;
 type PendingSend = {
   room: string; draftId: string; text: string; replyTo?: string;
   sending: boolean; retryable: boolean; seenInTimeline?: true;
+  error?: string; errorKind?: string;
 };
 const pendingByRoom = new Map<string, PendingSend>();
 let deviceScope: string | undefined;
+let pendingScope: PendingScope | undefined;
+let pendingScopeKey: string | undefined;
 const activeSend = () => activeRoom ? pendingByRoom.get(activeRoom) : undefined;
 const pendingRow = document.createElement('article');
 pendingRow.className = 'message mine';
@@ -77,6 +81,7 @@ pendingRow.dataset.testid = 'matrix-web-pending-message';
 const pendingBody = document.createElement('p');
 const pendingStatus = document.createElement('small');
 pendingStatus.setAttribute('role', 'status');
+pendingStatus.dataset.testid = 'matrix-web-pending-status';
 const retryPending = document.createElement('button');
 retryPending.type = 'button';
 retryPending.dataset.testid = 'matrix-web-pending-retry';
@@ -113,10 +118,28 @@ const attachmentComposers = [
 for (const origin of policy.homes) home.add(new Option(new URL(origin).host, origin));
 friends.href = `${policy.friendsOrigin}/app`;
 
+function persistPendingSends() {
+  if (!pendingScope) return;
+  writePendingSends(localStorage, pendingScope, [...pendingByRoom.values()].map(attempt => ({
+    room: attempt.room, draftId: attempt.draftId, text: attempt.text, retryable: attempt.retryable,
+    ...(attempt.replyTo !== undefined && { replyTo: attempt.replyTo }),
+    ...(attempt.error !== undefined && { error: attempt.error }),
+    ...(attempt.errorKind !== undefined && { errorKind: attempt.errorKind }),
+  })));
+}
+
+function loadPendingSends(scope: PendingScope) {
+  pendingByRoom.clear();
+  for (const stored of readPendingSends(localStorage, scope)) pendingByRoom.set(stored.room, { ...stored, sending: false });
+  pendingScope = scope;
+  pendingScopeKey = JSON.stringify([scope.friendsOrigin, scope.home, scope.mxid, scope.device]);
+}
+
 function clearPendingSend(attempt: PendingSend) {
   if (pendingByRoom.get(attempt.room) !== attempt) return;
   controller?.discardSendDraft(attempt.draftId);
   pendingByRoom.delete(attempt.room);
+  persistPendingSends();
   if (activeRoom === attempt.room) {
     pendingRow.remove();
     refreshComposer();
@@ -134,8 +157,11 @@ function showPendingSend() {
   const attempt = activeSend();
   if (!attempt || attempt.seenInTimeline) { pendingRow.remove(); return; }
   setText(pendingBody, attempt.text);
-  setText(pendingStatus, attempt.sending ? '正在加密发送…' : '发送尚未确认');
+  setText(pendingStatus, attempt.sending ? '正在加密发送…' : attempt.error ?? '发送尚未确认');
+  pendingStatus.dataset.kind = attempt.sending ? 'sending' : attempt.errorKind ?? 'unconfirmed';
+  pendingStatus.dataset.state = attempt.sending ? 'sending' : attempt.retryable ? 'failed' : 'uncertain';
   retryPending.hidden = attempt.sending || !attempt.retryable;
+  pendingRow.setAttribute('aria-busy', String(attempt.sending));
   if (!pendingRow.isConnected) timeline.append(pendingRow);
 }
 
@@ -568,7 +594,6 @@ function render(view: WorkspaceView) {
     if (view.state === 'ended' || view.state === 'locked' || view.state === 'login') {
       if (view.state !== 'login') { mxid.value = ''; password.value = ''; }
       deviceScope = undefined;
-      for (const attempt of pendingByRoom.values()) clearPendingSend(attempt);
     }
     if (hadPrivateView) {
       hadPrivateView = false;
@@ -586,8 +611,10 @@ function render(view: WorkspaceView) {
   const verifiedScope = JSON.stringify([live.home, live.mxid, live.id]);
   const changedDevice = deviceScope !== verifiedScope;
   if (changedDevice) {
-    for (const attempt of pendingByRoom.values()) clearPendingSend(attempt);
     deviceScope = verifiedScope;
+    const scope: PendingScope = { friendsOrigin: policy.friendsOrigin, home: live.home, mxid: live.mxid, device: live.id };
+    const key = JSON.stringify([scope.friendsOrigin, scope.home, scope.mxid, scope.device]);
+    if (key !== pendingScopeKey) loadPendingSends(scope);
   }
   const rooms = view.rooms ?? [];
   const changedRoom = changedDevice || activeRoom !== view.roomId;
@@ -674,7 +701,8 @@ element('back').addEventListener('click', () => {
   controller?.select(undefined);
   (opener || list.querySelector('button'))?.focus();
 });
-message.addEventListener('input', refreshComposer);
+message.addEventListener('input', () => { refreshComposer(); if (activeRoom) controller?.prepareEncryption(activeRoom, true); });
+message.addEventListener('focus', () => { if (activeRoom) controller?.prepareEncryption(activeRoom, true); });
 message.addEventListener('keydown', event => {
   const action = composerShortcut(event, replyTarget !== undefined);
   if (!action) return;
@@ -692,6 +720,9 @@ async function transmit(attempt: PendingSend) {
   const client = controller;
   if (!client || activeSend() !== attempt || attempt.sending || !attempt.retryable) return;
   attempt.sending = true;
+  attempt.error = undefined;
+  attempt.errorKind = undefined;
+  persistPendingSends();
   showPendingSend();
   refreshComposer();
   setText(note, '');
@@ -704,8 +735,16 @@ async function transmit(attempt: PendingSend) {
     else if (current()) setText(note, '暂时无法发送。可重试原消息。');
   } catch (error) {
     if (!retained()) return;
-    if (error instanceof RoomSendUnconfirmed) attempt.retryable = error.canRetry;
-    if (current()) setText(note, attempt.retryable ? '可重试同一条消息。' : '请在会话中核对发送结果。');
+    if (error instanceof RoomSendFailure) {
+      attempt.retryable = error instanceof RoomSendUnconfirmed ? error.canRetry : error.retryable;
+      attempt.error = error.message;
+      attempt.errorKind = error.kind;
+    } else {
+      attempt.error = '发送失败：' + (error instanceof Error ? error.message : '未知错误').slice(0, 160);
+      attempt.errorKind = 'unknown';
+    }
+    persistPendingSends();
+    if (current()) setText(note, attempt.error);
   } finally {
     attempt.sending = false;
     if (attempt.seenInTimeline) clearPendingSend(attempt);
@@ -726,8 +765,9 @@ composer.addEventListener('submit', event => {
   event.preventDefault();
   const text = message.value.trim();
   if (!activeRoom || activeSend() || !controller || !text || replyTarget && !selectedReplyText()) return;
-  const attempt = { room: activeRoom, draftId: crypto.randomUUID(), text, replyTo: replyTarget, sending: false, retryable: true };
+  const attempt: PendingSend = { room: activeRoom, draftId: crypto.randomUUID(), text, replyTo: replyTarget, sending: false, retryable: true };
   pendingByRoom.set(attempt.room, attempt);
+  persistPendingSends();
   message.value = '';
   replyTarget = undefined;
   showPendingSend();

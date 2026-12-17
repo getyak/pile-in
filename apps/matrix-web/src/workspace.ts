@@ -5,8 +5,9 @@ import { CryptoEvent, VerificationPhase, VerificationRequestEvent, VerifierEvent
   type ShowSasCallbacks, type VerificationRequest, type Verifier } from 'matrix-js-sdk/lib/crypto-api/index.js';
 import { eligibleRoom, joinedStandardRoom, messageRow, roomRow, selectedAudio, selectedImage, selectedReply, selectedTextFile, timelineLimit,
   type MessageRow, type RoomRow } from './rooms.ts';
-import { AuthorityFailure, authorizeWelcome, loginMatrix, logoutMatrix, matchesBinding, matrixFetch, parseSavedSession,
-  sessionKey, storageNamespace, verifyMatrixIdentity, type FriendsBinding, type Policy, type Session } from './transport.ts';
+import { AuthorityFailure, authorizeWelcome, forgetWelcomeDevice, loginMatrix, logoutMatrix, matchesBinding, matrixFetch,
+  parseSavedSession, readWelcomeDevice, rememberWelcomeDevice, sessionKey, storageNamespace, verifyMatrixIdentity, welcomeAttemptKey,
+  type FriendsBinding, type Policy, type Session } from './transport.ts';
 import { expiredPermit, permitDeadline, requestPermit, type Permit } from './permit.ts';
 import { isCurrentCryptoScope, rememberCryptoScope, retireCryptoScope } from './crypto-scope.ts';
 import { decryptMatrixImage, downloadMatrixImage, imageThumbnail, matrixEncryptedEventProof, matrixImageProof, matrixRoomProof,
@@ -16,7 +17,7 @@ import { readMatrixAudio } from './encrypted-audio.ts';
 import { bufferHistoryResponse, historyPageSize, MatrixHistoryWindow, type HistoryView, type RecentFrontier } from './history.ts';
 import { matrixReplyContent, withReplyQuotes } from './replies.ts';
 import { confirmedRoomSend, matchesSendDraft, matrixEncryptedSendPath, protectMatrixRoomMessages, rejectedRoomSend, RoomSendUnconfirmed,
-  matrixSendTransaction, scopedRoomSendKey, withinSendScope, type OutboundPermit, type UnconfirmedRoomSend } from './outbound.ts';
+  matrixSendTransaction, scopedRoomSendKey, toRoomSendFailure, withinSendScope, type OutboundPermit, type UnconfirmedRoomSend } from './outbound.ts';
 import { BlobPreview, ScopedPreview, type BlobPreviewView, type PreviewView } from './image-preview.ts';
 import type { MatrixImageContent } from './image-send.ts';
 import type { MatrixMediaUpload } from './media-send.ts';
@@ -41,6 +42,9 @@ const quiet = () => {};
 const logger: Logger = { trace: quiet, debug: quiet, info: quiet, warn: quiet, error: quiet, getChild: () => logger };
 const interval = 20_000;
 const retryDelay = 6000;
+const welcomeRefreshLeadMs = 60_000;
+const encryptionPreparationMs = 90_000;
+const sendDispatchBudgetMs = 90_000;
 const sasMethod = 'm.sas.v1';
 const replyProofMs = 4_000;
 const attachmentFinalProofMs = 4_000;
@@ -50,6 +54,7 @@ type RoomHistory = { room: Room; generation: RoomGeneration; window: MatrixHisto
 export type AttachmentKind = 'image' | 'text-file';
 export type MatrixAttachmentContent = MatrixImageContent | MatrixTextFileContent;
 type RoomMessageDraft = { kind: 'text'; text: string; replyTo?: string } | { kind: 'attachment'; content: MatrixAttachmentContent };
+type EncryptionPreparation = { key: string; controller: AbortController; ready: boolean; failed: boolean; promise?: Promise<void> };
 
 function sameGeneration(left: RoomGeneration, right: RoomGeneration | undefined) {
   return right !== undefined && left.creation === right.creation && left.encryption === right.encryption && left.membership === right.membership;
@@ -94,6 +99,7 @@ export class MatrixWorkspace {
   private pageFetch?: { path: string; signal: AbortSignal; authorize: () => Promise<void> };
   private outbound?: OutboundPermit & { controller: AbortController; draftId: string };
   private mediaUpload?: { controller: AbortController; draftId: string };
+  private encryptionPreparation?: EncryptionPreparation;
   private readonly unconfirmedSends = new Map<string, UnconfirmedRoomSend>();
   private readonly historyFrontiers = new WeakMap<EventTimeline, TimelineFrontier>();
   private trust: DeviceTrust = 'unknown';
@@ -161,6 +167,10 @@ export class MatrixWorkspace {
         window.clearTimeout(this.timer);
         if (this.frame !== undefined) window.cancelAnimationFrame(this.frame);
         const session = this.session;
+        if (this.discard && session?.welcome) {
+          try { sessionStorage.removeItem(welcomeAttemptKey); } catch { /* A blocked store cannot clear the browser device. */ }
+          forgetWelcomeDevice(localStorage, session);
+        }
         if (this.discard && session) {
           const receipt = this.revoke ? logoutMatrix(session) : Promise.resolve(false);
           const cleanupClient = this.cleanupClient;
@@ -207,10 +217,13 @@ export class MatrixWorkspace {
           const permit = await this.matchingPermit(wave);
           if (this.welcomeMode) {
             this.show('connecting');
-            const attempt = sessionStorage.getItem('pile-in-welcome-attempt') ?? crypto.randomUUID();
-            sessionStorage.setItem('pile-in-welcome-attempt', attempt);
+            const saved = readWelcomeDevice(localStorage, permit.binding);
+            const attempt = saved?.attempt ?? sessionStorage.getItem(welcomeAttemptKey) ?? crypto.randomUUID();
+            sessionStorage.setItem(welcomeAttemptKey, attempt);
             const issued = await authorizeWelcome(this.policy, permit.binding, attempt, AbortSignal.timeout(12_000));
             if (!this.isForeground(wave)) { await logoutMatrix(issued); return; }
+            if (saved && saved.attempt === attempt && saved.home === issued.home && saved.mxid === issued.mxid &&
+                saved.device === issued.device) issued.key = saved.key;
             this.session = issued;
             this.provisional = true;
             await this.activate(issued, wave);
@@ -258,22 +271,28 @@ export class MatrixWorkspace {
     });
   }
 
-  private async activate(session: Session, wave: AbortSignal) {
-    if (session.welcome && (session.welcome.expiresAt - Date.now() < 30_000 || !this.client && !this.provisional)) {
-      const permit = await this.matchingPermit(wave, session);
-      const fresh = await authorizeWelcome(this.policy, permit.binding, session.welcome.attempt, wave);
-      if (fresh.home !== session.home || fresh.mxid !== session.mxid || fresh.device !== session.device ||
-          fresh.welcome?.roomId !== session.welcome.roomId) {
-        void logoutMatrix(fresh);
-        throw new AuthorityFailure('官方群的账号、设备或房间已变化。', true);
-      }
-      await verifyMatrixIdentity(fresh, wave);
-      this.assertForeground(wave);
-      session.token = fresh.token;
-      session.welcome.expiresAt = fresh.welcome.expiresAt;
-      sessionStorage.setItem(this.storageKey, JSON.stringify(session));
-      this.client?.setAccessToken(session.token);
+  private async refreshWelcomeLease(session: Session, wave: AbortSignal, signal: AbortSignal, lead: number, force = false) {
+    const welcome = session.welcome;
+    if (!welcome || !force && welcome.expiresAt - Date.now() >= lead) return;
+    const permit = await this.matchingPermit(wave, session, signal);
+    const fresh = await authorizeWelcome(this.policy, permit.binding, welcome.attempt, signal);
+    if (fresh.home !== session.home || fresh.mxid !== session.mxid || fresh.device !== session.device ||
+        fresh.welcome?.roomId !== welcome.roomId) {
+      void logoutMatrix(fresh);
+      throw new AuthorityFailure('官方群的账号、设备或房间已变化。', true);
     }
+    await verifyMatrixIdentity(fresh, signal);
+    signal.throwIfAborted();
+    if (this.session !== session || !this.isForeground(wave)) { void logoutMatrix(fresh); throw expiredPermit(); }
+    session.token = fresh.token;
+    welcome.expiresAt = fresh.welcome.expiresAt;
+    sessionStorage.setItem(this.storageKey, JSON.stringify(session));
+    this.client?.setAccessToken(session.token);
+  }
+
+  private async activate(session: Session, wave: AbortSignal) {
+    if (session.welcome && (session.welcome.expiresAt - Date.now() < welcomeRefreshLeadMs || !this.client && !this.provisional))
+      await this.refreshWelcomeLease(session, wave, wave, welcomeRefreshLeadMs, true);
     await this.checkSession(session, wave);
     if (this.provisional) {
       const prefix = await storageNamespace(session);
@@ -292,6 +311,7 @@ export class MatrixWorkspace {
     }
     this.assertForeground(wave);
     this.visibleAuthority = true;
+    if (session.welcome) rememberWelcomeDevice(localStorage, session);
     this.publish();
     await this.refreshTrust();
   }
@@ -308,9 +328,52 @@ export class MatrixWorkspace {
       this.clearHistory();
       this.clearPins();
       this.closeAttachments();
+      this.encryptionPreparation?.controller.abort();
+      this.encryptionPreparation = undefined;
     }
     this.roomId = id;
     this.publish();
+  }
+
+  prepareEncryption(roomId: string, retryFailed = false) {
+    const client = this.client, session = this.session;
+    const room = client?.getRoom(roomId);
+    if (!client || !session || !room || this.roomId !== roomId || this.current !== 'live' || !this.synchronized ||
+        !this.hasAuthority()) return;
+    const generation = joinedStandardRoom(room, session.mxid);
+    if (generation) this.ensureEncryptionPreparation(room, generation, this.foreground.signal, retryFailed);
+  }
+
+  private ensureEncryptionPreparation(room: Room, generation: RoomGeneration, wave: AbortSignal, retryFailed = false) {
+    const client = this.client, session = this.session, crypto = client?.getCrypto();
+    if (!client || !session || !crypto) return;
+    const key = JSON.stringify([room.roomId, generation.creation, generation.encryption, generation.membership]);
+    const existing = this.encryptionPreparation;
+    if (existing?.key === key && (!existing.failed || !retryFailed)) return existing.promise;
+    existing?.controller.abort();
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, wave, AbortSignal.timeout(encryptionPreparationMs)]);
+    const preparation: EncryptionPreparation = { key, controller, ready: false, failed: false };
+    this.encryptionPreparation = preparation;
+    preparation.promise = (async () => {
+      if (!await withinSendScope(crypto.isEncryptionEnabledInRoom(room.roomId), signal)) return;
+      // RustCrypto exposes this awaitable operation although the public CryptoApi only
+      // declares the fire-and-forget prepareToEncrypt. The pinned SDK's promise is
+      // exactly the same room encryptor queue used by sendEvent below.
+      const awaitable = crypto as unknown as { encryptEvent?: (event: MatrixEvent, room: Room) => Promise<void> };
+      if (typeof awaitable.encryptEvent !== 'function') { crypto.prepareToEncrypt(room); return; }
+      const event = new MatrixEvent({ type: EventType.RoomMessage, content: { msgtype: 'm.text', body: ' ' },
+        room_id: room.roomId, sender: session.mxid });
+      event.setTxnId('agentroom-web-encryption-preparation');
+      await withinSendScope(awaitable.encryptEvent.call(crypto, event, room), signal);
+    })().then(() => {
+      if (this.encryptionPreparation === preparation) preparation.ready = true;
+    }, error => {
+      if (this.encryptionPreparation === preparation) preparation.failed = true;
+      throw error;
+    });
+    void preparation.promise.catch(() => {});
+    return preparation.promise;
   }
 
   async loadOlder(roomId: string) {
@@ -665,11 +728,23 @@ export class MatrixWorkspace {
       : await scopedRoomSendKey([draftId, draft.content.msgtype], JSON.stringify(draft.content));
     if (!current() || !draftStillActive() || !replyStillCurrent() || this.outbound || this.mediaUpload) return false;
     const previous = this.unconfirmedSends.get(draftId);
-    if (previous && !matchesSendDraft(previous, scope, fingerprint)) throw new RoomSendUnconfirmed(false);
+    if (previous && !matchesSendDraft(previous, scope, fingerprint))
+      throw new RoomSendUnconfirmed(false, '原草稿内容已经改变，不能确认之前的发送结果。请先在会话中核对。');
     const transaction = previous?.transaction ?? matrixSendTransaction(draftId);
     const expectedReceipt = previous ?? { scope, fingerprint, transaction };
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, wave, AbortSignal.timeout(25_000)]);
+    const deadline = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    let stage: 'preparing' | 'sending' = 'preparing';
+    const signal = AbortSignal.any([controller.signal, wave, deadline.signal]);
+    const arm = (ms: number) => {
+      clearTimeout(timeout);
+      timeout = setTimeout(() => {
+        timedOut = true;
+        deadline.abort(new DOMException('Matrix send deadline exceeded', 'TimeoutError'));
+      }, ms);
+    };
     const guard = () => {
       signal.throwIfAborted();
       if (!current() || !draftStillActive() || !replyStillCurrent() || this.outbound !== attempt) throw expiredPermit();
@@ -697,7 +772,8 @@ export class MatrixWorkspace {
     };
     const confirm = () => {
       if (!current() || !draftStillActive()) {
-        if (draftStillActive() && this.unconfirmedSends.get(draftId) === expectedReceipt) throw new RoomSendUnconfirmed(false);
+        if (draftStillActive() && this.unconfirmedSends.get(draftId) === expectedReceipt)
+          throw new RoomSendUnconfirmed(false, '发送结果尚未确认：当前会话或草稿已不在前台。');
         return false;
       }
       this.unconfirmedSends.delete(draftId);
@@ -705,10 +781,22 @@ export class MatrixWorkspace {
     };
     this.outbound = attempt;
     try {
+      // Preparing a new Megolm session may involve remote device queries and one-time
+      // key claims. It is a separate budget from the final authorized dispatch.
+      arm(encryptionPreparationMs);
+      await this.refreshWelcomeLease(session, wave, signal, encryptionPreparationMs + 10_000);
       await this.checkSession(session, wave, signal);
       guard();
       const crypto = client.getCrypto();
       if (!crypto || !await withinSendScope(crypto.isEncryptionEnabledInRoom(roomId), signal)) return false;
+      guard();
+      const preparation = this.ensureEncryptionPreparation(room, generation, wave, true);
+      if (preparation) await withinSendScope(preparation, signal);
+      guard();
+      stage = 'sending';
+      arm(sendDispatchBudgetMs);
+      await this.refreshWelcomeLease(session, wave, signal, sendDispatchBudgetMs + 10_000);
+      await this.checkSession(session, wave, signal);
       guard();
       const cached = previous && room.getLiveTimeline().getEvents().find(event =>
         (event.getTxnId() === transaction || event.getUnsigned().transaction_id === transaction) &&
@@ -718,21 +806,24 @@ export class MatrixWorkspace {
             confirmedRoomSend({ event_id: cached.getId() })) {
           return confirm();
         }
-        if (cached.status !== EventStatus.NOT_SENT) throw new RoomSendUnconfirmed();
+        if (cached.status !== EventStatus.NOT_SENT)
+          throw new RoomSendUnconfirmed(true, '本地已有一条相同发送编号的消息，但状态尚未确认。请先在会话中核对，或重试同一条消息。');
       }
       const work = cached ? client.resendEvent(cached, room) : draft.kind === 'text'
         ? replyTo ? client.sendEvent(roomId, EventType.RoomMessage, matrixReplyContent(draft.text, replyTo), transaction)
           : client.sendTextMessage(roomId, draft.text, transaction)
         : client.sendEvent(roomId, EventType.RoomMessage, structuredClone(draft.content), transaction);
       const receipt = await withinSendScope(work, signal);
-      if (!confirmedRoomSend(receipt)) throw new RoomSendUnconfirmed();
+      if (!confirmedRoomSend(receipt))
+        throw new RoomSendUnconfirmed(true, '服务器没有返回可确认的事件编号，消息可能已经送达。');
       return confirm();
     } catch (error) {
       if (!signal.aborted && current() && error instanceof AuthorityFailure) this.authorizationError(error);
-      if (error instanceof RoomSendUnconfirmed) throw error;
-      if (this.unconfirmedSends.get(draftId) === expectedReceipt) throw new RoomSendUnconfirmed();
-      throw error;
+      const dispatched = this.unconfirmedSends.get(draftId) === expectedReceipt;
+      throw toRoomSendFailure(error, { dispatched, timedOut, stage,
+        aborted: controller.signal.aborted || wave.aborted });
     } finally {
+      clearTimeout(timeout);
       if (this.outbound === attempt) this.clearOutbound();
     }
   }
@@ -987,6 +1078,8 @@ export class MatrixWorkspace {
   private quiesce() {
     this.clearOutbound();
     this.clearMediaUpload();
+    this.encryptionPreparation?.controller.abort();
+    this.encryptionPreparation = undefined;
     this.clearHistory();
     this.clearPins();
     this.visibleAuthority = false;
@@ -1153,5 +1246,6 @@ export class MatrixWorkspace {
       device: { mxid: this.session.mxid, home: this.session.home, id: this.session.device, trust: this.trust }, verification,
       image: this.imagePreview.view, textFile: this.textFilePreview.view, audio: this.audioPreview.view,
       history: this.history?.allowOlder ? history?.view() : undefined });
+    if (this.roomId) this.prepareEncryption(this.roomId);
   }
 }

@@ -15,6 +15,7 @@ export class AuthorityFailure extends Error {
   readonly revokeDevice: boolean;
   constructor(message: string, definitive: boolean, revokeDevice = false) {
     super(message);
+    this.name = 'AuthorityFailure';
     this.definitive = definitive;
     this.revokeDevice = revokeDevice;
   }
@@ -176,4 +177,49 @@ export async function logoutMatrix(session: Session, transport: typeof fetch = f
     });
     return response.ok || response.status === 401;
   } catch { return false; }
+}
+
+
+export const welcomeAttemptKey = 'pile-in-welcome-attempt';
+export const welcomeDeviceKey = 'agentroom-matrix-web-welcome-device-v1';
+export type SavedWelcomeDevice = { actorCode: string; sessionBinding: string; attempt: string; home: string;
+  mxid: string; device: string; key: number[] };
+
+export function parseSavedWelcomeDevice(raw: string | null): SavedWelcomeDevice | null {
+  if (!raw || raw.length > 4_096) return null;
+  try {
+    const data = JSON.parse(raw) as SavedWelcomeDevice;
+    if (data && typeof data.actorCode === 'string' && actorPattern.test(data.actorCode) &&
+        typeof data.sessionBinding === 'string' && bindingPattern.test(data.sessionBinding) &&
+        typeof data.attempt === 'string' && attemptPattern.test(data.attempt) &&
+        typeof data.home === 'string' && data.home.length <= 512 && data.home.startsWith('https://') &&
+        isMXID(data.mxid) && typeof data.device === 'string' && devicePattern.test(data.device) &&
+        Array.isArray(data.key) && data.key.length === 32 &&
+        data.key.every(value => Number.isInteger(value) && value >= 0 && value <= 255)) return data;
+  } catch { /* Invalid or unavailable browser state. */ }
+  return null;
+}
+
+export function readWelcomeDevice(storage: Pick<Storage, 'getItem'>, binding: FriendsBinding) {
+  try {
+    const saved = parseSavedWelcomeDevice(storage.getItem(welcomeDeviceKey));
+    return saved && matchesBinding(saved, binding) ? saved : null;
+  } catch { return null; }
+}
+
+export function rememberWelcomeDevice(storage: Pick<Storage, 'setItem'>, session: Session) {
+  if (!session.welcome) return false;
+  try {
+    storage.setItem(welcomeDeviceKey, JSON.stringify({ actorCode: session.actorCode, sessionBinding: session.sessionBinding,
+      attempt: session.welcome.attempt, home: session.home, mxid: session.mxid, device: session.device, key: session.key }));
+    return true;
+  } catch { return false; }
+}
+
+export function forgetWelcomeDevice(storage: Pick<Storage, 'getItem' | 'removeItem'>, session: Session) {
+  if (!session.welcome) return;
+  try {
+    const saved = parseSavedWelcomeDevice(storage.getItem(welcomeDeviceKey));
+    if (saved && saved.attempt === session.welcome.attempt && saved.device === session.device) storage.removeItem(welcomeDeviceKey);
+  } catch { /* A blocked store cannot clear the persisted browser device. */ }
 }

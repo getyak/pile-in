@@ -439,7 +439,6 @@ try {
   await expect(timeline).toContainText(historical + '44', { timeout: 12_000 });
   await expect(timeline).not.toContainText(historical + '00');
   const loadOlder = page.getByTestId('matrix-web-load-older');
-  const historyStatus = page.getByTestId('matrix-web-history-status');
   await expect(loadOlder).toBeVisible();
   const delayedProof = Promise.withResolvers();
   const releaseProof = Promise.withResolvers();
@@ -468,7 +467,7 @@ try {
       const timer = setTimeout(() => reject(new Error('Final Matrix room proof was not received')), 14_000);
       timer.unref();
     })]);
-    await expect(historyStatus).toContainText('正在加载');
+    await expect(loadOlder).toHaveAttribute('aria-disabled', 'true');
     await page.getByTestId('matrix-web-back').press('Enter');
     await expect(roomButton).toBeFocused();
     await roomButton.press('Enter');

@@ -77,12 +77,122 @@ export function matchesSendDraft(receipt: UnconfirmedRoomSend, scope: string, fi
   return receipt.scope === scope && receipt.fingerprint === fingerprint;
 }
 
-export class RoomSendUnconfirmed extends Error {
+export type RoomSendFailureKind = 'timeout' | 'key-distribution' | 'authentication' | 'server' | 'rate-limit' | 'network' | 'unknown';
+
+export type RoomSendFailureContext = {
+  dispatched?: boolean;
+  aborted?: boolean;
+  timedOut?: boolean;
+  stage?: 'preparing' | 'sending';
+};
+
+type RoomSendFailureDetails = {
+  kind: RoomSendFailureKind;
+  retryable: boolean;
+  httpStatus?: number;
+  errcode?: string;
+  retryAfterMs?: number;
+};
+
+export class RoomSendFailure extends Error {
+  readonly kind: RoomSendFailureKind;
+  readonly retryable: boolean;
+  readonly httpStatus?: number;
+  readonly errcode?: string;
+  readonly retryAfterMs?: number;
+
+  constructor(message: string, details: Partial<RoomSendFailureDetails> = {}) {
+    super(message);
+    this.name = 'RoomSendFailure';
+    this.kind = details.kind ?? 'unknown';
+    this.retryable = details.retryable ?? true;
+    this.httpStatus = details.httpStatus;
+    this.errcode = details.errcode;
+    this.retryAfterMs = details.retryAfterMs;
+  }
+}
+
+export class RoomSendUnconfirmed extends RoomSendFailure {
   readonly canRetry: boolean;
-  constructor(canRetry = true) {
-    super('Matrix room send has no confirmed receipt.');
+  constructor(canRetry = true, message = '发送尚未确认。重试会复用同一发送编号。', details: Partial<RoomSendFailureDetails> = {}) {
+    super(message, { ...details, retryable: canRetry });
+    this.name = 'RoomSendUnconfirmed';
     this.canRetry = canRetry;
   }
+}
+
+function errorDetail(error: unknown) {
+  const text = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return text.replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+function requestPath(url: unknown) {
+  if (typeof url !== 'string') return '';
+  try { return new URL(url, 'https://matrix.invalid').pathname; } catch { return ''; }
+}
+
+function retryAfter(error: unknown) {
+  if (!error || typeof error !== 'object' || typeof (error as { getRetryAfterMs?: unknown }).getRetryAfterMs !== 'function') return undefined;
+  try {
+    const value = (error as { getRetryAfterMs: () => number | null }).getRetryAfterMs();
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+  } catch { return undefined; }
+}
+
+export function describeRoomSendFailure(error: unknown, context: RoomSendFailureContext = {}) {
+  if (error instanceof RoomSendFailure) {
+    return { message: error.message, kind: error.kind, retryable: error.retryable,
+      ...(error.httpStatus !== undefined && { httpStatus: error.httpStatus }),
+      ...(error.errcode !== undefined && { errcode: error.errcode }),
+      ...(error.retryAfterMs !== undefined && { retryAfterMs: error.retryAfterMs }) };
+  }
+  const record = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+  const name = typeof record.name === 'string' ? record.name : '';
+  const message = errorDetail(error);
+  const httpStatus = typeof record.httpStatus === 'number' && Number.isInteger(record.httpStatus) ? record.httpStatus : undefined;
+  const errcode = typeof record.errcode === 'string' && /^[A-Za-z0-9_.-]{1,100}$/.test(record.errcode) ? record.errcode : undefined;
+  const keyStep = /\/keys(?:\/|$)|\/sendToDevice(?:\/|$)/.test(requestPath(record.url));
+  const dispatched = context.dispatched === true;
+  const suffix = httpStatus !== undefined ? `（${httpStatus}${errcode ? ' ' + errcode : ''}）` : errcode ? `（${errcode}）` : '';
+  const base = { ...(httpStatus !== undefined && { httpStatus }), ...(errcode !== undefined && { errcode }) };
+
+  if (context.timedOut || name === 'TimeoutError') {
+    if (dispatched) return { message: '发送尚未确认：等待服务器确认超时。重试会复用同一发送编号。', kind: 'timeout' as const, retryable: true, ...base };
+    return { message: context.stage === 'preparing'
+      ? '准备加密密钥超时：首次在新设备上发送需要把群密钥分发给成员。消息尚未发出，可以重试。'
+      : '发送超时：消息尚未确认，可以重试。', kind: 'timeout' as const, retryable: true, ...base };
+  }
+  if (httpStatus !== undefined) {
+    if (httpStatus === 401) return { message: `发送未完成：Matrix 登录凭据已失效${suffix}，正在重新连接。`, kind: 'authentication' as const, retryable: true, ...base };
+    if (httpStatus === 429) {
+      const after = retryAfter(error);
+      const wait = after !== undefined ? `，约 ${Math.max(1, Math.ceil(after / 1000))} 秒后再试` : '';
+      return { message: `发送未完成：服务器限流${suffix}${wait}。`, kind: 'rate-limit' as const, retryable: true, ...base,
+        ...(after !== undefined && { retryAfterMs: after }) };
+    }
+    if (httpStatus >= 500) return { message: dispatched
+      ? `发送尚未确认：服务器暂时不可用${suffix}。重试会复用同一发送编号。`
+      : `发送未完成：服务器暂时不可用${suffix}，可以重试。`, kind: 'server' as const, retryable: true, ...base };
+    if (keyStep) return { message: `加密密钥分发失败${suffix}：无法为群成员建立加密会话。消息尚未发出，可以重试。`, kind: 'key-distribution' as const, retryable: true, ...base };
+    return { message: `服务器拒绝了这条消息${suffix}。`, kind: 'server' as const, retryable: true, ...base };
+  }
+  if (context.aborted || name === 'AbortError') return {
+    message: '发送已暂停：当前会话或页面状态发生变化。消息尚未确认，恢复后可重试。', kind: 'network' as const, retryable: true, ...base };
+  if (name === 'AuthorityFailure') return {
+    message: `发送未完成：${message || '需要重新确认 Matrix 授权。'}`, kind: 'authentication' as const, retryable: true, ...base };
+  if (name === 'ConnectionError' || error instanceof TypeError || /fetch|network connection|networkerror/i.test(message)) return {
+    message: dispatched ? '发送尚未确认：网络连接中断。重试会复用同一发送编号。' : '发送未完成：网络连接中断，请检查网络后重试。',
+    kind: 'network' as const, retryable: true, ...base };
+  if (keyStep) return { message: `加密密钥分发失败${suffix}：无法为群成员建立加密会话。消息尚未发出，可以重试。`, kind: 'key-distribution' as const, retryable: true, ...base };
+  const detail = message || name || '未知错误';
+  return { message: context.stage === 'preparing' ? `准备加密发送失败：${detail}` : `发送失败：${detail}`,
+    kind: 'unknown' as const, retryable: true, ...base };
+}
+
+export function toRoomSendFailure(error: unknown, context: RoomSendFailureContext = {}) {
+  if (error instanceof RoomSendFailure) return error;
+  const info = describeRoomSendFailure(error, context);
+  return context.dispatched ? new RoomSendUnconfirmed(info.retryable, info.message, info) : new RoomSendFailure(info.message, info);
 }
 
 export function rejectedRoomSend(status: number) {
