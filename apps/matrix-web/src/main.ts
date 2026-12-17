@@ -612,7 +612,7 @@ function render(view: WorkspaceView) {
     : welcomeEmbed && welcomeStatus === 'retry' ? '暂时无法加入官方群，请重试。'
     : welcomeEmbed && !live ? '' : view.note ?? accessText[view.state]);
   if (!live) {
-    if (view.state === 'ended') forgetPendingSends();
+    if (view.state === 'ended' && view.retired) forgetPendingSends();
     if (view.state === 'ended' || view.state === 'locked' || view.state === 'login') {
       if (view.state !== 'login') { mxid.value = ''; password.value = ''; }
       deviceScope = undefined;

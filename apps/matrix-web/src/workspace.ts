@@ -32,7 +32,7 @@ type ViewState = 'checking' | 'login' | 'connecting' | 'live' | 'paused' | 'lock
 type VerificationView = { device?: string; phase: 'incoming' | 'waiting' | 'ready' | 'comparing';
   emoji?: [string, string][]; decimal?: number[] };
 export type WorkspaceView = {
-  state: ViewState; note?: string; welcomeStatus?: WelcomeStatus; rooms?: RoomRow[]; messages?: MessageRow[]; roomId?: string;
+  state: ViewState; note?: string; retired?: boolean; welcomeStatus?: WelcomeStatus; rooms?: RoomRow[]; messages?: MessageRow[]; roomId?: string;
   topic?: string; members?: { id: string; name: string }[];
   device?: { mxid: string; id: string; home: string; trust: DeviceTrust }; verification?: VerificationView;
   pins?: { ids: string[]; canEdit: boolean; busy: boolean; preview?: PinPreview };
@@ -1152,7 +1152,7 @@ export class MatrixWorkspace {
 
   private show(state: ViewState, note?: string) {
     this.current = state;
-    this.render({ state, note });
+    this.render(state === 'ended' ? { state, note, retired: this.discard } : { state, note });
   }
 
   private schedulePublish = () => {
