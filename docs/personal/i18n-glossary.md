@@ -136,7 +136,7 @@
 | 置顶 | Pinned | 置頂 | ピン留め | |
 | 共享 | Shared | 共享 | 共有 | 与我共享 |
 | 官方群 | Official group | 官方群 | 公式グループ | |
-| 来都来了 | Since You're Here | 來都來了 | 来たからには | 官方群显示名；Matrix 房间名保持不变 |
+| 来都来了 | Might as Well | 來都來了 | 来たもん勝ち | 官方群显示名；Matrix 房间名保持不变 |
 | 邀请 | Invitation | 邀請 | 招待 | 待接受邀请 |
 | 草稿 | Draft | 草稿 | 下書き | |
 | 排队中 | Waiting in the queue | 排隊中 | 待機中 | 回合状态 |

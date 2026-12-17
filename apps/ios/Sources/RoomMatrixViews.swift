@@ -215,7 +215,7 @@ struct RoomMatrixRoomList: View {
     }
 
     private func roomTitle(_ room: RoomMatrixRoom) -> String {
-        room.id == store.communityRoomID ? String(localized: "Since You're Here") : room.title
+        room.id == store.communityRoomID ? String(localized: "Might as Well") : room.title
     }
 }
 
@@ -540,7 +540,7 @@ struct RoomMatrixChatView: View {
     }
 
     private var displayTitle: String {
-        room.id == store.communityRoomID ? String(localized: "Since You're Here") : room.title
+        room.id == store.communityRoomID ? String(localized: "Might as Well") : room.title
     }
 
     private var pinTimelineID: UUID? {
