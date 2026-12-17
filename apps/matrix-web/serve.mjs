@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +10,25 @@ export const pileInSites = new Map([
   ['encrypted.pilein.im', { directory: 'dist', parent: 'https://app.pilein.im' }],
   ['agentroom-encrypted.roamorrow.com', { directory: 'legacy-dist', parent: 'https://agentroom-friends.roamorrow.com' }],
 ]);
+
+async function listSiteFiles(root) {
+  const files = new Map();
+  const index = join(root, 'index.html');
+  const indexInfo = await stat(index).catch(() => undefined);
+  if (indexInfo?.isFile()) files.set('/', { path: index, size: indexInfo.size, type: 'text/html; charset=utf-8' });
+  const directory = join(root, 'assets');
+  for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isFile() || !/^[a-zA-Z0-9._-]+$/.test(entry.name)) continue;
+    const filename = join(directory, entry.name), info = await stat(filename).catch(() => undefined);
+    const type = mime[extname(entry.name)];
+    if (!info?.isFile() || !type) continue;
+    const wasm = extname(entry.name) === '.wasm';
+    const compressed = wasm ? await stat(filename + '.gz').catch(() => undefined) : undefined;
+    files.set('/assets/' + entry.name, { path: filename, size: info.size, type,
+      ...(compressed?.isFile() && { gzipPath: filename + '.gz', gzipSize: compressed.size }) });
+  }
+  return files;
+}
 
 export async function readSites(release, definitions = pileInSites) {
   const sites = new Map();
@@ -25,6 +44,7 @@ export async function readSites(release, definitions = pileInSites) {
     const frame = site.headers['Content-Security-Policy']?.split('; ').at(-1);
     if (frame !== 'frame-ancestors ' + site.parent || site.headers['Cache-Control'] !== 'no-store' ||
         site.headers['X-Content-Type-Options'] !== 'nosniff') throw new Error('Invalid encrypted Web site policy');
+    site.files = await listSiteFiles(site.root);
     sites.set(host, site);
   }
   return sites;
@@ -38,9 +58,17 @@ function acceptsGzip(value = '') {
   for (const option of value.split(',')) {
     const [encoding, ...parameters] = option.trim().toLowerCase().split(';');
     if (encoding.trim() !== 'gzip') continue;
-    const quality = parameters.map(parameter => /^\s*q\s*=\s*(.*)$/.exec(parameter)).find(Boolean);
-    if (!quality) return true;
-    return /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(quality[1]) && Number(quality[1]) > 0;
+    for (const parameter of parameters) {
+      const separator = parameter.indexOf('=');
+      if (separator < 0 || parameter.slice(0, separator).trim() !== 'q') continue;
+      const text = parameter.slice(separator + 1).trim();
+      if (text === '1') return true;
+      if (text === '0' || !text.startsWith('0.') || text.length > 5) return false;
+      const digits = text.slice(2);
+      if (!digits || [...digits].some(character => character < '0' || character > '9')) return false;
+      return Number(text) > 0;
+    }
+    return true;
   }
   return false;
 }
@@ -53,22 +81,16 @@ export function createEncryptedWebServer(sites, { log = console.error } = {}) {
       return response.writeHead(405, { ...site.headers, Allow: 'GET, HEAD' }).end();
     }
     const path = (request.url ?? '/').split('?', 1)[0];
-    const file = path === '/' ? 'index.html' : /^\/assets\/[a-zA-Z0-9._-]+$/.test(path) && path.slice(1);
-    const type = file && mime[extname(file)];
-    if (!type) return response.writeHead(404, site.headers).end();
-    const filename = join(site.root, file);
-    const info = await stat(filename).catch(() => undefined);
-    // A missing file is an ordinary 404, never an exception that stops this server.
-    if (!info?.isFile()) return response.writeHead(404, site.headers).end();
-    const wasm = extname(file) === '.wasm';
-    const compressed = wasm && acceptsGzip(request.headers['accept-encoding'])
-      ? await stat(filename + '.gz').catch(() => undefined) : undefined;
-    const gzip = Boolean(compressed?.isFile());
-    response.writeHead(200, { ...site.headers, 'Content-Type': type,
-      ...(wasm && { Vary: 'Accept-Encoding' }), ...(gzip && { 'Content-Encoding': 'gzip' }),
-      'Content-Length': gzip ? compressed.size : info.size });
+    // Only files discovered from this site's own build directory are reachable.
+    // The request path is a map key, never a filesystem path.
+    const file = site.files.get(path);
+    if (!file) return response.writeHead(404, site.headers).end();
+    const gzip = Boolean(file.gzipPath && acceptsGzip(request.headers['accept-encoding']));
+    response.writeHead(200, { ...site.headers, 'Content-Type': file.type,
+      ...(file.type === 'application/wasm' && { Vary: 'Accept-Encoding' }), ...(gzip && { 'Content-Encoding': 'gzip' }),
+      'Content-Length': gzip ? file.gzipSize : file.size });
     if (request.method === 'HEAD') return response.end();
-    const stream = createReadStream(gzip ? filename + '.gz' : filename);
+    const stream = createReadStream(gzip ? file.gzipPath : file.path);
     stream.on('error', () => response.destroy());
     response.on('close', () => stream.destroy());
     stream.pipe(response);
