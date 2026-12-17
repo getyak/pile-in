@@ -44,7 +44,6 @@ export async function readSites(release, definitions = pileInSites) {
     const frame = site.headers['Content-Security-Policy']?.split('; ').at(-1);
     if (frame !== 'frame-ancestors ' + site.parent || site.headers['Cache-Control'] !== 'no-store' ||
         site.headers['X-Content-Type-Options'] !== 'nosniff') throw new Error('Invalid encrypted Web site policy');
-    site.files = await listSiteFiles(site.root);
     sites.set(host, site);
   }
   return sites;
@@ -82,8 +81,9 @@ export function createEncryptedWebServer(sites, { log = console.error } = {}) {
     }
     const path = (request.url ?? '/').split('?', 1)[0];
     // Only files discovered from this site's own build directory are reachable.
-    // The request path is a map key, never a filesystem path.
-    const file = site.files.get(path);
+    // The request path is a map key, never a filesystem path. Re-list per request
+    // so replacing dist without restarting never serves a stale content length.
+    const file = (await listSiteFiles(site.root)).get(path);
     if (!file) return response.writeHead(404, site.headers).end();
     const gzip = Boolean(file.gzipPath && acceptsGzip(request.headers['accept-encoding']));
     response.writeHead(200, { ...site.headers, 'Content-Type': file.type,

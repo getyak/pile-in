@@ -48,6 +48,13 @@ test('pending storage rejects malformed drafts and never overwrites another scop
   writePendingSends(storage, scope, entries);
   assert.deepEqual(readPendingSends(storage, other), [{ room: '!other:example.org', draftId: '00000000-0000-4000-8000-000000000000',
     text: 'other user', retryable: true }]);
+
+  const long = Array.from({ length: 30 }, (_, index) => ({ room: '!room' + index + ':example.org',
+    draftId: '00000000-0000-4000-8000-' + String(index).padStart(12, '0'), text: '\\'.repeat(10_000), retryable: true }));
+  assert.equal(writePendingSends(storage, scope, long), true);
+  const restored = readPendingSends(storage, scope);
+  assert.ok(restored.length > 0 && restored.length < long.length);
+  assert.ok((storage.getItem(pendingStorageKey(scope)) ?? '').length <= 400_000);
 });
 
 test('send failures preserve the timeout, key, auth and server reason', () => {

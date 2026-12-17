@@ -54,7 +54,7 @@ type RoomHistory = { room: Room; generation: RoomGeneration; window: MatrixHisto
 export type AttachmentKind = 'image' | 'text-file';
 export type MatrixAttachmentContent = MatrixImageContent | MatrixTextFileContent;
 type RoomMessageDraft = { kind: 'text'; text: string; replyTo?: string } | { kind: 'attachment'; content: MatrixAttachmentContent };
-type EncryptionPreparation = { key: string; controller: AbortController; ready: boolean; failed: boolean; promise?: Promise<void> };
+type EncryptionPreparation = { key: string; controller: AbortController; signal: AbortSignal; ready: boolean; failed: boolean; promise?: Promise<void> };
 
 function sameGeneration(left: RoomGeneration, right: RoomGeneration | undefined) {
   return right !== undefined && left.creation === right.creation && left.encryption === right.encryption && left.membership === right.membership;
@@ -221,9 +221,12 @@ export class MatrixWorkspace {
             const attempt = saved?.attempt ?? sessionStorage.getItem(welcomeAttemptKey) ?? crypto.randomUUID();
             sessionStorage.setItem(welcomeAttemptKey, attempt);
             const issued = await authorizeWelcome(this.policy, permit.binding, attempt, AbortSignal.timeout(12_000));
-            if (!this.isForeground(wave)) { await logoutMatrix(issued); return; }
-            if (saved && saved.attempt === attempt && saved.home === issued.home && saved.mxid === issued.mxid &&
-                saved.device === issued.device) issued.key = saved.key;
+            const reused = saved && saved.attempt === attempt && saved.home === issued.home && saved.mxid === issued.mxid &&
+              saved.device === issued.device;
+            // A returning browser device must not be deleted by a foreground race.
+            // Only a newly issued device that never became visible is retired here.
+            if (!this.isForeground(wave)) { if (!reused) await logoutMatrix(issued); return; }
+            if (reused) issued.key = saved.key;
             this.session = issued;
             this.provisional = true;
             await this.activate(issued, wave);
@@ -283,7 +286,9 @@ export class MatrixWorkspace {
     }
     await verifyMatrixIdentity(fresh, signal);
     signal.throwIfAborted();
-    if (this.session !== session || !this.isForeground(wave)) { void logoutMatrix(fresh); throw expiredPermit(); }
+    // This is a new lease for the existing device, not a disposable device.
+    // Never call logout here: it would delete the persisted welcome device.
+    if (this.session !== session || !this.isForeground(wave)) throw expiredPermit();
     session.token = fresh.token;
     welcome.expiresAt = fresh.welcome.expiresAt;
     sessionStorage.setItem(this.storageKey, JSON.stringify(session));
@@ -353,7 +358,7 @@ export class MatrixWorkspace {
     existing?.controller.abort();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, wave, AbortSignal.timeout(encryptionPreparationMs)]);
-    const preparation: EncryptionPreparation = { key, controller, ready: false, failed: false };
+    const preparation: EncryptionPreparation = { key, controller, signal, ready: false, failed: false };
     this.encryptionPreparation = preparation;
     preparation.promise = (async () => {
       if (!await withinSendScope(crypto.isEncryptionEnabledInRoom(room.roomId), signal)) return;
@@ -940,7 +945,19 @@ export class MatrixWorkspace {
     this.syncLifetime = sync;
     const fetchScoped: typeof fetch = async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : input.toString()).pathname;
-      if (!/^\/_matrix\/client\/v3\/rooms\/[^/]+\/messages$/.test(path)) return fetch(input, init);
+      if (!/^\/_matrix\/client\/v3\/rooms\/[^/]+\/messages$/.test(path)) {
+        // Device-key work is the part the SDK may hold across an attempt timeout.
+        // Attach the current key-preparation attempt's signal so expiry cancels
+        // the underlying query/claim instead of leaving the next retry queued.
+        if (/^\/_matrix\/client\/v3\/keys\/|^\/_matrix\/client\/v3\/sendToDevice\//.test(path)) {
+          const preparation = this.encryptionPreparation;
+          const signals = [this.outbound?.signal,
+            preparation && !preparation.ready && !preparation.failed ? preparation.signal : undefined]
+            .filter((item): item is AbortSignal => Boolean(item));
+          if (signals.length) return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, ...signals]) : AbortSignal.any(signals) });
+        }
+        return fetch(input, init);
+      }
       const page = this.pageFetch;
       if (!page || page.path !== path) throw expiredPermit();
       const signal = init?.signal ? AbortSignal.any([init.signal, page.signal]) : page.signal;

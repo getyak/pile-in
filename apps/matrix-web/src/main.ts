@@ -67,7 +67,7 @@ let activeRoom: string | undefined;
 let historyRevision = 0;
 type PendingSend = {
   room: string; draftId: string; text: string; replyTo?: string;
-  sending: boolean; retryable: boolean; seenInTimeline?: true;
+  sending: boolean; retryable: boolean; seenInTimeline?: true; restored?: true;
   error?: string; errorKind?: string;
 };
 const pendingByRoom = new Map<string, PendingSend>();
@@ -130,9 +130,30 @@ function persistPendingSends() {
 
 function loadPendingSends(scope: PendingScope) {
   pendingByRoom.clear();
-  for (const stored of readPendingSends(localStorage, scope)) pendingByRoom.set(stored.room, { ...stored, sending: false });
+  for (const stored of readPendingSends(localStorage, scope)) pendingByRoom.set(stored.room, { ...stored, sending: false, restored: true });
   pendingScope = scope;
   pendingScopeKey = JSON.stringify([scope.friendsOrigin, scope.home, scope.mxid, scope.device]);
+}
+
+function forgetPendingSends() {
+  if (pendingScope) writePendingSends(localStorage, pendingScope, []);
+  pendingByRoom.clear();
+  pendingScope = undefined;
+  pendingScopeKey = undefined;
+}
+
+function reconcileRestoredPending() {
+  const attempt = activeSend();
+  if (!attempt?.restored) return;
+  attempt.restored = undefined;
+  if (!attempt.replyTo) return;
+  const original = messageItems.get(attempt.replyTo);
+  if (original?.replyText) return;
+  attempt.replyTo = undefined;
+  const notice = '原消息不在当前已加载的记录里，已保留原文并移除引用；重试会作为普通消息发送。';
+  attempt.error = attempt.error ? attempt.error + ' ' + notice : notice;
+  attempt.errorKind = 'unknown';
+  persistPendingSends();
 }
 
 function clearPendingSend(attempt: PendingSend) {
@@ -591,6 +612,7 @@ function render(view: WorkspaceView) {
     : welcomeEmbed && welcomeStatus === 'retry' ? '暂时无法加入官方群，请重试。'
     : welcomeEmbed && !live ? '' : view.note ?? accessText[view.state]);
   if (!live) {
+    if (view.state === 'ended') forgetPendingSends();
     if (view.state === 'ended' || view.state === 'locked' || view.state === 'login') {
       if (view.state !== 'login') { mxid.value = ''; password.value = ''; }
       deviceScope = undefined;
@@ -614,7 +636,10 @@ function render(view: WorkspaceView) {
     deviceScope = verifiedScope;
     const scope: PendingScope = { friendsOrigin: policy.friendsOrigin, home: live.home, mxid: live.mxid, device: live.id };
     const key = JSON.stringify([scope.friendsOrigin, scope.home, scope.mxid, scope.device]);
-    if (key !== pendingScopeKey) loadPendingSends(scope);
+    if (key !== pendingScopeKey) {
+      if (pendingScope) writePendingSends(localStorage, pendingScope, []);
+      loadPendingSends(scope);
+    }
   }
   const rooms = view.rooms ?? [];
   const changedRoom = changedDevice || activeRoom !== view.roomId;
@@ -633,6 +658,8 @@ function render(view: WorkspaceView) {
   const nextRevision = view.history?.revision ?? 0;
   const messages = view.messages ?? [];
   followLatest = showMessages(messages, live.mxid, changedRoom, !changedRoom && nextRevision > historyRevision, view.pins);
+  reconcileRestoredPending();
+  showPendingSend();
   showPins(view.pins, messages, changedRoom);
   historyRevision = nextRevision;
   showHistory(view.history);

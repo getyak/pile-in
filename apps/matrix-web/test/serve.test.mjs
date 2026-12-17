@@ -41,4 +41,9 @@ test('a missing file is a 404 and does not stop the next request', async t => {
   assert.equal((await get('/assets/missing.js', 'encrypted.test')).status, 404);
   assert.equal((await get('/assets/entry.js', 'encrypted.test')).status, 200);
   assert.equal((await get('/', 'other.test')).status, 404);
+
+  await writeFile(join(release, 'dist', 'assets', 'new-entry.js'), 'console.log("new synthetic")');
+  await writeFile(join(release, 'dist', 'index.html'), '<!doctype html><title>replaced synthetic</title>');
+  assert.equal((await get('/assets/new-entry.js', 'encrypted.test')).status, 200);
+  assert.match((await get('/', 'encrypted.test')).body, /replaced synthetic/);
 });

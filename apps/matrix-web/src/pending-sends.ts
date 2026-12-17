@@ -56,7 +56,16 @@ export function writePendingSends(storage: Pick<Storage, 'setItem' | 'removeItem
   const key = pendingStorageKey(scope);
   try {
     if (!pending.length) { storage.removeItem(key); return true; }
-    storage.setItem(key, JSON.stringify(pending.slice(0, maximumEntries)));
+    // Never write a record that readPendingSends will reject as too large.
+    // Drop the oldest entries until the complete serialized value fits.
+    const entries = pending.slice(0, maximumEntries);
+    let serialized = JSON.stringify(entries);
+    while (entries.length && serialized.length > maximumStoredLength) {
+      entries.shift();
+      serialized = JSON.stringify(entries);
+    }
+    if (!entries.length) storage.removeItem(key);
+    else storage.setItem(key, serialized);
     return true;
   } catch { return false; }
 }
