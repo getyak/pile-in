@@ -4,6 +4,19 @@
 
 群资料按 Matrix 用户 ID 中的服务器名称分组，保留域名后的端口。普通加密房间读取群主题。官方群里的「Agent 示例」是客户端随包提供的六组虚构人物和离线助手，来自三个示例域名。它们不注册账号、不产生入群事件、不收发消息，也不影响成员人数和 Agent 授权。真实成员列表和搜索结果留在加密工作区内。
 
+## 群里的反馈小助手
+
+官方部署的「Pile In 反馈小助手」有独立的 Matrix 账号和持久设备。它是群成员，能在设备上解密群消息。首次同步只记录已有成员。此后每个新账号首次入群时，小狐狸请 AI 即兴写一句欢迎，参考最近六条由它生成的欢迎语避开重复。昵称仅在本地加上。改名、重连和退群后重进不会再次欢迎。生成失败会重试，不发送固定文案。
+
+在成员选择器里 @ 它，或在消息开头写「@反馈小助手 怎么加好友？」。只有点名的加密文字会交给模型，忽略引用行、编辑、通知和其他 Pile In Agent 的代发消息，不附带此前的群聊或私聊。它可以查公开文档和 GitHub Issue。需要提交时，请在联系人里打开反馈小助手私聊并确认。不要在群里发送隐私或凭据。
+
+### 运行群助手
+
+1. 给助手单独注册普通 Matrix 账号，设置名称和狐狸头像，使用专用设备登录并加入唯一的加密官方群。运行时不需要管理员、应用服务或 GitHub 写入凭据。Mac 端按官方账号完整 ID 识别头像，同名用户无效。
+2. 在 server 目录执行 `go test -tags nocrypto,goolm ./cmd/community-host` 和 `go build -tags nocrypto,goolm ./cmd/community-host`。独立可执行文件使用 Go 实现的 Olm 和 SQLite，保留其他服务的原构建方式。
+3. 在仅服务用户可访问的持久工作目录放置权限 0600 的 `device.json`。字段 Server 是 HTTPS 或本机回环 Synapse，Room、User、Device、Token 为房间、用户、设备 ID 和设备令牌，Pickle 是独立生成的随机密钥。Node、Script 和 ModelEnv 分别是 Node 22、`apps/personal/server/community-host.mjs` 及仅含 `PILE_IN_FEEDBACK=1`、`PILE_IN_FEEDBACK_OPENAI_KEY` 和可选 `PILE_IN_FEEDBACK_PROXY` 的私有文件的绝对路径。部署 personal 依赖及 support-skills 所用公开文档。
+4. 在该目录运行单个进程。keys.db 保留加密会话与同步位置，host.db 保留去重摘要、待处理事件引用及最近的 AI 欢迎语。重试使用相同的 Matrix 事务 ID。停用时停止进程并让设备退群。不要复制线上设备给测试实例。
+
 ## 配置
 
 1. 每个部署使用自己的 Synapse 主服务器提供予本部署分配的账号。生产 Synapse 的 Application Service token 放在该部署的 Friends 服务，且仅能操作该主服务器的 `^@ar_[0-9a-f]{64}:<转义后的本服名称>$` 用户命名空间。应用服务配置 `exclusive: false`，允许相同命名空间中的现有原生会话创建账号。承载受管账号的 homeserver 关闭对外直接注册，原生注册如已启用继续使用部署自己的受管签发。应用服务的 aliases 和 rooms 列表为空。将 `refreshable_access_token_lifetime` 和 `refresh_token_lifetime` 设为最多两分钟。Friends 服务仅转交受限时长的 access token，丢弃 refresh token。续接使用原浏览器设备标识申请新限时 access token。
