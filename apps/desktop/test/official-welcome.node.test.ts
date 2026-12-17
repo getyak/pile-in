@@ -108,9 +108,9 @@ describe("official Matrix welcome room", () => {
     const previous = activeLocale();
     try {
       setActiveLocale("en");
-      expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("“Since You're Here”");
+      expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("“Might as Well”");
       setActiveLocale("ja");
-      expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("「来たからには」");
+      expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("「来たもん勝ち」");
       setActiveLocale("zh-Hant");
       expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("「來都來了」");
       setActiveLocale("zh-Hans");
