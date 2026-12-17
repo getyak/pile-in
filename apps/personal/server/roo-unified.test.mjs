@@ -39,13 +39,15 @@ test('setup messages and normal Scout DM share one intelligent conversation, inc
  const state = (await s.api('/roomie')).body; assert.equal(state.threadId, guide.threadId);
  // A historical guideOnly preference must no longer strand ordinary conversation.
  s.app.store.put('setting', { ...s.app.store.require('setting', 'roomie'), guideOnly: true, agentId: null });
- const first = { clientId: 'roo-unified-hi', text: 'hi', agentId: '' };
+ const first = { clientId: 'roo-unified-hi', text: 'hi，Windows 怎么玩？', agentId: '' };
  const accepted = await s.api('/roomie/messages', first); assert.equal(accepted.status, 200);
  const thread = await s.completed(guide.threadId);
  assert.equal(thread.messages.at(-1).text, '你好，我是 Scout。'); assert.equal(thread.runs.length, 1);
  await s.api('/roomie/messages', first); assert.equal(s.requests.length, 1);
  assert.equal((await s.api(`/threads/${guide.threadId}/messages`, { clientId: 'roo-unified-followup', text: '我上一句说了什么？' })).status, 200);
  const next = await s.completed(guide.threadId); assert.equal(next.messages.at(-1).text, '你上一句说的是 hi。');
+ assert.match(s.requests[0].prompt, /开源聊天应用/);
+ assert.match(s.requests[0].prompt, /windows.md/);
  assert.match(s.requests[1].prompt, /hi/); assert.equal(s.app.store.list('roomie_job').length, 0);
  assert.equal(s.app.store.list('thread').filter(x => x.kind === 'direct' && x.memberIds.includes('agentroom_guide')).length, 1);
 });

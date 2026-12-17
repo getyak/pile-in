@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import { build as buildVite } from "vite";
 import { isBuiltin } from "node:module";
+import { supportChapter, topics } from "../personal/server/support-skills.mjs";
 import pkg from "./package.json";
 import { connectorProfile, connectorModules } from "./connector-build.mjs";
 
@@ -22,7 +23,7 @@ const federatedRuntimeFiles = ["native-workspace.mjs", "agent-forks.mjs", "agent
 // i18n.mjs reaches the shared catalogs through a bare import, so it is bundled instead of copied.
 const bundledRuntimeFiles = ["dsh-worker.mjs", "web-providers.mjs", "integration-sdks.mjs", "agent-card-portrait.mjs", "i18n.mjs"];
 
-const friendsRuntimeFiles = ["decisions.mjs", "decision-views.mjs", "friends-client.mjs", "friends-service.mjs", "friends-drafts.mjs", "official-feedback.mjs", "cloud-agents.mjs", "friends-live-activities.mjs", "friends-managed-matrix.mjs", "friends-managed-web-reservations.mjs", "friends-welcome-matrix.mjs", "friends-groups.mjs", "friends-message-content.mjs", "account-im.mjs", "dialog-list.mjs", "desktop-directory.mjs", "friends-message-media.mjs", "friends-dining.mjs", "friends-agent-host.mjs", "friends-account.mjs", "friends-login-device.mjs", "friends-provider.mjs", "agent-card-host.mjs", "agent-card-sharing.mjs", "paired-runner-service.mjs", "mobile-companion.mjs", "mobile-run-live-activity.mjs", "workspace-agent-chats.mjs", "friends-mobile-sources.mjs", "owned-workspace-approval.mjs", "owned-workspace-relay.mjs", "owned-workspace-send-queue.mjs", "owned-workspace-worker.mjs", "friends-mobile-push.mjs"];
+const friendsRuntimeFiles = ["decisions.mjs", "decision-views.mjs", "friends-client.mjs", "friends-service.mjs", "friends-drafts.mjs", "official-feedback.mjs", "support-skills.mjs", "support-issues.mjs", "cloud-agents.mjs", "friends-live-activities.mjs", "friends-managed-matrix.mjs", "friends-managed-web-reservations.mjs", "friends-welcome-matrix.mjs", "friends-groups.mjs", "friends-message-content.mjs", "account-im.mjs", "dialog-list.mjs", "desktop-directory.mjs", "friends-message-media.mjs", "friends-dining.mjs", "friends-agent-host.mjs", "friends-account.mjs", "friends-login-device.mjs", "friends-provider.mjs", "agent-card-host.mjs", "agent-card-sharing.mjs", "paired-runner-service.mjs", "mobile-companion.mjs", "mobile-run-live-activity.mjs", "workspace-agent-chats.mjs", "friends-mobile-sources.mjs", "owned-workspace-approval.mjs", "owned-workspace-relay.mjs", "owned-workspace-send-queue.mjs", "owned-workspace-worker.mjs", "friends-mobile-push.mjs"];
 
 // Main and preload are emitted as CommonJS (the package is not "type": "module"),
 // which the sandboxed preload requires. The renderer is bundled locally and
@@ -73,6 +74,7 @@ export default defineConfig({
             resolve(__dirname, "src/native/working-directory.c"), "-o", resolve(output, "working-directory-host")]);
         }
         for (const file of federatedRuntimeFiles) copyFileSync(resolve(__dirname, "../personal/server", file), resolve(output, file));
+        writeFileSync(resolve(output, "support-docs.json"), JSON.stringify(Object.fromEntries(topics.map((topic: string) => [topic, supportChapter(topic)]))));
         for (const file of friendsRuntimeFiles) copyFileSync(resolve(__dirname, "../personal/server", file), resolve(output, file));
         copyFileSync(resolve(__dirname, "../personal/server/workspace-guide.mjs"), resolve(output, "workspace-guide.mjs"));
         copyFileSync(resolve(__dirname, "../personal/server/guide-name.mjs"), resolve(output, "guide-name.mjs"));

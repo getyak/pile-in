@@ -12,7 +12,7 @@ import { RequestError } from "./api";
 import { friendAction } from "./friend-api";
 import { useI18n } from "./use-i18n";
 
-type Item = { id: string; text: string; reply?: string; title?: string; body?: string; state: string; url?: string; createdAt: number };
+type Item = { id: string; text: string; reply?: string; title?: string; body?: string; state: string; url?: string; issue?: number; publishError?: string; createdAt: number };
 type History = { items: Item[]; canPublish: boolean };
 export const feedbackContact = { name: "Pile In 反馈小助手", code: "pile-in-feedback" };
 export function supportsFeedback(enabled?: boolean, origin?: string) {
@@ -146,6 +146,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     thinking: l("Looking into it…", "正在整理…", "正在整理…", "整理中…"),
     publishing: l("Submitting…", "正在提交…", "正在提交…", "送信中…"),
     cancelled: l("Cancelled", "已取消", "已取消", "キャンセル済み"),
+    changed: l("Issue changed. Ask me to check the discussion again.", "Issue 有更新，请让我重新核对讨论。", "Issue 有更新，請讓我重新核對討論。", "Issue が更新されました。再確認を依頼してください。"),
     superseded: l("Replaced", "已被新反馈替代", "已被新回饋取代", "更新済み"),
     failed: l("Couldn’t prepare a reply. Please rephrase without personal data.", "暂时无法整理，请去除隐私信息后重试。", "請移除個人資料後重試。", "個人情報を除いて再試行してください。"),
     uncertain: l("Submission unconfirmed. Check GitHub before resending.", "未能确认提交结果，重新提交前请先检查 GitHub。", "無法確認，請先查閱 GitHub。", "送信結果は不明です。GitHub を確認してください。"),
@@ -180,14 +181,20 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
               time={!desktop && <time dateTime={new Date(item.createdAt).toISOString()}>{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>} />
             {item.title && <article className="agent-tool-card" data-message-id={item.id + "/card"} tabIndex={-1} data-testid="feedback-card">
               <small>Kubbot → getyak/pile-in · {l("Public", "公开", "公開", "公開")}</small>
-              <strong dir="auto">{item.title}</strong><div dir="auto">{item.body}</div>
-              {item.state === "draft" && <>
+              {item.issue ? <a href={`https://github.com/getyak/pile-in/issues/${item.issue}`} target="_blank" rel="noreferrer" data-testid="feedback-target">
+                {l("Comment on", "追加评论到", "追加留言到", "コメント先")} #{item.issue} <ExternalLink size={12}/></a>
+                : <strong dir="auto">{item.title}</strong>}<div dir="auto">{item.body}</div>
+              {(item.state === "draft" || item.state === "comment_draft") && <>
+                {item.publishError && <small role="alert">{item.publishError === "rejected"
+                  ? l("GitHub rejected this submission.", "GitHub 拒绝了这次提交。", "GitHub 拒絕了這次提交。", "GitHub が投稿を拒否しました。")
+                  : l("Couldn’t reach GitHub. Try again later.", "暂时无法连接 GitHub，请稍后重试。", "暫時無法連線 GitHub，請稍後重試。", "GitHub に接続できません。後でもう一度お試しください。")}</small>}
                 <small>{l("Check for private details. Send edits here to replace this draft.", "请检查有无隐私内容。继续发送修改意见可替换草稿。", "請確認無個人資料，或傳送修改意見。", "個人情報を確認し、修正はチャットで送ってください。")}</small>
                 <footer><button disabled={!verified || busy || error || waiting} data-testid="feedback-cancel" onClick={() => void update("feedback-decide", { id: item.id, decision: "cancel" })}>{l("Cancel", "取消", "取消", "キャンセル")}</button>
-                  <button className="agent-tool-confirm" disabled={!verified || busy || waiting || error || !history?.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body })}>
-                    {history?.canPublish ? l("Publish issue", "确认公开提交", "確認公開提交", "公開する") : l("Unavailable", "暂不可提交", "暫不可提交", "利用不可")}</button></footer></>}
-              {item.url && /^https:\/\/github\.com\/getyak\/pile-in\/issues\/\d+$/.test(item.url) &&
-                <a href={item.url} target="_blank" rel="noreferrer" data-testid="feedback-issue">GitHub #{item.url.split("/").at(-1)} <ExternalLink size={12}/></a>}
+                  <button className="agent-tool-confirm" disabled={!verified || busy || waiting || error || !history?.canPublish} data-testid="feedback-confirm" onClick={() => void update("feedback-decide", { id: item.id, decision: "confirm", reviewedTitle: item.title, reviewedBody: item.body,
+                    ...(item.issue && { reviewedTarget: `comment:getyak/pile-in#${item.issue}` }) })}>
+                    {history?.canPublish ? item.issue ? l("Post comment", "公开追加评论", "公開留言", "コメントを投稿") : l("Publish issue", "公开新建 Issue", "公開建立 Issue", "Issue を公開") : l("Unavailable", "暂不可提交", "暫不可提交", "利用不可")}</button></footer></>}
+              {item.url && /^https:\/\/github\.com\/getyak\/pile-in\/issues\/\d+(?:#issuecomment-\d+)?$/.test(item.url) &&
+                <a href={item.url} target="_blank" rel="noreferrer" data-testid="feedback-issue">{item.issue ? l("View comment", "查看评论", "查看留言", "コメントを見る") : "GitHub #" + item.url.split("/").at(-1)} <ExternalLink size={12}/></a>}
             </article>}
             {stateLabel[item.state] && <small role="status">{stateLabel[item.state]}</small>}
           </div>)}
