@@ -1157,6 +1157,7 @@ struct FriendState: Decodable, Sendable {
     let mobileGroupAgentSharing: Bool?
     let cardSentRequests: Bool?
     let cardOwnedShares: Bool?
+    let emailDiscovery: Bool?
     let officialFeedback: Bool?
     let feedbackAt: Double?
     let communityRoomId: String?
