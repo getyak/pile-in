@@ -50,11 +50,11 @@ export function OfficialWelcomeInvitation({ welcome, onOpen }: {
   const { room, phase, retry } = welcome;
   return <ChatBubble incoming label={GUIDE_NAME} testId="workspace-official-welcome">
     <p>{room.joined
-      ? room.cardSent ? t("workdirs.guide.welcomeAdded") : t("workdirs.guide.welcomeInside")
-      : t("workdirs.guide.welcomeFailed")}</p>
+      ? room.cardSent ? t("workdirs.guide.welcomeAdded", { group: t("timeline.officialGroupName") }) : t("workdirs.guide.welcomeInside", { group: t("timeline.officialGroupName") })
+      : t("workdirs.guide.welcomeFailed", { group: t("timeline.officialGroupName") })}</p>
     {room.joined && <div className="roo-welcome-room">
       <Users size={20} aria-hidden="true" />
-      <strong>来都来了</strong>
+      <strong>{t("timeline.officialGroupName")}</strong>
       <button type="button" className="im-secondary" data-testid="workspace-official-welcome-open" onClick={() => onOpen(room.roomId)}>
         {t("workdirs.guide.openRoom")}<ArrowRight size={15} aria-hidden="true" />
       </button>

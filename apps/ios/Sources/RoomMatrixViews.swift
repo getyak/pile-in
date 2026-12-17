@@ -183,7 +183,7 @@ struct RoomMatrixRoomList: View {
                 NavigationLink {
                     RoomMatrixChatView(matrix: matrix, owner: owner, room: room, store: store)
                 } label: {
-                    HStack { RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room); Text(room.title) }
+                    HStack { RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room); Text(roomTitle(room)) }
                 }
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("room-matrix-chat-\(room.id)")
@@ -212,6 +212,10 @@ struct RoomMatrixRoomList: View {
         .navigationTitle("Encrypted chats")
         .accessibilityIdentifier("room-matrix-room-list")
         .modifier(RoomMatrixErrorAlert(matrix: matrix))
+    }
+
+    private func roomTitle(_ room: RoomMatrixRoom) -> String {
+        room.id == store.communityRoomID ? String(localized: "Since You're Here") : room.title
     }
 }
 
@@ -535,6 +539,10 @@ struct RoomMatrixChatView: View {
         matrix.owner == owner ? (matrix.messages[room.id] ?? []) : []
     }
 
+    private var displayTitle: String {
+        room.id == store.communityRoomID ? String(localized: "Since You're Here") : room.title
+    }
+
     private var pinTimelineID: UUID? {
         guard scenePhase == .active, hasCurrentReplyOwner, matrix.messagePinIDs != nil else { return nil }
         return matrix.openTimelineID(roomID: room.id, owner: owner)
@@ -560,7 +568,7 @@ struct RoomMatrixChatView: View {
             }
         }
         .background(RoomTheme.page.ignoresSafeArea())
-        .navigationTitle(room.title)
+        .navigationTitle(displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarVisibility(.hidden, for: .tabBar)
         .task(id: room.id) { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
@@ -602,7 +610,7 @@ struct RoomMatrixChatView: View {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 6) {
                     RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room)
-                    Text(room.title).font(.headline).lineLimit(1)
+                    Text(displayTitle).font(.headline).lineLimit(1)
                 }
             }
         }

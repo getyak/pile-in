@@ -147,8 +147,8 @@ function matrixNickname(name?: string, mxid?: string) {
   return /^@([^\s:]+):/.exec(mxid ?? cleanName ?? "")?.[1];
 }
 
-export function matrixRoomName(room: MatrixRoomSummary, useAlias = true) {
-  if (room.kind === "group") return room.title;
+export function matrixRoomName(room: MatrixRoomSummary, useAlias = true, official = false) {
+  if (room.kind === "group") return official ? t("timeline.officialGroupName") : room.title;
   if (useAlias && room.alias) return room.alias;
   return matrixNickname(room.title, room.peerMxid) || t("matrixconversations.fallback.friend");
 }
@@ -375,15 +375,15 @@ function invitationCandidates(localContacts: readonly Contact[]): FederatedAgent
       availability: contact.availability === "ready" ? "ready" : "unavailable", skills: [] }));
 }
 
-export function MatrixInvitationCard({ room, contacts, pending, respond, showIdentity = true }: {
-  room: MatrixRoomSummary; contacts: readonly Contact[]; pending: boolean; showIdentity?: boolean; respond(command: MatrixCommand): void;
+export function MatrixInvitationCard({ room, contacts, pending, respond, showIdentity = true, official = false }: {
+  room: MatrixRoomSummary; contacts: readonly Contact[]; pending: boolean; showIdentity?: boolean; official?: boolean; respond(command: MatrixCommand): void;
 }) {
   useI18n();
   const [edited, setEdited] = useState<FederatedAgentSelection[]>();
   const candidates = room.kind === "contact" ? invitationCandidates(contacts) : [];
   const selections = edited ?? room.invitationAgentSelections ?? defaultFederatedAgentSelections(candidates);
   return <div className="friends-card" data-testid="matrix-invitation">
-    {showIdentity && <span className="friends-field"><strong>{room.title}</strong>
+    {showIdentity && <span className="friends-field"><strong>{official ? t("timeline.officialGroupName") : room.title}</strong>
       <small>{room.kind === "contact" ? t("approvals.relationship.category.people") : t("matrixconversations.invite.chatInvitation")} · {room.inviterMxid || room.peerMxid}</small>
     </span>}
     {room.invitationNote && <p>{room.invitationNote}</p>}
@@ -515,7 +515,7 @@ export function MatrixFriends({ snapshot, act, open, localContacts, bridge }: {
         save={name => act({ action: "profile-name-set", name, expectedAccount: account.mxid })} />
     </div>
     {invitations.length > 0 && <section className="friends-list" data-testid="matrix-invitations"><h3>{t("matrixconversations.friends.receivedRequests")}</h3>
-      {invitations.map(room => <MatrixInvitationCard key={room.id} room={room} contacts={localContacts} pending={pending} respond={command => {
+      {invitations.map(room => <MatrixInvitationCard key={room.id} room={room} contacts={localContacts} pending={pending} official={room.id === snapshot.officialWelcomeRoom?.roomId} respond={command => {
         if (command.action === "accept") setOpeningInvitation(room.id);
         void run(command);
       }} />)}
@@ -962,7 +962,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
   const contactRelationships = new Map(contactRooms.filter(candidate => isEstablishedMatrixContact(candidate) ||
     candidate.kind === "contact" && (isMatrixOutgoingRequest(candidate) || isMatrixInvitation(candidate)))
     .map(candidate => [candidate.peerMxid ?? candidate.inviterMxid, candidate]));
-  const name = room ? matrixRoomName(room) : "";
+  const name = room ? matrixRoomName(room, true, official) : "";
   const peer = room?.peerMxid;
   const readSharedAgentAccess = useCallback(async () =>
     (await act({ action: "agent-view", roomId, expectedAccount: mxid, expectedDeviceId: deviceId })).agents,

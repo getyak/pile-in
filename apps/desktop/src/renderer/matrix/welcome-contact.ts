@@ -13,7 +13,7 @@ export function officialWelcomeCard(event: MatrixEvent, roomId: string, includeO
   const card = readMatrixContactCard({ mxid: sender, name: displayname }) ?? readMatrixContactCard({ mxid: sender, name: defaultName });
   if (!card) return;
   return { id, sender, senderName: card.name, sentAt: event.getTs(),
-    text: matrixContactCardBody(card, t("matrixclient.welcome.caption")), contactCard: card, welcomeContact: true };
+    text: matrixContactCardBody(card, t("matrixclient.welcome.caption", { group: t("timeline.officialGroupName") })), contactCard: card, welcomeContact: true };
 }
 
 export function mergeWelcomeContacts(events: readonly MatrixEvent[], messages: MatrixMessage[], roomId: string, ownMembership?: MatrixEvent, includeOtherJoins = false, limit = 100) {
