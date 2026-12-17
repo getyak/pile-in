@@ -16,15 +16,32 @@ const origin = 'https://app.pilein.im';
 const otp = new Map(), posts = [], errors = [];
 const live = process.env.PILE_IN_SOL_QA === '1';
 const model = live ? officialFeedbackFromEnv({ ...process.env, PILE_IN_FEEDBACK: '1' }) : undefined;
+const issueURL = 'https://api.github.com/repos/getyak/pile-in/issues/236';
+const issue = { url: issueURL, number: 236, title: 'Codex detection', body: 'Windows', state: 'open',
+  comments: 0, locked: false, updated_at: '2026-12-01' };
 const config = {
   key: model?.key || 'qa', getToken: async () => 'qa',
   async request(url, init) {
     if (url === 'https://api.openai.com/v1/responses') {
       if (live) return model.request(url, init);
+      const has = name => JSON.parse(init.body).tools.some(item => item.name === name);
+      const call = (name, args = {}) => Response.json({ status: 'completed', output: [{ type: 'function_call',
+        name, call_id: randomUUID(), arguments: JSON.stringify(args) }] });
+      if (has('list_issues')) return call('list_issues');
+      if (posts.length) {
+        if (has('read_issue')) return call('read_issue', { number: 236 });
+        return call('draft_comment', { number: 236, body: '安装目录名含有空格时，检测不到 Codex。', reply: '这条复现条件可以补充到 #236。' });
+      }
       return Response.json({ status: 'completed', output: [{ type: 'function_call', name: 'draft_issue',
         arguments: JSON.stringify({ title: '取消搜索后无法返回群聊', body: '打开群聊，搜索后点击取消。预期返回聊天，实际搜索框仍在。' }) }] });
     }
     if (url === 'https://api.github.com/user') return Response.json({ login: 'kubbot' });
+    if (url.startsWith('https://api.github.com/search/issues?')) return Response.json({ total_count: 1, items: [issue] });
+    if (url === issueURL) return Response.json(issue);
+    if (url === issueURL + '/comments') {
+      posts.push(JSON.parse(init.body));
+      return Response.json({ issue_url: issueURL, id: 789, user: { login: 'kubbot' } }, { status: 201 });
+    }
     assert.equal(url, 'https://api.github.com/repos/getyak/pile-in/issues');
     posts.push(JSON.parse(init.body));
     return Response.json({ number: 123, user: { login: 'kubbot' } }, { status: 201 });
@@ -221,6 +238,17 @@ try {
   await id('feedback-confirm').click();
   await expect(id('feedback-issue')).toBeVisible();
   assert.equal(posts.length, 1);
+  if (!live) {
+    await id('web-agent-input').fill('请把 Windows 安装路径带空格的复现追加到 #236。');
+    await id('web-agent-send').click();
+    await expect(id('feedback-target')).toHaveAttribute('href', 'https://github.com/getyak/pile-in/issues/236');
+    await expect(id('feedback-confirm')).toBeInViewport();
+    await page.screenshot({ path: join(evidence, 'comment.png') });
+    assert.equal(posts.length, 1);
+    await id('feedback-confirm').click();
+    await expect(id('feedback-issue').last()).toHaveAttribute('href', 'https://github.com/getyak/pile-in/issues/236#issuecomment-789');
+    assert.deepEqual(posts[1], { body: '安装目录名含有空格时，检测不到 Codex。' });
+  }
   assert.equal((await b.act('feedback-view', { actorCode: b.code })).items.length, 0);
   assert.deepEqual(errors, []);
   console.log('PASS: four verified accounts, two joins, three admin notices including one while idle, cancel, reload, isolated confirmation, mock GitHub. Live Sol:', live);

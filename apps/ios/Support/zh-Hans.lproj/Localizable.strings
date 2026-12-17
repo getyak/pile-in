@@ -934,7 +934,11 @@
 "New registration · %@ · %@" = "新增注册，累计账号数 · %1$@ · %2$@";
 "Public · Kubbot → getyak/pile-in" = "公开 · Kubbot → getyak/pile-in";
 "Check for private details. Send edits to replace this draft." = "请检查有无隐私内容。继续发送修改意见可替换草稿。";
-"Publish issue" = "确认公开提交";
+"Publish issue" = "公开新建 Issue";
+"Post comment" = "公开追加评论";
+"Comment on #%@" = "追加评论到 #%@";
+"View comment" = "查看评论";
+"Issue changed. Ask me to check the discussion again." = "Issue 有更新，请让我重新核对讨论。";
 "View issue on GitHub" = "在 GitHub 查看 Issue";
 "Replaced draft" = "草稿已替换";
 "Could not prepare a reply. Try again without personal data." = "暂时无法整理，请去除隐私信息后重试。";

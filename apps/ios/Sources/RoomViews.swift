@@ -2787,6 +2787,8 @@ struct FeedbackHistory: Decodable, Equatable, Sendable {
         let body: String?
         let reply: String?
         let url: String?
+        let issue: Int?
+        var pendingReview: Bool { state == "draft" || state == "comment_draft" }
         let createdAt: Double
     }
     let items: [Item]
@@ -2852,20 +2854,27 @@ struct RoomIssueToolResult: View {
             if let title = item.title, let body = item.body {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Public · Kubbot → getyak/pile-in").font(.caption)
-                    Text(verbatim: title).font(.headline)
+                    if let issue = item.issue, let url = URL(string: "https://github.com/getyak/pile-in/issues/\(issue)") {
+                        Link("Comment on #\(String(issue))", destination: url)
+                            .font(.headline).accessibilityIdentifier("room-feedback-target")
+                    } else {
+                        Text(verbatim: title).font(.headline)
+                    }
                     Text(verbatim: body).font(.callout).textSelection(.enabled)
-                    if item.state == "draft" {
+                    if item.pendingReview {
                         Text("Check for private details. Send edits to replace this draft.").font(.footnote)
                         HStack {
                             Button("Cancel") { decide(false) }.accessibilityIdentifier("room-feedback-cancel")
                             Spacer()
-                            Button("Publish issue") { decide(true) }
+                            Button { decide(true) } label: { item.issue == nil ? Text("Publish issue") : Text("Post comment") }
                                 .buttonStyle(.borderedProminent).disabled(store.feedbackHistory?.canPublish != true)
                                 .accessibilityIdentifier("room-feedback-confirm")
                         }.disabled(store.busy || store.feedbackBusy)
                     }
-                    if let url = item.url, url.wholeMatch(of: /https:\/\/github\.com\/getyak\/pile-in\/issues\/[0-9]+/) != nil,
-                       let link = URL(string: url) { Link("View issue on GitHub", destination: link) }
+                    if let url = item.url, url.wholeMatch(of: /https:\/\/github\.com\/getyak\/pile-in\/issues\/[0-9]+(?:#issuecomment-[0-9]+)?/) != nil,
+                       let link = URL(string: url) {
+                        Link(destination: link) { item.issue == nil ? Text("View issue on GitHub") : Text("View comment") }
+                    }
                 }
                 .roomToolCard()
                 .accessibilityElement(children: .contain).accessibilityIdentifier("room-feedback-card")
@@ -2873,6 +2882,7 @@ struct RoomIssueToolResult: View {
             switch item.state {
             case "thinking", "publishing": ProgressView()
             case "cancelled": Text("Cancelled").foregroundStyle(.secondary)
+            case "changed": Text("Issue changed. Ask me to check the discussion again.")
             case "superseded": Text("Replaced draft").foregroundStyle(.secondary)
             case "failed": Text("Could not prepare a reply. Try again without personal data.")
             case "uncertain": Text("Submission unconfirmed. Check GitHub before resending.")

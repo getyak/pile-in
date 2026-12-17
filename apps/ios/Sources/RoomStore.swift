@@ -558,13 +558,14 @@ final class RoomStore {
     }
 
     func decideIssue(_ item: FeedbackHistory.Item, publish: Bool, sessionID: UUID) async {
-        guard sessionID == accountSessionID, !feedbackBusy, item.state == "draft",
+        guard sessionID == accountSessionID, !feedbackBusy, item.pendingReview,
               let current = feedbackHistory?.items.first(where: { $0.id == item.id }),
-              current.state == "draft", current.title == item.title, current.body == item.body else { return }
+              current == item else { return }
         var fields = ["id": item.id, "decision": publish ? "confirm" : "cancel"]
         if publish {
             fields["reviewedTitle"] = item.title
             fields["reviewedBody"] = item.body
+            if let issue = item.issue { fields["reviewedTarget"] = "comment:getyak/pile-in#\(issue)" }
         }
         await perform(default: ()) {
             try await self.updateFeedback("feedback-decide", fields: fields, sessionID: sessionID)
