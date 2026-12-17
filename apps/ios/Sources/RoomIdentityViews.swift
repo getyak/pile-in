@@ -412,6 +412,40 @@ struct RoomAccountView: View {
     @State private var notificationError: LocalizedStringKey?
     @State private var liveActivitiesEnabled = false
 
+    private var savingEmailDiscovery: Bool {
+        if case .saving = store.emailDiscovery { return true }
+        return false
+    }
+
+    @ViewBuilder
+    private func emailDiscoveryRow(_ route: RoomAccountSessionsRoute) -> some View {
+        switch store.emailDiscovery {
+        case .unsupported:
+            EmptyView()
+        case .loading:
+            LabeledContent("Let others find me by my full email address") { ProgressView() }
+        case .failed:
+            Button {
+                Task { await store.refreshEmailDiscovery(route) }
+            } label: {
+                Label("Couldn’t check email discovery. Tap to retry.", systemImage: "arrow.clockwise")
+            }
+            .accessibilityIdentifier("room-email-discovery-retry")
+        case .ready(let enabled), .saving(let enabled):
+            VStack(alignment: .leading, spacing: 5) {
+                Toggle("Let others find me by my full email address", isOn: Binding(
+                    get: { enabled },
+                    set: { value in Task { await store.setEmailDiscovery(value, route: route) } }
+                ))
+                .accessibilityIdentifier("room-email-discovery")
+                .disabled(savingEmailDiscovery)
+                Text(savingEmailDiscovery ? "Saving…" : "When this is on, people who know your full email address can find your friend card.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -444,7 +478,10 @@ struct RoomAccountView: View {
                                 Label("Sign-in devices", systemImage: "rectangle.connected.to.line.below")
                             }
                             .accessibilityIdentifier("room-account-sessions-open")
+                            emailDiscoveryRow(route)
                         }
+                    } header: {
+                        Text("My account")
                     }
                     .listRowBackground(RoomTheme.surface)
                 }
@@ -523,6 +560,10 @@ struct RoomAccountView: View {
                 } else if let origin = source.pairingOrigin {
                     RoomSourceView(store: store, openChat: openChat, embedded: true, pairingOrigin: origin, sourceId: source.id)
                 }
+            }
+            .task(id: scenePhase == .active ? store.accountSessionsRoute : nil) {
+                guard scenePhase == .active, let route = store.accountSessionsRoute else { return }
+                await store.refreshEmailDiscovery(route)
             }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }

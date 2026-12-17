@@ -297,6 +297,11 @@
 "Select a photo with one QR code." = "请选择只有一个二维码的照片。";
 "This photo is too large to scan." = "照片太大，无法扫描。";
 "Scan invitation" = "扫描邀请";
+"My account" = "我的账户";
+"Let others find me by my full email address" = "允许别人通过完整邮箱找到我";
+"When this is on, people who know your full email address can find your friend card." = "开启后，知道你完整邮箱的人可以找到你的好友名片。";
+"Couldn’t check email discovery. Tap to retry." = "无法确认邮箱查找设置，点按重试。";
+"Saving…" = "正在保存…";
 "My friend code" = "我的好友二维码";
 "Sign-in devices" = "登录设备";
 "Current device" = "当前设备";

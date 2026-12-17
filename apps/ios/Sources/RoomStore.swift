@@ -446,7 +446,10 @@ final class RoomStore {
     @ObservationIgnored private var agentRunPushUploads: Set<UUID> = []
     @ObservationIgnored private var agentRunPushStopTasks: [String: (id: UUID, task: Task<Bool, Never>)] = [:]
     private var account: AccountCredentials? {
-        didSet { accountSessionID = UUID() }
+        didSet {
+            accountSessionID = UUID()
+            emailDiscovery = .loading
+        }
     }
     @ObservationIgnored private var didRestoreAccountCaches = false
     @ObservationIgnored private var sourceCredentials: [SourceCredentials] = []
@@ -925,6 +928,52 @@ final class RoomStore {
         guard let account, session?.code == account.profile.code else { return nil }
         return .init(sessionID: accountSessionID, origin: account.origin, actorCode: account.profile.code,
                      tokenFingerprint: Self.fingerprint(account.token))
+    }
+
+    enum EmailDiscovery {
+        case loading, unsupported, failed
+        case ready(Bool), saving(Bool)
+    }
+
+    private(set) var emailDiscovery: EmailDiscovery = .loading
+    @ObservationIgnored private var discoveryRequest = UUID()
+    private struct DiscoveryReply: Decodable { let emailDiscovery: Bool }
+
+    func refreshEmailDiscovery(_ route: RoomAccountSessionsRoute) async {
+        guard !Task.isCancelled, accountSessionsRoute == route, let current = account else { return }
+        if case .saving = emailDiscovery { return }
+        let request = UUID()
+        discoveryRequest = request
+        emailDiscovery = .loading
+        do {
+            let state = try await FriendsTransport(http: http, origin: current.origin).state(current.token)
+            guard discoveryRequest == request, accountSessionsRoute == route else { return }
+            guard state.auth?.signedIn == true, state.profile?.code == route.actorCode else {
+                emailDiscovery = .failed
+                return
+            }
+            emailDiscovery = state.emailDiscovery.map(EmailDiscovery.ready) ?? .unsupported
+        } catch {
+            guard discoveryRequest == request, accountSessionsRoute == route else { return }
+            emailDiscovery = .failed
+        }
+    }
+
+    func setEmailDiscovery(_ enabled: Bool, route: RoomAccountSessionsRoute) async {
+        guard accountSessionsRoute == route, let current = account,
+              case let .ready(previous) = emailDiscovery, previous != enabled else { return }
+        emailDiscovery = .saving(previous)
+        do {
+            let service = FriendsTransport(http: http, origin: current.origin)
+            let reply = try await service.action(DiscoveryReply.self, "set-email-discovery", token: current.token,
+                fields: ["actorCode": route.actorCode], flags: ["enabled": enabled])
+            guard accountSessionsRoute == route else { return }
+            emailDiscovery = reply.emailDiscovery == enabled ? .ready(enabled) : .failed
+        } catch {
+            guard accountSessionsRoute == route else { return }
+            // A lost response may mean the write committed. Retry only the read.
+            emailDiscovery = .failed
+        }
     }
 
     func readAccountSessions(_ route: RoomAccountSessionsRoute) async throws -> [RoomAccountLoginSession] {

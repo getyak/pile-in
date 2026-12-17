@@ -111,6 +111,32 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testAccountEmailDiscovery() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+
+        let toggle = app.switches["room-email-discovery"].firstMatch
+        for (current, next) in [("1", "0"), ("0", "1")] {
+            tapTabAction("room-account", in: app)
+            wait(toggle)
+            XCTAssertEqual(toggle.value as? String, current)
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+            let saved = NSPredicate(format: "enabled == true AND value == %@", next)
+            let confirmed = XCTNSPredicateExpectation(predicate: saved, object: toggle)
+            await fulfillment(of: [confirmed], timeout: 25)
+            capture("Email discovery " + next, in: app)
+            tap(app.buttons["Done"].firstMatch)
+        }
+    }
+
+    @MainActor
     func testSignInStartsOnlyAfterAccountStateIsKnown() async throws {
         continueAfterFailure = false
         let endpoint = try fixtureEndpoint()
