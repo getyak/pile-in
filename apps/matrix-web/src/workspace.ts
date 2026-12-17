@@ -16,9 +16,10 @@ import { readMatrixTextFile, type TextFileContent } from './encrypted-text-file.
 import { readMatrixAudio } from './encrypted-audio.ts';
 import { bufferHistoryResponse, historyPageSize, MatrixHistoryWindow, type HistoryView, type RecentFrontier } from './history.ts';
 import { matrixReplyContent, withReplyQuotes } from './replies.ts';
-import { abortAsCancelled, confirmedRoomSend, matchesSendDraft, matrixEncryptedSendPath, protectMatrixRoomMessages, rejectedRoomSend,
-  RoomSendUnconfirmed, matrixSendTransaction, scopedRoomSendKey, toRoomSendFailure, withinSendScope, type OutboundPermit,
-  type UnconfirmedRoomSend } from './outbound.ts';
+import { abortAsCancelled, confirmedRoomSend, isRoomSendAuthFailure, matchesSendDraft, matrixEncryptedSendPath,
+  noteRoomSendResponse, protectMatrixRoomMessages, roomSendAwaitingConfirmation, RoomSendUnconfirmed,
+  matrixSendTransaction, scopedRoomSendKey, shouldStartEncryptionPreparation, toRoomSendFailure, withinSendScope,
+  type OutboundPermit, type UnconfirmedRoomSend } from './outbound.ts';
 import { BlobPreview, ScopedPreview, type BlobPreviewView, type PreviewView } from './image-preview.ts';
 import type { MatrixImageContent } from './image-send.ts';
 import type { MatrixMediaUpload } from './media-send.ts';
@@ -356,7 +357,7 @@ export class MatrixWorkspace {
     if (!client || !session || !crypto) return;
     const key = JSON.stringify([room.roomId, generation.creation, generation.encryption, generation.membership]);
     const existing = this.encryptionPreparation;
-    if (existing?.key === key && (!existing.failed || !retryFailed)) return existing.promise;
+    if (existing && !shouldStartEncryptionPreparation(existing, key, retryFailed)) return existing.promise;
     existing?.controller.abort();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, wave, AbortSignal.timeout(encryptionPreparationMs)]);
@@ -762,18 +763,24 @@ export class MatrixWorkspace {
     const attempt = {
       path: matrixEncryptedSendPath(roomId, transaction), device: session.device, replyTo, controller, draftId, signal,
       startDispatch: () => {
-        if (draftStillActive()) this.unconfirmedSends.set(draftId, expectedReceipt);
+        if (draftStillActive()) {
+          delete expectedReceipt.rejectedStatus;
+          this.unconfirmedSends.set(draftId, expectedReceipt);
+        }
       },
       noteResponse: (status: number) => {
-        if (this.outbound === attempt && !previous && rejectedRoomSend(status) &&
-            this.unconfirmedSends.get(draftId) === expectedReceipt) this.unconfirmedSends.delete(draftId);
+        if (this.outbound === attempt && this.unconfirmedSends.get(draftId) === expectedReceipt)
+          noteRoomSendResponse(expectedReceipt, status);
       },
       authorize: async () => {
         try {
           await this.authorizeRoomWrite(roomId, proof, signal, guard, reply, draft.kind === 'attachment' && draft.content.msgtype === 'm.file');
         } catch (error) {
-          // The pinned SDK converts fetch rejections into ConnectionError.
-          if (!signal.aborted && current() && this.outbound === attempt && error instanceof AuthorityFailure) {
+          // The pinned SDK converts fetch rejections into ConnectionError. A
+          // welcome lease that expired under the dispatch is refreshable, not a
+          // definitive device loss: let the dispatch retry below handle it.
+          if (!signal.aborted && current() && this.outbound === attempt && error instanceof AuthorityFailure &&
+              !(session.welcome && session.welcome.expiresAt <= Date.now())) {
             this.authorizationError(error);
           }
           throw error;
@@ -805,36 +812,58 @@ export class MatrixWorkspace {
       guard();
       stage = 'sending';
       arm(sendDispatchBudgetMs);
-      await this.refreshWelcomeLease(session, wave, signal, sendDispatchBudgetMs + 10_000);
+      // A fresh welcome lease lasts at most 120s; refresh unless it covers the
+      // whole dispatch budget with margin, so the PUT cannot straddle a rotation.
+      await this.refreshWelcomeLease(session, wave, signal, sendDispatchBudgetMs + 30_000);
       await this.checkSession(session, wave, signal);
       guard();
-      const cached = previous && room.getLiveTimeline().getEvents().find(event =>
-        (event.getTxnId() === transaction || event.getUnsigned().transaction_id === transaction) &&
-        event.getRoomId() === roomId && event.getSender() === session.mxid);
-      if (cached) {
-        if ((cached.status === null || cached.status === EventStatus.SENT) && cached.getWireType() === 'm.room.encrypted' &&
-            confirmedRoomSend({ event_id: cached.getId() })) {
-          return confirm();
+      const dispatch = async (): Promise<unknown> => {
+        const cached = room.getLiveTimeline().getEvents().find(event =>
+          (event.getTxnId() === transaction || event.getUnsigned().transaction_id === transaction) &&
+          event.getRoomId() === roomId && event.getSender() === session.mxid);
+        if (cached) {
+          if ((cached.status === null || cached.status === EventStatus.SENT) && cached.getWireType() === 'm.room.encrypted' &&
+              confirmedRoomSend({ event_id: cached.getId() })) {
+            return { event_id: cached.getId() };
+          }
+          if (cached.status !== EventStatus.NOT_SENT)
+            throw new RoomSendUnconfirmed(true, '本地已有一条相同发送编号的消息，但状态尚未确认。请先在会话中核对，或重试同一条消息。');
+          return client.resendEvent(cached, room);
         }
-        if (cached.status !== EventStatus.NOT_SENT)
-          throw new RoomSendUnconfirmed(true, '本地已有一条相同发送编号的消息，但状态尚未确认。请先在会话中核对，或重试同一条消息。');
+        return draft.kind === 'text'
+          ? replyTo ? client.sendEvent(roomId, EventType.RoomMessage, matrixReplyContent(draft.text, replyTo), transaction)
+            : client.sendTextMessage(roomId, draft.text, transaction)
+          : client.sendEvent(roomId, EventType.RoomMessage, structuredClone(draft.content), transaction);
+      };
+      let receipt: unknown;
+      try {
+        receipt = await withinSendScope(dispatch(), signal);
+      } catch (error) {
+        const authFailure = isRoomSendAuthFailure(error) ||
+          error instanceof AuthorityFailure && session.welcome !== undefined && session.welcome.expiresAt <= Date.now();
+        if (!authFailure || !session.welcome || signal.aborted || !current() || !draftStillActive())
+          throw error;
+        // The welcome lease rotated or expired under the dispatch. Refresh it and
+        // resend once with the same transaction; Matrix deduplicates by transaction.
+        await this.refreshWelcomeLease(session, wave, signal, 0, true);
+        await this.checkSession(session, wave, signal);
+        guard();
+        receipt = await withinSendScope(dispatch(), signal);
       }
-      const work = cached ? client.resendEvent(cached, room) : draft.kind === 'text'
-        ? replyTo ? client.sendEvent(roomId, EventType.RoomMessage, matrixReplyContent(draft.text, replyTo), transaction)
-          : client.sendTextMessage(roomId, draft.text, transaction)
-        : client.sendEvent(roomId, EventType.RoomMessage, structuredClone(draft.content), transaction);
-      const receipt = await withinSendScope(work, signal);
       if (!confirmedRoomSend(receipt))
         throw new RoomSendUnconfirmed(true, '服务器没有返回可确认的事件编号，消息可能已经送达。');
       return confirm();
     } catch (error) {
-      if (!signal.aborted && current() && error instanceof AuthorityFailure) this.authorizationError(error);
-      const dispatched = this.unconfirmedSends.get(draftId) === expectedReceipt;
+      if (!signal.aborted && current() && error instanceof AuthorityFailure &&
+          !(session.welcome && session.welcome.expiresAt <= Date.now())) this.authorizationError(error);
+      const dispatched = roomSendAwaitingConfirmation(
+        this.unconfirmedSends.get(draftId) === expectedReceipt ? expectedReceipt : undefined);
       throw toRoomSendFailure(error, { dispatched, timedOut, stage,
         aborted: controller.signal.aborted || wave.aborted });
     } finally {
       clearTimeout(timeout);
       if (this.outbound === attempt) this.clearOutbound();
+      if (session.welcome?.expiresAt === 0) this.scheduleRecheck(0);
     }
   }
 
@@ -909,7 +938,12 @@ export class MatrixWorkspace {
     this.permit = permit;
     window.clearTimeout(this.permitTimer);
     this.permitTimer = window.setTimeout(() => {
-      if (this.permit === permit) this.authorizationError(expiredPermit());
+      if (this.permit !== permit) return;
+      // A dispatched send refreshes its own final proof immediately before the
+      // PUT; pausing on permit expiry mid-dispatch would abort the foreground
+      // wave under it. Recheck instead so a fresh permit replaces this one.
+      if (this.outbound) { this.recheck(); return; }
+      this.authorizationError(expiredPermit());
     }, remaining);
   }
 
@@ -996,7 +1030,10 @@ export class MatrixWorkspace {
         if (this.client !== client || sync.signal.aborted) return;
         if (session.welcome) {
           session.welcome.expiresAt = 0;
-          this.authorizationError(new AuthorityFailure('正在续接官方群。', false));
+          // An in-flight send refreshes the lease and retries once; pausing here
+          // would abort its foreground wave before that retry can run. The send
+          // schedules a recheck when it settles with an expired lease.
+          if (!this.outbound) this.authorizationError(new AuthorityFailure('正在续接官方群。', false));
         } else this.stop('Matrix 设备已失效，请重新连接。', 'forget');
       });
       client.on(ClientEvent.Room, this.schedulePublish);

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { abortAsCancelled, describeRoomSendFailure, RoomSendFailure, RoomSendUnconfirmed, toRoomSendFailure } from '../src/outbound.ts';
+import { abortAsCancelled, describeRoomSendFailure, isRoomSendAuthFailure, noteRoomSendResponse,
+  roomSendAwaitingConfirmation, RoomSendFailure, RoomSendUnconfirmed, shouldStartEncryptionPreparation,
+  toRoomSendFailure } from '../src/outbound.ts';
 import { parsePendingSends, pendingStorageKey, readPendingSends, writePendingSends } from '../src/pending-sends.ts';
 import { forgetWelcomeDevice, parseSavedWelcomeDevice, readWelcomeDevice, rememberWelcomeDevice } from '../src/transport.ts';
 
@@ -122,6 +124,47 @@ test('a welcome browser device survives reload only for the same Friends binding
   assert.ok(readWelcomeDevice(storage, identity));
   forgetWelcomeDevice(storage, session);
   assert.equal(readWelcomeDevice(storage, identity), null);
+});
+
+test('a definitive server rejection keeps the receipt and records its status', () => {
+  const receipt = { scope: 'scope', fingerprint: 'fingerprint', transaction: 'tx' };
+  assert.equal(roomSendAwaitingConfirmation(receipt), true);
+  assert.equal(noteRoomSendResponse(receipt, 403), receipt);
+  assert.equal(receipt.rejectedStatus, 403);
+  assert.equal(roomSendAwaitingConfirmation(receipt), false);
+  // A definitive rejection stays a plain failure, not an ambiguous unconfirmed send.
+  const failure = toRoomSendFailure(Object.assign(new Error('synthetic 403'), { httpStatus: 403, errcode: 'M_FORBIDDEN' }),
+    { dispatched: roomSendAwaitingConfirmation(receipt) });
+  assert.equal(failure instanceof RoomSendUnconfirmed, false);
+  assert.equal(failure.kind, 'server');
+  // Transient statuses do not mark the receipt rejected.
+  const transient = { scope: 'scope', fingerprint: 'fingerprint', transaction: 'tx' };
+  noteRoomSendResponse(transient, 502);
+  assert.equal(transient.rejectedStatus, undefined);
+  assert.equal(roomSendAwaitingConfirmation(transient), true);
+  assert.equal(roomSendAwaitingConfirmation(undefined), false);
+});
+
+test('auth failures are recognised for the one refresh-and-retry', () => {
+  assert.equal(isRoomSendAuthFailure(Object.assign(new Error('x'), { httpStatus: 401 })), true);
+  assert.equal(isRoomSendAuthFailure(Object.assign(new Error('x'), { errcode: 'M_UNKNOWN_TOKEN' })), true);
+  const wrapped = new Error('token refresh failed', { cause: Object.assign(new Error('x'), { errcode: 'M_UNKNOWN_TOKEN' }) });
+  wrapped.name = 'TokenRefreshError';
+  assert.equal(isRoomSendAuthFailure(wrapped), true);
+  assert.equal(isRoomSendAuthFailure(Object.assign(new Error('x'), { httpStatus: 403, errcode: 'M_FORBIDDEN' })), false);
+  assert.equal(isRoomSendAuthFailure(new TypeError('Failed to fetch')), false);
+  assert.equal(isRoomSendAuthFailure(undefined), false);
+});
+
+test('encryption preparation starts once per room generation and retries only on demand', () => {
+  assert.equal(shouldStartEncryptionPreparation(undefined, 'room-a'), true);
+  const ready = { key: 'room-a', failed: false };
+  assert.equal(shouldStartEncryptionPreparation(ready, 'room-a'), false);
+  assert.equal(shouldStartEncryptionPreparation(ready, 'room-a', true), false);
+  assert.equal(shouldStartEncryptionPreparation(ready, 'room-b'), true);
+  const failed = { key: 'room-a', failed: true };
+  assert.equal(shouldStartEncryptionPreparation(failed, 'room-a'), false);
+  assert.equal(shouldStartEncryptionPreparation(failed, 'room-a', true), true);
 });
 
 test('scope expiry is visible to the SDK as AbortError, not a retryable timeout', async () => {
