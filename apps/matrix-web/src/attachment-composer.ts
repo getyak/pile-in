@@ -1,4 +1,4 @@
-import { RoomSendUnconfirmed } from './outbound.ts';
+import { RoomSendFailure, RoomSendUnconfirmed } from './outbound.ts';
 
 type AttachmentTarget<Upload> = {
   name: string;
@@ -105,8 +105,8 @@ export function bindAttachmentComposer<Upload>(kind: keyof typeof labels,
     } catch (error) {
       if (draft !== item) return;
       if (!item.target.current()) { clear(); return; }
-      status.textContent = error instanceof RoomSendUnconfirmed
-        ? error.canRetry ? `发送结果尚未确认。重试会核对${chosen}。` : '原发送结果尚未确认。'
+      status.textContent = error instanceof RoomSendFailure
+        ? error.message + (error instanceof RoomSendUnconfirmed && error.canRetry ? ` 重试会核对${chosen}。` : '')
         : `${type}暂未发送，可以重试。`;
       send.textContent = `重试发送${type}`;
       send.disabled = error instanceof RoomSendUnconfirmed && !error.canRetry;

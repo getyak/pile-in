@@ -222,10 +222,21 @@ try {
   await expect(retryPending).toBeVisible({ timeout: 3500 });
   await expect(pending).toContainText(limited);
   await expect(composerInput).toHaveValue('');
-  await removePending.click();
   assert.equal(wireWrites.length, 1);
-  wireWrites.length = 0;
+  const failedTransaction = wireWrites[0].transaction;
   await page.unroute(sendsToRoom, throttleWrite);
+  await page.reload();
+  await expect(page.getByTestId('matrix-web-device')).toHaveText(device, { timeout: 16_000 });
+  await page.getByTestId('matrix-web-room').press('Enter');
+  await expect(pending).toContainText(limited);
+  await expect(pending.getByTestId('matrix-web-pending-status')).toContainText('429');
+  await expect(retryPending).toBeVisible();
+  await retryPending.press('Enter');
+  await expect(timeline).toContainText(limited);
+  await expect(pending).toHaveCount(0);
+  assert.equal(await fixture.verify(limited), true);
+  assert.equal(wireWrites.at(-1)?.transaction, failedTransaction);
+  wireWrites.length = 0;
 
   await composerInput.fill(outbound);
   await expect(send).toHaveCSS('white-space', 'nowrap');
@@ -439,7 +450,6 @@ try {
   await expect(timeline).toContainText(historical + '44', { timeout: 12_000 });
   await expect(timeline).not.toContainText(historical + '00');
   const loadOlder = page.getByTestId('matrix-web-load-older');
-  const historyStatus = page.getByTestId('matrix-web-history-status');
   await expect(loadOlder).toBeVisible();
   const delayedProof = Promise.withResolvers();
   const releaseProof = Promise.withResolvers();
@@ -468,7 +478,7 @@ try {
       const timer = setTimeout(() => reject(new Error('Final Matrix room proof was not received')), 14_000);
       timer.unref();
     })]);
-    await expect(historyStatus).toContainText('正在加载');
+    await expect(loadOlder).toHaveAttribute('aria-disabled', 'true');
     await page.getByTestId('matrix-web-back').press('Enter');
     await expect(roomButton).toBeFocused();
     await roomButton.press('Enter');
