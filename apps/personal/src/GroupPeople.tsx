@@ -1,6 +1,6 @@
 import { Globe2, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { byServer, matchesMember } from "../../desktop/src/shared/group-directory";
+import { byServer, matchesMember, serverLabel } from "../../desktop/src/shared/group-directory";
 import { useI18n } from "./use-i18n";
 import "./group-people.css";
 
@@ -11,7 +11,7 @@ export function GroupPeople({ people, ownServer, examples }: {
 }) {
   const { t } = useI18n();
   const [term, setTerm] = useState("");
-  const shown = people.filter(person => matchesMember(person.server + " " + person.name, term));
+  const shown = people.filter(person => matchesMember(person.server + " " + serverLabel(person.server) + " " + person.name, term));
   const label = t("timeline.directory.find");
   return <section className="group-people">
     <label><Search size={16} aria-hidden="true" />
@@ -22,7 +22,7 @@ export function GroupPeople({ people, ownServer, examples }: {
     {examples && <p>{t("timeline.directory.fiction")}</p>}
     {byServer(shown, ownServer).map(([server, rows]) => <section className="group-server" key={server}>
       <h4 data-testid="group-server-heading"><Globe2 size={14} aria-hidden="true" />
-        <bdi>{server || t("timeline.directory.unknown")}</bdi><small>{rows.length}</small></h4>
+        <bdi title={server && serverLabel(server) !== server ? server : undefined}>{serverLabel(server) || t("timeline.directory.unknown")}</bdi><small>{rows.length}</small></h4>
       {rows.map(person => <div key={person.key} data-testid={examples ? "group-example-row" : "group-member-row"}>{person.row}</div>)}
     </section>)}
     {!shown.length && <p role="status">{t("webchat.search.empty")}</p>}

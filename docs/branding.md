@@ -25,6 +25,8 @@ A group chat for you, your friends, and the AI you already use.
 
 Matrix 已有账号、房间和服务器签名仍使用原联邦身份。这些标识与客户端访问地址分别配置。
 
+群聊署名、群资料与联系人资料把官方 homeserver 的旧服务器名显示为 `pilein.im`；悬停可核对原服务器名，展开完整 ID 仍显示真实 MXID。群资料搜索同时匹配展示域名和真实服务器名。
+
 ## 已安装身份
 
 仓库网址、应用菜单和商店显示名属于品牌层。macOS 和 iOS 的 bundle ID、Apple 更新关系、APNs topic、Keychain / Safe Storage、Electron user data、协议路径、已有配对和 deep link 是已安装客户端的兼容契约。桥接版沿用这些值并更新显示名。

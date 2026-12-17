@@ -6,6 +6,16 @@ export function memberServer(mxid: string): string {
   return /^(?:[a-z0-9.-]+|\[[a-f0-9:.]+\])(?::\d{1,5})?$/i.test(server) ? server : "";
 }
 
+// The official homeserver keeps its federated Matrix name, but the group UI
+// shows the product domain instead of the legacy hosting name. This alias is
+// presentation only: MXIDs, room IDs and federation still use the immutable
+// server name returned by memberServer.
+const serverLabels = new Map([["agentroom-matrix.roamorrow.com", "pilein.im"]]);
+
+export function serverLabel(server: string): string {
+  return serverLabels.get(server.toLowerCase()) ?? server;
+}
+
 export function byServer<T extends { server: string }>(rows: readonly T[], own = "") {
   const groups = new Map<string, T[]>();
   for (const row of rows) {

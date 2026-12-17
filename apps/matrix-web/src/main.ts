@@ -1,5 +1,5 @@
 import './style.css';
-import { memberServer } from '../../desktop/src/shared/group-directory.ts';
+import { memberServer, serverLabel } from '../../desktop/src/shared/group-directory.ts';
 import { roomInfo, monogram } from './room-info.ts';
 import { roomSearch } from './room-search.ts';
 import { bindAttachmentComposer } from './attachment-composer.ts';
@@ -289,7 +289,9 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
       const server = document.createElement('bdi');
       server.dir = 'ltr';
       server.dataset.testid = 'group-sender-server';
-      server.textContent = memberServer(row.from);
+      const serverName = memberServer(row.from);
+      server.textContent = serverLabel(serverName);
+      if (serverName !== server.textContent) server.title = serverName;
       server.hidden = !welcomeEmbed || row.from === owner && !row.welcomeContact;
       meta.append(author, server, time);
       node.dataset.testid = 'matrix-web-message';
