@@ -154,6 +154,8 @@ export class FriendsAccounts {
       const profile = existing ? this.directory.person(existing.code) : legacy || this.directory.createPerson(input.name ?? 'Pile In 用户', randomToken());
       if (!existing) {
         this.db.prepare('INSERT INTO friend_accounts VALUES (?,?,?)').run(claim.emailKey, profile.code, legacyDevice);
+        // A missing discovery row on an existing account may be an explicit opt-out.
+        this.setEmailDiscovery(profile.code, true);
         if (legacy) this.directory.claimLegacy(legacy.code, identity.token);
         this.onRegistration?.(profile.code, identity.browser ? 'browser' : identity.deviceInfo?.kind);
       }

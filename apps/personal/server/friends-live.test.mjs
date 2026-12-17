@@ -481,15 +481,14 @@ test('the local Friends endpoint pins email discovery and subsequent requests to
   };
   const targetEmail = 'local-email-target@example.test';
   const target = await enter(targetEmail, 'Target');
-  assert.deepEqual(await call('set-email-discovery', { expectedProfileCode: target.code, actorCode: target.code, enabled: true }),
-    { status: 200, value: { emailDiscovery: true } });
+  assert.equal((await call()).value.emailDiscovery, true);
   await call('auth-logout');
   const viewer = await enter('local-email-viewer@example.test', 'Viewer');
 
   const stale = { expectedProfileCode: target.code, actorCode: target.code };
   const current = { expectedProfileCode: viewer.code, actorCode: viewer.code };
-  assert.equal((await call('set-email-discovery', { ...stale, enabled: true })).status, 409);
-  assert.equal((await call()).value.emailDiscovery, false);
+  assert.equal((await call('set-email-discovery', { ...stale, enabled: false })).status, 409);
+  assert.equal((await call()).value.emailDiscovery, true);
   assert.equal((await call('lookup-email', { ...stale, email: targetEmail })).status, 409);
   assert.deepEqual(await call('lookup-email', { ...current, email: targetEmail }),
     { status: 200, value: { person: target, relationship: null } });

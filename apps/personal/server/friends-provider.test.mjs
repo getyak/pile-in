@@ -222,6 +222,7 @@ test('browser gets only a cookie while Mac keeps its independent vault session',
   const signedIn = await f.request('auth-provider-finish', { receipt: web.receipt, verifier });
   assert.match(signedIn.cookie, /^__Host-agentroom_account=.+HttpOnly; SameSite=Strict; Secure/);
   assert.equal(signedIn.body.sessionToken, undefined);
+  assert.equal(signedIn.body.emailDiscovery, true);
   const started = await f.desktop.act({ action: 'auth-provider-start', provider: 'apple', client: 'mac', verifierHash: hash(verifier) });
   const { result: mac } = await f.authorize(started, 'apple', { email: 'example@privaterelay.appleid.com', email_verified: 'true' });
   const state = await f.desktop.act({ action: 'auth-provider-finish', receipt: mac.receipt, verifier });
