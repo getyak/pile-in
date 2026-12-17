@@ -207,6 +207,8 @@ The standalone `Tests/RoomMatrixContactEvidenceTest.swift` check can be compiled
 
 Compile `Tests/RoomMatrixRepliesTest.swift` with `Sources/RoomMatrixReplies.swift` using the same flags to check loaded and unavailable originals, duplicate IDs, bounded excerpts, and legacy image reply fallback removal.
 
+Compile `Tests/RoomMatrixServerNameTest.swift` with `Sources/RoomMatrixServerName.swift` using the same flags to check the official homeserver display label keeps the immutable federated name behind it.
+
 Compile `Tests/RoomMatrixSendStateTest.swift` with `Sources/RoomMatrixSendState.swift` and `Sources/RoomMatrixReplies.swift` in Swift 6 mode. The model checks draft revisions, unknown outcomes, exact original reply targets, and explicit removal after an unavailable reply.
 
 The federated iPhone journey verifies a reply to one exact plain-text event against both homeservers and an independent peer decryption. It also checks that an incoming reply cannot be selected as a target, and that a draft stays editable after the original is redacted. Tap **Remove reply** before choosing to send that draft as a separate ordinary message.

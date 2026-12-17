@@ -1,5 +1,5 @@
 import type { WorkspaceView } from './workspace.ts';
-import { byServer, matchesMember, memberServer, shortAccount, welcomeExamples } from '../../desktop/src/shared/group-directory.ts';
+import { byServer, matchesMember, memberServer, serverLabel, shortAccount, welcomeExamples } from '../../desktop/src/shared/group-directory.ts';
 
 export function monogram(name: string) {
   return Array.from(name.replace(/^@/, '').trim())[0]?.toUpperCase() || '群';
@@ -40,10 +40,11 @@ export function roomInfo(leave: () => void) {
     const people = showingExamples ? welcomeExamples.map(person => ({
       ...person, description: tasks[person.task],
     })) : members.map(({ id, name }) => ({ id, name, server: memberServer(id) }));
-    const shown = people.filter(person => matchesMember([person.server, person.name,
+    const shown = people.filter(person => matchesMember([person.server, serverLabel(person.server), person.name,
       'id' in person ? person.id : person.agent + ' ' + person.description].join(' '), query.value));
     for (const [server, group] of byServer(shown, memberServer(owner))) {
-      const heading = label('h4', server || '未知服务器');
+      const heading = label('h4', serverLabel(server) || '未知服务器');
+      if (server && serverLabel(server) !== server) heading.title = server;
       heading.dataset.testid = 'group-server-heading';
       heading.append(label('span', String(group.length)));
       rows.append(heading);

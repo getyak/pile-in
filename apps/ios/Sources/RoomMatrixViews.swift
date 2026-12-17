@@ -345,7 +345,7 @@ struct RoomMatrixContactView: View {
                    let server = peer.split(separator: ":", maxSplits: 1).dropFirst().first,
                    let ownServer = account.userId.split(separator: ":", maxSplits: 1).dropFirst().first {
                     Section {
-                        RoomContactTechnicalField(title: "Matrix server", value: String(server))
+                        RoomContactTechnicalField(title: "Matrix server", value: RoomMatrixServerName.display(String(server)))
                             .accessibilityIdentifier("room-matrix-contact-server")
                         LabeledContent("Connection", value: server.lowercased() == ownServer.lowercased()
                             ? String(localized: "Same Matrix server") : String(localized: "Federated Matrix server"))

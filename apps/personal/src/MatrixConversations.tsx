@@ -1,5 +1,5 @@
 import { communityHost } from "./community-host";
-import { memberServer } from "../../desktop/src/shared/group-directory";
+import { memberServer, serverLabel } from "../../desktop/src/shared/group-directory";
 import { ChatHistory } from "./ChatHistory";
 import { MatrixGroupInfo, groupPortraits } from "./MatrixGroupInfo";
 import { GroupJoin } from "./GroupJoin";
@@ -262,7 +262,7 @@ export function MatrixContactCard({ room, account, deviceId, act, bridge, onChat
   useEffect(() => { void act({ action: "contact-preview-view", roomId: room.id }).catch(() => {}); }, [act, room.id]);
   const contact = matrixPeer(room);
   const displayName = room.alias ? matrixRoomName(room, false) : undefined;
-  const server = room.peerMxid?.slice(room.peerMxid.indexOf(":") + 1);
+  const server = memberServer(room.peerMxid ?? "");
   const [moreOpen, setMoreOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
   async function copyAccount() {
@@ -294,7 +294,7 @@ export function MatrixContactCard({ room, account, deviceId, act, bridge, onChat
                 <button type="button" className="im-icon" data-testid="matrix-contact-copy" aria-label={t("matrixconversations.copy.fullAccount")} title={t("matrixconversations.copy.fullAccount")}
                   onClick={() => void copyAccount()}><Copy size={14} aria-hidden="true" /></button>
               </dd></>}
-              {server && <><dt>{t("matrixconversations.contact.server")}</dt><dd><bdi dir="ltr" data-testid="matrix-contact-server">{server}</bdi></dd></>}
+              {server && <><dt>{t("matrixconversations.contact.server")}</dt><dd><bdi dir="ltr" data-testid="matrix-contact-server" title={serverLabel(server) === server ? undefined : server}>{serverLabel(server)}</bdi></dd></>}
             </dl>
             {copyStatus && <p className="matrix-copy-status" role="status" data-testid="matrix-contact-copy-status">{copyStatus}</p>}
             <MatrixContactPreferences key={JSON.stringify([account, deviceId, room.peerMxid, room.id])}
@@ -705,7 +705,8 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
     id: `${message.sender}/${agent.name}`, kind: "agent" as const, name: agent.name, color: "teal",
     avatarAgent: agent.runtime, avatar: null,
   } : friendPersonPortrait(mine ? "self" : message.sender, senderName);
-  const server = isGroup && memberServer(message.sender);
+  const server = isGroup ? memberServer(message.sender) : "";
+  const serverName = serverLabel(server);
   const byline = agent ? <span className="matrix-chat-agent-byline">
     <strong>{agent.name}</strong><small>{mine ? t("matrixconversations.agent.myAgent") : t("matrixconversations.agent.ofOwner", { name: senderName })}</small>
   </span> : <strong className="matrix-chat-sender">{senderName}</strong>;
@@ -738,7 +739,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
       <Avatar contact={portrait} size="small" />}
     <div className="im-peer-message-body" data-testid={agent ? "matrix-agent-message" : undefined}>
       {isGroup && !continued && (agent || !mine) ? <details className="matrix-group-sender">
-        <summary data-testid="matrix-group-message-sender-toggle">{byline}{server && <bdi dir="ltr" className="group-sender-server" data-testid="group-sender-server">{server}</bdi>}<ChevronRight size={12} aria-hidden="true" /></summary>
+        <summary data-testid="matrix-group-message-sender-toggle">{byline}{server && <bdi dir="ltr" className="group-sender-server" data-testid="group-sender-server" title={serverName === server ? undefined : server}>{serverName}</bdi>}<ChevronRight size={12} aria-hidden="true" /></summary>
         <p dir="ltr" data-testid="matrix-group-message-sender-id">{message.sender}</p>
       </details> : agent && byline}
       {message.replyTo && (original?.text != null ? <button type="button" className="im-reply-quote matrix-reply-quote"
