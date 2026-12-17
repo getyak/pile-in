@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { describeRoomSendFailure, RoomSendFailure, RoomSendUnconfirmed, toRoomSendFailure } from '../src/outbound.ts';
+import { abortAsCancelled, describeRoomSendFailure, RoomSendFailure, RoomSendUnconfirmed, toRoomSendFailure } from '../src/outbound.ts';
 import { parsePendingSends, pendingStorageKey, readPendingSends, writePendingSends } from '../src/pending-sends.ts';
 import { forgetWelcomeDevice, parseSavedWelcomeDevice, readWelcomeDevice, rememberWelcomeDevice } from '../src/transport.ts';
 
@@ -122,4 +122,15 @@ test('a welcome browser device survives reload only for the same Friends binding
   assert.ok(readWelcomeDevice(storage, identity));
   forgetWelcomeDevice(storage, session);
   assert.equal(readWelcomeDevice(storage, identity), null);
+});
+
+test('scope expiry is visible to the SDK as AbortError, not a retryable timeout', async () => {
+  const source = new AbortController();
+  const scoped = abortAsCancelled([source.signal]);
+  source.abort(new DOMException('synthetic deadline', 'TimeoutError'));
+  assert.equal(scoped.aborted, true);
+  assert.equal(scoped.reason.name, 'AbortError');
+  const already = abortAsCancelled([source.signal]);
+  assert.equal(already.aborted, true);
+  assert.equal(already.reason.name, 'AbortError');
 });

@@ -16,8 +16,9 @@ import { readMatrixTextFile, type TextFileContent } from './encrypted-text-file.
 import { readMatrixAudio } from './encrypted-audio.ts';
 import { bufferHistoryResponse, historyPageSize, MatrixHistoryWindow, type HistoryView, type RecentFrontier } from './history.ts';
 import { matrixReplyContent, withReplyQuotes } from './replies.ts';
-import { confirmedRoomSend, matchesSendDraft, matrixEncryptedSendPath, protectMatrixRoomMessages, rejectedRoomSend, RoomSendUnconfirmed,
-  matrixSendTransaction, scopedRoomSendKey, toRoomSendFailure, withinSendScope, type OutboundPermit, type UnconfirmedRoomSend } from './outbound.ts';
+import { abortAsCancelled, confirmedRoomSend, matchesSendDraft, matrixEncryptedSendPath, protectMatrixRoomMessages, rejectedRoomSend,
+  RoomSendUnconfirmed, matrixSendTransaction, scopedRoomSendKey, toRoomSendFailure, withinSendScope, type OutboundPermit,
+  type UnconfirmedRoomSend } from './outbound.ts';
 import { BlobPreview, ScopedPreview, type BlobPreviewView, type PreviewView } from './image-preview.ts';
 import type { MatrixImageContent } from './image-send.ts';
 import type { MatrixMediaUpload } from './media-send.ts';
@@ -54,7 +55,8 @@ type RoomHistory = { room: Room; generation: RoomGeneration; window: MatrixHisto
 export type AttachmentKind = 'image' | 'text-file';
 export type MatrixAttachmentContent = MatrixImageContent | MatrixTextFileContent;
 type RoomMessageDraft = { kind: 'text'; text: string; replyTo?: string } | { kind: 'attachment'; content: MatrixAttachmentContent };
-type EncryptionPreparation = { key: string; controller: AbortController; signal: AbortSignal; ready: boolean; failed: boolean; promise?: Promise<void> };
+type EncryptionPreparation = { key: string; controller: AbortController; signal: AbortSignal; ready: boolean; failed: boolean;
+  active: boolean; promise?: Promise<void> };
 
 function sameGeneration(left: RoomGeneration, right: RoomGeneration | undefined) {
   return right !== undefined && left.creation === right.creation && left.encryption === right.encryption && left.membership === right.membership;
@@ -358,7 +360,7 @@ export class MatrixWorkspace {
     existing?.controller.abort();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, wave, AbortSignal.timeout(encryptionPreparationMs)]);
-    const preparation: EncryptionPreparation = { key, controller, signal, ready: false, failed: false };
+    const preparation: EncryptionPreparation = { key, controller, signal, ready: false, failed: false, active: false };
     this.encryptionPreparation = preparation;
     preparation.promise = (async () => {
       if (!await withinSendScope(crypto.isEncryptionEnabledInRoom(room.roomId), signal)) return;
@@ -370,7 +372,10 @@ export class MatrixWorkspace {
       const event = new MatrixEvent({ type: EventType.RoomMessage, content: { msgtype: 'm.text', body: ' ' },
         room_id: room.roomId, sender: session.mxid });
       event.setTxnId('agentroom-web-encryption-preparation');
-      await withinSendScope(awaitable.encryptEvent.call(crypto, event, room), signal);
+      const work = awaitable.encryptEvent.call(crypto, event, room);
+      preparation.active = true;
+      void work.then(() => { preparation.active = false; }, () => { preparation.active = false; });
+      await withinSendScope(work, signal);
     })().then(() => {
       if (this.encryptionPreparation === preparation) preparation.ready = true;
     }, error => {
@@ -951,10 +956,10 @@ export class MatrixWorkspace {
         // the underlying query/claim instead of leaving the next retry queued.
         if (/^\/_matrix\/client\/v3\/keys\/|^\/_matrix\/client\/v3\/sendToDevice\//.test(path)) {
           const preparation = this.encryptionPreparation;
-          const signals = [this.outbound?.signal,
-            preparation && !preparation.ready && !preparation.failed ? preparation.signal : undefined]
+          const signals = [this.outbound?.signal, preparation?.active ? preparation.signal : undefined]
             .filter((item): item is AbortSignal => Boolean(item));
-          if (signals.length) return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, ...signals]) : AbortSignal.any(signals) });
+          if (signals.length) return fetch(input, { ...init,
+            signal: init?.signal ? AbortSignal.any([init.signal, abortAsCancelled(signals)]) : abortAsCancelled(signals) });
         }
         return fetch(input, init);
       }

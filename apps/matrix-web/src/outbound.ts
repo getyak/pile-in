@@ -54,6 +54,19 @@ export function protectMatrixRoomMessages(transport: typeof fetch, readPermit: (
   };
 }
 
+
+// The SDK retries ConnectionError/TimeoutError but stops on AbortError. Convert the
+// scope signals we attach to device-key traffic so a timed-out attempt is cancelled
+// immediately instead of scheduling the SDK's exponential retry chain.
+export function abortAsCancelled(signals: readonly AbortSignal[]) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort(new DOMException('Matrix Web send scope ended.', 'AbortError'));
+  const combined = AbortSignal.any([...signals]);
+  if (combined.aborted) cancel();
+  else combined.addEventListener('abort', cancel, { once: true });
+  return controller.signal;
+}
+
 export async function withinSendScope<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   let cancel: (() => void) | undefined;
   const aborted = new Promise<never>((_, reject) => {
