@@ -1003,7 +1003,7 @@ test('verified desktop friend decisions use one write and no account snapshot', 
   assert.deepEqual(requests, [{ method: 'POST', body: command }]);
 });
 
-test('email discovery requires explicit opt-in and returns only an exact public identity and friendship', async t => {
+test('email discovery defaults on for verified accounts and returns only an exact public identity and friendship', async t => {
   const f = await fixture(t);
   const alice = f.desktop().client();
   const bob = f.desktop().client();
@@ -1013,15 +1013,10 @@ test('email discovery requires explicit opt-in and returns only an exact public 
   const search = (client, value) => client.act({ action: 'lookup-email', email: value, actorCode: client.session.profileCode });
   const set = enabled => bob.act({ action: 'set-email-discovery', enabled, actorCode: b.profile.code });
 
-  assert.equal(a.emailDiscovery, false);
-  assert.equal(b.emailDiscovery, false);
-  assert.equal((await bob.state()).emailDiscovery, false);
-  assert.deepEqual(await search(alice, email), { person: null });
-  await assert.rejects(set('true'), { status: 400 });
-
-  assert.deepEqual(await set(true), { emailDiscovery: true });
+  assert.equal(a.emailDiscovery, true);
+  assert.equal(b.emailDiscovery, true);
   assert.equal((await bob.state()).emailDiscovery, true);
-  assert.equal((await alice.state()).emailDiscovery, false);
+  await assert.rejects(set('true'), { status: 400 });
   assert.deepEqual(await search(bob, email), { person: null });
   assert.deepEqual(await search(alice, 'bob@example.test'), { person: null });
   await assert.rejects(search(alice, 'bob+room'), { status: 400 });
@@ -1032,7 +1027,11 @@ test('email discovery requires explicit opt-in and returns only an exact public 
   assert.deepEqual(await search(alice, email), { person: match.person, relationship });
 
   assert.deepEqual(await set(false), { emailDiscovery: false });
+  assert.equal((await bob.state()).emailDiscovery, false);
+  assert.equal((await alice.state()).emailDiscovery, true);
   assert.deepEqual(await search(alice, email), { person: null });
+  assert.deepEqual(await set(true), { emailDiscovery: true });
+  assert.deepEqual(await search(alice, email), { person: match.person, relationship });
 });
 
 test('email discovery filters blocked relationships without disclosing the block', async t => {
@@ -1042,7 +1041,6 @@ test('email discovery filters blocked relationships without disclosing the block
   const email = 'blocked-bob@example.test';
   const { profile: viewer } = await login(alice, f.outbox, 'blocked-alice@example.test');
   const { profile } = await login(bob, f.outbox, email);
-  await bob.act({ action: 'set-email-discovery', enabled: true, actorCode: profile.code });
   await alice.act({ action: 'request', code: profile.code, version: 0 });
   const db = new DatabaseSync(join(f.dataDir, 'friends.sqlite'));
   try {
@@ -1063,6 +1061,23 @@ test('anonymous and legacy profiles cannot use verified email discovery', async 
   assert.equal((await f.raw('set-email-discovery', { enabled: true })).status, 401);
   await assert.rejects(legacy.act({ action: 'lookup-email', email: 'bob@example.test' }), { status: 401 });
   await assert.rejects(legacy.act({ action: 'set-email-discovery', enabled: true }), { status: 401 });
+});
+
+test('disabling email discovery survives a restart and a fresh login', async t => {
+  const f = await fixture(t);
+  const owner = f.desktop().client();
+  const email = 'private@example.test';
+  const { profile } = await login(owner, f.outbox, email);
+  await owner.act({ action: 'set-email-discovery', enabled: false, actorCode: profile.code });
+  await f.restart(true);
+  f.advance(60_001);
+  const returning = await login(f.desktop().client(), f.outbox, email);
+  assert.equal(returning.profile.code, profile.code);
+  assert.equal(returning.emailDiscovery, false);
+  const viewer = f.desktop().client();
+  const other = await login(viewer, f.outbox, 'viewer@example.test');
+  assert.equal(other.emailDiscovery, true);
+  assert.deepEqual(await viewer.act({ action: 'lookup-email', email, actorCode: other.profile.code }), { person: null });
 });
 
 test('verified accounts created before email discovery default to private and retain their choice across restarts', async t => {
@@ -1146,7 +1161,7 @@ test('the desktop client drops an email result from an ended session before deli
     assert.equal(await responded, 200);
     await client.act({ action: 'auth-logout' });
     const next = await login(client, f.outbox, 'next@example.test');
-    assert.equal(next.emailDiscovery, false);
+    assert.equal(next.emailDiscovery, true);
   } finally {
     release();
     await completion;
@@ -1195,7 +1210,7 @@ test('a stale browser tab cannot look up friends, change privacy or sign out for
   const second = await browserLogin('tab-new@example.test', 'New profile');
   const actorCode = first.profile.code;
   for (const [action, fields] of [
-    ['set-email-discovery', { enabled: true }],
+    ['set-email-discovery', { enabled: false }],
     ['lookup-email', { email: 'tab-old@example.test' }],
     ['request', { code: first.profile.code, version: 0 }],
     ['invite', { clientId: randomUUID() }],
@@ -1207,11 +1222,11 @@ test('a stale browser tab cannot look up friends, change privacy or sign out for
   }
   const state = await f.raw(undefined, {}, second.headers);
   assert.equal(state.body.auth.signedIn, true);
-  assert.equal(state.body.emailDiscovery, false);
+  assert.equal(state.body.emailDiscovery, true);
   assert.deepEqual(state.body.relationships, []);
   assert.equal(state.body.invitation, null);
   for (const [action, fields] of [
-    ['set-email-discovery', { enabled: true }],
+    ['set-email-discovery', { enabled: false }],
     ['lookup-email', { email: 'tab-old@example.test' }],
   ]) {
     assert.equal((await f.raw(action, fields, second.headers)).body.error.code, 'friend_login_changed');
