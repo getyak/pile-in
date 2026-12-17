@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -37,9 +38,11 @@ type config struct {
 }
 type host struct {
 	config
-	client *mautrix.Client
-	db     *sql.DB
-	wake   chan struct{}
+	client     *mautrix.Client
+	db         *sql.DB
+	wake       chan struct{}
+	helper     *cryptohelper.CryptoHelper
+	recipients []id.UserID
 }
 
 // mautrix saves the cursor before dispatch by default. Commit it after the outbox.
@@ -109,8 +112,15 @@ func question(e *event.Event, me id.UserID) string {
 	}
 	body := strings.TrimSpace(strings.Join(lines, "\n"))
 	// Web and older clients can send plain text without Matrix mention metadata.
-	if !m.Mentions.Has(me) && (hasMentionTargets(m.Mentions) || !direct.MatchString(body)) {
-		return ""
+	if !m.Mentions.Has(me) {
+		if hasMentionTargets(m.Mentions) || !direct.MatchString(body) {
+			return ""
+		}
+		for _, key := range []string{"com.agentstudio.display_mentions.v1", "com.agentstudio.friend_agent_ask.v1", "com.agentstudio.group.turn.v1"} {
+			if _, ok := e.Content.Raw[key]; ok {
+				return ""
+			}
+		}
 	}
 	return strings.ReplaceAll(body, me.String(), "@反馈小助手")
 }
@@ -133,6 +143,14 @@ func (h *host) receive(ctx context.Context, e *event.Event) {
 		if prev := e.Unsigned.PrevContent; prev != nil && prev.Raw["membership"] == "join" {
 			live = false
 		}
+	} else if live && e.Type == event.EventEncrypted && e.Content.AsEncrypted().SessionID != "" {
+		// The SDK may still be waiting asynchronously for a room key when the
+		// sync cursor advances. Keep just the reference and re-check after decrypt.
+		session, err := h.helper.Machine().CryptoStore.GetGroupSession(ctx, h.Room, e.Content.AsEncrypted().SessionID)
+		if session != nil || err != nil {
+			return
+		}
+		kind, key = "mention", digest("mention:"+e.ID.String())
 	} else if live && question(e, h.User) != "" {
 		kind, key = "mention", digest("mention:"+e.ID.String())
 	} else {
@@ -213,6 +231,15 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 	if member == nil || member.Membership != event.MembershipJoin {
 		return nil
 	}
+	machine := h.helper.Machine()
+	// A native join can precede the device's first key upload.
+	keys, err := machine.FetchKeys(ctx, []id.UserID{e.Sender}, true)
+	if err != nil {
+		return err
+	}
+	if len(keys[e.Sender]) == 0 {
+		return errors.New("waiting for device")
+	}
 	input, _ := json.Marshal(job)
 	cmd := exec.CommandContext(ctx, h.Node, "--env-file="+h.ModelEnv, h.Script)
 	cmd.Stdin = bytes.NewReader(input)
@@ -221,26 +248,45 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 		return errors.New("generation")
 	}
 	body := string(output)
-	// Recheck after generation. Never fall back to an unencrypted send.
-	for _, user := range []id.UserID{h.User, e.Sender} {
-		var current event.MemberEventContent
-		if err := h.client.StateEvent(ctx, h.Room, event.StateMember, user.String(), &current); err != nil {
+	// The helper's default includes invitees. Share only with current joined
+	// members, rotating even after a restart with a persisted outbound session.
+	joined, err := h.client.JoinedMembers(ctx, h.Room)
+	if err != nil {
+		return err
+	}
+	if _, ok := joined.Joined[h.User]; !ok {
+		return errors.New("host missing")
+	}
+	target, ok := joined.Joined[e.Sender]
+	if !ok {
+		return nil
+	}
+	users := slices.Sorted(maps.Keys(joined.Joined))
+	if !slices.Equal(users, h.recipients) {
+		if err := machine.CryptoStore.RemoveOutboundGroupSession(ctx, h.Room); err != nil {
 			return err
 		}
-		if current.Membership != event.MembershipJoin {
-			return nil
-		}
+		h.recipients = users
+	}
+	if err := machine.ShareGroupSession(ctx, h.Room, users); err != nil {
+		return err
 	}
 	msg := event.MessageEventContent{MsgType: event.MsgText, Body: body, Mentions: &event.Mentions{}}
 	if kind == "welcome" {
-		msg.Body = greeting(member.Displayname, body)
+		msg.Body = greeting(target.DisplayName, body)
 		msg.Mentions.Add(e.Sender)
 	} else {
 		msg.SetReply(e)
 	}
-	encrypted, err := h.client.Crypto.Encrypt(ctx, h.Room, event.EventMessage, &event.Content{Parsed: &msg, Raw: map[string]any{"com.pilein.host": true}})
+	encrypted, err := machine.EncryptMegolmEvent(ctx, h.Room, event.EventMessage, &event.Content{Parsed: &msg, Raw: map[string]any{"com.pilein.host": true}})
 	if err != nil {
 		return err
+	}
+	// mautrix also records devices whose keys were withheld, so require
+	// both the share record and an actual Olm session.
+	if !reachable(ctx, machine.CryptoStore, e.Sender, keys[e.Sender], encrypted.SessionID) {
+		h.recipients = nil
+		return errors.New("waiting for key sharing")
 	}
 	if _, err = h.client.SendMessageEvent(ctx, h.Room, event.EventEncrypted, encrypted, mautrix.ReqSendEvent{TransactionID: key}); err != nil {
 		return err
@@ -255,14 +301,31 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 	return err
 }
 
-func (h *host) work(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-h.wake:
-		case <-time.After(15 * time.Second):
+type deviceStore interface {
+	HasSession(context.Context, id.SenderKey) bool
+	IsOutboundGroupSessionShared(context.Context, id.UserID, id.IdentityKey, id.SessionID) (bool, error)
+}
+
+func reachable(ctx context.Context, store deviceStore, user id.UserID, devices map[id.DeviceID]*id.Device, session id.SessionID) bool {
+	for _, device := range devices {
+		if device.Deleted || device.Trust == id.TrustStateBlacklisted || !store.HasSession(ctx, device.IdentityKey) {
+			continue
 		}
+		if shared, err := store.IsOutboundGroupSessionShared(ctx, user, device.IdentityKey, session); err == nil && shared {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *host) work(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-h.wake:
+	}
+
+	for {
 		for ctx.Err() == nil {
 			var key, kind, ref string
 			var attempts int
@@ -282,6 +345,12 @@ func (h *host) work(ctx context.Context) {
 			if err != nil {
 				log.Fatal("queue update failed")
 			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.wake:
+		case <-time.After(15 * time.Second):
 		}
 	}
 }
@@ -320,11 +389,13 @@ func main() {
 	if err != nil || helper.Init(ctx) != nil {
 		log.Fatal("crypto unavailable")
 	}
+	h.helper = helper
 	h.client.Crypto = helper
 	s := &syncer{h.client.Syncer.(*mautrix.DefaultSyncer), h, h.client.Store}
 	s.FilterJSON = &mautrix.Filter{Room: &mautrix.RoomFilter{Rooms: []id.RoomID{h.Room}}}
 	s.OnEventType(event.StateMember, h.receive)
 	s.OnEventType(event.EventMessage, h.receive)
+	s.OnEventType(event.EventEncrypted, h.receive)
 	h.client.Syncer = s
 	h.client.Store = cursor{s.store}
 	log.Print("encrypted community device ready")

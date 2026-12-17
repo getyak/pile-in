@@ -32,6 +32,9 @@ func TestMentionBoundary(t *testing.T) {
 	check("")
 	m.Body = "@反馈小助手，怎么玩？"
 	check(m.Body)
+	e.Content.Raw = map[string]any{"com.agentstudio.display_mentions.v1": []any{}}
+	check("")
+	e.Content.Raw = nil
 	m.Mentions = &event.Mentions{UserIDs: []id.UserID{"@other:example.org"}}
 	check("")
 	m.Mentions = nil
@@ -87,5 +90,26 @@ func TestFirstJoinAndReplay(t *testing.T) {
 	count(1)
 	if greeting("@room", "hi") != "hi" || greeting("阿宁", "hi") != "阿宁，hi" {
 		t.Fatal("nickname handling")
+	}
+}
+
+type testDeviceStore struct{ olm, shared bool }
+
+func (s testDeviceStore) HasSession(context.Context, id.SenderKey) bool { return s.olm }
+func (s testDeviceStore) IsOutboundGroupSessionShared(context.Context, id.UserID, id.IdentityKey, id.SessionID) (bool, error) {
+	return s.shared, nil
+}
+
+func TestWaitForShare(t *testing.T) {
+	devices := map[id.DeviceID]*id.Device{}
+	for _, state := range []testDeviceStore{{}, {true, false}, {false, true}, {true, true}} {
+		if reachable(t.Context(), state, "@a:example.org", devices, "session") {
+			t.Fatal("no device")
+		}
+		devices["a"] = &id.Device{IdentityKey: "key"}
+		if reachable(t.Context(), state, "@a:example.org", devices, "session") != (state.olm && state.shared) {
+			t.Fatal("incorrect recipient state", state)
+		}
+		delete(devices, "a")
 	}
 }
