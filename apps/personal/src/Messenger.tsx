@@ -1565,13 +1565,14 @@ function Messenger() {
       {items.map(contactRow)}
     </AgentDirectoryDisclosure>;
   const allMatrixRooms = (matrix.snapshot?.rooms ?? []).filter(room => room.id !== communityId || matchesCommunityAccount);
-  const matrixSearch = (room: MatrixRoomSummary) => `${room.title} ${room.peerMxid || ""}`;
+  const isOfficialMatrixRoom = (roomId: string) => Boolean(matchesCommunityAccount && communityId === roomId || welcomeRoom?.roomId === roomId);
+  const matrixSearch = (room: MatrixRoomSummary) => `${matrixRoomName(room, true, isOfficialMatrixRoom(room.id))} ${room.title} ${room.peerMxid || ""}`;
   const matrixConversations: ConversationEntry[] = matrixAccount && screen === "chats" ? [
     ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" &&
       (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId))).map((room): ConversationEntry => ({
         id: JSON.stringify(["matrix", matrixAccount.mxid, room.id]), testId: "matrix-room-row",
         preferenceKey: room.id === communityId ? "service/community" : undefined,
-        title: matrixRoomName(room), searchTerms: `${matrixSearch(room)} ${room.lastMessage || ""}`,
+        title: matrixRoomName(room, true, isOfficialMatrixRoom(room.id)), searchTerms: `${matrixSearch(room)} ${room.lastMessage || ""}`,
         kind: room.kind === "group" ? "group" : "human", contact: room.kind === "group" ? undefined : matrixPeer(room),
         updatedAt: room.updatedAt, preview: room.lastMessage, fallback: room.kind === "group" ? translate("approvals.relationship.matrixGroup") : translate("chatlist.fallback.start"),
         encrypted: room.kind === "group", members: groupPortraits(room, matrixAccount.mxid),
@@ -1579,7 +1580,7 @@ function Messenger() {
       })),
     ...matrix.agentConversations.map((row): ConversationEntry => {
       const room = allMatrixRooms.find(item => item.id === (row.groupRoomId ?? row.roomId));
-      const peer = room ? matrixRoomName(room) : row.groupRoomId ? translate("matrixconversations.agent.groupLabel") : translate("matrixagents.chat.friendAgent");
+      const peer = room ? matrixRoomName(room, true, isOfficialMatrixRoom(room.id)) : row.groupRoomId ? translate("matrixconversations.agent.groupLabel") : translate("matrixagents.chat.friendAgent");
       return {
         id: JSON.stringify(["matrix-agent", matrixAccount.mxid, row.roomId, row.targetKey, row.groupRoomId]),
         testId: "matrix-agent-chat-row", title: row.name, searchTerms: peer, kind: "agent", updatedAt: row.updatedAt,
@@ -1707,7 +1708,7 @@ function Messenger() {
   if (communityId && friendsActorCode && desktop && !leftCommunity &&
       !allMatrixRooms.some(room => room.id === communityId && room.membership === "join" && room.encrypted)) {
     serviceChats.push({
-      id: JSON.stringify(["community", friendsActorCode]), testId: "im-community", title: "来都来了", kind: "group",
+      id: JSON.stringify(["community", friendsActorCode]), testId: "im-community", title: translate("timeline.officialGroupName"), kind: "group",
       preferenceKey: "service/community", updatedAt: 0, selected: openingGroup,
       onOpen: () => {
         openMatrixRoom(communityId);
@@ -2082,7 +2083,7 @@ function Messenger() {
       ...ownedConversations.map(item => ({ key: item.preferenceKey!, title: "Agent · " + item.title + " · " + item.searchTerms, open: () => { setFriendsOpen(false); item.onOpen?.(); } })),
       ...friendsGroups.map(item => ({ key: item.preferenceKey!, title: translate("friends.groups.title") + " · " + item.title, open: () => item.onOpen?.() })),
       ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" && (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId)))
-        .map(room => ({ key: "matrix/" + room.id, title: "Matrix · " + matrixRoomName(room), open: () => { setFriendsOpen(false); openMatrixRoom(room.id); } })),
+        .map(room => ({ key: "matrix/" + room.id, title: "Matrix · " + matrixRoomName(room, true, isOfficialMatrixRoom(room.id)), open: () => { setFriendsOpen(false); openMatrixRoom(room.id); } })),
     ]}><div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" || screen === "plugins" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
     {desktop && <div className="im-window-drag" data-testid="im-window-drag" aria-hidden="true" />}
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
@@ -2305,13 +2306,13 @@ function Messenger() {
       </> : screen === "chats" && matrixAgent ? <MatrixAgentChat key={JSON.stringify([matrixAccount?.mxid, matrixAccount?.deviceId, matrixAgent.roomId, matrixAgent.targetKey, matrixAgent.groupRoomId])} target={matrixAgent}
         labelTarget={matrix.agentConversations.some(agent => agent.roomId === matrixAgent.roomId && agent.targetKey === matrixAgent.targetKey)
           ? matrixAgentLabelTarget(matrixAccount?.mxid, matrixAgent.roomId, matrixAgent.targetKey) : undefined}
-        groupTitle={matrix.snapshot?.rooms.find(room => room.id === matrixAgent.groupRoomId)?.title}
+        groupTitle={(() => { const room = matrix.snapshot?.rooms.find(room => room.id === matrixAgent.groupRoomId); return room ? matrixRoomName(room, true, isOfficialMatrixRoom(room.id)) : undefined; })()}
         owner={matrixAgentOwner} callerAccount={matrixAccount?.mxid} callerDeviceId={matrixAccount?.deviceId}
         act={matrix.act} bridge={desktop} onImported={openImportedAgent} onBack={() => openMatrixRoom(matrixAgent.groupRoomId ?? matrixAgent.roomId)} />
       : screen === "chats" && openingGroup && !(activeMatrixRoom?.encrypted && activeMatrixRoom.membership === "join" && activeMatrixRoom.kind === "group") ? <>
         <header className="im-header">
           <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={() => { setMatrixRoomId(null); setMobileDetail(false); }}><ArrowLeft size={21} /></IconButton>
-          {focusControl}<Avatar group size="small" /><div className="im-header-copy"><strong>来都来了</strong></div>
+          {focusControl}<Avatar group size="small" /><div className="im-header-copy"><strong>{translate("timeline.officialGroupName")}</strong></div>
         </header>
         <div className="friends-row" role="status" data-testid="im-group-connection">
           {managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting"

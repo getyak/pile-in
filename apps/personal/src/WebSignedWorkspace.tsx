@@ -378,7 +378,7 @@ const inboxTitle = (row: InboxRow) => row.groupHint ? `${row.name} #${row.groupH
 
 type InboxKind = Destination | "shared";
 
-const officialWelcomeName = "来都来了";
+const officialWelcomeName = () => t("timeline.officialGroupName");
 
 
 function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) => void; onClose?: () => void }) {
@@ -407,7 +407,7 @@ function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) 
             <a className="web-roo-action" href={routeHref(welcomeRoute)} data-testid="web-welcome-group-open"
               onClick={event => intercept(event, welcomeRoute, go)}>
               <span className="web-identity"><Users size={19} aria-hidden="true" /></span>
-              <span><strong>{officialWelcomeName}</strong><small>{t("webworkspace.welcome.officialGroup")}</small></span>
+              <span><strong>{officialWelcomeName()}</strong><small>{t("webworkspace.welcome.officialGroup")}</small></span>
               <ChevronRight size={17} aria-hidden="true" />
             </a>
             <a className="web-roo-action" href={routeHref(builtinAgents)} data-testid="web-welcome-agent-open"
@@ -654,7 +654,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
   }] });
   else if (!owned.threads.some(item => item.accountKind === "scout")) listed.push({ kind: "guide", title: "chatlist.filter.agent", rows: [{ id: "usage", name: guideName(), symbol: scout, route: guideRoute }] });
   if (!emptyInbox) listed.push({ kind: "community", title: "chatlist.filter.group", rows: [{
-    id: "official", name: officialWelcomeName, route: welcomeRoute, symbol: <Users size={19} />,
+    id: "official", name: officialWelcomeName(), route: welcomeRoute, symbol: <Users size={19} />,
     preferenceKey: welcomeOrigin ? "service/community" : undefined,
   }] });
   if (feedback) listed.push({ kind: "feedback", title: "chatlist.filter.agent", rows: [{
@@ -877,16 +877,16 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
     </aside>
     <div className="web-conversation-detail" ref={detailRef} tabIndex={-1} role="region" aria-label={t("webworkspace.detail.label")}>
       {(welcomeOrigin || route.community) && <section className="web-community-pane" hidden={!route.community}
-        aria-label={officialWelcomeName} data-testid="web-community">
+        aria-label={officialWelcomeName()} data-testid="web-community">
         <header className="web-community-header">
           <button type="button" className="web-icon-button" onClick={back} aria-label={t("webchat.chat.back")} data-testid="web-community-back">
             <ArrowLeft size={18} aria-hidden="true" />
           </button>
-          <strong>{officialWelcomeName}</strong>
+          <strong>{officialWelcomeName()}</strong>
           <a className="web-button" href={routeHref(builtinAgents)} onClick={event => intercept(event, builtinAgents, go)}
             data-testid="web-community-agents">{t("webworkspace.agents.builtin")}</a>
         </header>
-        {welcomeOrigin ? <iframe ref={welcomeFrame} title={officialWelcomeName} src={welcomeOrigin + "/?welcome=1"}
+        {welcomeOrigin ? <iframe ref={welcomeFrame} title={officialWelcomeName()} src={welcomeOrigin + "/?welcome=1"}
           sandbox="allow-scripts allow-same-origin allow-forms" data-testid="web-community-frame"
           onLoad={event => event.currentTarget.contentWindow?.postMessage({ type: "pile-in-welcome-open" }, welcomeOrigin)} /> :
           <p role="status" className="web-view-loading">{t("webworkspace.community.unavailable")}</p>}

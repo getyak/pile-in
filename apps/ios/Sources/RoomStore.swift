@@ -497,7 +497,7 @@ final class RoomStore {
         var rows: [RoomChat] = []
         if let feedbackChat { rows.append(feedbackChat) }
         if communityRoomID != nil {
-            rows.append(RoomChat(id: RoomChat.communityID, title: "来都来了", summary: "", kind: .group, time: nil, unreadCount: 0))
+            rows.append(RoomChat(id: RoomChat.communityID, title: String(localized: "Since You're Here"), summary: "", kind: .group, time: nil, unreadCount: 0))
         }
         return rows
     }

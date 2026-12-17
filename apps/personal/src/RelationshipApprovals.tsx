@@ -31,7 +31,7 @@ type Origin =
 export type RelationshipApproval = {
   id: string; account: string; category: Category; label?: string; state: State; title: string;
   description: string; status: string; agentId?: string; actor?: string; requestText?: string; matrixId?: string;
-  occurredAt?: string | number; timeLabel?: string;
+  occurredAt?: string | number; timeLabel?: string; officialGroup?: boolean;
 } & Origin;
 
 const categories = () => ({ people: t("approvals.relationship.category.people"), groups: t("approvals.relationship.category.groups"), agents: t("approvals.relationship.category.agents") });
@@ -87,9 +87,11 @@ export function relationshipApprovals(friends?: FriendsState, matrix?: MatrixSna
     const incoming = isMatrixInvitation(room);
     if (!incoming && !isMatrixOutgoingRequest(room)) continue;
     const category = room.kind === "contact" ? "people" : "groups";
-    result.push({ id: `matrix-invitation:${account}:${room.id}`, account, source: "invitation", room, category,
+    const official = room.id === friends?.communityRoomId || room.id === matrix.officialWelcomeRoom?.roomId;
+    const roomTitle = official && room.kind === "group" ? t("timeline.officialGroupName") : room.title;
+    result.push({ id: `matrix-invitation:${account}:${room.id}`, account, source: "invitation", room, category, officialGroup: official,
       state: incoming ? "incoming" : "outgoing", status: incoming ? t("approvals.status.pending") : t("approvals.status.waitingOther"),
-      title: category === "people" ? incoming ? t("approvals.relationship.matrixContactIncoming", { title: room.title }) : t("approvals.relationship.matrixContactOutgoing", { title: room.title }) : t("approvals.relationship.joinGroupTitle", { title: room.title }),
+      title: category === "people" ? incoming ? t("approvals.relationship.matrixContactIncoming", { title: roomTitle }) : t("approvals.relationship.matrixContactOutgoing", { title: roomTitle }) : t("approvals.relationship.joinGroupTitle", { title: roomTitle }),
       actor: category === "people" ? matrixRoomName(room) : room.inviterMxid,
       description: category === "people" ? t("approvals.relationship.matrixDirect") : t("approvals.relationship.matrixGroup"), requestText: room.invitationNote,
       matrixId: room.inviterMxid || room.peerMxid });
@@ -200,7 +202,8 @@ export function RelationshipApprovalDetail({ entry, contacts, matrix, refresh, o
         </>}
       </div>}
       {entry.source === "invitation" && (entry.state === "incoming"
-        ? <MatrixInvitationCard showIdentity={false} room={entry.room} contacts={contacts} pending={pending} respond={respond} />
+        ? <MatrixInvitationCard showIdentity={false} room={entry.room} contacts={contacts} pending={pending}
+            official={entry.officialGroup} respond={respond} />
         : <button type="button" className="friends-button" disabled={pending} data-testid="im-approval-withdraw"
           onClick={() => respond({ action: "leave", roomId: entry.room.id, approvalMembership: "join" })}>{t("approvals.relationship.withdraw")}</button>)}
       {entry.source === "proposal" && (entry.proposal.contentRestricted

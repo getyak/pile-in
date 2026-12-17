@@ -144,7 +144,7 @@ const en = {
   "verify.requestUpdated": "The verification request has been updated",
   "verify.codeChanged": "The verification code changed, compare it again",
   "verify.requestStale": "The verification request has been updated, confirm the other side's identity first",
-  "welcome.caption": "Just arrived at 「来都来了」, say hello 👋",
+  "welcome.caption": "Just arrived at “{group}”, say hello 👋",
 } as const;
 
 export default {
@@ -282,7 +282,7 @@ export default {
     "verify.requestUpdated": "核验申请状态已更新",
     "verify.codeChanged": "验证码已变化，请重新核对",
     "verify.requestStale": "核验请求已更新，请先确认对方身份",
-    "welcome.caption": "刚到「来都来了」，来打个招呼 👋",
+    "welcome.caption": "刚到「{group}」，来打个招呼 👋",
   },
   "zh-Hant": {
     "error.matrixOriginMismatch": "Matrix 位址與目前帳號不一致",
@@ -417,7 +417,7 @@ export default {
     "verify.requestUpdated": "核驗申請狀態已更新",
     "verify.codeChanged": "驗證碼已變更，請重新核對",
     "verify.requestStale": "核驗請求已更新，請先確認對方身分",
-    "welcome.caption": "剛到「來都來了」，來打個招呼 👋",
+    "welcome.caption": "剛到「{group}」，來打個招呼 👋",
   },
   ja: {
     "error.matrixOriginMismatch": "Matrix のアドレスが現在のアカウントと一致しません",
@@ -552,6 +552,6 @@ export default {
     "verify.requestUpdated": "検証リクエストが更新されました",
     "verify.codeChanged": "認証コードが変わりました。もう一度照合してください",
     "verify.requestStale": "検証リクエストが更新されました。先に相手の身元を確認してください",
-    "welcome.caption": "「来都来了」に来たばかり、挨拶しましょう 👋",
+    "welcome.caption": "「{group}」に来たばかり、挨拶しましょう 👋",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

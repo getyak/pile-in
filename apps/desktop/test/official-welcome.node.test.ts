@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readMatrixCommand } from "../src/shared/federated-matrix";
 import { enrollOfficialWelcome, readOfficialWelcomeRoom, welcomeContactCaption, type WelcomeMembership } from "../src/shared/official-welcome";
 import { mergeWelcomeContacts, officialWelcomeCard } from "../src/renderer/matrix/welcome-contact";
+import { activeLocale, setActiveLocale } from "../../../packages/i18n/dist/index.js";
 
 const roomId = "!welcome:homeserver.example";
 const mxid = "@amu:visitors.example";
@@ -101,5 +102,21 @@ describe("official Matrix welcome room", () => {
     const message = { id: "$reply", sender: "@roo:homeserver.example", senderName: "Roo", sentAt: 2, text: "欢迎" };
     expect(mergeWelcomeContacts([first, duplicate, text], [message], roomId).map(item => item.id))
       .toEqual(["$welcome", "$reply"]);
+  });
+
+  it("uses the active locale for the official group name in welcome captions", () => {
+    const previous = activeLocale();
+    try {
+      setActiveLocale("en");
+      expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("“Since You're Here”");
+      setActiveLocale("ja");
+      expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("「来たからには」");
+      setActiveLocale("zh-Hant");
+      expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("「來都來了」");
+      setActiveLocale("zh-Hans");
+      expect(officialWelcomeCard(joinEvent(), roomId)?.text).toContain("「来都来了」");
+    } finally {
+      setActiveLocale(previous);
+    }
   });
 });

@@ -55,7 +55,7 @@ export function MatrixGroupInfo({ room, official, own, roster, friends, invite, 
     <div className="matrix-group-info-body" data-testid="matrix-group-info">
       <div className="matrix-group-identity">
         <Avatar group members={groupPortraits(room, own)} size="large" />
-        <div><strong dir="auto">{room.title}</strong>
+        <div><strong dir="auto">{official ? t("timeline.officialGroupName") : room.title}</strong>
           <small><LockKeyhole size={12} aria-hidden="true" />{[t("chatlist.row.encrypted"),
             roster && t("friends.chat.memberCount", { count: roster.joined.length }),
             servers.size > 0 && t("timeline.directory.servers", { count: servers.size })].filter(Boolean).join(" · ")}</small></div>
