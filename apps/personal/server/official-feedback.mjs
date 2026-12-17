@@ -21,7 +21,8 @@ function tool(name, description, properties = {}) {
     parameters: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties } };
 }
 const string = { type: 'string' };
-function supportTools(chapters, list, read) {
+function supportTools(chapters, list, read, mode) {
+  if (mode === 'welcome') return [];
   const unread = list?.issues?.map(item => item.number).filter(n => !read.has(n)) ?? [];
   const targets = [...read.values()].filter(item => item?.canComment).map(item => item.number);
   return [
@@ -29,8 +30,8 @@ function supportTools(chapters, list, read) {
       { topic: { type: 'string', enum: chapters } }),
     !list && tool('list_issues', 'Check recent public open and closed reports before drafting. No search text is sent.'),
     unread.length && tool('read_issue', 'Read a listed issue and comments to verify a match.', { number: { type: 'integer', enum: unread } }),
-    list && tool('draft_issue', 'Prepare a new issue for review. reply is private. Cannot publish.', { title: string, body: string, reply: string }),
-    targets.length && tool('draft_comment', 'Propose new evidence on a verified open issue for review. Only body is public.', { number: { type: 'integer', enum: targets }, body: string, reply: string }),
+    !mode && list && tool('draft_issue', 'Prepare a new issue for review. reply is private. Cannot publish.', { title: string, body: string, reply: string }),
+    !mode && targets.length && tool('draft_comment', 'Propose new evidence on a verified open issue for review. Only body is public.', { number: { type: 'integer', enum: targets }, body: string, reply: string }),
   ].filter(Boolean);
 }
 
@@ -52,7 +53,7 @@ export function officialFeedbackFromEnv(env) {
   } : undefined };
 }
 
-export async function draftFeedback(key, input, request = fetch, github = publicIssues(request)) {
+export async function draftFeedback(key, input, request = fetch, github = publicIssues(request), community) {
   const history = [...input];
   const read = new Map();
   let list;
@@ -62,8 +63,8 @@ export async function draftFeedback(key, input, request = fetch, github = public
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(90000),
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, store: false, reasoning: { effort: 'low' }, input: history,
-        instructions: triageSkill + '\n' + productGuide, include: ['reasoning.encrypted_content'],
-        tools: supportTools([...remaining], list, read), parallel_tool_calls: false }),
+        instructions: (community?.instructions ?? triageSkill) + '\n' + productGuide, include: ['reasoning.encrypted_content'],
+        tools: supportTools([...remaining], list, read, community?.mode), parallel_tool_calls: false }),
     });
     if (!result.ok) throw Error('Model unavailable');
     const data = await result.json();
@@ -74,6 +75,9 @@ export async function draftFeedback(key, input, request = fetch, github = public
         .filter(part => part.type === 'output_text').map(part => part.text).join('\n'), 4000);
       if (!reply) throw Error('Missing reply');
       return { state: 'answered', reply };
+    }
+    if (community && (community.mode === 'welcome' || !['read_docs', 'list_issues', 'read_issue'].includes(call.name))) {
+      throw Error('Not a community read');
     }
     const args = JSON.parse(call.arguments);
     // Expose each read once. The transcript retains its result for the entire turn.

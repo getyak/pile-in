@@ -39,6 +39,7 @@ jobs:
       # The integration tests need the local stack and skip themselves here (AGENTSTUDIO_IT unset).
       - run: go vet -tags nocrypto ./...
       - run: go test -tags nocrypto ./...
+      - run: go test -tags nocrypto,goolm ./cmd/community-host
 
   typescript:
     name: TypeScript (typecheck, unit tests)
