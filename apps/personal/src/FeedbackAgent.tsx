@@ -11,10 +11,14 @@ import { useConversationPages, useFriendsAccount } from "./FriendsAccount";
 import { RequestError } from "./api";
 import { friendAction } from "./friend-api";
 import { useI18n } from "./use-i18n";
+import { t as translate } from "@agentstudio/i18n";
 
 type Item = { id: string; text: string; reply?: string; title?: string; body?: string; state: string; url?: string; issue?: number; publishError?: string; createdAt: number };
 type History = { items: Item[]; canPublish: boolean };
-export const feedbackContact = { name: "Pile In 反馈小助手", code: "pile-in-feedback" };
+export const feedbackContact = {
+  get name() { return translate("timeline.officialFeedbackName"); },
+  code: "pile-in-feedback",
+};
 export function supportsFeedback(enabled?: boolean, origin?: string) {
   return Boolean(enabled && (origin === "https://app.pilein.im" || origin === "https://agentroom-friends.roamorrow.com"));
 }

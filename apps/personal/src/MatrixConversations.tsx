@@ -766,7 +766,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
   friendsCardAction?(code: string): { label: string; run: () => void } | undefined;
   onImported(contactId: string): void; onOpenContact?(peer: string, trigger: HTMLButtonElement): void; contactMxids: ReadonlySet<string>; bridge?: PersonalDesktopBridge; identityReady?: boolean;
 }) {
-  useI18n();
+  const { locale } = useI18n();
   const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures" | "mentionableMxids" | "friendAgentCalls" | "groupParticipation" | "pins" | "groupRoster" | "hasEarlier">>({});
   const [groupInfo, setGroupInfo] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -827,7 +827,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
     } finally {
       if (older) setLoadingEarlier(false);
     }
-  }, [act, roomId, mxid, deviceId]);
+  }, [act, roomId, mxid, deviceId, locale]);
   useEffect(() => {
     void loadTimeline();
     const unsubscribe = bridge?.onMatrixChanged?.(() => void loadTimeline());

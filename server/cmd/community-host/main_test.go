@@ -32,6 +32,15 @@ func TestMentionBoundary(t *testing.T) {
 	check("")
 	m.Body = "@反馈小助手，怎么玩？"
 	check(m.Body)
+	for _, alias := range []string{"@Pile In Feedback Fox", "@Pile In 回饋小幫手", "@Pile In フィードバックのキツネ"} {
+		m.Body = alias + " 怎么玩？"
+		check(m.Body)
+	}
+	for _, body := range []string{"@Pile In フィードバックのキツネ　質問", "@Pile In フィードバックのキツネ、質問"} {
+		m.Body = body
+		check(m.Body)
+	}
+	m.Body = "@反馈小助手，怎么玩？"
 	e.Content.Raw = map[string]any{"com.agentstudio.display_mentions.v1": []any{}}
 	check("")
 	e.Content.Raw = nil

@@ -89,7 +89,7 @@ func (s *syncer) ProcessResponse(ctx context.Context, res *mautrix.RespSync, sin
 	return nil
 }
 
-var direct = regexp.MustCompile(`^@(?:Pile In 反馈小助手|反馈小助手)(?:[\s，,:：！？!?。]|$)`)
+var direct = regexp.MustCompile(`^@(?:Pile In 反馈小助手|反馈小助手|Pile In Feedback Fox|Pile In 回饋小幫手|Pile In フィードバックのキツネ)(?:[\s\p{Zs}，,:：！？!?。、]|$)`)
 
 func question(e *event.Event, me id.UserID) string {
 	if e.Type != event.EventMessage || !e.Mautrix.WasEncrypted || e.Sender == me || e.StateKey != nil {
