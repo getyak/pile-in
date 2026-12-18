@@ -5,6 +5,7 @@ import { MATRIX_CONTACT_AGENT_PREVIEW, isMatrixMessageId, type MatrixOwnAgentRec
 
 import { MATRIX_DISPLAY_MENTIONS, readMatrixDisplayMentions, type MatrixDisplayMention } from "../../../../personal/src/matrix-mentions";
 import { MATRIX_GROUP_TURN, readMatrixGroupTurn, type MatrixGroupTurn } from "../../../../personal/src/matrix-group-contract";
+import { communityHost } from "../../../../personal/src/community-host";
 import { readEncryptedMatrixFile, readMatrixMedia } from "./media-crypto";
 
 export const MATRIX_FRIEND_AGENT_ASK = "com.agentstudio.friend_agent_ask.v1";
@@ -14,6 +15,7 @@ const replyWithoutFallback = "com.agentstudio.reply_without_fallback.v1";
 const cleanName = (value: string) => value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, "").trim().slice(0, 80);
 
 export function matrixDisplayName(mxid: string, profile?: string): string {
+  if (mxid === communityHost.mxid) return t("timeline.officialFeedbackName");
   const name = cleanName((profile ?? "").replace(/\s*\(@[^\s()]+:[^\s()]+\)$/u, ""));
   if (name && !/^@[^:\s]+:/u.test(name)) return name;
   return cleanName(mxid.match(/^@([^:]+):/u)?.[1] ?? "") || t("matrixclient.fallback.contact");

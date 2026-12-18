@@ -510,7 +510,7 @@ final class RoomStore {
 
     var feedbackChat: RoomChat? {
         guard canReportFeedback else { return nil }
-        return RoomChat(id: RoomChat.feedbackID, title: "Pile In 反馈小助手", summary: "", kind: .agent, time: feedbackTime, unreadCount: 0)
+        return RoomChat(id: RoomChat.feedbackID, title: String(localized: "Pile In Feedback Fox"), summary: "", kind: .agent, time: feedbackTime, unreadCount: 0)
     }
 
     private(set) var feedbackHistory: FeedbackHistory?
