@@ -14,6 +14,7 @@ const chapters = {
   approvals: ['docs/personal/approval-center.md', '# 审批中心', '## 读取与操作'],
   skills: ['docs/personal/dsh.md', null, '## Verification'],
   alpha27: ['docs/releases/0.2.0-alpha.27.md'],
+  alpha28: ['docs/releases/0.2.0-alpha.28.md'],
   security: ['SECURITY.md', '## Reporting', '## Connector'],
 };
 export const topics = Object.keys(chapters);
