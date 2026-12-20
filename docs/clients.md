@@ -868,7 +868,7 @@ Mac 和 Web 的 Friends 私聊通过 `friends-chat-contact` 打开当前联系�
 
 ## 我与 Agent 管理
 
-侧栏头像使用 `im-profile`。个人页使用 `im-me`，添加 Agent 使用 `im-me-add-agent`，Agent 行使用 `im-me-agent-<id>`，审批入口使用 `im-me-approvals`。Agent 设置使用 `im-agent-share`、`im-agent-tools-open`、`im-agent-tool-access` 和 `im-agent-approvals`。按连接的按钮使用 `im-agent-tool-<connectionId>-toggle`、`-default` 与 `-revoke`。审批筛选使用 `im-approval-agent-scope` 和 `im-approval-clear-agent`。
+侧栏头像使用 `im-profile`，可访问名称为「个人资料」加账号名。个人页使用 `im-me`，添加 Agent 使用 `im-me-add-agent`，Agent 行使用 `im-me-agent-<id>`，审批入口使用 `im-me-approvals`。Agent 设置使用 `im-agent-share`、`im-agent-tools-open`、`im-agent-tool-access` 和 `im-agent-approvals`。按连接的按钮使用 `im-agent-tool-<connectionId>-toggle`、`-default` 与 `-revoke`。审批筛选使用 `im-approval-agent-scope` 和 `im-approval-clear-agent`。
 
 
 执行中可直接发 `/stop`。聊天页不显示停止按钮。逐次权限卡沿用 `im-inline-decision`，可用选项通过 `personal-decision-once-0` 等顺序键投影，拒绝使用 `personal-decision-reject`。
