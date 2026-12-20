@@ -86,6 +86,7 @@ jobs:
           node dev/messenger-recovery-acceptance.mjs
           node dev/contact-names-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-requests" node dev/web-friends-requests-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-retry" node dev/web-retry-progress-acceptance.mjs
           node dev/agentroom-acceptance.mjs
           node dev/agent-onboarding-acceptance.mjs
           node dev/assistant-management-ui-acceptance.mjs
@@ -101,6 +102,8 @@ jobs:
           node dev/material-library-acceptance.mjs
           node dev/artifact-file-actions-acceptance.mjs
           node dev/messenger-retry-progress-acceptance.mjs
+          node dev/group-connection-retry-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/contact-label-retry" node dev/contact-label-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/discovery-eval" node dev/discovery-browser-eval.mjs
           node dev/cc-switch-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR=output/playwright/integrated-groups node dev/integrated-groups-acceptance.mjs
