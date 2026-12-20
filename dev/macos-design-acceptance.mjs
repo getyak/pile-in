@@ -377,7 +377,11 @@ try {
       await expect(message.getByTestId('message-tools-trigger')).toHaveCSS('pointer-events', 'auto');
       await message.getByTestId('message-tools-trigger').tap();
       await expect(message.getByTestId('message-tools-panel')).toBeVisible();
-      await touch.keyboard.press('Escape');
+      await message.getByTestId('im-reply-message').tap();
+      await expect(message.getByTestId('message-tools-panel')).toBeHidden();
+      await expect(touch.getByTestId('im-reply-preview')).toBeVisible();
+      await touch.getByTestId('im-cancel-reply').tap();
+      await expect(touch.getByTestId('im-reply-preview')).toBeHidden();
     }
     await touch.screenshot({ path: join(output, 'touch-tools.png') });
     await touch.close();

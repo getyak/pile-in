@@ -64,7 +64,12 @@ export function MessageTools({ children }: { children: ReactNode }) {
 
   return <div className="im-message-actions" data-testid="im-message-actions"
     onBlur={event => {
-      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) panel.current?.hidePopover();
+      // WebKit focuses the containing message on pointer down inside a button.
+      // Closing at that point would remove the action before its click arrives.
+      const next = event.relatedTarget;
+      if (next instanceof Element && !next.contains(event.currentTarget) && !event.currentTarget.contains(next)) {
+        panel.current?.hidePopover();
+      }
     }}>
     <button type="button" className="message-tools-trigger" popoverTarget={id}
       onFocus={event => focusTrigger(event.currentTarget)}
