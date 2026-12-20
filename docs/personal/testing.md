@@ -81,6 +81,8 @@ node dev/agentroom-acceptance.mjs --native
 
 ## 按钮审计
 
-构建 personal 后运行 `node dev/button-audit.mjs`。脚本用隔离的合成工作区启动 personal 服务，在 1440×900 视口遍历每个可达界面，枚举全部可点击控件并逐个截图，对安全控件真实点击，记录反馈时延、状态变化、遮挡、命中面积、可读名称、键盘可达与焦点环，输出 `report.json`、`report.md` 和带截图的 `index.html`（默认写入 `output/playwright/button-audit/`）。删除、发送、授权一类控件只截图不点击。范围可用 `--max-states`、`--max-clicks`、`--max-controls`、`--depth`、`--viewport`、`--dir` 调整。它不接触任何真实账号。
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本用隔离的合成工作区启动 personal 服务，在 1440×900 视口遍历每个可达界面，枚举全部可点击控件并逐个截图，对安全控件真实点击，记录反馈时延、状态变化、遮挡、命中面积、可读名称、键盘可达与焦点环，输出 `report.json`、`report.md` 和带截图的 `index.html`（默认写入 `output/playwright/button-audit/`）。删除、发送、授权一类控件只截图不点击。范围可用 `--max-states`、`--max-clicks`、`--max-controls`、`--depth`、`--viewport`、`--dir` 调整；`AGENTROOM_PERSONAL_STATIC_DIR` 可指向另一份构建产物。它不接触任何真实账号。
+
+焦点环由 `dev/focus-ring.mjs` 测量，不能用脚本聚焦或读 CSSOM 代替：鼠标交互之后 `element.focus()` 不再匹配 `:focus-visible`，而颜色来自 `var()` 的声明在 CSSOM 里读不到长属性。测量方式是通过 CDP `CSS.forcePseudoState` 逐个强制 `:focus` 与 `:focus-visible`，关掉过渡后比较控件及其祖先的指示性样式，并且只认「新增的指示器」——焦点仅仅去掉选中态阴影不算焦点环。`node dev/focus-ring-acceptance.mjs` 用同一模块做正反两向校验：真实控件必须测出焦点环，唯一焦点样式被中和的对照控件必须测不出。
 
 `node dev/button-contract.mjs` 做静态检查：统计 `<button>` 是否声明 `type`、图标按钮是否带可读名称、是否使用内联样式。它只报告，不修改源码。
