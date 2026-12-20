@@ -52,6 +52,8 @@ export function dshTools({ store, chat, mcp, catalog }) {
       case 'pile_capabilities':
         return {
           tools: [...catalog, ...tools].map(t => hostName(t.name)),
+          webProviders: Object.fromEntries(catalog.filter(t => t.name === 'web_search' || t.name === 'web_fetch')
+            .map(t => [t.name, t.inputSchema.properties.provider.enum])),
           services: mcp ? store.list('connection').filter(c => c.type === 'mcp' && mcp.allowed(c.id, thread.id, run.contactId))
             .map(({ id, name }) => ({ connectionId: id, name })) : [],
         };

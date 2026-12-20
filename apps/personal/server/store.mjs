@@ -108,6 +108,19 @@ export class PersonalStore {
     return this.db.prepare('SELECT body FROM documents WHERE kind=? ORDER BY rowid DESC').all(kind).map((row) => JSON.parse(row.body));
   }
 
+  threadsWithPendingWebReads() {
+    return this.db.prepare(`
+      SELECT thread.body FROM documents AS thread
+      WHERE thread.kind = 'thread' AND EXISTS (
+        SELECT 1 FROM json_each(thread.body, '$.decisions') AS card
+        JOIN documents AS request ON request.kind = 'mcp_request'
+          AND request.id = json_extract(card.value, '$.runId')
+        WHERE json_extract(card.value, '$.state') = 'pending'
+          AND json_extract(request.body, '$.web') = 1
+      )
+    `).all().map(row => JSON.parse(row.body));
+  }
+
   threadsForProviderCard(connectionId, cardId) {
     // Restrict the result in SQLite so a poll never materializes unrelated transcripts.
     // Compare opaque card IDs as JSON strings to preserve escaped code units.

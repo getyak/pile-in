@@ -144,6 +144,9 @@ export async function createModelProfile(store, draft, signal) {
 
 export function deleteModelProfile(store, profileId) {
   const profile = store.require('dsh_profile', profileId);
+  if (store.get('web_settings', 'web')?.sourceId === profileId) {
+    fail('model_in_use', '请先在联网与搜索设置中切换 DeepSeek 连接。', 409);
+  }
   if (store.list('contact').some(c => c.binding?.modelProfileId === profileId) ||
       store.list('thread').some(t => t.runs.some(r => r.contactSnapshot?.modelProfileId === profileId && !r.finishedAt && ['running', 'queued', 'verifying'].includes(r.status)))) {
     fail('model_in_use', '仍有 Agent 或任务使用这个模型，请先切换模型。', 409);

@@ -9,6 +9,7 @@ import { Connections } from "./Connections";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { Friends } from "./Friends";
 import { activeLocale, dateTimeFormat, numberFormat, t as translate } from "@agentstudio/i18n";
+import { WebSettings } from "./WebSettings";
 import { LanguageSettings } from "./LanguageSettings";
 import { useI18n } from "./use-i18n";
 import type { AgentPickerTarget } from "./LocalAgentPicker";
@@ -16,7 +17,7 @@ import type { Artifact, Attachment, Bootstrap, Decision, Run } from "./types";
 import { WebApprovalCard } from "./WebPermissions";
 import "./preferences.css";
 
-type PreferenceTab = "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
+type PreferenceTab = "web" | "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : translate("preferences.connectionError");
 const storage = {
@@ -341,6 +342,7 @@ export function Preferences({
         {(
           [
             ["connections", t("preferences.tabs.connections")],
+            ...(data.webSettings ? [["web", t("preferences.tabs.web")]] as const : []),
             ["language", t("settings.language")],
             ...(desktopBridge()?.chooseExecutionProject ? [["directories", t("preferences.tabs.directories")]] as const : []),
             ["account", t("preferences.tabs.account")],
@@ -373,6 +375,7 @@ export function Preferences({
         {tab === "im" && <section className="im-preferences" data-testid="im-preferences"><h3>{t("preferences.tabs.im")}</h3><label className="im-silence-toggle"><input type="checkbox" data-testid="im-allow-silence" checked={allowSilence} disabled={busy} onChange={event => { const next = event.target.checked; setAllowSilence(next); void mutate(async () => { try { return await api("/im/settings", { version: data.settings.im?.version ?? 0, allowSilence: next, clientId: key() }); } catch (error) { setAllowSilence(data.settings.im?.allowSilence ?? true); throw error; } }); }} /><span>{t("preferences.allowSilence")}</span></label><p className="section-intro">{t("preferences.silenceIntro")}</p><p className="im-field-hint">{t("preferences.silenceHint")}</p></section>}
         {tab === "directories" && <WorkingDirectories />}
         {tab === "notifications" && notificationSettings}
+        {tab === "web" && <WebSettings />}
         {tab === "language" && <LanguageSettings />}
         {tab === "account" && <><Friends accountOnly />{matrixSettings}</>}
         {tab === "testing" && <WorkspaceTools onRefresh={onRefresh} onWelcome={onWelcome} />}

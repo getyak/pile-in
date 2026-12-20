@@ -90,6 +90,15 @@ async function fixture(t, decisionClock) {
           assert.match(receipt.result.content[0].text, /Example Domain/);
           delta = { content: 'local evidence' };
         }
+      } else if (raw.includes('PIN_SEARCH_TEST')) {
+        assert(!names.includes('web_fetch'));
+        const search = tools.find(t => t.function.name === 'web_search');
+        assert.deepEqual(search.function.parameters.properties.provider.enum, ['deepseek']);
+        if (last.role !== 'tool') delta = call('web_search', { query: 'fixture query' });
+        else {
+          assert.match(last.content, /fixture evidence/);
+          delta = { content: 'verified sources' };
+        }
       } else if (raw.includes('WEB_TEST')) {
         const count = messages.filter(m => m.role === 'tool').length;
         if (!count) delta = call('web_search', { query: 'IANA example domain' });
@@ -113,6 +122,7 @@ async function fixture(t, decisionClock) {
         if (!count) delta = call('pile_capabilities', {});
         if (count === 1) {
           assert.equal(result.services.length, 1);
+          assert.deepEqual(result.webProviders, { web_search: ['exa'], web_fetch: ['local', 'exa'] });
           assert(result.tools.includes('pile_mcp_call'));
           delta = call('pile_mcp_describe', { connectionId: result.services[0].connectionId, toolName: trip.name });
         }
@@ -417,6 +427,68 @@ test('Fork pins reviewed instructions, switches to my model and never inherits m
   await f.api('/threads/' + chat.id + '/messages', { text: 'FORK_TEST' });
   const completed = await f.wait(thread => thread.runs[0]?.status === 'completed', chat.id);
   assert.equal(completed.messages.at(-1).text, 'FORK_READY');
+});
+
+test('web settings restore the old public Exa preset and cancel only superseded approvals', async t => {
+  const f = await fixture(t);
+  await f.api('/integrations/connect', { presetId: 'exa' });
+  const exa = f.list('connection').find(c => c.presetId === 'exa');
+  assert.ok(exa && !exa.builtinWeb);
+  await f.send('WEB_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const card = pending.decisions[0];
+  assert.equal(card.payload.toolName, 'web_search_exa');
+  assert.equal(f.list('mcp_access').length, 1);
+  await f.api('/web-settings', { version: 0, search: 'auto', fetch: 'off' });
+  assert.equal(f.read().decisions[0].state, 'pending');
+  await f.api('/web-settings', { version: 1, search: 'off', fetch: 'off' });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.decisions[0].state, 'cancelled');
+  assert.equal(result.messages.at(-1).text, 'no evidence');
+  await assert.rejects(f.api('/decisions/' + card.id, { choice: 'approve', version: card.version }));
+  assert.equal(f.calls(), 0);
+});
+
+test('web settings let an unrelated model search with a dedicated DeepSeek key after restart and approval', async t => {
+  const f = await fixture(t);
+  const path = '/web-settings';
+  const input = { version: 0, search: 'deepseek', fetch: 'off' };
+  const secret = randomUUID();
+  const original = globalThis.fetch;
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (!String(url).startsWith('https://api.deepseek.com/')) return original(url, options);
+    requests.push(url);
+    assert.equal(options.headers.Authorization, 'Bearer ' + secret);
+    if (url === 'https://api.deepseek.com/v1/models') return Response.json({ data: [{ id: 'model' }] });
+    assert.equal(url, 'https://api.deepseek.com/v1/tools/search');
+    assert.deepEqual(JSON.parse(options.body), { query: 'fixture query', count: 5, need_content: false });
+    return Response.json({ results: [{ title: 'Example', url: 'https://example.com/', snippet: 'fixture evidence', date: null }] });
+  });
+  assert.deepEqual((await f.api(path)).profiles, []);
+  for (const extra of [{}, { sourceId: f.profile.id }, { key: secret, url: 'https://example.com' }]) {
+    await assert.rejects(f.api(path, { ...input, ...extra }), { code: 'invalid_web_settings' });
+  }
+  const settings = await f.api(path, { ...input, key: secret });
+  assert.equal(settings.hasKey, true);
+  assert.equal(JSON.stringify(settings).includes('credentialRef'), false);
+  assert.equal(JSON.stringify([settings, f.list('web_settings')]).includes(secret), false);
+  await assert.rejects(f.api(path, input), { code: 'version_conflict' });
+  await f.restart();
+  assert.deepEqual(await f.api(path), settings);
+  await f.send('PIN_SEARCH_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const card = pending.decisions[0];
+  assert.equal(card.payload.toolName, 'web_search');
+  assert.deepEqual(requests, ['https://api.deepseek.com/v1/models']);
+  await f.api('/decisions/' + card.id, { version: card.version, choice: 'approve' });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).text, 'verified sources');
+  assert.equal(JSON.stringify(result).includes(secret), false);
+  assert.equal(requests.length, 2);
+  assert.equal(f.calls(), 0);
+  const removed = await f.api(path, { ...input, search: 'auto', version: settings.version, removeKey: true });
+  assert.equal(removed.hasKey, false);
 });
 
 test('Exa fallback needs no setup, waits for exact approvals and feeds both results to the same model turn', async t => {
