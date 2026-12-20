@@ -126,7 +126,8 @@
 .im-message.outgoing { justify-content: flex-end; }
 .im-bubble { position: relative; min-width: 0; overflow-wrap: anywhere; }
 .im-message.outgoing .im-bubble { background: var(--im-outgoing); }
-.im-silence-toggle { display: flex; align-items: center; gap: 10px; margin: 18px 0; }
+.im-silence-toggle { display: flex; align-items: center; gap: 10px; margin: 18px 0; min-height: 24px; }
+.im-silence-toggle input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--im-blue); }
 .im-bubble .prose { color: var(--im-ink); }
 .im-bubble .prose pre, .im-bubble .table-block { max-width: 100%; }
 .im-reply-quote {
