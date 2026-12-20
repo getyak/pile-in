@@ -65,12 +65,33 @@ try {
 
   await page.getByTestId('im-profile').click();
   await expectAtLeast('profile visibility switch', /^im-me-agent-visibility-/);
+  // The switch knob has to leave the same gap at both ends of its travel, in both directions.
+  const toggle = page.getByTestId('im-me-agent-visibility-agent_codex');
+  const gaps = () => toggle.evaluate(element => {
+    const before = getComputedStyle(element, '::before');
+    const style = getComputedStyle(element);
+    const inner = element.getBoundingClientRect().width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+    const start = parseFloat(style.direction === 'rtl' ? before.right : before.left);
+    return { start, end: inner - parseFloat(before.width) - start };
+  });
+  const setChecked = value => toggle.evaluate((element, checked) => element.setAttribute('aria-checked', String(checked)), value);
+  for (const direction of ['ltr', 'rtl']) {
+    await page.evaluate(dir => { document.documentElement.dir = dir; }, direction);
+    await setChecked(false);
+    const off = await gaps();
+    await setChecked(true);
+    const on = await gaps();
+    if (off.start !== on.end || off.end !== on.start) throw new Error(direction + ' knob travel is not symmetric: off ' + JSON.stringify(off) + ', on ' + JSON.stringify(on));
+    console.log('PASS knob travel ' + direction + ' ' + JSON.stringify(off) + ' -> ' + JSON.stringify(on));
+  }
+  await page.evaluate(() => { document.documentElement.dir = ''; });
   await page.keyboard.press('Escape');
 
   await page.getByTestId('im-nav-discover').click();
   await expectAtLeast('discover directory link', 'discovery-public-directory');
   await expectAtLeast('discover more methods', 'discovery-more-methods');
   await expect(page.getByTestId('discovery-more-methods')).toHaveCSS('display', 'list-item');
+  await expect(page.getByTestId('discovery-more-methods')).not.toHaveCSS('list-style-type', 'none');
 
   await page.getByTestId('im-nav-plugins').click();
   await expectAtLeast('integration site link', /^personal-preset-website-/);
@@ -79,6 +100,7 @@ try {
   await page.getByTestId('im-nav-approvals').click();
   await expectAtLeast('approval preview toggle', 'personal-decision-preview-open');
   await expect(page.getByTestId('personal-decision-preview-open')).toHaveCSS('display', 'list-item');
+  await expect(page.getByTestId('personal-decision-preview-open')).not.toHaveCSS('list-style-type', 'none');
   expect(errors).toEqual([]);
   console.log('PASS minimum hit area: ' + output);
 } finally {

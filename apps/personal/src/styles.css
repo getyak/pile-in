@@ -1009,6 +1009,7 @@ kbd {
 summary {
   cursor: pointer;
 }
+/* Keep the native disclosure marker in both regular and high-contrast themes. */
 .decision-preview-toggle {
   display: list-item;
   line-height: 24px;
