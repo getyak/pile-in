@@ -4,6 +4,18 @@ import "./message-tools.css";
 
 const messageRow = ".im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message";
 
+// Tab can bring a message into view before its queued scroll event arrives.
+// Only dismiss a pointer-anchored surface if the message actually moved.
+export function dismissOnMessageMove(slot: Element, close: () => void, signal: AbortSignal) {
+  const origin = slot.getBoundingClientRect();
+  const options = { capture: true, signal };
+  window.addEventListener("scroll", () => {
+    const rect = slot.getBoundingClientRect();
+    if (rect.top !== origin.top || rect.left !== origin.left) close();
+  }, options);
+  window.addEventListener("resize", close, options);
+}
+
 // The same buttons serve both surfaces. Keep the inline slot in place while
 // the browser moves the controls to the top layer for a secondary click.
 function openMenu(menu: HTMLElement, x: number, y: number) {
@@ -79,16 +91,7 @@ export function MessageTools({ children }: { children: ReactNode }) {
       dismissal?.abort();
       if (event.newState !== "open") return;
       dismissal = new AbortController();
-      const anchor = slot.getBoundingClientRect();
-      const dismiss = (e: Event) => {
-        // Tab can scroll the row into view before its scroll event arrives.
-        if (e.type === "scroll") {
-          const current = slot.getBoundingClientRect();
-          if (current.top === anchor.top && current.left === anchor.left) return;
-        }
-        if (e.target instanceof Node && menu.contains(e.target)) return;
-        menu.hidePopover();
-      };
+      dismissOnMessageMove(slot, () => menu.hidePopover(), dismissal.signal);
       const capture = { capture: true, signal: dismissal.signal };
       const previous = document.activeElement;
       window.addEventListener("keydown", e => {
@@ -98,9 +101,9 @@ export function MessageTools({ children }: { children: ReactNode }) {
         menu.hidePopover();
         if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
       }, capture);
-      window.addEventListener("pointerdown", dismiss, capture);
-      window.addEventListener("scroll", dismiss, capture);
-      window.addEventListener("resize", dismiss, capture);
+      window.addEventListener("pointerdown", e => {
+        if (e.target instanceof Node && !menu.contains(e.target)) menu.hidePopover();
+      }, capture);
     }, options);
     return () => {
       cancelHold();
