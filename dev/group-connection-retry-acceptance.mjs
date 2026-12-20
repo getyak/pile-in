@@ -27,12 +27,13 @@ const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 
 try {
+  await page.clock.install({ time: new Date('2026-12-21T04:00:00Z') });
   await page.addInitScript(() => {
     // The room status is polled every ten seconds while the window is visible. A hidden
     // document keeps that timer out of the counts this acceptance reads.
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-    const fixture = window.groupRetryFixture = { statusCalls: 0, armed: false, hold: null, release: null, fail: false };
+    const fixture = window.groupRetryFixture = { statusCalls: 0, friendsReads: 0, armed: false, hold: null, release: null, fail: false };
     const account = { mxid: '@owner:example.test', deviceId: 'DEVICE1', managed: false, homeserver: 'https://example.test', displayName: '小雨', identityReady: true };
     const managed = new URL(location.href).searchParams.has('managed');
     const watchers = new Set();
@@ -62,6 +63,7 @@ try {
       },
       request: async ({ path }) => {
         if (path === '/api/friends') {
+          fixture.friendsReads += 1;
           if (fixture.failFriends) return { status: 403, body: { error: { code: 'not_authorized' } } };
           const body = { ...friends };
           if (fixture.holdFriends) {
@@ -96,6 +98,7 @@ try {
   // Hold the room status so the press can be observed while it runs. The mount read is
   // already counted, so this press is the one call above the baseline.
   const baseline = await page.evaluate(() => window.groupRetryFixture.statusCalls);
+  const friendsBaseline = await page.evaluate(() => window.groupRetryFixture.friendsReads);
   await page.evaluate(() => {
     const fixture = window.groupRetryFixture;
     fixture.armed = true;
@@ -116,6 +119,7 @@ try {
   await page.evaluate(() => { window.groupRetryFixture.release(); });
   await expect(row).not.toHaveAttribute('data-state', 'busy', { timeout: 5000 });
   expect(await page.evaluate(() => window.groupRetryFixture.statusCalls), 'a second press started a second request').toBe(baseline + 1);
+  expect(await page.evaluate(() => window.groupRetryFixture.friendsReads), 'a second press started a second account read').toBe(friendsBaseline + 1);
   expect(await retry.getAttribute('aria-busy')).toBeNull();
   await expect(row).toHaveAttribute('data-state', 'idle', { timeout: 5000 });
 
@@ -130,6 +134,10 @@ try {
   await expect(retry).not.toHaveAttribute('aria-busy', 'true');
   const failedText = (await row.innerText()).trim();
   expect(failedText, 'the row still reads as if nothing happened').not.toBe(idleText);
+  // The shared pending action resets itself after a moment; a refusal must not be erased
+  // by that, so it stays until the next press.
+  await page.clock.fastForward(3000);
+  await expect(row).toHaveAttribute('data-state', 'failed');
 
   // A resolved offline snapshot is still a failed connection.
   await page.evaluate(() => { const f = window.groupRetryFixture; f.fail = false; f.offline = true; });

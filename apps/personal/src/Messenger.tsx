@@ -174,14 +174,25 @@ function CommunityConnection({ connecting, failed, retry }: {
 }) {
   const { t } = useI18n();
   const feedback = useActionFeedback();
+  // A refusal has to stay on the row until the next press. The shared pending action
+  // resets itself after a moment, which is right for a success and wrong for a failure.
+  const [refused, setRefused] = useState(false);
   const busy = feedback.state === "busy";
-  const state = connecting ? "connecting" : failed && !busy ? "failed" : feedback.state;
+  const state = connecting ? "connecting" : (refused || failed) && !busy ? "failed" : feedback.state;
   return <div className="friends-row" role="status" data-testid="im-group-connection" data-state={state}>
     {!connecting && <>
       {t(state === "failed" ? "messenger.modal.matrixFailed" : "messenger.modal.matrixNotConnected")}
       <button type="button" className="friends-button" data-testid="im-group-retry"
         aria-busy={busy || undefined} aria-disabled={busy || undefined}
-        onClick={() => void feedback.run(retry).catch(() => {})}>{t("common.retry")}</button>
+        onClick={() => {
+          setRefused(false);
+          // The pending action resolves without the result, so the refusal is recorded here.
+          void feedback.run(async () => {
+            const result = await retry();
+            if (result === "failed") setRefused(true);
+            return result;
+          }).catch(() => { setRefused(true); });
+        }}>{t("common.retry")}</button>
     </>}
     {(connecting || busy) && <Loader2 size={16} className="working" data-testid="im-group-retry-progress"
       aria-label={t("messenger.modal.matrixConnecting")} />}
