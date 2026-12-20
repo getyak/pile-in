@@ -736,6 +736,13 @@ test('crash recovery completes a reconciled adoption projection that never ran',
   const events = f.store.require('thread', ctx.threadId).events.slice(before);
   const recovery = events.filter(event => event.type === 'recovery');
   assert.equal(recovery.length, 1); assert.equal(recovery[0].runId, ctx.runId); assert.equal(recovery[0].text, '所有者已确认停止并采用已保存的贡献，本轮创作已完成');
+  // A work persisted by the previous build carries the boolean marker instead of {runId}.
+  f.store.put('collaboration', { ...f.store.require('collaboration', work.id), reconcileProjectionPending: true });
+  const beforeLegacy = f.store.require('thread', ctx.threadId).events.length;
+  f.service.runtime.recover();
+  assert.equal(f.store.require('collaboration', work.id).reconcileProjectionPending, undefined);
+  const legacyRecovery = f.store.require('thread', ctx.threadId).events.slice(beforeLegacy).filter(event => event.type === 'recovery');
+  assert.equal(legacyRecovery.length, 1); assert.equal(legacyRecovery[0].runId, ctx.runId); assert.equal(legacyRecovery[0].text, '所有者已确认停止并采用已保存的贡献，本轮创作已完成');
 });
 
 test('an unconfirmed collaboration stop clears cancelPending and surfaces the unknown state', async t => {
@@ -849,6 +856,26 @@ test('abandoning an unknown collaboration step keeps its event wording when anot
   const event = reconciled.events.at(-1);
   assert.equal(event.type, 'cancelled'); assert.equal(event.runId, ctx.runId);
   assert.equal(event.text, '所有者已确认停止，未确认步骤已放弃，工作已取消');
+});
+
+test('abandoning an unknown step keeps work unknown while another step stays unknown', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const thread = f.store.require('thread', ctx.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'two-unknown-stop' }); await execution;
+  const stored = f.store.require('collaboration', work.id), sibling = stored.steps.find(item => item.id !== ctx.stepId);
+  f.store.updateThread(ctx.threadId, item => { item.runs.push({ id: 'sibling_unknown', mode: 'codex', localAgentId: 'pi', contactId: sibling.contactId, status: 'unknown', stopUnconfirmed: true, requiresReconciliation: true, error: '另一个步骤尚未确认' }); });
+  sibling.status = 'unknown'; sibling.error = '另一个步骤尚未确认'; sibling.runIds.push('sibling_unknown'); f.store.put('collaboration', stored);
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'two-unknown-abandon' });
+  const abandoned = f.store.require('collaboration', work.id);
+  assert.equal(abandoned.status, 'unknown');
+  assert.equal(abandoned.steps.find(item => item.id === ctx.stepId).status, 'cancelled');
+  assert.equal(abandoned.steps.find(item => item.id === sibling.id).status, 'unknown');
 });
 
 test('owner adoption refuses an expired or revoked grant before changing the unknown work', async t => {
