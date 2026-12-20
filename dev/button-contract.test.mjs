@@ -61,6 +61,17 @@ const CASES = {
   'unverified-identifier.tsx': [['unverified-accessible-name'], '<button type="button">{children}</button>'],
   'unverified-icon-props.tsx': [['unverified-accessible-name'], '<button type="button"><Row size={16} plan={p} /></button>'],
   'unverified-mixed.tsx': [['unverified-accessible-name'], '<button type="button">{busy ? <Loader2 size={15} /> : <Play size={15} />}{manualLabel(control)}</button>'],
+  'wrapped-icon.tsx': [['check-accessible-name'], '<button type="button"><span><X size={16} /></span></button>'],
+  'and-icon.tsx': [['check-accessible-name'], '<button type="button">{busy && <X size={16} />}</button>'],
+  'comment-icon.tsx': [['check-accessible-name'], '<button type="button"><X size={16} />{/* icon */}</button>'],
+  'named-paren.tsx': [[], '<button type="button">{(t("actions.save"))}</button>'],
+  'named-hidden-false.tsx': [[], '<button type="button"><span aria-hidden={false}>Close</span></button>'],
+  'named-template.tsx': [[], '<button type="button">{`Save ${count}`}</button>'],
+  'unverified-template.tsx': [['unverified-accessible-name'], '<button type="button">{`${count}`}</button>'],
+  'named-punctuation.tsx': [[], '<button type="button">×</button>'],
+  'named-child-title.tsx': [[], '<button type="button"><span title="Close" /></button>'],
+  'named-dynamic-title.tsx': [[], '<button type="button"><span title={name}>{name}</span></button>'],
+  'unverified-dynamic-hidden.tsx': [['unverified-accessible-name'], '<button type="button"><span aria-hidden={cond}>Close</span></button>'],
   'missing-type.tsx': [['missing-type'], '<button aria-label="Close"><X size={16} /></button>'],
 };
 

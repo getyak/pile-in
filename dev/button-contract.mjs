@@ -23,7 +23,8 @@ if (selectors.some(arg => !arg.startsWith('--fail-on=')) || failOn.some(kind => 
   process.exit(2);
 }
 const KIND_CLASSES = ['im-primary', 'im-secondary', 'im-text-button', 'im-icon', 'im-nav-item', 'im-chat-row', 'im-owner', 'im-tab', 'im-chip', 'im-menu-item'];
-const READABLE = /[\p{L}\p{N}]/u;
+// A name is empty or it is not: punctuation such as "×" still names the control.
+const READABLE = /\S/u;
 const NAME_LIKE = /(?:name|title|label|text|summary|status|message)$/i;
 const COMPARISONS = new Set(['==', '===', '!=', '!==', '>', '>=', '<', '<=', 'in', 'instanceof']);
 
@@ -65,19 +66,28 @@ function classifyLabels(program) {
     const attributes = new Map(tag.attributes.filter(item => item.type === 'JSXAttribute')
       .map(item => [item.name.name, item.value]));
     if (tag.attributes.some(prop => prop.type === 'JSXSpreadAttribute')) return 'unknown';
-    // A hidden subtree contributes nothing to the accessible name.
-    if (attributes.has('aria-hidden') && (attributes.get('aria-hidden') === null ||
-        staticText(attributes.get('aria-hidden')) === 'true')) return 'no';
-    for (const key of ['alt', 'aria-label']) {
+    // A hidden subtree contributes nothing to the accessible name; a hidden state this check
+    // cannot resolve may hide the text, so it stays unverified.
+    if (attributes.has('aria-hidden')) {
+      const hidden = attributes.get('aria-hidden');
+      const value = staticText(hidden);
+      if (hidden === null || value === 'true') return 'no';
+      if (value !== 'false') return 'unknown';
+    }
+    // A name attribute only adds to the element; it never hides readable children.
+    let attribute = 'no';
+    for (const key of ['alt', 'aria-label', 'title']) {
       if (!attributes.has(key)) continue;
       const text = staticText(attributes.get(key));
-      if (text === null) return 'unknown';
-      if (READABLE.test(text)) return 'yes';
+      if (text === null) attribute = 'unknown';
+      else if (text.trim()) return 'yes';
     }
+    let content;
     // Presentation props alone tell us nothing about a local component's output.
-    if (!name || /^[A-Z]/.test(name)) return icons.has(name) && !node.children.length ? 'no' : 'unknown';
-    if (attributes.has('children')) return 'unknown';
-    return combine(node.children.map(labelState));
+    if (!name || /^[A-Z]/.test(name)) content = icons.has(name) && !node.children.length ? 'no' : 'unknown';
+    else if (attributes.has('children')) content = 'unknown';
+    else content = combine(node.children.map(labelState));
+    return combine([attribute, content]);
   }
 
   function labelState(node) {
