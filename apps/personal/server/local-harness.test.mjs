@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { SHARED_AGENT_HARNESSES, isSharedAgentHarness } from './local-harness.mjs';
 
 const personalRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const canonicalHarnessModule = join(personalRoot, 'server', 'local-harness.mjs');
 
 test('shared agent harnesses have one canonical set and reject non-harnesses', () => {
   assert.deepEqual(SHARED_AGENT_HARNESSES, ['codex', 'pi']);
@@ -35,7 +36,7 @@ test('production code does not hand-maintain the codex/pi harness set outside lo
   for (const dir of ['server', 'src']) {
     for (const path of await productionFiles(join(personalRoot, dir))) {
       const rel = relative(personalRoot, path);
-      if (rel === 'server/local-harness.mjs') continue;
+      if (path === canonicalHarnessModule) continue;
       if (listPattern.test(await readFile(path, 'utf8'))) offenders.push(rel);
     }
   }
