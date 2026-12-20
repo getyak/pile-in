@@ -181,10 +181,8 @@ try {
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('im-me')).toHaveCount(0);
   check('My Agents scopes tool changes to the selected Agent, including an explicit chat grant');
-  await preferences();
-  const recoveryRefresh = page.getByTestId('personal-nango-recovery-refresh');
-  await expect(recoveryRefresh).toBeEnabled();
-  // Hold a pre-removal snapshot until the list refreshed by deletion has rendered.
+  // Intercept the initial read before mounting the settings panel. No button
+  // that waits for the held read is needed to trigger the connection removal.
   const recoveryPath = '/api/integrations/nango/recovery';
   let releaseOld, oldReady = false;
   const oldGate = new Promise(resolve => { releaseOld = resolve; });
@@ -196,7 +194,7 @@ try {
   }, { times: 1 });
   let recoveries;
   try {
-    await recoveryRefresh.click();
+    await preferences();
     await expect.poll(() => oldReady).toBe(true);
     const remove = page.getByTestId(`personal-connection-remove-${connection.id}`);
     await remove.click();
@@ -219,6 +217,7 @@ try {
     }
     check('a late pre-removal snapshot cannot hide an unconfirmed revocation');
   } finally { releaseOld(); }
+  const recoveryRefresh = page.getByTestId('personal-nango-recovery-refresh');
   const [refreshReceipt] = await Promise.all([
     page.waitForResponse(response => response.request().method() === 'GET' &&
       new URL(response.url()).pathname === '/api/integrations/nango/recovery'),
@@ -234,7 +233,7 @@ try {
     await expect(retire).toBeEnabled();
     const [receipt] = await Promise.all([
       page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === route),
-      retire.click(),
+      retire.click({ timeout: 10000 }),
     ]);
     assert.equal(receipt.status(), 200, `Retirement response for ${record.id}`);
     const { id, retired } = await receipt.json();
