@@ -211,7 +211,7 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
   const names = social ? card?.friendAgents
     : friendVersion !== undefined && agents?.friendVersion === friendVersion ? agents.items.map(agent => agent.name) : undefined;
   const canMessage = Boolean(relationship) && (card?.canMessage ?? true);
-  const sharedHeadingId = `friends-profile-shared-heading-${person.code}`;
+  const sharedHeading = useRef<HTMLHeadingElement>(null);
   const rosters = relationship && <div className="friends-profile-rosters">
     <section aria-label={t("friends.profile.sharedWithMe")} data-testid="friends-profile-agents-received">
       <h3>{t("friends.profile.sharedWithMe")}</h3>
@@ -221,10 +221,10 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
         <p className="friends-muted" role="status">{t("friends.profile.noSharedAgent")}</p>}
     </section>
     <section aria-label={t("friends.profile.sharedWithThem")} data-testid="friends-profile-agents-shared">
-      <h3 id={sharedHeadingId} tabIndex={-1} data-testid="friends-profile-agents-shared-heading">{t("friends.profile.sharedWithThem")}</h3>
+      <h3 ref={sharedHeading} tabIndex={-1} data-testid="friends-profile-agents-shared-heading">{t("friends.profile.sharedWithThem")}</h3>
       <ContactAgentNames names={sharedAgentNames} testId="friends-profile-shared-agent" />
       {scopedAgentShares ? <ContactSharedAgents actorCode={viewer.code} recipientCode={person.code} revision={revision}
-        hasProfileAgentNames={sharedAgentNames.length > 0} landingId={sharedHeadingId} /> : !sharedAgentNames.length &&
+        hasProfileAgentNames={sharedAgentNames.length > 0} heading={sharedHeading} /> : !sharedAgentNames.length &&
         <p className="friends-muted" role="status">{t("friends.profile.noSharedAgentByMe")}</p>}
     </section>
   </div>;

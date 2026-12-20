@@ -71,7 +71,7 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
 
-`AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/contact-shared-retry-acceptance.mjs` 用本地好友服务登录合成身份，让分享者向好友直接共享一个 Agent，再挂起档案里「我共享给对方」的读取。它检查 `friends-profile-shared-retry` 在读取期间的 `aria-busy` 与 `aria-disabled`（挂起期间把测试时钟推进 900 毫秒后仍须忙碌，固定计时器会因此失败）、重复点击、Enter 或空格均不发起第二次读取；读取成功后重试控件随错误消失，焦点交给 `friends-profile-agents-shared-heading`，而挂起期间已把焦点移到别处时保留用户自己的焦点。
+`AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/contact-shared-retry-acceptance.mjs` 用两个合成账号建立好友关系并共享 Agent。挂起档案中的共享列表读取，快进 3 秒后验证 `friends-profile-shared-retry` 仍有忙碌提示，重复点击和按键均不重发请求。只有重试按钮仍有焦点时，成功后才转交到标题。移到其他控件或主动取消焦点时不转交。再模拟不可取消的旧读取，核对新请求可重试，旧读取不能继续翻页。
 
 `AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/web-retry-progress-acceptance.mjs` 在本地好友服务用合成账号挂起目录和邀请读取。测试时钟推进 3 秒后，`web-agent-catalog-refresh` 和 `received-agent-retry` 仍应报告 `aria-busy` 和 `aria-disabled`。重复点击、回车或空格不会重发请求。聊天页等待远程和本机运行端两个目录均返回才结束重试。邀请成功后，仅在焦点仍停留于重试按钮时交给标题 `received-agent-heading`。
 

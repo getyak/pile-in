@@ -7,7 +7,6 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
@@ -17,7 +16,9 @@ await mkdir(root, { recursive: true });
 const output = await mkdtemp(join(root, 'run-'));
 const codes = new Map();
 const errors = [];
+let timeOffset = 0;
 const service = await openFriendsService({
+  clock: () => Date.now() + timeOffset,
   dataDir: join(output, 'data'),
   staticDir: resolve(process.env.AGENTROOM_FRIENDS_STATIC_DIR || process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist'),
   sendCode: async (email, code) => { codes.set(email, code); },
@@ -33,20 +34,11 @@ const actIn = async (context, action, fields = {}) => {
 };
 // Sharing an Agent is a native action: it needs the account's own session token.
 const native = async (token, action, fields = {}) => {
-  for (let attempt = 0; ; attempt++) {
-    const response = await fetch(service.origin + '/api/friends', { method: 'POST', headers: {
-      Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Origin: service.origin,
-    }, body: JSON.stringify({ action, ...fields }) });
-    // The service rate-limits a second sign-in for the same address; honour its own window.
-    if (response.status === 429 && attempt < 3) {
-      const seconds = Number(response.headers.get('Retry-After'));
-      await response.arrayBuffer();
-      await delay((Number.isFinite(seconds) && seconds > 0 ? seconds : 1) * 1000);
-      continue;
-    }
-    assert.equal(response.status, 200, action);
-    return response.json();
-  }
+  const response = await fetch(service.origin + '/api/friends', { method: 'POST', headers: {
+    Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Origin: service.origin,
+  }, body: JSON.stringify({ action, ...fields }) });
+  assert.equal(response.status, 200, action);
+  return response.json();
 };
 const signInBrowser = async (email, name) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'zh-CN' });
@@ -74,6 +66,8 @@ try {
   const peer = await signInNative('shared-retry-peer@example.test', '重试接收者');
   const request = await actIn(sharer.context, 'request', { code: peer.code, version: 0 });
   await native(peer.token, 'respond', { code: sharer.code, version: request.relationship.version, decision: 'accept' });
+  // Advance only the synthetic service clock past the resend interval.
+  timeOffset += 60_001;
   const sharing = await signInNative('shared-retry-sharer@example.test', '重试分享者');
   assert.equal(sharing.code, sharer.code);
   await native(sharing.token, 'card-create', {
@@ -92,7 +86,7 @@ try {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
     const body = request.postDataJSON?.() ?? {};
-    if (body.action !== 'card-owned-shares') return route.fallback();
+    if (body.action !== 'card-owned-shares' || body.actorCode !== sharer.code || body.recipientCode !== peer.code) return route.fallback();
     reads++;
     if (mode === 'fail') return route.fulfill({ status: 500, contentType: 'application/json',
       body: JSON.stringify({ error: { code: 'friends_http_error', message: '验收：共享 Agent 读取失败' } }) });
@@ -120,7 +114,7 @@ try {
   await expect.poll(() => reads).toBe(before + 1);
   await expect(retry).toHaveAttribute('aria-busy', 'true');
   await expect(retry).toHaveAttribute('aria-disabled', 'true');
-  await page.clock.fastForward(900);
+  await page.clock.fastForward(3000);
   await expect(retry).toHaveAttribute('aria-busy', 'true');
   await retry.click({ force: true });
   await retry.focus();
@@ -159,6 +153,72 @@ try {
   await page.screenshot({ path: join(output, 'shared-focus-kept.png') });
   console.log('PASS a user who moved on keeps their own focus');
 
+  // A deliberate blur leaves focus on the document, not on the disappearing retry.
+  mode = 'fail';
+  await openProfile();
+  await expect(retry).toBeVisible();
+  const beforeBlur = reads;
+  mode = 'hold';
+  hold();
+  await retry.click();
+  await expect.poll(() => reads).toBe(beforeBlur + 1);
+  await retry.focus();
+  await retry.blur();
+  await expect(retry).not.toBeFocused();
+  release();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByTestId('friends-profile-targeted-shared-agent')).toHaveText('直接共享的 Agent');
+  await expect(page.getByTestId('friends-profile-agents-shared-heading')).not.toBeFocused();
+  console.log('PASS an intentional blur does not trigger a late focus transfer');
+  // Model an IPC call that cannot be cancelled. A newer account revision starts
+  // its own roster read and can fail before the old call even returns page one.
+  mode = 'fail';
+  await openProfile();
+  await expect(retry).toBeVisible();
+  await page.evaluate(({ actor, recipient }) => {
+    const fetch = window.fetch.bind(window);
+    const probe = window.rosterProbe = { reads: 0, extraPages: 0, newer: false };
+    window.fetch = async (input, init) => {
+      if (input !== '/api/friends') return fetch(input, init);
+      if (init.method === 'GET' && probe.newer) {
+        const response = await fetch(input, init);
+        const data = await response.json();
+        return Response.json({ ...data, revision: data.revision + 1 });
+      }
+      const body = init.body && JSON.parse(init.body);
+      if (body?.action !== 'card-owned-shares' || body.actorCode !== actor || body.recipientCode !== recipient) {
+        return fetch(input, init);
+      }
+      if (body.before) probe.extraPages++;
+      probe.reads++;
+      if (probe.reads === 1) {
+        await new Promise(done => { probe.release = done; });
+        return Response.json({ shares: [], revision: 1, nextCursor: { createdAt: Date.now(), id: 'older' } });
+      }
+      if (probe.reads === 2) return Response.json({ error: { code: 'unavailable' } }, { status: 500 });
+      return Response.json({ shares: [{ agentId: 'current', name: '最新共享' }], revision: 2 });
+    };
+  }, { actor: sharer.code, recipient: peer.code });
+  const probeReads = () => page.evaluate(() => window.rosterProbe.reads);
+  await retry.click();
+  await expect.poll(probeReads).toBe(1);
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  await page.evaluate(() => {
+    window.rosterProbe.newer = true;
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect.poll(probeReads).toBe(2);
+  await expect(retry).not.toHaveAttribute('aria-busy', 'true');
+  await retry.click();
+  const current = page.getByTestId('friends-profile-targeted-shared-agent');
+  await expect(current).toHaveText('最新共享');
+  await page.evaluate(() => {
+    window.rosterProbe.release();
+    return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  });
+  expect(await page.evaluate(() => window.rosterProbe.extraPages)).toBe(0);
+  await expect(current).toHaveText('最新共享');
+  console.log('PASS a superseded read cannot block the next retry or fetch another page');
   expect(errors).toEqual([]);
   console.log('PASS contact shared retry acceptance: ' + output);
 } finally {
