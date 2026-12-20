@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
+import { installAuditHit } from './audit-hit.mjs';
 import { measureFocusRings } from './focus-ring.mjs';
 import { armFeedbackProbe, feedbackProbeSettled, installFeedbackProbe, readFeedbackProbe } from './feedback-probe.mjs';
 
@@ -162,11 +163,8 @@ const ENUMERATE = () => {
     const labelText = element.labels && element.labels.length ? clean([...element.labels].map(label => label.innerText).join(' ')) : (element.closest('label') ? clean(element.closest('label').innerText) : '');
     const sources = [['aria', aria], ['label', labelText], ['text', text], ['alt', alt], ['title', title], ['placeholder', placeholder], ['value', value]];
     const [nameSource, accessibleName] = sources.find(([, candidate]) => candidate) || ['', ''];
-    const samples = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([fx, fy]) => {
-      const top = document.elementFromPoint(rect.left + rect.width * fx, rect.top + rect.height * fy);
-      return !top || top === element || element.contains(top) || target.contains(top);
-    });
-    const hit = samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
+    // A control its scroll container clips out of view is offscreen, not occluded.
+    const hit = window.__auditHit(element).hit;
     const previous = document.activeElement;
     let focusable = false;
     try { element.focus({ preventScroll: true }); focusable = document.activeElement === element; } catch { /* not focusable */ }
@@ -246,6 +244,7 @@ page.on('pageerror', error => pageErrors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 200)); });
 page.on('response', response => { if (response.status() >= 400) apiErrors.push({ url: response.url().replace(base, ''), status: response.status() }); });
 await page.addInitScript(installFeedbackProbe);
+await page.addInitScript(installAuditHit);
 
 // Bound the observation window for transient animation and mutation timing.
 const settle = () => page.waitForTimeout(280);
@@ -296,7 +295,8 @@ const scoreControl = (control, clicked) => {
   const min = Math.min(control.rect.width, control.rect.height);
   const dims = {
     size: min >= 44 ? 5 : min >= 36 ? 4 : min >= 28 ? 3 : min >= 20 ? 2 : 1,
-    hit: control.hit === 'clear' || control.hit === 'hover-revealed' ? 5 : control.hit === 'partial' ? 2 : 1,
+    // An offscreen control has no hit area to judge, so it is left unscored.
+    ...(control.hit === 'offscreen' ? {} : { hit: control.hit === 'clear' || control.hit === 'hover-revealed' ? 5 : control.hit === 'partial' ? 2 : 1 }),
     name: !control.accessibleName ? 1 : control.accessibleName.length < 2 ? 2 : control.iconOnly && control.nameSource === 'text' ? 3 : control.nameSource === 'aria' || control.nameSource === 'text' ? 5 : 4,
     ...(!control.focusable || control.focusRing != null ? { keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3 } : {}),
   };
@@ -345,29 +345,26 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     const locator = control.testid ? page.getByTestId(control.testid) : null;
     entry.present = Boolean(locator && await locator.count() === 1);
     if (entry.present) {
-      if (control.rect.y < 0 || control.rect.y + control.rect.height > viewportHeight) {
+      // Measure a control where a user would see it: bring anything its scroll
+      // container clips into view first, then read the position and the hit again.
+      if (await locator.evaluate(element => window.__auditNeedsScroll(element)).catch(() => false)) {
         await locator.evaluate(element => element.scrollIntoView({ block: 'nearest' })).catch(() => {});
         await settle();
       }
-      const rect = await locator.evaluate(element => { const target = ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) ? (element.closest('label') || element) : element; const r = target.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }).catch(() => control.rect);
+      const rect = await locator.evaluate(element => { const r = window.__auditTarget(element).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }).catch(() => control.rect);
       entry.rect = rect;
       if (rect.width < 2 || rect.height < 2) { entry.collapsed = true; record.controls.push(entry); continue; }
-      // Hit was sampled before scrolling, and a control revealed on hover is covered
-      // while the pointer rests elsewhere. Move the pointer there and measure again.
-      if (control.hit !== 'clear') {
+      // A control revealed on hover is covered while the pointer rests elsewhere.
+      // Move the pointer there and measure again.
+      let hit = await locator.evaluate(element => window.__auditHit(element).hit).catch(() => control.hit);
+      if (hit !== 'clear') {
         await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2).catch(() => {});
         await settle();
-        const revealed = await locator.evaluate(element => {
-          const box = element.getBoundingClientRect();
-          const samples = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([fx, fy]) => {
-            const top = document.elementFromPoint(box.left + box.width * fx, box.top + box.height * fy);
-            return !top || top === element || element.contains(top);
-          });
-          return samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
-        }).catch(() => null);
-        if (revealed === 'clear') entry.hit = 'hover-revealed';
-        else if (revealed) entry.hit = revealed;
+        const revealed = await locator.evaluate(element => window.__auditHit(element).hit).catch(() => null);
+        if (revealed === 'clear') hit = 'hover-revealed';
+        else if (revealed) hit = revealed;
       }
+      entry.hit = hit;
       const clipX = Math.max(0, rect.x - 8), clipY = Math.max(0, rect.y - 8);
       const clip = { x: clipX, y: clipY, width: Math.min(viewportWidth - clipX, rect.width + 16), height: Math.min(viewportHeight - clipY, rect.height + 16) };
       entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
@@ -403,7 +400,8 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
         entry.clickError = clickError;
         entry.requests = requestCount - requestsBefore;
         entry.outcome = clickError ? 'error' : after.dialogs.length > before.dialogs.length ? 'dialog' : after.url !== before.url ? 'route' : after.stateHash !== before.stateHash ? 'content' : after.text !== before.text ? 'text' : after.scrollKey !== before.scrollKey ? 'scroll' : entry.requests > 0 ? 'silent-network' : 'none';
-        entry.noopExpected = control.state.current === 'page' || control.state.pressed === 'true' || control.state.selected === 'true' || /\bselected\b/.test(control.className || '');
+        // Any aria-current token except "false" declares the control as the current item, not only "page".
+        entry.noopExpected = Boolean(control.state.current) && control.state.current !== 'false' || control.state.pressed === 'true' || control.state.selected === 'true' || /\bselected\b/.test(control.className || '');
         entry.afterStatus = after.status.filter(value => !before.status.includes(value));
         entry.apiErrors = apiErrors.slice(apiBefore);
         if (entry.outcome !== 'none' && entry.outcome !== 'error') await page.screenshot({ path: join(output, 'controls/' + stateFile + '-' + pad(control.index) + '-after.png') }).catch(() => {});
@@ -427,7 +425,8 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (entry.clicked && entry.outcome === 'silent-network' && !entry.noopExpected) issues.push({ severity: 2, kind: 'silent-network', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '发出了 ' + entry.requests + ' 个请求但界面没有任何可见变化' });
     if (entry.clicked && entry.outcome === 'none' && !entry.noopExpected) issues.push({ severity: 3, kind: 'dead-click', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '点击后界面没有任何可见变化' });
     if (entry.clickError) issues.push({ severity: 3, kind: 'click-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.clickError });
-    if (entry.hit !== 'clear' && entry.hit !== 'hover-revealed' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
+    if (entry.hit !== 'clear' && entry.hit !== 'hover-revealed' && entry.hit !== 'offscreen' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
+    if (entry.hit === 'offscreen' && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'offscreen', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '滚动后仍不在任何可见区域内' });
     if (Math.min(entry.rect.width, entry.rect.height) < 24) issues.push({ severity: 2, kind: 'small-target', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: Math.round(Math.min(entry.rect.width, entry.rect.height)) + 'px' });
     if (!entry.accessibleName && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'no-name', state: stateIndex, control: entry.index, name: entry.testid || entry.css, detail: '没有可读名称' });
     if (!entry.focusable && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'not-focusable', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '键盘无法聚焦' });
@@ -458,13 +457,14 @@ const summary = {
   output, feedbackWindow, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, duplicates: duplicates.length, controls: all.length, clicked: clicked.length,
   deadClicks: clicked.filter(control => control.outcome === 'none' && !control.noopExpected).length,
   expectedNoops: clicked.filter(control => control.outcome === 'none' && control.noopExpected).length,
+  offscreen: all.filter(control => control.hit === 'offscreen').length,
   averageScore: averageScore(all),
   pageErrors, consoleErrors: [...new Set(consoleErrors)].slice(0, 20), apiErrors: [...new Set(apiErrors.map(item => item.status + ' ' + item.url))].slice(0, 20),
 };
 await writeFile(join(output, 'report.json'), JSON.stringify({ summary, states, duplicates, issues }, null, 2));
 
 const markdown = [];
-markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOString(), '', '视口：' + summary.viewport + ' · 界面 ' + summary.states + ' 个 · 控件 ' + summary.controls + ' 个 · 实际点击 ' + summary.clicked + ' 个 · 无反馈点击 ' + summary.deadClicks + ' 个 · 已是当前项的重复点击 ' + summary.expectedNoops + ' 个（不计入反馈评分） · 平均分 ' + summary.averageScore + '/100', '');
+markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOString(), '', '视口：' + summary.viewport + ' · 界面 ' + summary.states + ' 个 · 控件 ' + summary.controls + ' 个 · 实际点击 ' + summary.clicked + ' 个 · 无反馈点击 ' + summary.deadClicks + ' 个 · 已是当前项的重复点击 ' + summary.expectedNoops + ' 个（不计入反馈评分） · 滚动后仍不可见 ' + summary.offscreen + ' 个 · 平均分 ' + summary.averageScore + '/100', '');
 markdown.push('| 界面 | 控件 | 点击 | 无反馈 | 平均分 |', '|---|---|---|---|---|');
 for (const state of states) {
   const items = state.controls; const clickedItems = items.filter(control => control.clicked);
