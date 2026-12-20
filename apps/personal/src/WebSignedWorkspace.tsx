@@ -18,6 +18,7 @@ import { groupHints } from "./group-hints";
 import type { FriendRoomSummary } from "./FriendsGroups";
 import type { Person } from "./SocialProfile";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { usePendingAction } from "./use-pending-action";
 import { Brand } from "./WebBrand";
 import { WebConversationOptions } from "./WebConversationOptions";
 import { useConversationPreferences } from "./conversation-preferences";
@@ -163,7 +164,22 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
   const [runners, setRunners] = useState<PairedRunner[]>();
   const [runnerError, setRunnerError] = useState("");
   const { code } = profile;
-  const reload = () => setRevision(current => current + 1);
+  // One refresh at a time. The button reports progress until no read is open, and a
+  // second activation while it is busy never restarts the read it is waiting for.
+  const reads = useRef(0);
+  const readDone = useRef<(() => void) | undefined>(undefined);
+  const [reloading, startReload] = usePendingAction();
+  const endRead = useCallback(() => {
+    reads.current = Math.max(0, reads.current - 1);
+    if (reads.current > 0) return;
+    const done = readDone.current;
+    readDone.current = undefined;
+    done?.();
+  }, []);
+  const reload = useCallback(() => startReload(() => new Promise<void>(resolve => {
+    readDone.current = resolve;
+    setRevision(current => current + 1);
+  })), [startReload]);
   const onRead = useCallback(() => setCatalogVersion(current => current + 1), []);
   const inboxOpen = route.view === "chats";
   const feedback = supportsFeedback(state.officialFeedback, location.origin);
@@ -177,6 +193,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       if (controller.signal.aborted || (!initial && document.hidden) || inFlight) return;
       window.clearTimeout(timer);
       inFlight = true;
+      reads.current += 1;
       try {
         const result = await webAgentAction<Catalog>(code, "list", {}, controller.signal);
         if (!controller.signal.aborted) { setCatalog(result); setError(""); }
@@ -186,6 +203,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         setError(t("webworkspace.error.remoteAgents"));
       } finally {
         inFlight = false;
+        endRead();
         if (!controller.signal.aborted && inboxOpen) timer = window.setTimeout(() => void refresh(), 8000);
       }
     };
@@ -199,7 +217,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [catalogVersion, code, inboxOpen, onSessionChanged, revision]);
+  }, [catalogVersion, code, endRead, inboxOpen, onSessionChanged, revision]);
 
   useEffect(() => {
     if (!inboxOpen) return;
@@ -335,7 +353,8 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
           {state.cardOwnedShares && <WebOwnedShares actorCode={code} revision={state.revision} onSessionChanged={onSessionChanged} />}
         </Suspense>
         <section className="web-agent-catalog" aria-label={t("webchat.chat.remote")}>
-          <header><h2>{t("webchat.chat.remote")}</h2><button type="button" className="web-button" onClick={reload}>{t("quicktools.action.refresh")}</button></header>
+          <header><h2>{t("webchat.chat.remote")}</h2><button type="button" className="web-button" data-testid="web-agent-catalog-refresh"
+            aria-disabled={reloading || undefined} aria-busy={reloading || undefined} onClick={reload}>{t("quicktools.action.refresh")}</button></header>
           {error && <p className="web-action-error" role="alert">{error}</p>}
           {!catalog && !error && <p role="status">{t("webworkspace.loading.agents")}</p>}
           {catalog && !agents.some(agent => !agent.builtIn) && <p>{t("webworkspace.agents.noRemote")}</p>}
