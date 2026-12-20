@@ -509,7 +509,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     <button type="button" className="icon-button" data-testid={`personal-connection-remove-${connection.id}`} aria-label={t("connections.remove", { name: connection.name })} title={t("connections.remove", { name: connection.name })} disabled={Boolean(busy)} onClick={() => void perform(`delete-${connection.id}`, () => removeConnection(connection))}><Trash2 size={16} /></button></>}>
     {connectionRunFact(connection.id)}
     {connection.nango && <NangoSession connection={connection} onRenewed={() => refresh()} />}
-    <details className="integration-details"><summary>{t("connections.custom.details")}</summary><dl><dt>{t("connections.form.serviceUrl")}</dt><dd>{connection.url}</dd><dt>{t("connections.form.type")}</dt><dd>{connection.type.toUpperCase()}</dd>{connection.auth?.configured && <><dt>{t("connections.custom.auth")}</dt><dd>{t("connections.custom.authDetail")}</dd></>}</dl></details>
+    <details className="integration-details"><summary data-testid={`personal-connection-details-${connection.id}`}>{t("connections.custom.details")}</summary><dl><dt>{t("connections.form.serviceUrl")}</dt><dd>{connection.url}</dd><dt>{t("connections.form.type")}</dt><dd>{connection.type.toUpperCase()}</dd>{connection.auth?.configured && <><dt>{t("connections.custom.auth")}</dt><dd>{t("connections.custom.authDetail")}</dd></>}</dl></details>
   </Row>;
   const customRows = (type: Connection["type"]) => custom.filter(item => item.type === type).map(item => customRow(item));
   const current = flow?.progress;
