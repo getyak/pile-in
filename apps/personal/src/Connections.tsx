@@ -114,6 +114,8 @@ function RunFact({ run }: { run?: Run }) {
   return <small className="integration-run-fact" data-testid="personal-connection-run-fact">{t("connections.run.recent")}{t(RUN_STATES[run.status])}{Number.isFinite(timestamp) && <>{t("connections.run.separator")}<time dateTime={at}>{runTime().format(timestamp)}</time></>}</small>;
 }
 
+let jumpTarget: HTMLElement | null = null;
+let jumpTimer = 0;
 function jumpTo(source: HTMLElement, headingId: string) {
   const panel = source.closest<HTMLElement>(".preferences-content");
   const heading = panel?.querySelector<HTMLElement>(`#${headingId}`);
@@ -123,9 +125,17 @@ function jumpTo(source: HTMLElement, headingId: string) {
   panel.scrollTop += heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - offset;
   heading.focus({ preventScroll: true });
   // The target is often already in view, which makes the jump read as a dead click.
+  // A second jump before the first settles must not leave two sections highlighted, and
+  // repeating the same target must restart the highlight instead of cutting it short.
+  window.clearTimeout(jumpTimer);
+  jumpTarget?.classList.remove("integration-jump-target");
   const target = heading.closest<HTMLElement>(".integration-section") ?? heading;
   target.classList.add("integration-jump-target");
-  window.setTimeout(() => target.classList.remove("integration-jump-target"), 1200);
+  jumpTarget = target;
+  jumpTimer = window.setTimeout(() => {
+    target.classList.remove("integration-jump-target");
+    if (jumpTarget === target) { jumpTarget = null; jumpTimer = 0; }
+  }, 1200);
 }
 const message = (error: unknown) => error instanceof Error ? error.message : t("connections.error.generic");
 function restoreFlow(): Flow | null {

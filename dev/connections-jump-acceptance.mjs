@@ -26,19 +26,42 @@ try {
   const panel = page.getByTestId('personal-preference-panel');
   const scrollTop = () => panel.evaluate(element => element.scrollTop);
 
+  // The highlight has to land on the section the button names, not merely on some section.
+  const highlighted = () => page.evaluate(() => [...document.querySelectorAll('.integration-jump-target')].map(element => element.getAttribute('aria-labelledby') || element.id));
+  const expectHighlight = async id => {
+    await expect(page.locator('.integration-jump-target')).toHaveCount(1);
+    const ids = await highlighted();
+    if (ids[0] !== id) throw new Error('highlighted ' + ids[0] + ' instead of ' + id);
+  };
+
   // The first target is already in view: the click must still be visible.
   await page.getByTestId('personal-jump-agents').click();
-  await expect(page.locator('.integration-section.integration-jump-target')).toHaveCount(1);
+  await expectHighlight('connections-add-agent-title');
   await page.screenshot({ path: join(output, 'jump-agents.png') });
   await expect(page.locator('.integration-jump-target')).toHaveCount(0, { timeout: 4000 });
 
   // A target further down scrolls and highlights its own section.
   const before = await scrollTop();
   await page.getByTestId('personal-jump-tools').click();
-  await expect(page.locator('.integration-section.integration-jump-target')).toHaveCount(1);
+  await expectHighlight('connections-tools-title');
   const after = await scrollTop();
   if (!(after > before)) throw new Error('jump to tools did not scroll: ' + before + ' -> ' + after);
   await page.screenshot({ path: join(output, 'jump-tools.png') });
+  await expect(page.locator('.integration-jump-target')).toHaveCount(0, { timeout: 4000 });
+
+  // Jumping again before the first highlight settles must leave only the new one.
+  await page.getByTestId('personal-jump-agents').click();
+  await page.getByTestId('personal-jump-tools').click();
+  await expectHighlight('connections-tools-title');
+  await expect(page.locator('.integration-jump-target')).toHaveCount(0, { timeout: 4000 });
+
+  // Repeating the same target restarts the highlight instead of cutting it short.
+  await page.getByTestId('personal-jump-tools').click();
+  await page.waitForTimeout(700);
+  await page.getByTestId('personal-jump-tools').click();
+  await page.waitForTimeout(800);
+  await expectHighlight('connections-tools-title');
+  await expect(page.locator('.integration-jump-target')).toHaveCount(0, { timeout: 4000 });
   expect(errors).toEqual([]);
   console.log('PASS connections jump feedback: ' + output);
 } finally {
