@@ -77,3 +77,44 @@ test('feedback latency is graded by how soon the first change arrives', () => {
   assert.equal(at(1500), 2);
   assert.equal(at(null), 3);
 });
+
+test('the feedback tiers switch exactly at 120, 400 and 1000 milliseconds', () => {
+  const at = latency => scoreControl(control({ outcome: 'dom', latency }), true).dims.feedback;
+  assert.equal(at(120), 5);
+  assert.equal(at(121), 4);
+  assert.equal(at(400), 4);
+  assert.equal(at(401), 3);
+  assert.equal(at(1000), 3);
+  assert.equal(at(1001), 2);
+});
+
+test('the size tiers switch exactly at 44, 36, 28 and 20 pixels on the shorter side', () => {
+  const size = height => scoreControl(control({ rect: { width: 120, height } }), false).dims.size;
+  assert.equal(size(44), 5);
+  assert.equal(size(43.9), 4);
+  assert.equal(size(36), 4);
+  assert.equal(size(35.9), 3);
+  assert.equal(size(28), 3);
+  assert.equal(size(27.9), 2);
+  assert.equal(size(20), 2);
+  assert.equal(size(19.9), 1);
+});
+
+test('the hit tiers keep clear, hover-revealed and focus-revealed whole, partial at 2 and covered at 1', () => {
+  const hit = value => scoreControl(control({ hit: value }), false).dims.hit;
+  assert.equal(hit('clear'), 5);
+  assert.equal(hit('hover-revealed'), 5);
+  assert.equal(hit('focus-revealed'), 5);
+  assert.equal(hit('partial'), 2);
+  assert.equal(hit('covered'), 1);
+});
+
+test('an offscreen control is scored from the dimensions that remain', () => {
+  const scored = scoreControl(control({ hit: 'offscreen', focusRing: null }), false);
+  assert.deepEqual(scored.dims, { size: 5, name: 5 });
+  assert.equal(scored.score, 100);
+  const smaller = scoreControl(control({ hit: 'offscreen', focusRing: null, rect: { width: 120, height: 30 } }), false);
+  assert.equal(smaller.dims.size, 3);
+  // Only size and name remain, so a 3/5 size weighs half of the score: 80.
+  assert.equal(smaller.score, 80);
+});

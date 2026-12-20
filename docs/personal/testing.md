@@ -125,7 +125,7 @@ node dev/agentroom-acceptance.mjs --native
 
 焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。
 
-评分规则单独放在 `dev/button-audit-score.mjs`，由 `dev/button-audit.mjs` 引用，`node --test dev/button-audit-score.test.mjs` 覆盖。尺寸、命中、名称、键盘与反馈按权重计分，没有数据的维度不参与加权。可读名称来自 `aria-label`/`aria-labelledby`、关联 `<label>` 或控件自身文本时计满分，`alt`、`title`、`placeholder`、`value` 只是兜底，低一档。名称按引用顺序合并 `aria-labelledby` 指定的文本，仅认可浏览器实际关联的标签。按钮型输入框可使用显示值，草稿、选择项和复选框默认值不算控件名称。已禁用且无法聚焦的控件不计键盘维度，问题清单也不把它算作不可聚焦；仍然可聚焦的 `aria-disabled` 控件照常计键盘分。
+评分规则单独放在 `dev/button-audit-score.mjs`，由 `dev/button-audit.mjs` 引用，`node --test dev/button-audit-score.test.mjs` 覆盖。尺寸、命中、名称、键盘与反馈按权重计分，没有数据的维度不参与加权。可读名称来自 `aria-label`/`aria-labelledby`、关联 `<label>` 或控件自身文本时计满分，`alt`、`title`、`placeholder`、`value` 只是兜底，低一档；没有名称计 1 分，只有一个字符计 2 分。名称按引用顺序合并 `aria-labelledby` 指定的文本，仅认可浏览器实际关联的标签。按钮型输入框可使用显示值，草稿、选择项和复选框默认值不算控件名称。已禁用且无法聚焦的控件不计键盘维度，问题清单也不把它算作不可聚焦；仍然可聚焦的 `aria-disabled` 控件照常计键盘分。
 
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
 
