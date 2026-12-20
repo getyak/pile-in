@@ -102,6 +102,7 @@ jobs:
           node dev/material-library-acceptance.mjs
           node dev/artifact-file-actions-acceptance.mjs
           node dev/messenger-retry-progress-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/playrooms-progress" node dev/playrooms-progress-acceptance.mjs
           node dev/group-connection-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/contact-label-retry" node dev/contact-label-retry-acceptance.mjs
           node dev/control-testids-acceptance.mjs
@@ -172,6 +173,7 @@ jobs:
             ${{ runner.temp }}/web-view-resilience/
             ${{ runner.temp }}/web-session-expiry/
             ${{ runner.temp }}/web-shared-pagination/
+            ${{ runner.temp }}/playrooms-progress/
           if-no-files-found: ignore
 
   dependencies:
