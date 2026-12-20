@@ -673,7 +673,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   if (directory) return <PluginDirectory inputRef={directory.search} presets={presets} contacts={directory.contacts}
     onDiscover={directory.onDiscover}
     custom={custom.filter(item => item.type === "mcp" && !item.nativeService).map(item => ({ id: item.id, name: item.name, saved: true, connectionId: item.id, row: manage => customRow(item, manage) }))}
-    loading={loading} busy={Boolean(busy)} adding={manual === "mcp"} onAdd={button => toggleAddress("mcp", button)}
+    loading={loading} busy={Boolean(busy)} refreshing={busy === "refresh"} adding={manual === "mcp"} onAdd={button => toggleAddress("mcp", button)}
     form={manual === "mcp" && <>{addressForm}{authorizeAddress}</>}
     nango={showAdd => <NangoConnect showAdd={showAdd} onConnected={() => refresh()} refreshToken={data.connections} />}
     access={(query, history, targetId) => <MCPAccess targetId={targetId} refreshToken={data.connections} query={query}

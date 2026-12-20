@@ -14,9 +14,9 @@ const views = { all: "nav.discover", saved: "nav.pluginSaved", history: "catalog
 type View = keyof typeof views;
 const sections = ["official", "community", "custom"] as const;
 
-export function PluginDirectory({ inputRef, presets, custom, loading, busy, adding, onAdd, form, nango, access, onRefresh, feedback, feedbackKey, contacts, onDiscover }: {
+export function PluginDirectory({ inputRef, presets, custom, loading, busy, refreshing = false, adding, onAdd, form, nango, access, onRefresh, feedback, feedbackKey, contacts, onDiscover }: {
   inputRef: RefObject<HTMLInputElement | null>; presets: Entry[]; custom: Entry[];
-  loading: boolean; busy: boolean; adding: boolean; onAdd: (trigger: HTMLElement) => void;
+  loading: boolean; busy: boolean; refreshing?: boolean; adding: boolean; onAdd: (trigger: HTMLElement) => void;
   form: ReactNode; nango: (showAdd: boolean) => ReactNode; access: (query: string, history: boolean, targetId?: string) => ReactNode;
   feedbackKey: string; onRefresh: () => void; feedback: ReactNode;
   contacts: Contact[]; onDiscover: () => void;
@@ -62,7 +62,7 @@ export function PluginDirectory({ inputRef, presets, custom, loading, busy, addi
       <div className="plugin-top">
         <h1>{t("nav.plugins")}</h1>
         <button className="im-icon" type="button" disabled={busy} data-testid="im-plugins-refresh" onClick={onRefresh}
-          aria-label={t("mcp.refresh")} title={t("mcp.refresh")}><RefreshCw size={16} /></button>
+          aria-busy={refreshing || undefined} aria-label={t("mcp.refresh")} title={t("mcp.refresh")}><RefreshCw size={16} className={refreshing ? "working" : undefined} /></button>
         <button type="button" className="plugin-add" data-testid="personal-add-mcp" aria-expanded={adding} disabled={busy}
           onClick={event => { show("all"); onAdd(event.currentTarget); }}>
           {adding ? <X size={16} /> : <Plus size={16} />}{adding ? t("common.cancel") : t("nav.pluginAdd")}
