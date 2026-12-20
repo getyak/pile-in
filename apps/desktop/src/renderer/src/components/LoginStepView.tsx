@@ -60,7 +60,7 @@ export function LoginStepView({
             <strong>Connected</strong>
             <p className="muted small">{step.instructions || "Your chats will appear in the inbox shortly."}</p>
           </div>
-          <button className="btn primary" onClick={onDone}>
+          <button type="button" className="btn primary" onClick={onDone}>
             Done
           </button>
         </div>

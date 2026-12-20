@@ -60,7 +60,7 @@ function TaskCard({ task, now }: { task: Task; now: number }) {
   const target = task.state === "answered" ? agent?.room_id : task.origin.room_id;
   return (
     <div data-testid="task-card" data-state={task.state} className="card task-card">
-      <button className="task-open" disabled={!target} onClick={() => target && openRoom(target)}>
+      <button type="button" className="task-open" disabled={!target} onClick={() => target && openRoom(target)}>
         <div className="card-title small-title">{task.title || task.request_text}</div>
         <div className="muted small">
           {task.agent_name} · {task.origin.chat_name} · {formatTime(Date.parse(task.updated_at), now)}
@@ -70,7 +70,7 @@ function TaskCard({ task, now }: { task: Task; now: number }) {
       <div className="task-foot">
         <span className={`pill pill-${task.state}`}>{STATE_LABEL[task.state]}</span>
         {(task.state === "pending" || task.state === "answered") && (
-          <button
+          <button type="button"
             className="btn link small"
             onClick={() => rt.tasks.cancel(task.id).catch((e) => setError(errorText(e)))}
           >

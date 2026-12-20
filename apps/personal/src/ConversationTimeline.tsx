@@ -239,7 +239,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       <div role="status" aria-live="polite"><span className="im-reply-label">{running && <span className="im-typing-dots" aria-hidden="true"><i /><i /><i /></span>}{label}</span>{run.error && <p>{run.error}</p>}</div>
       {noteReview && <a className="im-text-button im-note-action-link" href={noteReview.url} target="_blank"
         rel="noopener noreferrer" data-testid="im-tormie-note-review">{t("timeline.run.reviewInTormie")}</a>}
-      {action && <button className="im-text-button" disabled={busy === run.id} data-testid={run.groupTask ? `im-group-task-${action.action}` : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
+      {action && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid={run.groupTask ? `im-group-task-${action.action}` : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
       {canContinue && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid="im-codex-continue-chat"
         title={t("timeline.run.continueTitle")} onClick={() => onRun(run, "continue-chat")}>{t("timeline.run.continueChat")}</button>}
       {canDismissNote && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid="im-tormie-note-dismiss"
@@ -278,7 +278,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
     }
     if (message.taskTeamReceipt) return <TaskCard receipt={message.taskTeamReceipt} contacts={contacts} refreshToken={thread.updatedAt}
       onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />;
-    if (message.groupCard) return <button className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? t("timeline.groupCard.pending") : message.groupCard.state === "published" ? t("timeline.groupCard.published") : t("timeline.groupCard.joined")}</span><small>{t("timeline.groupCard.open")}</small></button>;
+    if (message.groupCard) return <button type="button" className="group-chat-card" data-testid={`group-card-${message.groupCard.threadId}`} onClick={() => onOpenGroup?.(message.groupCard!.threadId)}><strong>{message.groupCard.title}</strong><span>{message.groupCard.state === "draft" ? t("timeline.groupCard.pending") : message.groupCard.state === "published" ? t("timeline.groupCard.published") : t("timeline.groupCard.joined")}</span><small>{t("timeline.groupCard.open")}</small></button>;
     if (message.role === "system") return <div className="im-schedule-event" data-testid="im-schedule-event"><Clock3 size={13} /><RichText text={message.text} /></div>;
     const current = contacts.find(contact => contact.id === message.contactId);
     const portrait = messageSender(message, current);
@@ -320,7 +320,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
       avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">
         <Avatar contact={contacts.find(person => person.id === viewerId) ?? sender ?? { id: viewerId, kind: "human", name: t("nav.me"), color: "teal" }} size="small" />
-      </span> : <button className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
+      </span> : <button type="button" className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
       actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
         <ReplyAction onReply={() => onReply(message)} />
         <CopyMessageButton messageId={message.id} text={message.text} onError={onError} />
@@ -355,7 +355,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
           <div className="im-note-statistics-meta" data-testid="im-tormie-note-saved">
             <a href={message.tormieNoteSaved.url} target="_blank" rel="noopener noreferrer" data-testid="im-tormie-note-open">{t("timeline.tormie.openVersion", { version: message.tormieNoteSaved.recordVersion })}</a>
           </div>}
-        {message.roomieObservation && <details data-testid="roomie-advice-sources"><summary className="im-field-hint">{t("timeline.roomie.proactive", { time: dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(message.roomieObservation.sampledAt)) })}</summary>{message.roomieObservation.sources.map((source, index) => source.environment ? <p className="im-field-hint" key={index}>{t("timeline.roomie.environment", { time: dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(source.sampledAt)) })}</p> : <button className="im-attachment" data-testid="roomie-advice-source" key={index} disabled={!onOpenChat} onClick={() => source.roomId && onOpenChat?.(source.roomId)}>{source.roomName || t("timeline.roomie.sourceRoom")} · {source.messageId?.slice(-8)}</button>)}</details>}
+        {message.roomieObservation && <details data-testid="roomie-advice-sources"><summary className="im-field-hint">{t("timeline.roomie.proactive", { time: dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(message.roomieObservation.sampledAt)) })}</summary>{message.roomieObservation.sources.map((source, index) => source.environment ? <p className="im-field-hint" key={index}>{t("timeline.roomie.environment", { time: dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(source.sampledAt)) })}</p> : <button type="button" className="im-attachment" data-testid="roomie-advice-source" key={index} disabled={!onOpenChat} onClick={() => source.roomId && onOpenChat?.(source.roomId)}>{source.roomName || t("timeline.roomie.sourceRoom")} · {source.messageId?.slice(-8)}</button>)}</details>}
         {message.skippedContacts?.map(contact => <p className="im-field-hint" key={contact.id}>{t("timeline.skipped", { name: contact.name, reason: contact.reason })}</p>)}
         {continueAction && <p className="im-field-hint"><button type="button" className="im-text-button" data-testid="im-continue-with-result"
           onClick={continueAction.action}>{continueAction.label}</button></p>}
@@ -426,7 +426,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
   let latestQuestion = allRows.slice(0, firstIndex).findLast(row => row.type === "message" && row.message.role === "user")?.id;
   return <MessageActions scope={thread.id} rows={ownerControls && viewerId === "self"
     ? thread.messages.filter(message => message.role !== "system" && !message.taskTeamReceipt && !message.groupCard) : []}>
-    {firstIndex > 0 && <button className="im-load-more" data-testid="im-load-more"
+    {firstIndex > 0 && <button type="button" className="im-load-more" data-testid="im-load-more"
       onClick={event => loadOlder(event.currentTarget.closest<HTMLElement>(".im-timeline"))}>{t("timeline.loadMore")}</button>}
     {!firstIndex && thread.joins?.filter(item => !item.afterId).map(item =>
       <GroupJoin key={item.id} name={item.name} time={item.createdAt} />)}

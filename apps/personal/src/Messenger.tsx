@@ -136,7 +136,7 @@ const time = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { ho
 const date = (value: string) => new Date(value).toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
 
 function IconButton({ label, children, onClick, testId, disabled }: { label: string; children: ReactNode; onClick: () => void; testId?: string; disabled?: boolean }) {
-  return <button className="im-icon" aria-label={label} title={label} onClick={onClick} data-testid={testId} disabled={disabled}>{children}</button>;
+  return <button type="button" className="im-icon" aria-label={label} title={label} onClick={onClick} data-testid={testId} disabled={disabled}>{children}</button>;
 }
 
 export function App() {
@@ -507,7 +507,7 @@ function Messenger() {
     if (focusWasInList) requestAnimationFrame(() => focusToggle.current?.focus());
   }, []);
   useEffect(() => { write("listHidden", listHidden); }, [listHidden]);
-  const focusControl = <button ref={focusToggle} className="im-icon im-focus-toggle" aria-label={listHidden ? translate("messenger.focus.showList") : translate("messenger.focus.hideListReading")} title={`${listHidden ? translate("messenger.focus.showList") : translate("messenger.focus.hideList")} (⌘\\)`} aria-expanded={!listHidden} aria-controls="im-list" data-testid="im-focus-toggle" onClick={toggleList}><PanelLeft size={19} /></button>;
+  const focusControl = <button type="button" ref={focusToggle} className="im-icon im-focus-toggle" aria-label={listHidden ? translate("messenger.focus.showList") : translate("messenger.focus.hideListReading")} title={`${listHidden ? translate("messenger.focus.showList") : translate("messenger.focus.hideList")} (⌘\\)`} aria-expanded={!listHidden} aria-controls="im-list" data-testid="im-focus-toggle" onClick={toggleList}><PanelLeft size={19} /></button>;
 
   const persistDraft = (id: string, value: Draft, requireSaved = false) => {
     if (!drafts.save(id, value, requireSaved)) {
@@ -2159,7 +2159,7 @@ function Messenger() {
         {directoryPage && conversationOrganization.error && <p role="alert">{conversationOrganization.error}</p>}
         {directoryPage && pinnedDirectory.map(item => item.row)}
         {agentPage && !localSource && available.map(contactRow)}
-        {screen === "contacts" && !search && !hasLabelFilter && <button className="im-chat-row" data-testid="im-friends-open" onClick={() => openDirectory(true)}>
+        {screen === "contacts" && !search && !hasLabelFilter && <button type="button" className="im-chat-row" data-testid="im-friends-open" onClick={() => openDirectory(true)}>
           <span className="im-avatar im-avatar-group" aria-hidden="true"><UserPlus size={21} /></span>
           <span className="im-row-copy"><strong>{translate("messenger.list.friendManagement")}</strong>{friendInvitationCount > 0 && <small>{translate("messenger.list.pendingInvitations", { count: friendInvitationCount })}</small>}</span>
           <ChevronRight size={16} className="im-muted" />
@@ -2206,7 +2206,7 @@ function Messenger() {
           <div className="im-list-empty" data-testid="im-approval-empty">{approvalEmptyText(approvalMode, filter !== "all" || Boolean(search.trim()))}</div>}
         {!loading && directoryPage && !showFeedbackAgent && people.length + remotePeople.length + matchingFriends.length + taggedMatrixAgents.size === 0 &&
           <div className="im-list-empty"><span>{search || hasLabelFilter ? translate("chatlist.empty.search") : translate(agentPage ? "messenger.list.noAgents" : "messenger.list.noSuchContacts")}</span>
-            {!search && !hasLabelFilter && <button onClick={newAction}>{newLabel}</button>}</div>}
+            {!search && !hasLabelFilter && <button type="button" onClick={newAction}>{newLabel}</button>}</div>}
       </div>
       </>}</PanelBoundary>
     </aside>
@@ -2216,7 +2216,7 @@ function Messenger() {
           ownedWorkspaceChat?.threadId, currentAgentActivity?.conversationId, materialId, artifactId, contactSelection?.id, approvalKey])}
         onShowList={listHidden || mobileDetail ? () => { setListHidden(false); setMobileDetail(false); } : undefined}>
       {() => <>
-      {(!connected && !loading) && <div className="im-connection-warning" role="status" data-testid="im-connection-warning"><WifiOff size={16} aria-hidden="true" /><span>{desktop ? translate("messenger.connection.localUnavailable") : translate("messenger.connection.dropped")}</span><button data-testid="im-reconnect" disabled={busy === "reconnect"} onClick={() => void reconnect()}>{busy === "reconnect" ? translate("messenger.connection.restoring") : translate("connections.services.reconnect")}</button></div>}
+      {(!connected && !loading) && <div className="im-connection-warning" role="status" data-testid="im-connection-warning"><WifiOff size={16} aria-hidden="true" /><span>{desktop ? translate("messenger.connection.localUnavailable") : translate("messenger.connection.dropped")}</span><button type="button" data-testid="im-reconnect" disabled={busy === "reconnect"} onClick={() => void reconnect()}>{busy === "reconnect" ? translate("messenger.connection.restoring") : translate("connections.services.reconnect")}</button></div>}
       {error && <div className="im-error-banner" role="alert" data-testid="im-error">{error}<IconButton label={translate("messenger.banner.dismiss")} testId="im-dismiss-error" onClick={() => setError("")}><X size={16} /></IconButton></div>}
       {screen === "approvals" && approvalNotice && <div className="im-approval-receipt">
         <span role="status" data-testid="im-approval-receipt">{approvalNotice.message}</span>
@@ -2266,10 +2266,10 @@ function Messenger() {
                   aria-label={translate("messenger.contact.shareAgent")} title={translate("messenger.contact.shareAgent")} data-testid="im-contact-share" onClick={() => openAgentSharing(contact.id)}><Share2 size={16} aria-hidden="true" /></button>}
               </div>
               <div className="im-profile-actions">
-                <button className="im-primary" onClick={() => void startChat(contact)} disabled={busy === contact.id || (contact.id !== guideContactId && !canStartContactChat(contact))} data-testid="im-start-chat"><MessageCircle size={16} aria-hidden="true" />{contact.kind === "human" ? translate("messenger.contact.openLocalChat") : translate("message.send.label")}</button>
+                <button type="button" className="im-primary" onClick={() => void startChat(contact)} disabled={busy === contact.id || (contact.id !== guideContactId && !canStartContactChat(contact))} data-testid="im-start-chat"><MessageCircle size={16} aria-hidden="true" />{contact.kind === "human" ? translate("messenger.contact.openLocalChat") : translate("message.send.label")}</button>
                 <AgentForkAction contact={contact} onOpen={() => setProfile({ id: contact.id, initialSection: "fork" })} />
-                <button className="im-secondary" onClick={() => setContactEditor(contact)} data-testid="im-edit-contact">{translate("messenger.contact.editIdentity")}</button>
-                {contact.kind === "agent" && <button className="im-text-button" onClick={() => setProfileId(contact.id)} data-testid="im-agent-profile-open">{translate("messenger.contact.agentSettings")}<ChevronRight size={14} aria-hidden="true" /></button>}
+                <button type="button" className="im-secondary" onClick={() => setContactEditor(contact)} data-testid="im-edit-contact">{translate("messenger.contact.editIdentity")}</button>
+                {contact.kind === "agent" && <button type="button" className="im-text-button" onClick={() => setProfileId(contact.id)} data-testid="im-agent-profile-open">{translate("messenger.contact.agentSettings")}<ChevronRight size={14} aria-hidden="true" /></button>}
               </div>
             </header>
             {(contact.kind === "agent" || contact.sourceName && contact.sourceName !== contact.name) && <div className="im-contact-card-body">
@@ -2277,7 +2277,7 @@ function Messenger() {
               {contact.sourceName && contact.sourceName !== contact.name && <details className="im-contact-source" data-testid="im-contact-source-name"><summary>{translate("contacts.editor.sourceName")}</summary><p>{contact.sourceName}</p></details>}
             </div>}
           </article>
-          {contact.kind === "agent" && <details className="im-profile-info"><summary>{translate("messenger.contact.connectionSection")}</summary><dl><div><dt>{translate("messenger.contact.assistantUsed")}</dt><dd>{contact.providerName}</dd></div><div><dt>{translate("messenger.contact.nextUse")}</dt><dd>{contact.execution?.model || translate("messenger.contact.defaultModel")}{contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}</dd></div><div><dt>{translate("approvals.thread.direct")}</dt><dd>{translate("messenger.contact.directChatValue")}</dd></div><div><dt>{translate("approvals.thread.group")}</dt><dd>{translate("messenger.contact.groupChatValue")}</dd></div></dl><button className="im-text-button" onClick={() => setPreferences(true)}>{translate("discovery.manageConnections")}<ChevronRight size={15} /></button></details>}
+          {contact.kind === "agent" && <details className="im-profile-info"><summary>{translate("messenger.contact.connectionSection")}</summary><dl><div><dt>{translate("messenger.contact.assistantUsed")}</dt><dd>{contact.providerName}</dd></div><div><dt>{translate("messenger.contact.nextUse")}</dt><dd>{contact.execution?.model || translate("messenger.contact.defaultModel")}{contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}</dd></div><div><dt>{translate("approvals.thread.direct")}</dt><dd>{translate("messenger.contact.directChatValue")}</dd></div><div><dt>{translate("approvals.thread.group")}</dt><dd>{translate("messenger.contact.groupChatValue")}</dd></div></dl><button type="button" className="im-text-button" onClick={() => setPreferences(true)}>{translate("discovery.manageConnections")}<ChevronRight size={15} /></button></details>}
           {contact.kind === "human" && <p className="im-callout">{translate("messenger.contact.noNetworkYet")}</p>}
         </div>
       </> : showingWork ? <div className="im-welcome">
@@ -2291,17 +2291,17 @@ function Messenger() {
       </> : screen === "approvals" && selectedRelationship ? <>
         <header className="im-header"><IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>{focusControl}
           <div className="im-header-copy"><strong>{selectedRelationship.title}</strong></div>
-          {(selectedRelationship.source === "proposal" || selectedRelationship.source === "permission") && <button className="im-text-button" data-testid="im-approval-open-chat"
+          {(selectedRelationship.source === "proposal" || selectedRelationship.source === "permission") && <button type="button" className="im-text-button" data-testid="im-approval-open-chat"
             onClick={() => openThread(selectedRelationship.threadId)}>{translate("messenger.approvals.backToChat")}<ChevronRight size={16} /></button>}
-          {externalConversationId && <button className="im-text-button" data-testid="im-approval-open-chat"
+          {externalConversationId && <button type="button" className="im-text-button" data-testid="im-approval-open-chat"
             onClick={() => openAgentActivity(externalConversationId)}>{translate("messenger.approvals.viewAgentChat")}<ChevronRight size={16} /></button>}
-          {!externalConversationId && canOpenRelationshipRoom && <button className="im-text-button" data-testid="im-approval-open-chat"
+          {!externalConversationId && canOpenRelationshipRoom && <button type="button" className="im-text-button" data-testid="im-approval-open-chat"
             onClick={() => openMatrixRoom(selectedRelationshipRoomId)}>{translate("messenger.approvals.backToChat")}<ChevronRight size={16} /></button>}
         </header>
         <RelationshipApprovalDetail key={selectedRelationship.id} entry={selectedRelationship} contacts={contacts} matrix={matrix.act}
           refresh={refreshRelationshipApprovals} openMatrixRoom={id => { if (approvalViewStillCurrent()) openMatrixRoom(id); }} onResolved={onApprovalResolved} />
       </> : screen === "approvals" && selectedApproval ? <>
-        <header className="im-header"><IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>{focusControl}<div className="im-header-copy"><strong>{selectedInboxItem?.actor}</strong><small>{selectedApproval.source?.label || translate("approvals.source.unverified")} · {selectedApproval.threadTitle}</small></div><button className="im-text-button" data-testid="im-approval-open-chat" onClick={() => openApprovalChat(selectedApproval)}>{translate("messenger.approvals.backToChat")}<ChevronRight size={16} /></button></header>
+        <header className="im-header"><IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>{focusControl}<div className="im-header-copy"><strong>{selectedInboxItem?.actor}</strong><small>{selectedApproval.source?.label || translate("approvals.source.unverified")} · {selectedApproval.threadTitle}</small></div><button type="button" className="im-text-button" data-testid="im-approval-open-chat" onClick={() => openApprovalChat(selectedApproval)}>{translate("messenger.approvals.backToChat")}<ChevronRight size={16} /></button></header>
         <div className="im-approval-content"><ApprovalSource approval={selectedApproval} contact={selectedApprovalContact} canOpenContact={contacts.some(contact => contact.id === selectedApprovalContact?.id)} onContact={() => { setContactId(selectedApprovalContact!.id); setScreen(selectedApprovalContact!.kind === "agent" ? "agents" : "contacts"); setSearch(""); setFilter("all"); setMobileDetail(true); }} onChat={() => openApprovalChat(selectedApproval)} /><DecisionView onOpenChat={openThread} decision={selectedApproval} onOpenOriginal={originalAction(selectedApproval)} busy={busy === selectedApproval.id} onDecide={choice => void decide(selectedApproval, choice, onApprovalResolved)} /><p className="im-approval-note">{selectedApproval.source?.matrix ? translate("approvals.decision.localOnlyNote") : translate("approvals.decision.syncNote")}</p></div>
       </> : screen === "chats" && matrixAgent ? <MatrixAgentChat key={JSON.stringify([matrixAccount?.mxid, matrixAccount?.deviceId, matrixAgent.roomId, matrixAgent.targetKey, matrixAgent.groupRoomId])} target={matrixAgent}
         labelTarget={matrix.agentConversations.some(agent => agent.roomId === matrixAgent.roomId && agent.targetKey === matrixAgent.targetKey)
@@ -2408,7 +2408,7 @@ function Messenger() {
           <WorkspaceGuide data={data} onDiscover={() => setDiscoveryOpen(true)} onLocal={() => setLocalPicker("local")} onConnect={() => setPreferences(true)} onRoles={() => setOnboardingOpen(true)} onSetup={() => setRoomieOpen(true)} onWorkspaces={ownedWorkspaceActor ? () => openOwnedWorkspace() : undefined} onRefresh={refresh} />
           <details className="roo-inline-settings" open={roomieOpen} onToggle={event=>setRoomieOpen(event.currentTarget.open)} data-testid="roo-settings"><summary>{translate("messenger.header.guideConfig")}</summary><RoomieChat onOpenThread={openThread} onConnect={()=>setPreferences(true)} onChanged={refresh}/></details>
         </ChatPins>}
-        {directContact?.systemRole === "guide" && guideThreadId && selected !== guideThreadId && <button className="im-secondary" data-testid="roo-open-canonical" onClick={()=>void openGuideSetup()}>{translate("messenger.header.backToGuide", { name: guideName })}<ChevronRight size={16}/></button>}
+        {directContact?.systemRole === "guide" && guideThreadId && selected !== guideThreadId && <button type="button" className="im-secondary" data-testid="roo-open-canonical" onClick={()=>void openGuideSetup()}>{translate("messenger.header.backToGuide", { name: guideName })}<ChevronRight size={16}/></button>}
         {thread?.kind === "group" && <ChatPins scope={thread.id} entries={threadPinEntries(thread, contacts)}
           onOpen={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
         {thread?.taskTeam && <TaskTeamProgress key={thread.id} thread={thread} onUpdated={saved => {
@@ -2416,7 +2416,7 @@ function Messenger() {
           if (saved.taskTeam?.finishedAt) openThread(saved.taskTeam.sourceThreadId);
           void refresh();
         }} />}
-        {thread?.decisions.some(d => isWorkspaceApproval(d) && unresolvedApproval(d)) && <button className="im-pending-bar" data-testid="im-pending-bar"
+        {thread?.decisions.some(d => isWorkspaceApproval(d) && unresolvedApproval(d)) && <button type="button" className="im-pending-bar" data-testid="im-pending-bar"
           onClick={() => { cancelNotificationRouting(); setApprovalAgentId(null); clearApprovalSelection(); setApprovalMode("pending"); setApprovalKey(approvalOperationKey(thread.decisions.find(d => isWorkspaceApproval(d) && unresolvedApproval(d))!.id)); setMobileDetail(true); setFilter("all"); setSearch(""); setScreen("approvals"); }}>
           <ShieldCheck size={17} /><span>{translate("messenger.header.pendingApprovals", { count: thread.decisions.filter(d => isWorkspaceApproval(d) && unresolvedApproval(d)).length })}</span><ChevronRight size={17} />
         </button>}
@@ -2437,7 +2437,7 @@ function Messenger() {
             } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen(contacts.find(item => item.id === id)?.kind === "human" ? "contacts" : "agents"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} continueWithResult={continueWithResult} />}
           {!orderedThread && pendingTimelineContent}
         </AgentMessageList>
-        {newMessages && <button className="im-new-messages" data-testid="im-new-results" onClick={() => {
+        {newMessages && <button type="button" className="im-new-messages" data-testid="im-new-results" onClick={() => {
           nearBottom.current = true;
           if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
           setNewMessages(false);
@@ -2535,7 +2535,7 @@ function Messenger() {
           </>
         </div>}
       </> : screen === "library" ? <LibraryWelcome hasArtifacts={libraryHasItems} toolbar={focusControl} onCreate={() => setGroupEditor("new")} /> : <div className="im-welcome"><div className="im-welcome-toolbar">{focusControl}</div>{screen === "chats" && data?.workspace?.onboardingCompleted === false ? <WorkspaceWelcome data={data} contacts={addressBook} friends={friendsState} friendsOffline={friendsOffline} onStartContact={async contact => { await refresh(); await startChat(contact); }} onContinue={async next => { await refresh(); if (next === "local") setLocalPicker("local"); else if (next === "agents") setOnboardingOpen(true); else if (next === "connect") setPreferences(true); else if (next === "account") setMeOpen("login"); else if (next === "chat") setNewChat(true); }} /> : <><div className="im-welcome-symbol">{screen === "approvals" ? <ShieldCheck size={37} strokeWidth={1.3} /> : agentPage ? <Bot size={37} strokeWidth={1.3} /> : screen === "contacts" ? <Users size={37} strokeWidth={1.3} /> : <MessageCircle size={39} strokeWidth={1.3} />}</div><h2>{screen === "approvals" ? translate("messenger.welcome.approvals.title") : agentPage ? translate("nav.agents") : screen === "contacts" ? translate("messenger.welcome.contacts.title") : translate("messenger.welcome.chats.title")}</h2><p>{screen === "approvals" ? translate("messenger.welcome.approvals.body") : agentPage ? translate("messenger.welcome.agents.body") : screen === "contacts" ? translate("messenger.welcome.contacts.body") : translate("messenger.welcome.chats.body")}</p>
-        {screen !== "approvals" && <><button className="im-primary" data-testid="im-welcome-start" onClick={newAction}><Plus size={17} />{newLabel}</button>{screen !== "contacts" && quickAgents.length > 0 && <div className="im-ready-contacts"><span>{translate("messenger.welcome.startWithAssistants")}</span>{quickAgents.map(c => <button key={c.id} data-testid={`im-quick-${c.id}`} onClick={() => void startChat(c)} disabled={busy === c.id}><Avatar contact={c} size="small" /><span>{c.name}</span><ChevronRight size={14} /></button>)}</div>}</>}</>}
+        {screen !== "approvals" && <><button type="button" className="im-primary" data-testid="im-welcome-start" onClick={newAction}><Plus size={17} />{newLabel}</button>{screen !== "contacts" && quickAgents.length > 0 && <div className="im-ready-contacts"><span>{translate("messenger.welcome.startWithAssistants")}</span>{quickAgents.map(c => <button type="button" key={c.id} data-testid={`im-quick-${c.id}`} onClick={() => void startChat(c)} disabled={busy === c.id}><Avatar contact={c} size="small" /><span>{c.name}</span><ChevronRight size={14} /></button>)}</div>}</>}</>}
       </div>}
       </>}
       </PanelBoundary>
@@ -2548,19 +2548,19 @@ function Messenger() {
     {newChat && <Modal title={translate("chatlist.newChat")} className="im-dialog" onClose={() => setNewChat(false)}>
       <div className="im-new-chat" data-testid="im-new-chat">
         <div className="im-new-shortcuts">
-          <button data-testid="im-new-group" onClick={() => { setNewChat(false); setGroupEditor("new"); }}><Users size={18} />{translate("friends.groups.new")}</button>
-          <button data-testid="im-new-api" onClick={createWithAPI}><Cpu size={18} />{translate("catalog.dshShortcut")}</button>
-          <button data-testid="im-new-notes" onClick={startNotes}><FileText size={18} />{translate("messenger.header.organize")}</button>
+          <button type="button" data-testid="im-new-group" onClick={() => { setNewChat(false); setGroupEditor("new"); }}><Users size={18} />{translate("friends.groups.new")}</button>
+          <button type="button" data-testid="im-new-api" onClick={createWithAPI}><Cpu size={18} />{translate("catalog.dshShortcut")}</button>
+          <button type="button" data-testid="im-new-notes" onClick={startNotes}><FileText size={18} />{translate("messenger.header.organize")}</button>
         </div>
-        <button className="im-new-action" data-testid="im-new-contact" onClick={() => openDirectory("add")}>
+        <button type="button" className="im-new-action" data-testid="im-new-contact" onClick={() => openDirectory("add")}>
           <span className="im-action-symbol"><UserPlus size={20} /></span>
           <span>{translate("chatlist.newContact")}<small>{translate("messenger.newChat.addContactHint")}</small></span><ChevronRight size={16} />
         </button>
-        <button className="im-new-action" data-testid="im-new-agent" onClick={() => { setNewChat(false); setLocalPicker("local"); }}>
+        <button type="button" className="im-new-action" data-testid="im-new-agent" onClick={() => { setNewChat(false); setLocalPicker("local"); }}>
           <span className="im-action-symbol"><Bot size={20} /></span>
           <span>{translate("catalog.dshExisting")}<small>{translate("messenger.newChat.addAgentHint")}</small></span><ChevronRight size={16} />
         </button>
-        <button className="im-new-action" data-testid="im-new-agent-invite" onClick={() => openDirectory("agents")}>
+        <button type="button" className="im-new-action" data-testid="im-new-agent-invite" onClick={() => openDirectory("agents")}>
           <span className="im-action-symbol"><Link2 size={20} /></span>
           <span>{translate("messenger.newChat.inviteAgent")}<small>{translate("messenger.newChat.inviteHint")}</small></span><ChevronRight size={16} />
         </button>

@@ -11,7 +11,7 @@ export function Sidebar() {
   const pending = approvals.items.length;
 
   const item = (view: View, label: string, icon: ReactNode, extra?: ReactNode) => (
-    <button
+    <button type="button"
       data-testid={`nav-${view}`}
       className={`rail-item${route.view === view ? " active" : ""}`}
       aria-current={route.view === view ? "page" : undefined}

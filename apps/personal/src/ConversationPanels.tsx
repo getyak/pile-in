@@ -162,7 +162,7 @@ export function Reader({
           <FileText size={14} /> Markdown
         </span>
         <div>
-          <button
+          <button type="button"
             className="text-button"
             data-testid="personal-reader-font"
             aria-pressed={large}
@@ -173,7 +173,7 @@ export function Reader({
           >
             {translate("chatmedia.reader.fontSize", { size: translate(large ? "chatmedia.reader.fontSize.large" : "chatmedia.reader.fontSize.standard") })}
           </button>
-          {desktop ? <button
+          {desktop ? <button type="button"
             className="text-button"
             data-testid="personal-reader-download"
             disabled={saving}
@@ -351,7 +351,7 @@ export function Preferences({
             ["testing", t("preferences.tabs.testing")],
           ] as const
         ).map(([id, label]) => (
-          <button
+          <button type="button"
             key={id}
             data-testid={`personal-tab-${id}`}
             role="tab"
@@ -388,7 +388,7 @@ export function Preferences({
             {data.memories.map((item) => (
               <div key={item.id} className="memory-row">
                 <p>{item.text}</p>
-                <button
+                <button type="button"
                   className="icon-button"
                   aria-label={t("preferences.memoryRemove")}
                   disabled={busy}
@@ -578,7 +578,7 @@ export function DecisionView({
       </div>
       <h3>{decision.title}</h3>
       <p>{decision.summary}</p>
-      {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">{translate("approvals.decision.chatActionDone", { title: decision.result.title })}{onOpenChat && <button className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>{translate("approvals.decision.openChat")}</button>}</p>}
+      {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">{translate("approvals.decision.chatActionDone", { title: decision.result.title })}{onOpenChat && <button type="button" className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>{translate("approvals.decision.openChat")}</button>}</p>}
       {decision.kind === "provider_approval" && decision.providerSource && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
       {readable && (
         <dl className="decision-scope" data-testid="personal-decision-scope">
@@ -658,11 +658,11 @@ export function DecisionView({
           {preview}
         </pre>
       </details>
-      {pending && originalOnly ? <div className="decision-original" data-testid="personal-decision-original"><p>{translate("approvals.decision.originalHint")}</p>{onOpenOriginal && <button className="secondary-button" data-testid="personal-decision-open-original" onClick={onOpenOriginal}>{translate("approvals.decision.openOriginal")}</button>}</div> : pending ? (
+      {pending && originalOnly ? <div className="decision-original" data-testid="personal-decision-original"><p>{translate("approvals.decision.originalHint")}</p>{onOpenOriginal && <button type="button" className="secondary-button" data-testid="personal-decision-open-original" onClick={onOpenOriginal}>{translate("approvals.decision.openOriginal")}</button>}</div> : pending ? (
         <>
         <div className="decision-actions">
           {decision.choices.map((choice) => (
-            <button
+            <button type="button"
               key={choice.key}
               className={
                 (choice.key === "approve" || localPermission && choice.key !== "reject") ? "primary-button" : "secondary-button"
@@ -677,7 +677,7 @@ export function DecisionView({
         </div>
         {decision.taskTeamDraft && onEditTaskTeam && <button type="button" className="im-text-button" disabled={busy}
           data-testid="im-task-team-edit" onClick={onEditTaskTeam}>{translate("approvals.decision.editTaskTeam")}</button>}
-        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary>{translate("approvals.decision.reuseTitle")}</summary><p>{translate("approvals.decision.reuseBody")}</p><button className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>{translate("approvals.decision.reuseAction")}</button></details>}
+        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary>{translate("approvals.decision.reuseTitle")}</summary><p>{translate("approvals.decision.reuseBody")}</p><button type="button" className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>{translate("approvals.decision.reuseAction")}</button></details>}
         </>
       ) : (
         <div className="decision-receipt">
@@ -707,7 +707,7 @@ export function DecisionView({
           {provider && <span>{translate("approvals.receipt.providerFollowUp")}</span>}
         </div>
       )}
-      {!provider && decision.authorization && <div className="decision-grant" data-testid="personal-decision-grant"><p>{decision.authorization.state === "active" ? translate("approvals.grant.active", { remaining: decision.authorization.remaining, max: decision.authorization.maxUses, time: dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(decision.authorization.expiresAt)) }) : decision.authorization.state === "revoked" ? translate("approvals.grant.revoked") : decision.authorization.state === "exhausted" ? translate("approvals.grant.exhausted") : translate("approvals.grant.expired")}</p>{decision.authorization.state === "active" && <button className="im-text-button" disabled={busy} data-testid="personal-decision-revoke" onClick={() => onDecide("revoke")}>{translate("approvals.grant.revoke")}</button>}</div>}
+      {!provider && decision.authorization && <div className="decision-grant" data-testid="personal-decision-grant"><p>{decision.authorization.state === "active" ? translate("approvals.grant.active", { remaining: decision.authorization.remaining, max: decision.authorization.maxUses, time: dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(decision.authorization.expiresAt)) }) : decision.authorization.state === "revoked" ? translate("approvals.grant.revoked") : decision.authorization.state === "exhausted" ? translate("approvals.grant.exhausted") : translate("approvals.grant.expired")}</p>{decision.authorization.state === "active" && <button type="button" className="im-text-button" disabled={busy} data-testid="personal-decision-revoke" onClick={() => onDecide("revoke")}>{translate("approvals.grant.revoke")}</button>}</div>}
     </section>
   );
 }

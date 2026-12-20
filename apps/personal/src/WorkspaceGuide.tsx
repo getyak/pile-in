@@ -104,12 +104,12 @@ export function WorkspaceGuide({ data, onDiscover, onLocal, onConnect, onRoles, 
     </form> : <p className="kit-guide-saved" data-testid="workspace-guide-completed"><Check size={14} />{t("workdirs.guide.saved")}</p>}
     {error && <p className="im-error" role="alert">{error}</p>}
     <div className="kit-guide-actions">
-      <button onClick={onDiscover} data-testid="workspace-guide-discover"><Search size={19} /><span>{t("workdirs.guide.knowComputer")}<small>{t("workdirs.guide.knowComputerHint")}</small></span><ArrowRight size={16} /></button>
-      <button onClick={onLocal} data-testid="workspace-guide-local"><UserPlus size={19} /><span>{t("workdirs.guide.addLocal")}<small>{t("workdirs.guide.addLocalHint")}</small></span><ArrowRight size={16} /></button>
-      <button onClick={onConnect} data-testid="workspace-guide-connect"><Settings2 size={19} /><span>{t("workdirs.guide.connectPartner")}<small>{t("workdirs.guide.connectPartnerHint")}</small></span><ArrowRight size={16} /></button>
-      <button onClick={onRoles} data-testid="workspace-guide-roles"><Sparkles size={19} /><span>{t("workdirs.guide.prepareRoles")}<small>{t("workdirs.guide.prepareRolesHint")}</small></span><ArrowRight size={16} /></button>
-      {onWorkspaces && <button onClick={onWorkspaces} data-testid="im-owned-workspaces-open"><Monitor size={19} /><span>{t("profile.home.workspaceName")}<small>{t("workdirs.guide.workspacesHint")}</small></span><ArrowRight size={16} /></button>}
-      <button onClick={onSetup} data-testid="workspace-guide-setup"><Users size={19} /><span>{t("workdirs.guide.setup")}<small>{t("workdirs.guide.setupHint")}</small></span><ArrowRight size={16} /></button>
+      <button type="button" onClick={onDiscover} data-testid="workspace-guide-discover"><Search size={19} /><span>{t("workdirs.guide.knowComputer")}<small>{t("workdirs.guide.knowComputerHint")}</small></span><ArrowRight size={16} /></button>
+      <button type="button" onClick={onLocal} data-testid="workspace-guide-local"><UserPlus size={19} /><span>{t("workdirs.guide.addLocal")}<small>{t("workdirs.guide.addLocalHint")}</small></span><ArrowRight size={16} /></button>
+      <button type="button" onClick={onConnect} data-testid="workspace-guide-connect"><Settings2 size={19} /><span>{t("workdirs.guide.connectPartner")}<small>{t("workdirs.guide.connectPartnerHint")}</small></span><ArrowRight size={16} /></button>
+      <button type="button" onClick={onRoles} data-testid="workspace-guide-roles"><Sparkles size={19} /><span>{t("workdirs.guide.prepareRoles")}<small>{t("workdirs.guide.prepareRolesHint")}</small></span><ArrowRight size={16} /></button>
+      {onWorkspaces && <button type="button" onClick={onWorkspaces} data-testid="im-owned-workspaces-open"><Monitor size={19} /><span>{t("profile.home.workspaceName")}<small>{t("workdirs.guide.workspacesHint")}</small></span><ArrowRight size={16} /></button>}
+      <button type="button" onClick={onSetup} data-testid="workspace-guide-setup"><Users size={19} /><span>{t("workdirs.guide.setup")}<small>{t("workdirs.guide.setupHint")}</small></span><ArrowRight size={16} /></button>
     </div>
   </section>;
 }

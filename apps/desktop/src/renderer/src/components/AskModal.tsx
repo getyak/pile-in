@@ -126,7 +126,7 @@ function AskReview({ roomId, messageId, onClose, onSent }: AskModalProps) {
                 : "No agents connected yet. Connect one to ask for help."}
             </p>
             {!agentsSnap.loading && agentsSnap.error == null && (
-              <button
+              <button type="button"
                 className="btn primary"
                 disabled={busy}
                 onClick={() => {
@@ -142,7 +142,7 @@ function AskReview({ roomId, messageId, onClose, onSent }: AskModalProps) {
           <>
             <div className="agent-picker" role="radiogroup" aria-label="Agent">
               {agents.map((a) => (
-                <button
+                <button type="button"
                   key={a.id}
                   role="radio"
                   aria-checked={a === agent}
@@ -217,10 +217,10 @@ function AskReview({ roomId, messageId, onClose, onSent }: AskModalProps) {
           </p>
         )}
         <div className="modal-actions">
-          <button data-testid="ask-cancel" className="btn secondary" disabled={busy} onClick={onClose}>
+          <button type="button" data-testid="ask-cancel" className="btn secondary" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button
+          <button type="button"
             data-testid="ask-send"
             className="btn primary"
             disabled={!canSend}

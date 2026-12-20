@@ -225,7 +225,7 @@ export function DshActivity({ run, decisions, onChatTools }: { run: Run; decisio
   if (!entries.length) return null;
   return <>
     {onChatTools && run.toolReceipt?.calls?.pile_connect?.last === "returned" &&
-      <button data-testid="dsh-connect" className="dsh-switch" onClick={onChatTools}><Layers size={14}/>{t("catalog.dshConnect")}</button>}
+      <button type="button" data-testid="dsh-connect" className="dsh-switch" onClick={onChatTools}><Layers size={14}/>{t("catalog.dshConnect")}</button>}
     <details className="dsh-trace" data-testid="dsh-trace">
       <summary>{t("catalog.dshTrace")} · {entries.length}</summary>
       {entries.map(([name, item]) => <div key={name}>

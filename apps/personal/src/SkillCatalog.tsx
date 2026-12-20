@@ -87,7 +87,7 @@ export function SkillCatalog({ view, query, contacts, tools, onConnect, onDiscov
       {agents.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}
     </select>
   </label> : null;
-  const failure = error && <p role="alert" className="error-text">{error} <button className="im-text-button" onClick={() => setRetry(value => value + 1)}>{t("common.reload")}</button></p>;
+  const failure = error && <p role="alert" className="error-text">{error} <button type="button" className="im-text-button" onClick={() => setRetry(value => value + 1)}>{t("common.reload")}</button></p>;
   return <section className="skill-catalog" data-testid={`catalog-${view}`}>
     <div className="catalog-label"><h2>{t("catalog.builtIn")}</h2>{!current && picker}</div>
     <p className="plugin-hint">{t(view === "skills" ? "catalog.skillHint" : "catalog.packHint")}</p>
@@ -116,7 +116,7 @@ export function SkillCatalog({ view, query, contacts, tools, onConnect, onDiscov
         </article>)}
         {optional.length > 0 && <div className="skill-tools">{t("catalog.optional")}
           {optional.map(tool =>
-            <button key={tool.id} className="im-text-button" data-testid={`catalog-tool-${tool.id}`} disabled={saving}
+            <button type="button" key={tool.id} className="im-text-button" data-testid={`catalog-tool-${tool.id}`} disabled={saving}
               onClick={() => { setCurrent(undefined); onConnect(tool.name); }}>{tool.name} ↗</button>)}
         </div>}
         <p className="plugin-hint">{t("catalog.how")}</p>
@@ -126,7 +126,7 @@ export function SkillCatalog({ view, query, contacts, tools, onConnect, onDiscov
           <button type="button" className="im-primary" data-testid="catalog-install"
             disabled={saving || !paths || contents(current).every(id => paths.includes(pathFor(id)))}
             onClick={() => void add(current)}>{saving ? t("mcp.saving") : t("catalog.add")}</button>
-        </div> : <><p>{t("catalog.none")}</p><button className="im-primary" data-testid="catalog-discover" onClick={onDiscover}>{t("nav.discover")}</button></>}
+        </div> : <><p>{t("catalog.none")}</p><button type="button" className="im-primary" data-testid="catalog-discover" onClick={onDiscover}>{t("nav.discover")}</button></>}
       </div>
     </Modal>}
   </section>;

@@ -55,10 +55,10 @@ export function WorkspaceWelcome({ data, contacts, friends, friendsOffline, onCo
       <button className="im-text-button" data-testid="im-welcome-start" disabled={busy}>{busy ? t("mcp.saving") : <>{t("workdirs.welcome.enterWorkspace")}<ArrowRight size={17} /></>}</button>
     </form>
     <div className="workspace-welcome-options">
-      <button disabled={busy} data-testid="workspace-welcome-agents" onClick={() => void complete("agents")}><Sparkles size={17} />{t("workdirs.welcome.suggestRoles")}</button>
-      <button disabled={busy} data-testid="workspace-welcome-connect" onClick={() => void complete("connect")}><Settings2 size={17} />{t("workdirs.welcome.connectFirst")}</button>
+      <button type="button" disabled={busy} data-testid="workspace-welcome-agents" onClick={() => void complete("agents")}><Sparkles size={17} />{t("workdirs.welcome.suggestRoles")}</button>
+      <button type="button" disabled={busy} data-testid="workspace-welcome-connect" onClick={() => void complete("connect")}><Settings2 size={17} />{t("workdirs.welcome.connectFirst")}</button>
     </div>
-    {quickContacts.length > 0 && <div className="workspace-quick"><span>{t("workdirs.welcome.quickPartners")}</span><div>{quickContacts.map(contact => <button disabled={busy} key={contact.id} data-testid={`im-quick-${contact.id}`} onClick={() => void complete("chat", contact)}><Avatar contact={contact} size="small" />{contactDisplayName(contact)}</button>)}</div></div>}
+    {quickContacts.length > 0 && <div className="workspace-quick"><span>{t("workdirs.welcome.quickPartners")}</span><div>{quickContacts.map(contact => <button type="button" disabled={busy} key={contact.id} data-testid={`im-quick-${contact.id}`} onClick={() => void complete("chat", contact)}><Avatar contact={contact} size="small" />{contactDisplayName(contact)}</button>)}</div></div>}
     <small>{t("workdirs.welcome.storageNote")}</small>
     {error && <p className="im-error" role="alert">{error}</p>}
   </section>;
@@ -77,16 +77,16 @@ export function WorkspaceTools({ onRefresh, onWelcome }: { onRefresh: () => Prom
   return <div className="workspace-tools" data-testid="workspace-tools">
     <h3><RotateCcw size={18} />{t("workdirs.tools.reopenGuide")}</h3>
     <p>{t("workdirs.tools.reopenGuideHint")}</p>
-    <button className="secondary-button" data-testid="workspace-reopen-welcome" disabled={busy} onClick={() => void perform(async () => { await api("/workspace/onboarding", { action: "restart", clientId: key() }); await onRefresh(); onWelcome?.(); })}>{t("workdirs.tools.reopenGuide")}</button>
+    <button type="button" className="secondary-button" data-testid="workspace-reopen-welcome" disabled={busy} onClick={() => void perform(async () => { await api("/workspace/onboarding", { action: "restart", clientId: key() }); await onRefresh(); onWelcome?.(); })}>{t("workdirs.tools.reopenGuide")}</button>
     <hr />
     <h3><FlaskConical size={18} />{desktop?.testMode ? t("workdirs.tools.testModeActive") : t("workdirs.tools.testMode")}</h3>
     <p>{t("workdirs.tools.testModeHint")}</p>
     <p>{t("workdirs.tools.testModeResetHint")}</p>
     {desktop?.testWorkspace ? <div className="workspace-tool-actions">
       {desktop.testMode ? <>
-        <button className="primary-button" data-testid="workspace-reset-test" disabled={busy} onClick={() => void perform(() => desktop.testWorkspace!("reset"))}>{t("workdirs.tools.resetTest")}</button>
-        <button className="secondary-button" data-testid="workspace-leave-test" disabled={busy} onClick={() => void perform(() => desktop.testWorkspace!("leave"))}>{t("workdirs.tools.leaveTest")}</button>
-      </> : <button className="primary-button" data-testid="workspace-enter-test" disabled={busy} onClick={() => void perform(() => desktop.testWorkspace!("enter"))}>{t("workdirs.tools.enterTest")}</button>}
+        <button type="button" className="primary-button" data-testid="workspace-reset-test" disabled={busy} onClick={() => void perform(() => desktop.testWorkspace!("reset"))}>{t("workdirs.tools.resetTest")}</button>
+        <button type="button" className="secondary-button" data-testid="workspace-leave-test" disabled={busy} onClick={() => void perform(() => desktop.testWorkspace!("leave"))}>{t("workdirs.tools.leaveTest")}</button>
+      </> : <button type="button" className="primary-button" data-testid="workspace-enter-test" disabled={busy} onClick={() => void perform(() => desktop.testWorkspace!("enter"))}>{t("workdirs.tools.enterTest")}</button>}
     </div> : <p className="integration-note">{t("workdirs.tools.testModeUnavailable")}</p>}
     {busy && <p role="status">{t("workdirs.tools.busy")}</p>}
     {error && <p className="error-text" role="alert">{error}</p>}
