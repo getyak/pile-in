@@ -195,11 +195,13 @@ try {
   assert.equal(await checkAfterPaint(), 0);
   await page.evaluate(() => { window.cover.close(); window.cover.remove(); window.dispatchEvent(new Event('online')); });
   await expect.poll(() => page.evaluate(() => window.agentReadAttempts.length)).toBeGreaterThan(0);
+  const badge = agentRow.getByTestId(/^im-unread-/);
+  await expect(badge).toHaveText('1');
   await expect(total).toHaveText('1');
   await page.evaluate(() => { window.failAgentReads = false; });
   // No scroll, focus, reconnect or revision change to trigger the next attempt.
   await expect(total).toHaveCount(0, { timeout: 10000 });
-  await expect(agentRow).not.toContainText('1');
+  await expect(badge).toHaveCount(0);
   assert.deepEqual([...new Set(await page.evaluate(() => window.agentReadAttempts))], [1]);
   await expect(groupRow.getByTestId('im-chat-preview')).toContainText('你：那就从木桥折返');
   await expect(row('thr_synced').getByTestId('im-chat-preview')).toContainText('Latest reply');
