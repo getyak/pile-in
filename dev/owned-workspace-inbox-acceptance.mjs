@@ -72,6 +72,8 @@ try {
           profile: { code: actorCode, name: '工作区测试' }, localOwnedWorkspaceId: 'workspace_local',
           ownedAgentThreads: { snapshot: 'test', threads: rows.map((row, index) => ({
             sourceId, ...row, sourceName: '测试 MacBook', online: !row.historyVersion, updatedAt: Date.now() - index,
+            preview: { kind: 'text', mine: row.id === 'thr_group', at: Date.now() - index,
+              text: row.id === 'thr_group' ? '那就从木桥折返。再帮我看看天气。' : row.id === 'thr_synced' ? 'Latest reply' : row.title + ' 的历史消息' },
           })) },
         });
         if (path === '/api/friends' && body?.action === 'owned-history-read') {
@@ -158,7 +160,21 @@ try {
   const capture = async name => {
     if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await page.screenshot({ path: resolve(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, name) });
   };
-  await page.getByTestId('im-owned-chat-workspace_local-thr_group').click();
+  const groupRow = page.getByTestId('im-owned-chat-workspace_local-thr_group');
+  await expect(groupRow.getByTestId('im-chat-preview')).toContainText('你：那就从木桥折返');
+  await expect(row('thr_synced').getByTestId('im-chat-preview')).toContainText('Latest reply');
+  await expect(row('thr_synced')).not.toContainText('测试 MacBook');
+  await page.getByTestId('im-filter-toggle').click();
+  await capture('source-filter.png');
+  await page.getByTestId('im-filter-device-workspace_local').click();
+  await page.getByTestId('im-filter-toggle').click();
+  await page.getByTestId('im-filter-group').click();
+  await expect(groupRow).toBeVisible();
+  await expect(row('thr_synced')).toHaveCount(0);
+  await expect(page.getByTestId('im-owned-chat-workspace_local-thr_agent')).toHaveCount(0);
+  await page.getByTestId('im-filter-device-clear').click();
+  await page.getByTestId('im-filter-clear').click();
+  await groupRow.click();
   const groupMessages = pane.getByTestId('web-owned-chat-message');
   await expect(groupMessages).toHaveCount(11);
   await expect(pane.getByTestId('personal-decision')).toHaveCount(1);
@@ -265,7 +281,8 @@ try {
   await page.evaluate(() => { window.resumeMacBook = true; });
   await row('thr_claude').click();
   const delivered = pane.getByTestId('web-owned-chat-message').filter({ hasText: '只发到 Claude 的测试消息' });
-  await expect(delivered).toHaveCount(1);
+  // Delivery can span both the 4s outbox poll and the following 3.5s history refresh.
+  await expect(delivered).toHaveCount(1, { timeout: 10_000 });
   await expect(delivered.getByTestId('web-owned-chat-execution')).toHaveCount(0);
   await expect(receipt).toHaveAttribute('data-status', 'delivered');
   await receipt.getByTestId('message-delivery-detail-toggle').click();

@@ -302,7 +302,11 @@ try {
   await nativeOwner('card-create', { clientId: randomUUID(), localAgentId: 'fixture-public-agent',
     name: 'My Agent with a public link', audience: 'public' });
   const shared = tab => tab.getByTestId('web-shared-conversation');
-  await expect(shared(page)).toContainText('Read Peer');
+  await expect(shared(page)).toContainText('暂无消息');
+  await expect(shared(page)).not.toContainText('Read Peer');
+  await page.getByTestId('web-conversation-search').fill('Read Peer');
+  await expect(shared(page)).toBeVisible();
+  await page.getByTestId('web-conversation-search').clear();
   await organize(page, shared(page), 'archived');
   await expect(shared(page)).toHaveCount(0);
   const archivedTab = await inboxPage(reader);

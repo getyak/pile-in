@@ -2217,7 +2217,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         ...((matrix || (nativeWelcome && currentSession && !accountIdentity.browser)) && { managedMatrix: true }),
         ...(accounts.required && { auth: accounts.state(currentSession) }),
         ...(currentSession && person && {
-          ...(feedback && { officialFeedback: true, feedbackAt: feedback.activity(person.code) }),
+          ...(feedback && { officialFeedback: true, ...feedback.activity(person.code) }),
           ...(welcome && { communityRoomId: welcome.config.roomId }),
           ...(nativeWelcome && !accountIdentity.browser && { communityUserId: welcome.userId(person.code) }),
           profileAgents: directory.profileAgents(person.code),

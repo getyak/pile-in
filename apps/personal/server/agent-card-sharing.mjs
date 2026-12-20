@@ -597,7 +597,15 @@ export class AgentCardSharing {
       const last = page.at(-1);
       return {
         revision: this.directory.revision(session.code),
-        invitations: page.map(card => this.receivedInvitation(card, origin)),
+        invitations: page.map(card => {
+          const invitation = this.receivedInvitation(card, origin);
+          if (input.scope === 'conversations' && card.conversation_id && !invitation.shareExpired && this.access(card) === 'allowed') {
+            const last = this.db.prepare(`SELECT substr(text,1,160) AS text,role,created_at FROM agent_card_messages
+              WHERE conversation_id=? ORDER BY seq DESC LIMIT 1`).get(card.conversation_id);
+            invitation.preview = last ? { kind: 'text', text: last.text, mine: last.role === 'visitor', at: last.created_at } : null;
+          }
+          return invitation;
+        }),
         ...(conversationIds && { validConversationIds: this.validReceivedConversations(session, conversationIds) }),
         ...(rows.length > receivedPageSize && { nextCursor: { createdAt: last.created_at, id: last.id } }),
       };
