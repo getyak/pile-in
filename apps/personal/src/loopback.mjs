@@ -11,5 +11,5 @@ export function isLoopbackHttpUrl(value) {
   if (typeof value !== 'string') return false;
   let url;
   try { url = new URL(value.trim()); } catch { return false; }
-  return (url.protocol === 'http:' || url.protocol === 'https:') && isLoopbackHost(url.hostname);
+  return !url.username && !url.password && (url.protocol === 'http:' || url.protocol === 'https:') && isLoopbackHost(url.hostname);
 }
