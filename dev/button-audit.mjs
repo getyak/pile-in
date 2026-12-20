@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
+import { measureFocusRings } from './focus-ring.mjs';
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
 const { chromium } = require('@playwright/test');
@@ -53,7 +54,7 @@ const remote = http.createServer(async (request, response) => {
 await new Promise(done => remote.listen(0, '127.0.0.1', done));
 
 const server = await createPersonalServer({
-  dataDir: join(output, 'data'), port: 0, staticDir: resolve('apps/personal/dist'),
+  dataDir: join(output, 'data'), port: 0, staticDir: resolve(process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist'),
   discoverLocalAgents: async () => ({ agents: [] }), codexCommand: '/missing-button-audit-cli', assistantManager: false, autoGroupNetwork: false,
   friendsOrigin: '', friendsFetch: async () => { throw new Error('Friends network disabled in button audit'); },
   integrationFetch: async () => { throw new Error('Integration network disabled in button audit'); },
@@ -103,21 +104,6 @@ try {
 // ---------------------------------------------------------------- page helpers
 const ENUMERATE = () => {
   const SELECTOR = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role="combobox"], [role="slider"], [role="treeitem"], [contenteditable="true"], [onclick]';
-  const focusRules = [];
-  const collect = rules => {
-    for (const rule of rules) {
-      if (rule.selectorText && /:focus/.test(rule.selectorText)) {
-        const style = rule.style;
-        const ring = Boolean((style.outlineStyle && style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0) || (style.boxShadow && style.boxShadow !== 'none') || style.borderColor || style.backgroundColor || (style.textDecorationLine && style.textDecorationLine !== 'none'));
-        for (const selector of rule.selectorText.split(',')) {
-          const base = selector.replace(/:focus-visible|:focus-within|:focus/g, '').trim();
-          if (base) focusRules.push({ base, ring });
-        }
-      }
-      if (rule.cssRules && rule.cssRules.length) collect(rule.cssRules);
-    }
-  };
-  for (const sheet of document.styleSheets) { try { collect(sheet.cssRules); } catch { /* cross-origin sheet */ } }
   const visible = element => {
     const rect = element.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return false;
@@ -163,18 +149,12 @@ const ENUMERATE = () => {
       return !top || top === element || element.contains(top) || target.contains(top);
     });
     const hit = samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
-    const ringOf = node => { const computed = getComputedStyle(node); return [computed.outlineStyle, computed.outlineWidth, computed.boxShadow, computed.borderColor, computed.backgroundColor].join('|'); };
-    const chain = [element, element.parentElement, element.parentElement?.parentElement, target].filter(Boolean);
-    const baseRing = chain.map(ringOf).join('#');
     const previous = document.activeElement;
-    let focusable = false, focusRing = false;
-    try {
-      element.focus({ preventScroll: true });
-      focusable = document.activeElement === element;
-      focusRing = chain.map(ringOf).join('#') !== baseRing;
-    } catch { /* not focusable */ }
-    const styledRing = focusRules.some(rule => { if (!rule.ring) return false; for (const node of chain) { try { if (node.matches(rule.base)) return true; } catch { /* unsupported selector */ } } return false; });
-    focusRing = focusRing || styledRing;
+    let focusable = false;
+    try { element.focus({ preventScroll: true }); focusable = document.activeElement === element; } catch { /* not focusable */ }
+    // The ring itself is measured from Node with CDP. A scripted focus() never matches
+    // :focus-visible once the pointer has been used, so it cannot reveal the ring here.
+    element.setAttribute('data-audit-id', String(results.length + 1));
     if (previous && previous !== document.body && previous.focus) { try { previous.focus({ preventScroll: true }); } catch { /* ignore */ } }
     else if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     const tag = element.tagName.toLowerCase();
@@ -184,7 +164,7 @@ const ENUMERATE = () => {
       role: element.getAttribute('role') || '', accessibleName, nameSource, text, title, placeholder,
       href: element.getAttribute('href') || '', disabled: Boolean(element.disabled) || element.getAttribute('aria-disabled') === 'true',
       rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-      hit, focusable, focusRing, tabIndex: element.tabIndex,
+      hit, focusable, focusRing: null, tabIndex: element.tabIndex,
       iconOnly: !text && Boolean(element.querySelector('svg, img')),
       state: { pressed: element.getAttribute('aria-pressed'), expanded: element.getAttribute('aria-expanded'), checked: element.getAttribute('aria-checked') || (element.checked === true ? 'true' : null),
         selected: element.getAttribute('aria-selected'), current: element.getAttribute('aria-current'), disabled: element.getAttribute('aria-disabled') },
@@ -291,7 +271,7 @@ const scoreControl = (control, clicked) => {
     size: min >= 44 ? 5 : min >= 36 ? 4 : min >= 28 ? 3 : min >= 20 ? 2 : 1,
     hit: control.hit === 'clear' ? 5 : control.hit === 'partial' ? 2 : 1,
     name: !control.accessibleName ? 1 : control.accessibleName.length < 2 ? 2 : control.iconOnly && control.nameSource === 'text' ? 3 : control.nameSource === 'aria' || control.nameSource === 'text' ? 5 : 4,
-    keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3,
+    ...(!control.focusable || control.focusRing != null ? { keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3 } : {}),
   };
   if (clicked) dims.feedback = control.outcome === 'none' ? 1 : control.latency === null ? 3 : control.latency <= 120 ? 5 : control.latency <= 400 ? 4 : control.latency <= 1000 ? 3 : 2;
   const weights = { size: 0.2, hit: 0.2, name: 0.2, keyboard: 0.15, feedback: 0.25 };
@@ -319,6 +299,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   const controls = enumerated.controls;
   record.modal = enumerated.modal; record.backgroundControls = enumerated.background;
   controls.forEach((control, index) => { control.index = index + 1; control.stateFile = stateFile; });
+  await measureFocusRings(page, controls);
   await annotate(controls, stateFile);
   let clicks = 0;
   for (const control of controls) {
@@ -393,7 +374,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (Math.min(entry.rect.width, entry.rect.height) < 24) issues.push({ severity: 2, kind: 'small-target', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: Math.round(Math.min(entry.rect.width, entry.rect.height)) + 'px' });
     if (!entry.accessibleName && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'no-name', state: stateIndex, control: entry.index, name: entry.testid || entry.css, detail: '没有可读名称' });
     if (!entry.focusable && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'not-focusable', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '键盘无法聚焦' });
-    if (entry.focusable && !entry.focusRing) issues.push({ severity: 1, kind: 'no-focus-ring', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '聚焦时没有可见焦点环' });
+    if (entry.focusable && entry.focusRing === false) issues.push({ severity: 1, kind: 'no-focus-ring', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '聚焦时没有可见焦点环' });
     if (entry.clicked && entry.latency !== null && entry.latency > 400) issues.push({ severity: 2, kind: 'slow-feedback', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.latency + 'ms 才有可见反馈' });
     if (entry.apiErrors?.length) issues.push({ severity: 3, kind: 'api-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.apiErrors.map(item => item.status + ' ' + item.url).join('; ') });
     if (entry.outcome === 'dialog' && entry.escapeClosed === false) issues.push({ severity: 2, kind: 'escape-ignored', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '弹层不响应 Escape' });
@@ -444,7 +425,7 @@ for (const state of states) {
   html.push('<table><tr><th>#</th><th>截图</th><th>名称</th><th>类型</th><th>尺寸</th><th>命中</th><th>键盘</th><th>反馈</th><th>分数</th></tr>');
   for (const control of state.controls) {
     const feedback = control.clicked ? (control.outcome === 'none' ? '<span class="bad">无变化</span>' : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · ' + control.latency + 'ms')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
-    html.push('<tr><td>' + control.index + '</td><td>' + (control.crop ? '<img class="crop" src="' + escapeHtml(control.crop) + '">' : '') + '</td><td>' + escapeHtml(control.accessibleName || control.testid || '(无名称)') + '<br><small>' + escapeHtml(control.testid) + '</small></td><td>' + escapeHtml(control.kind) + '</td><td>' + Math.round(control.rect.width) + '×' + Math.round(control.rect.height) + '</td><td>' + escapeHtml(control.hit) + '</td><td>' + (control.focusable ? (control.focusRing ? '可聚焦·有焦点环' : '可聚焦·无焦点环') : '<span class="bad">不可聚焦</span>') + '</td><td>' + feedback + '</td><td>' + (control.score ?? '') + '</td></tr>');
+    html.push('<tr><td>' + control.index + '</td><td>' + (control.crop ? '<img class="crop" src="' + escapeHtml(control.crop) + '">' : '') + '</td><td>' + escapeHtml(control.accessibleName || control.testid || '(无名称)') + '<br><small>' + escapeHtml(control.testid) + '</small></td><td>' + escapeHtml(control.kind) + '</td><td>' + Math.round(control.rect.width) + '×' + Math.round(control.rect.height) + '</td><td>' + escapeHtml(control.hit) + '</td><td>' + (control.focusable ? (control.focusRing === false ? '<span class="bad">可聚焦·无焦点环</span>' : control.focusRing ? '可聚焦·有焦点环' : '可聚焦·未测量') : '<span class="bad">不可聚焦</span>') + '</td><td>' + feedback + '</td><td>' + (control.score ?? '') + '</td></tr>');
   }
   html.push('</table>');
 }
