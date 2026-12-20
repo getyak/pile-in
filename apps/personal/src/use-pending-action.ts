@@ -36,3 +36,17 @@ export function usePendingAction() {
   }, []);
   return [pending, start] as const;
 }
+
+/**
+ * The read lives in an effect. Its request object is also the effect dependency,
+ * so an older read cannot settle a newer retry. Only the current, non-aborted
+ * effect completes the request. Keep the last object stable after completion.
+ */
+export function usePendingRefresh() {
+  const [request, setRequest] = useState<{ complete: () => void }>();
+  const [pending, start] = usePendingAction();
+  const refresh = useCallback(() => start(() => new Promise<void>(complete => {
+    setRequest({ complete });
+  })), [start]);
+  return { pending, refresh, request };
+}

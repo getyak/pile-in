@@ -86,6 +86,7 @@ jobs:
           node dev/messenger-recovery-acceptance.mjs
           node dev/contact-names-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-requests" node dev/web-friends-requests-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-retry" node dev/web-retry-progress-acceptance.mjs
           node dev/agentroom-acceptance.mjs
           node dev/agent-onboarding-acceptance.mjs
           node dev/assistant-management-ui-acceptance.mjs

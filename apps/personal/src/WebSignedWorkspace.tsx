@@ -18,7 +18,7 @@ import { groupHints } from "./group-hints";
 import type { FriendRoomSummary } from "./FriendsGroups";
 import type { Person } from "./SocialProfile";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { usePendingAction } from "./use-pending-action";
+import { usePendingRefresh } from "./use-pending-action";
 import { Brand } from "./WebBrand";
 import { WebConversationOptions } from "./WebConversationOptions";
 import { useConversationPreferences } from "./conversation-preferences";
@@ -159,27 +159,18 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
 
   const [catalog, setCatalog] = useState<Catalog>();
   const [error, setError] = useState("");
-  const [revision, setRevision] = useState(0);
   const [catalogVersion, setCatalogVersion] = useState(0);
   const [runners, setRunners] = useState<PairedRunner[]>();
   const [runnerError, setRunnerError] = useState("");
   const { code } = profile;
-  // One refresh at a time. The button reports progress until no read is open, and a
-  // second activation while it is busy never restarts the read it is waiting for.
-  const reads = useRef(0);
-  const readDone = useRef<(() => void) | undefined>(undefined);
-  const [reloading, startReload] = usePendingAction();
-  const endRead = useCallback(() => {
-    reads.current = Math.max(0, reads.current - 1);
-    if (reads.current > 0) return;
-    const done = readDone.current;
-    readDone.current = undefined;
-    done?.();
-  }, []);
-  const reload = useCallback(() => startReload(() => new Promise<void>(resolve => {
-    readDone.current = resolve;
-    setRevision(current => current + 1);
-  })), [startReload]);
+  const { pending: reloading, refresh: reload, request: catalogRequest } = usePendingRefresh();
+  const { pending: reloadingRunners, refresh: reloadRunners, request: runnerRequest } = usePendingRefresh();
+  const inboxReloading = reloading || reloadingRunners;
+  const reloadInbox = () => {
+    if (inboxReloading) return;
+    reload();
+    reloadRunners();
+  };
   const onRead = useCallback(() => setCatalogVersion(current => current + 1), []);
   const inboxOpen = route.view === "chats";
   const feedback = supportsFeedback(state.officialFeedback, location.origin);
@@ -193,7 +184,6 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       if (controller.signal.aborted || (!initial && document.hidden) || inFlight) return;
       window.clearTimeout(timer);
       inFlight = true;
-      reads.current += 1;
       try {
         const result = await webAgentAction<Catalog>(code, "list", {}, controller.signal);
         if (!controller.signal.aborted) { setCatalog(result); setError(""); }
@@ -203,7 +193,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         setError(t("webworkspace.error.remoteAgents"));
       } finally {
         inFlight = false;
-        endRead();
+        if (!controller.signal.aborted) catalogRequest?.complete();
         if (!controller.signal.aborted && inboxOpen) timer = window.setTimeout(() => void refresh(), 8000);
       }
     };
@@ -217,10 +207,10 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [catalogVersion, code, endRead, inboxOpen, onSessionChanged, revision]);
+  }, [catalogRequest, catalogVersion, code, inboxOpen, onSessionChanged]);
 
   useEffect(() => {
-    if (!inboxOpen) return;
+    if (!inboxOpen) { runnerRequest?.complete(); return; }
     const controller = new AbortController();
     let timer: number | undefined;
     let inFlight = false;
@@ -237,7 +227,10 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         setRunnerError(t("webworkspace.error.localAgents"));
       } finally {
         inFlight = false;
-        if (!controller.signal.aborted) timer = window.setTimeout(() => void refresh(), 12000);
+        if (!controller.signal.aborted) {
+          runnerRequest?.complete();
+          timer = window.setTimeout(() => void refresh(), 12000);
+        }
       }
     };
     const wake = () => { void refresh(); };
@@ -250,7 +243,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [code, inboxOpen, onSessionChanged, revision]);
+  }, [code, inboxOpen, onSessionChanged, runnerRequest]);
 
   const agents = catalog?.agents ?? [];
   const officialAgent = agents.find(agent => agent.id === PILE_IN_AI_ID && agent.hosted);
@@ -301,7 +294,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         receivedConversations={state.receivedConversations} receivedAgentResume={receivedAgentResume}
         receivedAgentExcerpt={state.receivedAgentExcerpt} ownedAgentThreads={state.ownedAgentThreads}
         runners={runners ?? []} loadingAgents={!catalog && !error} loadingRunners={!runners && !runnerError}
-        error={error} runnerError={runnerError} go={go} canOpenWelcome={canOpenWelcome} onReload={reload} onRead={onRead} onSessionChanged={onSessionChanged} />
+        error={error} runnerError={runnerError} go={go} canOpenWelcome={canOpenWelcome} onReload={reloadInbox} reloading={inboxReloading} onRead={onRead} onSessionChanged={onSessionChanged} />
     </ErrorBoundary>}
     {!inboxOpen && <ErrorBoundary key={route.view + (route.runnerSetup ? "-setup" : "")} className="web-view-error" testId="web-view-error"
       message={t("webworkspace.error.view")}><Suspense fallback={<p className="web-view-loading" role="status">{t("webworkspace.loading.page")}</p>}>
@@ -435,7 +428,7 @@ function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) 
   </section>;
 }
 
-function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
+function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, reloading, onRead, onSessionChanged }: {
   route: Route; profile: Person; visible: boolean; welcomeOrigin?: string; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
   devicePeers?: FriendsState["devicePeers"];
   friendInbox?: FriendsState["friendInbox"];
@@ -448,9 +441,10 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   feedbackAt?: number; feedbackPreview?: InboxPreview | null;
   officialAgent?: WebAgent;
   loadingAgents: boolean; loadingRunners: boolean; error: string; runnerError: string; go: (route: Route) => void;
-  canOpenWelcome: () => boolean; onReload: () => void; onRead: () => void; onSessionChanged: () => void;
+  canOpenWelcome: () => boolean; onReload: () => void; reloading: boolean; onRead: () => void; onSessionChanged: () => void;
 }) {
   useI18n();
+  const retryProps = { onClick: onReload, "aria-busy": reloading || undefined, "aria-disabled": reloading || undefined };
   const [welcomeStatus, setWelcomeStatus] = useState<WelcomeStatus>("joining");
   const welcomeFrame = useRef<HTMLIFrameElement>(null);
   const initialWelcome = useRef(false);
@@ -881,7 +875,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         {!filterActive && <DeviceChats peers={devicePeers} open={peer => go({ view: "chats", person: peer.code })} />}
         {(loadingAgents || loadingRunners) && <p role="status">{t("webworkspace.loading.agents")}</p>}
         {(error || runnerError) && <div className="web-inline-status" role="alert">{[error, runnerError].filter(Boolean).join(" ")}
-          <button type="button" className="web-button" onClick={onReload}>{t("common.retry")}</button></div>}
+          <button type="button" className="web-button" data-testid="web-inbox-catalog-retry" {...retryProps}>{t("common.retry")}</button></div>}
         {organization.error && <p role="alert">{organization.error}</p>}
         {reading.error && <p role="alert">{reading.error}</p>}
         {shared.error && <p role="alert" data-testid="web-shared-conversations-error">{shared.error}</p>}
@@ -946,13 +940,13 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         </section> :
         officialSelection && (loadingAgents || Boolean(error)) ? <div className="web-empty" data-testid="web-conversation-unavailable">
           {!loadingAgents && <p role="alert">{error}</p>}
-          {error && <button type="button" className="web-button" onClick={onReload}>{t("common.retry")}</button>}
+          {error && <button type="button" className="web-button" data-testid="web-detail-catalog-retry" {...retryProps}>{t("common.retry")}</button>}
           <button type="button" className="web-button" onClick={back}>{t("webchat.chat.back")}</button>
         </div> :
         route.guide || officialSelection ? <WebWelcome owner={profile.name} go={go} onClose={back} /> :
         hasSelection ? <div className="web-empty" data-testid="web-conversation-unavailable">
           {!(route.agent && loadingAgents) && <p role="status">{route.agent && error ? error : t("webworkspace.detail.unavailable")}</p>}
-          {route.agent && error && <button type="button" className="web-button" onClick={onReload}>{t("common.retry")}</button>}
+          {route.agent && error && <button type="button" className="web-button" data-testid="web-detail-catalog-retry" {...retryProps}>{t("common.retry")}</button>}
           <button type="button" className="web-button" onClick={back}>{t("webchat.chat.back")}</button>
         </div> : emptyInbox ? <WebWelcome owner={profile.name} go={go} /> : <div className="web-empty">
           <div className="web-empty-icon"><MessageCircle size={28} aria-hidden="true" /></div>

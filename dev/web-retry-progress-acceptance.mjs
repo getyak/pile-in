@@ -33,6 +33,7 @@ async function call(action, fields = {}) {
 let page;
 let releaseCatalog;
 let releaseCard;
+let releaseRunner;
 try {
   const email = 'web-retry@example.test';
   const { challengeId } = await call('auth-start', { email });
@@ -58,21 +59,25 @@ try {
   let cardReads = 0;
   let cardHold = false;
   let cardMode = 'fail';
-  const cardHeld = new Promise(done => { releaseCard = done; });
+  let cardHeld = new Promise(done => { releaseCard = done; });
   await page.route('**/api/friends', async route => {
     const request = route.request();
     if (request.method() !== 'POST') return route.fallback();
     const body = request.postDataJSON?.() ?? {};
-    if (body.action !== 'card-received') return route.fallback();
+    if (body.action !== 'card-received' || body.scope !== 'pending') return route.fallback();
     cardReads++;
     if (cardHold) await cardHeld;
-    if (cardMode === 'ok') return route.fulfill({ json: { revision: 2, invitations: [], nextCursor: { createdAt: Date.now(), id: 'inv-1' } } });
+    if (cardMode === 'ok') return route.fulfill({ json: { revision: 2, invitations: [] } });
     return route.fulfill({ status: 500, contentType: 'application/json',
       body: JSON.stringify({ error: { code: 'friends_http_error', message: '验收：邀请读取失败' } }) });
   });
 
   // The catalogue refresh.
+  const waitForList = () => page.waitForResponse(response => response.url() === service.origin + '/api/web-agents' &&
+    response.request().method() === 'POST' && response.request().postDataJSON().action === 'list' && response.ok());
+  const initialList = waitForList();
   await page.goto(service.origin + '/app?view=agents');
+  await (await initialList).finished();
   const refresh = page.getByTestId('web-agent-catalog-refresh');
   await expect(refresh).toBeVisible();
   await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
@@ -83,7 +88,7 @@ try {
   await expect.poll(() => catalogReads).toBe(catalogBefore + 1);
   await expect(refresh).toHaveAttribute('aria-busy', 'true');
   await expect(refresh).toHaveAttribute('aria-disabled', 'true');
-  await page.clock.fastForward(900);
+  await page.clock.fastForward(3000);
   await expect(refresh).toHaveAttribute('aria-busy', 'true');
   await refresh.click({ force: true });
   await refresh.focus();
@@ -100,6 +105,36 @@ try {
   await page.screenshot({ path: join(output, 'catalog-refreshed.png') });
   console.log('PASS the catalogue refresh follows its read');
 
+  // Chat retries also refresh the paired runners. Let the remote list finish first.
+  let runnerReads = 0;
+  const runnerHeld = new Promise(done => { releaseRunner = done; });
+  await page.route('**/api/agent-runner', async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().action !== 'state') return route.fallback();
+    runnerReads++;
+    if (runnerReads === 1) return route.fulfill({ status: 500, json: { error: { code: 'unavailable' } } });
+    await runnerHeld;
+    return route.fulfill({ json: { runners: [] } });
+  });
+  const chatList = waitForList();
+  await page.getByTestId('web-nav-chats').click();
+  await (await chatList).finished();
+  const inboxRetry = page.getByTestId('web-inbox-catalog-retry');
+  await expect(inboxRetry).toBeVisible();
+  const refreshedList = waitForList();
+  await inboxRetry.click();
+  await expect.poll(() => runnerReads).toBe(2);
+  await (await refreshedList).finished();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(inboxRetry).toHaveAttribute('aria-busy', 'true');
+  await expect(inboxRetry).toHaveAttribute('aria-disabled', 'true');
+  await inboxRetry.focus();
+  await page.keyboard.press('Enter');
+  releaseRunner();
+  await expect(inboxRetry).toHaveCount(0);
+  expect(runnerReads).toBe(2);
+  console.log('PASS inbox retry waits for the slower paired runner list');
+
   // The invitation retry.
   await page.goto(service.origin + '/app?view=requests');
   const retry = page.getByTestId('received-agent-retry');
@@ -113,7 +148,7 @@ try {
   await expect.poll(() => cardReads).toBe(cardBefore + 1);
   await expect(retry).toHaveAttribute('aria-busy', 'true');
   await expect(retry).toHaveAttribute('aria-disabled', 'true');
-  await page.clock.fastForward(900);
+  await page.clock.fastForward(3000);
   await expect(retry).toHaveAttribute('aria-busy', 'true');
   await retry.click({ force: true });
   await retry.focus();
@@ -130,9 +165,28 @@ try {
   await page.screenshot({ path: join(output, 'invitations-recovered.png') });
   console.log('PASS the invitation retry follows its read and hands over focus');
 
+  // The user can leave the retry control before its response arrives.
+  cardMode = 'fail';
+  await page.reload();
+  await expect(retry).toBeVisible();
+  cardHeld = new Promise(done => { releaseCard = done; });
+  const beforeLeaving = cardReads;
+  cardHold = true;
+  cardMode = 'ok';
+  await retry.click();
+  await expect.poll(() => cardReads).toBe(beforeLeaving + 1);
+  const outside = page.getByTestId('web-requests-refresh');
+  await outside.focus();
+  await expect(outside).toBeFocused();
+  cardHold = false;
+  releaseCard();
+  await expect(retry).toHaveCount(0);
+  await expect(outside).toBeFocused();
+  console.log('PASS a late response keeps focus where the user moved it');
   expect(errors).toEqual([]);
   console.log('PASS web retry progress acceptance: ' + output);
 } finally {
+  releaseRunner?.();
   releaseCatalog?.();
   releaseCard?.();
   await browser.close();

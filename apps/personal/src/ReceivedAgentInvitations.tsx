@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Bot } from "lucide-react";
 import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { usePendingAction } from "./use-pending-action";
+import { usePendingRefresh } from "./use-pending-action";
 import { AgentShareGuideContent } from "./AgentShareOnboarding";
 import { Avatar } from "./ContactAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
@@ -109,22 +109,8 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
   const requestVersion = useRef(0);
   const loadedPages = useRef(1);
   const refresh = () => setAttempt(value => value + 1);
-  // One read at a time. The retry reports progress until no read is open, and a second
-  // activation while it is busy never restarts the read it is waiting for.
-  const reads = useRef(0);
-  const readDone = useRef<(() => void) | undefined>(undefined);
-  const [retrying, startRetry] = usePendingAction();
-  const endRead = useCallback(() => {
-    reads.current = Math.max(0, reads.current - 1);
-    if (reads.current > 0) return;
-    const done = readDone.current;
-    readDone.current = undefined;
-    done?.();
-  }, []);
-  const retry = () => startRetry(() => new Promise<void>(resolve => {
-    readDone.current = resolve;
-    setAttempt(value => value + 1);
-  }));
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const { pending: retrying, refresh: retry, request } = usePendingRefresh();
   const verifyPendingAccount = useCallback(async (signal?: AbortSignal) => {
     if (scope !== "pending") return true;
     const current = await api<FriendsState>("/friends", undefined, "GET", signal);
@@ -151,7 +137,6 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
   useEffect(() => {
     const controller = new AbortController();
     const version = ++requestVersion.current;
-    reads.current += 1;
     const refreshWindow = async () => {
       if (scope === "pending" && document.hidden) return;
       let next = await receivedAgents(actorCode, undefined, controller.signal, scope, ownerCode);
@@ -165,7 +150,7 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
       setAvailable(true);
       setError("");
       // The retry control leaves with the error, so hand the keyboard user the heading.
-      if (readDone.current) heading.current?.focus();
+      if (retryButton.current && document.activeElement === retryButton.current) heading.current?.focus();
     };
     void refreshWindow().catch(error => {
       if (controller.signal.aborted || requestVersion.current !== version) return;
@@ -175,9 +160,9 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
         if (scope === "pending" && error instanceof RequestError && (error.status === 401 || error.code === "friend_login_changed")) onSessionChanged?.();
       }
       setError(friendError(error));
-    }).finally(endRead);
+    }).finally(() => { if (!controller.signal.aborted) request?.complete(); });
     return () => controller.abort();
-  }, [actorCode, attempt, endRead, onSessionChanged, ownerCode, reloadVersion, revision, scope, verifyPendingAccount]);
+  }, [actorCode, attempt, request, onSessionChanged, ownerCode, reloadVersion, revision, scope, verifyPendingAccount]);
 
   useEffect(() => {
     const reconcile = () => {
@@ -331,7 +316,7 @@ function AccountInvitations({ actorCode, revision, owner, profileRoster, hideWhe
     {!owner && <Heading ref={heading} tabIndex={-1} data-testid="received-agent-heading">{t("requests.heading.invitations")}</Heading>}
     {notice && <p className="friends-notice" role="status">{notice}</p>}
     {error && <div className="friends-actions"><p className="friends-error" role="alert">{error}</p>
-      <button type="button" className="friends-text" data-testid="received-agent-retry"
+      <button type="button" className="friends-text" ref={retryButton} data-testid="received-agent-retry"
         aria-disabled={retrying || undefined} aria-busy={retrying || undefined} onClick={retry}>{t("common.retry")}</button></div>}
     {!owner && !page && !error && <p className="friends-muted" role="status">{t("requests.loading.invitations")}</p>}
     {page && !invitations.length && !page.nextCursor && <p className="friends-muted">{scope === "pending" ? t("requests.empty.noPendingInvitations") : t("requests.empty.noInvitations")}</p>}
