@@ -4132,17 +4132,14 @@ final class RoomStore {
             result = Delivery(state: "unknown", messageId: nil)
         }
         guard account?.token == current.token, receipts[key]?.requestId == receipt.requestId else { return false }
-        if result.state == "delivered", result.messageId?.isEmpty == false {
-            // The receipt proves persistence even if the row already moved beyond the newest page.
-            finishReceipt(key)
-            return true
-        }
-        let disposition = result.state == "delivered" ? .checkOnSource
-            : RoomOwnedDeliveryDisposition(deliveryState: result.state)
+        // A delivered result without a message id cannot prove persistence, so it
+        // falls back to checking the source like an unknown outcome.
+        let disposition = RoomOwnedDeliveryDisposition(deliveryState: result.state, messageId: result.messageId)
         var state = RoomOwnedSendState(accepted: item.accepted == true, terminal: item.terminal == true)
         state.apply(disposition)
         switch disposition {
         case .delivered:
+            // The receipt proves persistence even if the row already moved beyond the newest page.
             finishReceipt(key)
             return true
         case .accepted:

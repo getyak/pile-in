@@ -618,9 +618,9 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
 enum RoomOwnedDeliveryDisposition: Equatable, Sendable {
     case delivered, accepted, retryWithNewRequest, checkOnSource
 
-    init(deliveryState: String) {
+    init(deliveryState: String, messageId: String? = nil) {
         switch deliveryState {
-        case "delivered": self = .delivered
+        case "delivered": self = messageId?.isEmpty == false ? .delivered : .checkOnSource
         case "queued", "delivering": self = .accepted
         case "unavailable", "canceled": self = .retryWithNewRequest
         default: self = .checkOnSource
