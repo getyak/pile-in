@@ -659,7 +659,7 @@ export function DecisionView({
         </dl>
       )}
       <details open={localPermission || undefined}>
-        <summary data-testid="personal-decision-preview-open">{localPermission ? translate("approvals.decision.previewLocal") : translate("approvals.decision.previewFull")}</summary>
+        <summary className="decision-preview-toggle" data-testid="personal-decision-preview-open">{localPermission ? translate("approvals.decision.previewLocal") : translate("approvals.decision.previewFull")}</summary>
         <pre className="decision-preview" data-testid="personal-decision-preview" tabIndex={0}>
           {preview}
         </pre>

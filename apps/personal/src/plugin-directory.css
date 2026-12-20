@@ -70,7 +70,7 @@
 .plugin-entry .integration-copy > strong { font-size: 15px; line-height: 1.4; font-weight: 620; }
 .plugin-entry .integration-copy > p { font-size: 13px; line-height: 1.55; }
 .plugin-entry .integration-account { font-size: 12px; margin-top: 3px; }
-.plugin-site { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; }
+.plugin-site { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; color: inherit; text-decoration: none; }
 .plugin-site svg { color: var(--im-muted); }
 .plugin-site:hover, .plugin-site:hover svg { color: var(--im-blue); }
 .plugin-form .connection-form { border: none; margin: 0; padding: 0; }
@@ -187,7 +187,7 @@
 .tool-categories [aria-pressed="true"] { color: var(--im-blue); background: var(--im-blue-soft); border-color: transparent; font-weight: 600; }
 .directory-label, .directory-label button, .tool-history-row { display: flex; align-items: center; }
 .directory-label { justify-content: space-between; gap: 8px; }
-.directory-label button { font-size: 13px; color: var(--im-blue); gap: 3px; }
+.directory-label button { font-size: 13px; color: var(--im-blue); gap: 3px; min-height: 24px; }
 .directory-label button:hover, .plugin-entry .tool-permission:hover { text-decoration: underline; color: var(--im-blue); }
 .plugin-directory .plugin-content { padding-top: 22px; }
 .plugin-directory .plugin-grid { margin-top: 12px; }
