@@ -349,6 +349,8 @@ test('owned thread cursors keep every older chat even when timestamps are equal'
   const second = await call('owned-agent-thread-index', null, { actorCode, before: first.nextCursor }, browser);
   assert.equal(second.threads.length, 3);
   assert.equal(second.threads.at(-1).historyVersion, historyVersion);
+  assert.deepEqual(second.threads.at(-1).preview, { kind: 'text', text: message.text, mine: false, at: Date.parse(message.createdAt) });
+  assert.ok(first.threads.every(row => !('preview' in row)));
   const offline = await call('owned-history-read', null, target, browser);
   assert.equal(offline.online, false);
   assert.deepEqual(offline.thread.messages, [message]);
@@ -1590,6 +1592,7 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.equal((await read()).pending, true);
   const list = () => call('owned-agent-thread-index', phone.token, { actorCode: mac.code });
   assert.equal((await list()).threads[0].readSequence, 0);
+  assert.equal((await list()).threads[0].preview, undefined);
   assert.equal((await append('first', 1, 2, true)).hash, hash(2));
   assert.equal((await append('first', 1, 2, true)).hash, hash(2));
   assert.deepEqual((await read()).thread.messages, rows.slice(0, 2));
@@ -1605,6 +1608,7 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   assert.deepEqual(prior.thread.messages, rows.slice(0, 2));
   const visible = await list();
   assert.equal(visible.threads[0].historyVersion, hash(2));
+  assert.deepEqual(visible.threads[0].preview, { kind: 'text', text: rows[1].text, mine: false, at: 1 });
   assert.equal(visible.threads[0].readSequence, prior.thread.readSequence);
   const key = 'workspace/' + sourceId + '/chat';
   const observe = sequence => call('conversation-read', phone.token, { actorCode: mac.code, key, operation: 'observe', sequence });
@@ -1614,6 +1618,7 @@ test('owned history resumes verified prefixes, survives offline restarts and nev
   const committed = await list();
   assert.notEqual(committed.snapshot, visible.snapshot);
   assert.equal(committed.threads[0].readSequence, 2);
+  assert.deepEqual(committed.threads[0].preview, { kind: 'text', text: rows[3].text, mine: false, at: 3 });
   assert.equal((await observe(3)).status, 409);
   assert.equal((await observe(2)).read.sequence, 2);
   assert.equal((await observe(1)).read.sequence, 2);
@@ -1775,6 +1780,7 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   await register(second, 'mac-b');
   const index = await call('owned-agent-thread-index', null, { actorCode }, web);
   assert.deepEqual(index.threads.map(row => [row.sourceId, row.id, row.readSequence]), [['pile-in-account', 'scout', 2]]);
+  assert.equal(index.threads[0].preview.text, 'mac-b');
   assert.equal((await call('owned-history-read', other.token, { ...scope, actorCode: other.code })).status, 404);
   assert.equal((await call('owned-history-read', second.token, a.target)).status, 404);
   assert.equal((await call('conversation-read', second.token, { actorCode, key: 'workspace/pile-in-account/scout',
@@ -1793,6 +1799,8 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   const queued = await read();
   assert.equal(queued.thread.messages.length, 3);
   assert.equal(queued.thread.messages.at(-1).outgoingClientId, clientId);
+  const latest = await call('owned-agent-thread-index', null, { actorCode }, web);
+  assert.deepEqual(latest.threads[0].preview, { kind: 'text', text: send.text, mine: true, at: Date.parse(queued.thread.messages.at(-1).createdAt) });
   assert.equal((await read({ afterHash: queued.version })).delta, true);
   const renewed = { epoch: 2, claim: randomToken() };
   assert.equal((await a.post('owned-workspace-claim', renewed)).durableSendPending, true);

@@ -10,6 +10,14 @@ const appearance = { color: 'teal', icon: 'auto', avatar: null, avatarAgent: 'ag
 const guide = { id: scoutAgent, name: 'Scout', description: '', status: 'ready', appearance };
 const conversation = (source, thread, agent) => agent === scoutAgent ? [accountSource, scoutThread] : [source, thread];
 
+// Only a committed, readable history tail may supply an inbox excerpt.
+// null represents confirmed empty history. Metadata-only indexes omit preview.
+export function historyPreview(payload) {
+  if (!payload) return null;
+  const { text, role, createdAt } = JSON.parse(payload);
+  return { kind: 'text', text: text.slice(0, 160).replace(/[\uD800-\uDBFF]$/, ''), mine: role === 'user', at: Date.parse(createdAt) };
+}
+
 export class AccountIM {
   constructor(db) {
     this.db = db;
@@ -135,9 +143,10 @@ export class AccountIM {
     const row = this.db.prepare(`SELECT max(sequence) AS tail, sum(revision) AS revision,
       count(*) FILTER (WHERE json_extract(payload,'$.role')='assistant') AS replies
       FROM account_im_events WHERE owner=? AND source=? AND thread=?`).get(owner, source, thread);
-    const updatedAt = this.db.prepare(`SELECT json_extract(payload,'$.createdAt') AS at FROM account_im_events
-      WHERE owner=? AND source=? AND thread=? ORDER BY sequence DESC LIMIT 1`).get(owner, source, thread)?.at;
-    return { historyVersion: digest(JSON.stringify(row)), readSequence: row.replies, updatedAt: Date.parse(updatedAt) || 0 };
+    const tail = this.db.prepare(`SELECT payload FROM account_im_events
+      WHERE owner=? AND source=? AND thread=? ORDER BY sequence DESC LIMIT 1`).get(owner, source, thread);
+    const preview = historyPreview(tail?.payload);
+    return { historyVersion: digest(JSON.stringify(row)), readSequence: row.replies, updatedAt: preview?.at ?? 0, preview };
   }
 
   scout(owner, online) {

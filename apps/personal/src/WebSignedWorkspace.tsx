@@ -3,6 +3,8 @@ import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supp
 import "./pinned-conversations.css";
 import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { ForwardProvider } from "./MessageActions";
+import { InboxSourceFilter, useInboxSourceFilter } from "./InboxSourceFilter";
+import { previewLabel, type InboxPreview } from "./inbox-preview";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
@@ -275,7 +277,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     </header>
     {(inboxOpen || welcomeOrigin) && <ErrorBoundary className="web-view-error" testId="web-view-error"
       message={t("webworkspace.error.inbox")}>
-      <ConversationWorkspace feedback={feedback} feedbackAt={state.feedbackAt} route={route} profile={profile} visible={inboxOpen} welcomeOrigin={welcomeOrigin} officialAgent={officialAgent}
+      <ConversationWorkspace feedback={feedback} feedbackAt={state.feedbackAt} feedbackPreview={state.feedbackPreview} route={route} profile={profile} visible={inboxOpen} welcomeOrigin={welcomeOrigin} officialAgent={officialAgent}
         agents={agents} people={people} rooms={state.rooms ?? []} devicePeers={state.devicePeers} friendInbox={state.friendInbox}
         conversationDraftPreviews={state.conversationDraftPreviews}
         receivedConversations={state.receivedConversations} receivedAgentResume={receivedAgentResume}
@@ -360,20 +362,11 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
   </div>;
 }
 
-type InboxPreview = { kind: "text" | "image" | "file"; text: string; mine: boolean; name?: string };
 type InboxRow = { id: string; name: string; groupHint?: string; description?: string; status?: string; unreadCount?: number; unread?: boolean;
   readSequence?: number; online?: boolean; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route;
-  lastAt?: number; preview?: InboxPreview; turnStatus?: string; draft?: string };
+  lastAt?: number; sourceId?: string; preview?: InboxPreview | null; turnStatus?: string; draft?: string };
 // A turn that has not finished says so in its row, the way a Telegram bot row shows that it is still typing.
 const turnStateLabel: Record<string, MessageId> = { queued: "webworkspace.turn.queued", running: "webworkspace.turn.running", failed: "connections.run.failed", cancelled: "task.proposal.cancelled", unknown: "approvals.receipt.unknown" };
-// The list line names who spoke, so a group row reads "Mira：…" and your own message reads "你：…".
-const previewLabel = (preview: InboxPreview) => {
-  const body = preview.kind === "image" ? (preview.text ? t("webworkspace.preview.imageWithText", { text: preview.text }) : t("webworkspace.preview.image"))
-    : preview.kind === "file" ? t("webworkspace.preview.attachment") : preview.text;
-  if (!body) return "";
-  const author = preview.mine ? t("timeline.sender.you") : preview.name;
-  return author ? `${author}${t("creation.owner.messageSeparator")}${body}` : body;
-};
 const inboxTitle = (row: InboxRow) => row.groupHint ? `${row.name} #${row.groupHint}` : row.name;
 
 type InboxKind = Destination | "shared";
@@ -422,7 +415,7 @@ function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) 
   </section>;
 }
 
-function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
+function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, onRead, onSessionChanged }: {
   route: Route; profile: Person; visible: boolean; welcomeOrigin?: string; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
   devicePeers?: FriendsState["devicePeers"];
   friendInbox?: FriendsState["friendInbox"];
@@ -432,7 +425,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
   receivedAgentExcerpt?: true;
   ownedAgentThreads?: FriendsState["ownedAgentThreads"];
   feedback: boolean;
-  feedbackAt?: number;
+  feedbackAt?: number; feedbackPreview?: InboxPreview | null;
   officialAgent?: WebAgent;
   loadingAgents: boolean; loadingRunners: boolean; error: string; runnerError: string; go: (route: Route) => void;
   canOpenWelcome: () => boolean; onReload: () => void; onRead: () => void; onSessionChanged: () => void;
@@ -513,6 +506,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
   }, [profile.code, onSessionChanged]);
   const shared = useReceivedConversations(profile.code, receivedConversations);
   const owned = useOwnedWorkspaceThreads(profile.code, ownedAgentThreads);
+  const sourceFilter = useInboxSourceFilter(profile.code, owned.threads, devicePeers);
   const preferenceFor = (row: InboxRow) => row.preferenceKey ? organization.preferences?.get(row.preferenceKey) : undefined;
   const readKey = (kind: InboxKind, row: InboxRow) => {
     const key = kind === "agent" ? `agent/${row.id}` : row.preferenceKey;
@@ -606,7 +600,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
     { kind: "runner", title: "runner.title", rows: runners.map(runner => ({ id: runner.id, name: runner.name, description: pairedRunnerSummary(runner),
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "profile.home.workspaceName", rows: owned.threads.map(item => ({
-      id: item.id, name: item.title, lastAt: item.updatedAt, description: item.online ? item.sourceName : `${item.sourceName} · ${t("contacts.presence.offline")}`,
+      id: item.id, name: item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: item.preview,
       preferenceKey: `workspace/${item.sourceId}/${item.id}`, status: item.online ? "online" : "offline", online: item.online,
       readSequence: item.readSequence,
       unreadCount: reading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
@@ -621,7 +615,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
       symbol: room.avatarMembers?.length ? <Avatar group members={room.avatarMembers.map(code => friendPersonPortrait(code))} size="small" /> : <Users size={19} aria-hidden="true" /> })) },
     { kind: "person", title: "nav.contacts", rows: [
       ...(devicePeers ?? []).filter(peer => peer.lastMessageAt !== undefined || peer.unread).map(peer => ({
-        id: peer.code, online: peer.online, preferenceKey: peer.preferenceKey, name: peer.name, unread: peer.unread, lastAt: peer.lastMessageAt, preview: peer.preview,
+        id: peer.code, sourceId: sourceFilter.peerIds.get(peer.code), online: peer.online, preferenceKey: peer.preferenceKey, name: peer.name, unread: peer.unread, lastAt: peer.lastMessageAt, preview: peer.preview,
         symbol: <DeviceIcon kind={peer.kind} />,
       })),
       ...people.map(person => ({ id: person.code, name: person.name,
@@ -635,7 +629,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
       const { action } = receivedAgentAccess(item, Date.now());
       const href = receivedAgentResumeHref(item.conversationId, action, item.url, receivedAgentResume);
       if (!href) return [];
-      return [{ id: item.conversationId, name: item.agent.name, lastAt: item.conversationUpdatedAt ?? item.createdAt, description: item.owner.name, href, readSequence: item.readSequence,
+      return [{ id: item.conversationId, name: item.agent.name, lastAt: item.conversationUpdatedAt ?? item.createdAt, preview: item.preview, href, readSequence: item.readSequence,
         unread: (reading.unreadCount(`shared/${item.conversationId}`, item.readSequence, item.readBaseline) ?? 0) > 0,
         preferenceKey: `shared/${item.conversationId}`, symbol: <Avatar contact={sharedAgentPortrait(item.agent)} size="small" /> }];
     }) },
@@ -658,7 +652,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
     preferenceKey: welcomeOrigin ? "service/community" : undefined,
   }] });
   if (feedback) listed.push({ kind: "feedback", title: "chatlist.filter.agent", rows: [{
-    id: "pip", name: feedbackContact.name, route: feedbackRoute, symbol: <FeedbackPortrait />, preferenceKey: "service/pip", lastAt: feedbackAt || undefined,
+    id: "pip", name: feedbackContact.name, route: feedbackRoute, symbol: <FeedbackPortrait />, preferenceKey: "service/pip", lastAt: feedbackAt || undefined, preview: feedbackPreview,
   }] });
   const hostedWelcomeEligible = Boolean(officialAgent?.hosted?.firstVisit && officialAgent.hosted.state === "ready");
   const hasPairedRuntime = runners.some(runner => !runner.revoked && runner.status !== "revoked");
@@ -697,8 +691,8 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
     .map(section => ({ ...section, rows: section.rows.map(row => ({ ...row,
       draft: row.preferenceKey ? conversationDraftPreviews?.[row.preferenceKey] : undefined,
     })).filter(row =>
-    archived === Boolean(preferenceFor(row)?.archived) && (!unreadOnly || hasUnread(section.kind, row)) &&
-    [inboxTitle(row), row.description, section.kind === "feedback" ? "产品反馈 產品回饋 Feedback フィードバック" : section.kind === "guide" ? "Scout" : ""].join(" ").toLocaleLowerCase().includes(term)),
+    (!sourceFilter.id || sourceFilter.id === row.sourceId) && archived === Boolean(preferenceFor(row)?.archived) && (!unreadOnly || hasUnread(section.kind, row)) &&
+    [inboxTitle(row), row.description, row.sourceId && sourceFilter.sources.get(row.sourceId), section.kind === "feedback" ? "产品反馈 產品回饋 Feedback フィードバック" : section.kind === "guide" ? "Scout" : ""].join(" ").toLocaleLowerCase().includes(term)),
   }));
   const pinned = matches.flatMap(({ kind, rows }) => rows.filter(row => preferenceFor(row)?.pinned).map(row => ({ kind, row })));
   const compare = (a: { row: InboxRow }, b: { row: InboxRow }) =>
@@ -709,7 +703,7 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
       Number(Boolean(b.row.draft)) - Number(Boolean(a.row.draft)) || (b.row.lastAt ?? 0) - (a.row.lastAt ?? 0));
   const noMatches = pinned.length === 0 && dialogs.length === 0 &&
     !loadingAgents && !loadingRunners && !error && !runnerError && !owned.error && !shared.error;
-  const filterActive = Boolean(term || unreadOnly || archived || scope !== "all");
+  const filterActive = Boolean(term || unreadOnly || archived || sourceFilter.id || scope !== "all");
   const renderRow = (kind: InboxKind, row: InboxRow, pinIndex?: number) => {
     const compact = pinIndex !== undefined && !filterActive;
     const next: Route | undefined = kind === "shared" ? undefined : row.route ?? { view: "chats", [kind]: row.id };
@@ -722,11 +716,14 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
     const marked = manualUnread(kind, row);
     // The newest message stays on the row even when the reader left words unsent: an unread row has to keep saying
     // what arrived, so a draft adds its own line under the preview instead of replacing it.
-    const second = row.preview ? previewLabel(row.preview) : row.description;
+    const indexed = kind === "workspace" || kind === "shared";
+    const second = previewLabel(row.preview) || (indexed && row.preview === undefined ? t("chatlist.preview.unavailable")
+      : kind === "runner" || kind === "group" && row.status === "invited" ? row.description : t("chatlist.preview.empty"));
     const label = inboxTitle(row);
     const name = compact && row.online !== undefined
       ? [label, t(row.online ? "contacts.presence.online" : "contacts.presence.offline")].join(t("common.separator")) : label;
-    const timeLabel = row.lastAt !== undefined ? inboxTimeLabel(row.lastAt) : "";
+    const messageAt = indexed ? row.preview?.at : row.lastAt;
+    const timeLabel = messageAt ? inboxTimeLabel(messageAt) : "";
     const stateId = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
     const stateLabel = stateId ? t(stateId) : undefined;
     const separator = t("common.separator");
@@ -781,8 +778,8 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
         {stateLabel && <span className="web-inbox-state" data-testid="web-conversation-state">{stateLabel}</span>}</span>
         {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}
         {row.draft && <small className="web-inbox-draft" data-testid="web-conversation-draft">{t("webworkspace.row.draft", { draft: row.draft })}</small>}</span>
-      {!compact && row.lastAt !== undefined && <time className="web-inbox-time" data-testid="web-conversation-time"
-        dateTime={Number.isFinite(new Date(row.lastAt).getTime()) ? new Date(row.lastAt).toISOString() : undefined}>{timeLabel}</time>}
+      {!compact && messageAt !== undefined && !!timeLabel && <time className="web-inbox-time" data-testid="web-conversation-time"
+        dateTime={Number.isFinite(new Date(messageAt).getTime()) ? new Date(messageAt).toISOString() : undefined}>{timeLabel}</time>}
     </a><WebConversationOptions organization={organization} conversation={row.preferenceKey} title={label}
       earlier={organization.ordered && pinIndex !== undefined ? pinned[pinIndex - 1]?.row.preferenceKey : undefined}
       later={organization.ordered && pinIndex !== undefined ? pinned[pinIndex + 1]?.row.preferenceKey : undefined}
@@ -810,6 +807,8 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
       <header className="web-inbox-header">
         <div className="web-inbox-heading">
           <h1 tabIndex={-1}>{archived ? t("chatlist.archive.showArchived") : t("webworkspace.nav.chats")}</h1>
+          {sourceFilter.id && <button type="button" className="web-unread-filter" data-testid="web-filter-device-clear"
+            onClick={() => sourceFilter.select()}><span dir="auto">{sourceFilter.name}</span><X size={14} aria-hidden="true" /></button>}
           {scope !== "all" && <button type="button" className="web-unread-filter" data-testid="web-clear-scope"
             onClick={() => setScope("all")}>{t(`chatlist.filter.${scope}`)}<X size={14} aria-hidden="true" /></button>}
           {unreadOnly && <button type="button" className="web-unread-filter" data-testid="web-chat-clear-unread"
@@ -836,6 +835,10 @@ function ConversationWorkspace({ feedback, feedbackAt, route, profile, visible, 
                     const menu = event.currentTarget.closest("details");
                     if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
                   }}>{t(`chatlist.filter.${option}`)}</button>)}
+            <InboxSourceFilter filter={sourceFilter} prefix="web" close={() => {
+              const menu = inboxRef.current?.querySelector<HTMLDetailsElement>(".web-inbox-more");
+              if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
+            }} />
             <button type="button" className="web-button" data-testid="web-chat-archive" onClick={event => {
               const menu = event.currentTarget.closest("details");
               if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }

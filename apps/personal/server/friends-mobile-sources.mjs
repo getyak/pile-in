@@ -1,4 +1,4 @@
-import { AccountIM, accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
+import { AccountIM, historyPreview, accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { randomBytes } from 'node:crypto';
 import { readSharedAppearance } from './peer-avatars.mjs';
 import { APIError, digest } from './store.mjs';
@@ -22,7 +22,8 @@ const visibleThreads = `
     CASE WHEN thread.history_version IS NULL THEN thread.read_sequence ELSE COALESCE(tail.replies,0) END AS read_sequence,
     CASE WHEN thread.history_version IS NULL THEN thread.read_baseline
       ELSE min(COALESCE(thread.read_baseline,0),COALESCE(tail.replies,0)) END AS read_baseline,
-    COALESCE(tail.hash,thread.history_version) AS history_version
+    COALESCE(tail.hash,thread.history_version) AS history_version,
+    CASE WHEN thread.account_kind IS NULL THEN tail.payload END AS preview_payload
   FROM mobile_source_thread_indexes index_state JOIN mobile_source_threads thread
     ON thread.owner=index_state.owner AND thread.source_id=index_state.source_id AND thread.generation=index_state.active
   LEFT JOIN workspace_history tail ON tail.rowid=(
@@ -392,6 +393,7 @@ export class FriendsMobileSources {
       return { sourceId: source.id, sourceName: source.name, online: source.webChat.online,
         id: row.thread_id, agentId: row.agent_id, title: row.title, updatedAt: row.updated_at,
         ...(row.history_version && { historyVersion: row.history_version }),
+        ...(row.preview_payload && { preview: historyPreview(row.preview_payload) }),
         ...(appearance && { appearance }),
         ...(row.read_sequence !== null && { readSequence: row.read_sequence, readBaseline: Math.min(row.read_baseline ?? 0, row.read_sequence) }),
         ...(central && { ...central, accountKind: row.account_kind, updatedAt: Math.max(central.updatedAt, row.updated_at),

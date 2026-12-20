@@ -101,6 +101,7 @@ export type FriendsState = {
   matrixWelcome?: true;
   officialFeedback?: true;
   feedbackAt?: number;
+  feedbackPreview?: import("./inbox-preview").InboxPreview | null;
   communityRoomId?: string;
   communityUserId?: string;
   sessionExpired?: boolean;

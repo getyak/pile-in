@@ -3,6 +3,7 @@ import type { SharedAgentCard } from "./SharedAgentProfile";
 
 export type ReceivedAgentStatus = "pending" | "accepted" | "declined" | "awaiting_approval" | "denied" | "expired";
 export type ReceivedAgentInvitation = {
+  preview?: import("./inbox-preview").InboxPreview | null;
   id: string;
   owner: { code: string; name: string };
   agent: Pick<SharedAgentCard, "name" | "description" | "profile" | "onboarding"> & { id: string };

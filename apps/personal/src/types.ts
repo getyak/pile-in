@@ -211,7 +211,7 @@ export type ThreadSummary = {
   memberIds?: string[];
   groupAvatar?: GroupAvatar | null;
   version?: number;
-  lastMessage?: { text: string; contactId?: string; actionTargetId?: string } | null;
+  lastMessage?: { text: string; createdAt?: string; mine?: boolean; contactId?: string; actionTargetId?: string } | null;
   pendingApprovals?: number;
   attentionKind?: Exclude<import("./desktop-contract").PersonalNotificationKind, "result"> | null;
   unreadCount?: number;

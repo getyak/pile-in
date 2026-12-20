@@ -1,0 +1,8 @@
+.inbox-source-options { margin-block-start: 4px; padding-block-start: 6px; border-top: 1px solid var(--im-line, var(--web-line)); }
+.inbox-source-options small { display: block; padding: 2px 10px 5px; color: var(--im-muted, var(--web-muted)); font-size: 11px; }
+.inbox-source-options button { max-width: 190px; width: 100%; }
+.inbox-source-options button span, .im-filter-applied button span, .web-unread-filter span {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.im-filter-applied button, .web-inbox-heading .web-unread-filter { max-width: 100%; }
+.inbox-source-options button svg, .im-filter-applied button svg, .web-unread-filter svg { flex: none; }

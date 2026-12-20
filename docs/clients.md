@@ -252,7 +252,8 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Pinned conversations / pin toggle | `im-pinned`, `im-pin-<conversationId>` |
 | Pin context menu / toggle / reorder | `im-conversation-menu`, `im-menu-pin`, `im-pin-earlier`, `im-pin-later` |
 | Chat / contact / approval rows | `im-chat-<id>`, `im-contact-<id>`, `im-approval-<id>` |
-| Conversation message preview | `im-chat-preview` (scoped to `im-chat-<id>`) |
+| Conversation message preview | `im-chat-preview` scoped to a full chat row, `im-chat-attention` beside its title |
+| Source device filter | `im-filter-device-<sourceId>`, `im-filter-devices-all`, `im-filter-device-clear`. Web uses the same suffixes with `web-`. Device transfers without a workspace use `peer/<code>`. |
 | New conversation / group / contact | `im-welcome-start`, `im-new-chat`, `im-new-group`, `im-new-contact`, `im-new-agent`, `im-new-agent-invite`, `im-start-<contactId>`, `im-start-friend-<code>`, `im-start-matrix-<roomId>` |
 | Contact profile / start / edit | `im-contact-detail`, `im-start-chat`, `im-edit-contact` |
 | Full provider name / editor source / suggested name | `im-contact-source-name`, `im-contact-name-source`, `im-contact-name-suggestion` |

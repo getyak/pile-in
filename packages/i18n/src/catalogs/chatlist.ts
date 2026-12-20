@@ -2,6 +2,10 @@ import type { NamespaceCatalogs } from "../types.js";
 
 const en = {
   "filter.all": "All conversations",
+  "filter.device": "Device",
+  "filter.allDevices": "All devices",
+  "preview.empty": "No messages yet",
+  "preview.unavailable": "Preview unavailable",
   "filter.unread": "Unread messages",
   "filter.agent": "Agent",
   "filter.human": "People",
@@ -70,6 +74,10 @@ export default {
   en,
   "zh-Hans": {
     "filter.all": "全部会话",
+    "filter.device": "来源设备",
+    "filter.allDevices": "全部设备",
+    "preview.empty": "暂无消息",
+    "preview.unavailable": "暂无消息预览",
     "filter.unread": "未读消息",
     "filter.agent": "Agent",
     "filter.human": "人",
@@ -135,6 +143,10 @@ export default {
   },
   "zh-Hant": {
     "filter.all": "全部對話",
+    "filter.device": "來源裝置",
+    "filter.allDevices": "所有裝置",
+    "preview.empty": "尚無訊息",
+    "preview.unavailable": "暫無訊息預覽",
     "filter.unread": "未讀訊息",
     "filter.agent": "Agent",
     "filter.human": "人",
@@ -200,6 +212,10 @@ export default {
   },
   ja: {
     "filter.all": "すべての会話",
+    "filter.device": "送信元のデバイス",
+    "filter.allDevices": "すべてのデバイス",
+    "preview.empty": "メッセージはありません",
+    "preview.unavailable": "プレビューを表示できません",
     "filter.unread": "未読メッセージ",
     "filter.agent": "Agent",
     "filter.human": "人",
