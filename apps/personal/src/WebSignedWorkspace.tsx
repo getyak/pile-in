@@ -364,6 +364,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
 
 type InboxRow = { id: string; name: string; groupHint?: string; description?: string; status?: string; unreadCount?: number; unread?: boolean;
   readSequence?: number; online?: boolean; symbol: ReactNode; preferenceKey?: string; href?: string; route?: Route;
+  category?: "human" | "group" | "agent"; searchTerms?: string;
   lastAt?: number; sourceId?: string; preview?: InboxPreview | null; turnStatus?: string; draft?: string };
 // A turn that has not finished says so in its row, the way a Telegram bot row shows that it is still typing.
 const turnStateLabel: Record<string, MessageId> = { queued: "webworkspace.turn.queued", running: "webworkspace.turn.running", failed: "connections.run.failed", cancelled: "task.proposal.cancelled", unknown: "approvals.receipt.unknown" };
@@ -459,6 +460,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const inboxRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const clearFilters = () => {
+    sourceFilter.select();
     setScope("all");
     setQuery("");
     setUnreadOnly(false);
@@ -601,6 +603,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "profile.home.workspaceName", rows: owned.threads.map(item => ({
       id: item.id, name: item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: item.preview,
+      category: item.accountKind === "human" || item.accountKind === "group" ? item.accountKind : "agent",
       preferenceKey: `workspace/${item.sourceId}/${item.id}`, status: item.online ? "online" : "offline", online: item.online,
       readSequence: item.readSequence,
       unreadCount: reading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
@@ -629,7 +632,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       const { action } = receivedAgentAccess(item, Date.now());
       const href = receivedAgentResumeHref(item.conversationId, action, item.url, receivedAgentResume);
       if (!href) return [];
-      return [{ id: item.conversationId, name: item.agent.name, lastAt: item.conversationUpdatedAt ?? item.createdAt, preview: item.preview, href, readSequence: item.readSequence,
+      return [{ id: item.conversationId, name: item.agent.name, searchTerms: item.owner.name, lastAt: item.conversationUpdatedAt ?? item.createdAt, preview: item.preview, href, readSequence: item.readSequence,
         unread: (reading.unreadCount(`shared/${item.conversationId}`, item.readSequence, item.readBaseline) ?? 0) > 0,
         preferenceKey: `shared/${item.conversationId}`, symbol: <Avatar contact={sharedAgentPortrait(item.agent)} size="small" /> }];
     }) },
@@ -687,12 +690,13 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   }, [visible, welcomeOrigin, welcomeStatus, loadingAgents, loadingRunners, officialAgent, hasSelection, showGuideByDefault, canOpenWelcome, go]);
   const category = (kind: InboxKind) => kind === "person" ? "human"
     : kind === "group" || kind === "community" ? "group" : "agent";
-  const matches = listed.filter(section => scope === "all" || category(section.kind) === scope)
+  const matches = listed
     .map(section => ({ ...section, rows: section.rows.map(row => ({ ...row,
       draft: row.preferenceKey ? conversationDraftPreviews?.[row.preferenceKey] : undefined,
     })).filter(row =>
+    (scope === "all" || (row.category ?? category(section.kind)) === scope) &&
     (!sourceFilter.id || sourceFilter.id === row.sourceId) && archived === Boolean(preferenceFor(row)?.archived) && (!unreadOnly || hasUnread(section.kind, row)) &&
-    [inboxTitle(row), row.description, row.sourceId && sourceFilter.sources.get(row.sourceId), section.kind === "feedback" ? "产品反馈 產品回饋 Feedback フィードバック" : section.kind === "guide" ? "Scout" : ""].join(" ").toLocaleLowerCase().includes(term)),
+    [inboxTitle(row), row.description, row.searchTerms, row.sourceId && sourceFilter.sources.get(row.sourceId), section.kind === "feedback" ? "产品反馈 產品回饋 Feedback フィードバック" : section.kind === "guide" ? "Scout" : ""].join(" ").toLocaleLowerCase().includes(term)),
   }));
   const pinned = matches.flatMap(({ kind, rows }) => rows.filter(row => preferenceFor(row)?.pinned).map(row => ({ kind, row })));
   const compare = (a: { row: InboxRow }, b: { row: InboxRow }) =>
@@ -717,12 +721,12 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     // The newest message stays on the row even when the reader left words unsent: an unread row has to keep saying
     // what arrived, so a draft adds its own line under the preview instead of replacing it.
     const indexed = kind === "workspace" || kind === "shared";
-    const second = previewLabel(row.preview) || (indexed && row.preview === undefined ? t("chatlist.preview.unavailable")
+    const second = previewLabel(row.preview) || ((indexed || !!row.lastAt) && row.preview === undefined && kind !== "runner" ? t("chatlist.preview.unavailable")
       : kind === "runner" || kind === "group" && row.status === "invited" ? row.description : t("chatlist.preview.empty"));
     const label = inboxTitle(row);
     const name = compact && row.online !== undefined
       ? [label, t(row.online ? "contacts.presence.online" : "contacts.presence.offline")].join(t("common.separator")) : label;
-    const messageAt = indexed ? row.preview?.at : row.lastAt;
+    const messageAt = indexed ? row.preview?.at : row.preview ? row.lastAt : undefined;
     const timeLabel = messageAt ? inboxTimeLabel(messageAt) : "";
     const stateId = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
     const stateLabel = stateId ? t(stateId) : undefined;

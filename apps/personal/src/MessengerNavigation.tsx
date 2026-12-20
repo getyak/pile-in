@@ -254,7 +254,7 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
       members: chat.kind === "group" ? groupAvatarMembers(chat.memberIds, contacts) : undefined,
       messageAt: chat.lastMessage ? Date.parse(chat.lastMessage.createdAt ?? chat.updatedAt) : 0,
       preview: savedTo ? t("timeline.agentDM.saved", { title: savedTo }) : chat.lastMessage ? previewLabel({
-        kind: "text", text: chat.lastMessage.text, mine: Boolean(chat.lastMessage.mine), name: sender?.name,
+        kind: "text", text: chat.lastMessage.text, mine: chat.lastMessage.contactId ? chat.lastMessage.contactId === "self" : Boolean(chat.lastMessage.mine), name: sender?.name,
       }) : undefined, status: chat.status,
       unreadCount: reading?.unreadCount(chat.conversationPreferenceKey, chat.readSequence, chat.readBaseline, chat.unreadCount) ?? chat.unreadCount,
       readSequence: chat.readSequence, readHeadMessageId: chat.readHeadMessageId, localRead: true,
@@ -444,7 +444,7 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
     const attention = attentionLabel(chat);
     const running = !attention && chat.status === "running" ? t("chatlist.row.running") : "";
     const muted = preference(chat)?.muted === true;
-    const messageAt = chat.messageAt ?? chat.updatedAt;
+    const messageAt = chat.preview ? chat.messageAt ?? chat.updatedAt : 0;
     const date = new Date(messageAt);
     const timestamp = messageAt > 0 && Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
     return <div className="im-chat-item" key={chat.id} onContextMenu={e => {
@@ -499,7 +499,7 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
             {timestamp && <time dateTime={timestamp} title={dateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(date)}>{conversationTime(timestamp)}</time>}
           </span>
           {!compact && <span className="im-row-preview">
-            {chat.preview ? <MarkdownPreview text={conversationPreviewSource(chat.preview)} /> : <span data-testid="im-chat-preview">{chat.fallback || t("chatlist.preview.empty")}</span>}
+            {chat.preview ? <MarkdownPreview text={conversationPreviewSource(chat.preview)} /> : <span data-testid="im-chat-preview">{chat.fallback || t(chat.messageAt !== 0 && chat.updatedAt > 0 ? "chatlist.preview.unavailable" : "chatlist.preview.empty")}</span>}
           </span>}
         </span>
       </button>
@@ -536,7 +536,7 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
       <h3 className="im-attention-heading">{label}</h3>
       {items.map(chat => renderRow(chat, pinnedIds.has(chat.id)))}
     </section>) : recent.filter(chat => !inDevices(chat)).map(chat => renderRow(chat, false))}
-    {!loading && chats.length === 0 && <div className="im-list-empty"><span>{search ? t("chatlist.empty.search") : showArchive ? t("chatlist.empty.archive") : filter === "unread" ? t("chatlist.empty.unread") : filter === "pinned" ? t("chatlist.empty.pinned") : filter === "attention" ? t("chatlist.empty.attention") : filter === "group" ? t("chatlist.empty.group") : t("chatlist.empty.chats")}</span>{filter === "pinned" && !search && !showArchive && <small>{t("chatlist.empty.pinnedHint")}</small>}{filter === "all" && !search && !showArchive && <button onClick={onNew}>{t("chatlist.empty.startFirst")}</button>}</div>}
+    {!loading && chats.length === 0 && <div className="im-list-empty"><span>{search ? t("chatlist.empty.search") : showArchive ? t("chatlist.empty.archive") : filter === "unread" ? t("chatlist.empty.unread") : filter === "pinned" ? t("chatlist.empty.pinned") : filter === "attention" ? t("chatlist.empty.attention") : filter === "group" ? t("chatlist.empty.group") : t("chatlist.empty.chats")}</span>{filter === "pinned" && !search && !showArchive && <small>{t("chatlist.empty.pinnedHint")}</small>}{filter === "all" && !sourceId && !search && !showArchive && <button onClick={onNew}>{t("chatlist.empty.startFirst")}</button>}</div>}
     {menu && menuChat && createPortal(<div ref={menuRef} className="im-conversation-menu" role="menu" tabIndex={-1} aria-label={t("chatlist.menu.label")} data-testid="im-conversation-menu" style={{ left: menu.x, top: menu.y, maxHeight: Math.max(96, innerHeight - menu.y - 8), overflowY: "auto" }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }} onKeyDown={e => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
       e.preventDefault(); const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]; const index = buttons.indexOf(document.activeElement as HTMLButtonElement);

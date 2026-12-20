@@ -244,7 +244,7 @@ function Messenger() {
   const ownedWorkspaceChat = ownedWorkspace?.chat;
   const ownedThreadIndex = useOwnedWorkspaceThreads(ownedWorkspaceActor, friendsState?.ownedAgentThreads);
   const sources = ownedWorkspaceActor ? friendsState?.desktopDirectory : undefined;
-  const sourceFilter = useInboxSourceFilter(ownedWorkspaceAccount, ownedThreadIndex.threads, friendsState?.devicePeers, sources);
+  const sourceFilter = useInboxSourceFilter(ownedWorkspaceAccount, ownedThreadIndex.threads, friendsState?.devicePeers, sources, friendsState?.localOwnedWorkspaceId);
   const localSource = sources?.find(source => source.id === friendsState?.localOwnedWorkspaceId);
   const remoteSources = (sources ?? []).filter(source => source !== localSource);
   const accountScout = ownedThreadIndex.threads.find(item => item.accountKind === "scout");

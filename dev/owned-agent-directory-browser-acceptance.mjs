@@ -424,6 +424,15 @@ try {
   await page.getByTestId('web-nav-chats').click();
   await expect(threadLink(page)).toBeVisible();
   await expect(threadLink(page).getByTestId('im-avatar-image')).toHaveAttribute('src', portrait);
+  await page.getByTestId('web-chat-more').click();
+  await page.getByTestId('web-filter-device-' + source.id).click();
+  await expect(threadLink(page)).toBeVisible();
+  await page.getByTestId('web-chat-more').click();
+  await page.getByTestId('web-filter-group').click();
+  await expect(threadLink(page)).toHaveCount(0);
+  await page.getByTestId('web-chat-reset-filters').click();
+  await expect(page.getByTestId('web-filter-device-clear')).toHaveCount(0);
+  await expect(threadLink(page)).toBeVisible();
   const exactConversationUrl = new URL(await threadLink(page).getAttribute('href'), friends.origin).href;
   assert.equal(new URL(exactConversationUrl).searchParams.get('thread'), original.id);
   await organize(page, 'pinned');

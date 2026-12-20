@@ -21,7 +21,7 @@ describe("personal message presentation", () => {
   it.each(["running", "needs_input"] as const)("keeps the latest group message and its date while %s", status => {
     const html = renderToStaticMarkup(createElement(ConversationList, {
       threads: [{ ...thread, status, pendingApprovals: status === "needs_input" ? 1 : 0,
-        lastMessage: { text: "Visible reply", contactId: sender.id, createdAt: "2026-11-10T01:02:03Z" } }],
+        lastMessage: { text: "Visible reply", mine: true, contactId: sender.id, createdAt: "2026-11-10T01:02:03Z" } }],
       contacts: [sender], search: "", filter: "all", selected: null, loading: false, onOpen() {}, onNew() {},
     }));
     expect(html).toMatch(/data-testid="im-chat-preview">研究伙伴.*Visible reply/);

@@ -4,6 +4,7 @@ import { readSharedAppearance } from './peer-avatars.mjs';
 import { APIError, digest } from './store.mjs';
 import { t } from './i18n.mjs';
 
+const emptyHistory = digest('');
 const proofLifetime = 60_000;
 const discoveryOnlineWindow = 100_000;
 const sourceIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
@@ -390,14 +391,15 @@ export class FriendsMobileSources {
       const source = sourcesById.get(row.source_id);
       const appearance = source.agents.find(agent => agent.id === row.agent_id)?.appearance;
       const central = row.account_kind && this.im.summary(owner, source.id, row.thread_id);
+      const preview = central ? central.preview : historyPreview(row.preview_payload);
       return { sourceId: source.id, sourceName: source.name, online: source.webChat.online,
         id: row.thread_id, agentId: row.agent_id, title: row.title, updatedAt: row.updated_at,
         ...(row.history_version && { historyVersion: row.history_version }),
-        ...(row.preview_payload && { preview: historyPreview(row.preview_payload) }),
         ...(appearance && { appearance }),
         ...(row.read_sequence !== null && { readSequence: row.read_sequence, readBaseline: Math.min(row.read_baseline ?? 0, row.read_sequence) }),
         ...(central && { ...central, accountKind: row.account_kind, updatedAt: Math.max(central.updatedAt, row.updated_at),
-          readBaseline: Math.min(central.readSequence, row.read_baseline ?? 0) }) };
+          readBaseline: Math.min(central.readSequence, row.read_baseline ?? 0) }),
+        preview: preview ?? (row.history_version === emptyHistory ? null : undefined) };
     });
     const last = rows[49];
     const scout = !before && this.im.scout(owner, sourcesById.get(accountSource)?.webChat?.online ?? false);
