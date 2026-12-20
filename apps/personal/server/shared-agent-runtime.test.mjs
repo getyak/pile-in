@@ -66,7 +66,7 @@ test('source worker uses chat tools in its shared conversation without local rep
   assert.equal(posted.status, 200);
   const task = app.store.list('shared_task')[0];
   await waitFor(() => calls.length === 2 || app.store.require('thread', task.threadId).runs[0].status === 'blocked');
-  const privateTools = ['reply_with_files', 'web_search', 'web_fetch'];
+  const privateTools = ['schedule_propose', 'schedule_update', 'schedule_get', 'schedule_list', 'reply_with_files', 'web_search', 'web_fetch'];
   assert.ok(privateTools.every(name => calls[0].catalog.includes(name)));
   assert.deepEqual(calls[1]?.catalog, calls[0].catalog.filter(name => !privateTools.includes(name)));
   assert.equal(calls[1].results.web.status, 403);

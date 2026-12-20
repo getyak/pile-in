@@ -51,3 +51,9 @@ Build i18n, core and desktop per the repository instructions. Run `node --test a
 Run `AGENTROOM_EVIDENCE_DIR=/tmp/model-proof node dev/model-picker-acceptance.mjs` after the personal build for the isolated Chromium journey with a loopback streaming provider. The form uses `im-new-api`, `dsh-advanced`, `dsh-endpoint`, `dsh-protocol`, `dsh-window`, `dsh-options`, `dsh-manual`, `dsh-load`, `dsh-load-error`, `dsh-reload`, `dsh-search`, `dsh-option-{id}`, `dsh-reuse` and `dsh-saved`.
 
 Desktop test IDs include `dsh-new`, `dsh-form`, `dsh-name`, `dsh-provider`, `dsh-model`, `dsh-key`, `dsh-research`, `dsh-save`, `dsh-error`, `dsh-switch`, `dsh-add-model`, `dsh-choose-{id}`, `dsh-remove-{id}`, `dsh-connect`, `dsh-evidence` and `dsh-trace`. Successful MCP results for an active or completed native turn are expandable in the timeline. They do not prompt for a second manual handoff.
+
+## Scheduled checks
+
+DSH uses Pile In’s persistent per-contact plans and queue. The worker process can exit between checks. The host computes calendar slots with [DSH time rules](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/util/time). The tool flow draws on [DSH scheduling](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/schedule/tool-schedule) and [OpenClaw recurring jobs](https://docs.openclaw.ai/automation/cron-jobs/how-it-works). Pile In keeps approval, identity, recovery and result delivery in the same conversation across adapters.
+
+Ask the Agent to propose a weekday check. Review and enable the draft in the direct chat. For a check that needs external evidence, opt into Web and MCP access and grant the specific operation in that conversation. A scheduled DSH turn has no subagent or general chat tools. An autonomous turn can report progress and choose its next check, request input or finish. See the [API contract](../api.md#personal-agent-goals-and-schedules).

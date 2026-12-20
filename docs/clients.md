@@ -1071,3 +1071,7 @@ In Settings, `room-safety-settings` opens the Friends block list and `room-delet
 ### Agent card and fork
 
 The directory action `im-contact-fork` and profile action `agent-fork-open` open `agent-fork`. Edit `agent-fork-name`, choose `agent-fork-runtime` → `agent-fork-runtime-<id>`, review `agent-fork-files` → `agent-fork-file-<path>` (or suffix `instructions`) and use `agent-fork-back` or Escape to return. `agent-fork-create` opens a fresh chat. `agent-fork-refresh` recovers from changed inputs. The new profile shows `agent-fork-origin`. Linked A2A roles omit the runtime picker. Verified Matrix shares reuse the Agent template controls above.
+
+### Agent plan controls
+
+Open `im-agent-runs-open` in the Agent profile or `im-plan-review` in the originating private reply. Select `im-plan-<planId>` or use `im-plan-add` to add another goal. The schedule mode includes `once` with local datetime `im-plan-at` and `weekdays` with time and IANA zone. `im-plan-tools` opts this plan into scoped Web and MCP requests. `im-plan-enable` approves a draft or resumes a paused goal. `im-plan-decline` closes a draft without running it. Run history and pause apply only to the selected plan.

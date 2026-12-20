@@ -61,7 +61,7 @@ async function fixture(t, decisionClock) {
       assert.equal(req.headers.authorization, 'Bearer ' + key);
       assert(!raw.includes(key));
       requests++;
-      const { messages, tools } = data;
+      const { messages, tools = [] } = data;
       const names = tools.map(tool => tool.function.name);
       const last = messages.at(-1);
       const id = 'call_' + requests;
@@ -72,6 +72,32 @@ async function fixture(t, decisionClock) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('NO_TOOLS_CHECK')) {
+        assert.deepEqual(names, []);
+        delta = { content: 'Checked without tools' };
+      } else if (raw.includes('SCHEDULE_TEST')) {
+        if (names.includes('schedule_propose')) {
+          if (last.role !== 'tool') delta = call('schedule_propose', { goal: 'SCHEDULE_TEST check my itinerary', mode: 'autonomous', intervalMinutes: 30 });
+          else {
+            assert.match(last.content, /pending_approval/);
+            delta = { content: 'Draft ready' };
+          }
+        } else {
+          assert(names.includes('schedule_checkpoint') && !names.includes('subagent') && !names.includes('list_contacts'));
+          const resumed = raw.includes('Resume from this recorded operation');
+          const step = messages.filter(m => m.role === 'tool').length + (resumed ? 2 : 0);
+          if (!step) delta = call('mcp_search', { query: 'trip' });
+          else if (step === 1) {
+            const info = JSON.parse(last.content).tools[0];
+            delta = call('pile_mcp_call', { connectionId: info.connectionId, catalogFingerprint: info.catalogFingerprint, toolName: trip.name, arguments: {} });
+          } else if (step === 2) {
+            assert.match(JSON.stringify(last.content), /succeeded/);
+            delta = call('schedule_checkpoint', { goalStatus: 'completed', reason: 'Trip confirmed' });
+          } else {
+            assert.match(last.content, /staged/);
+            delta = { content: 'Scheduled check completed' };
+          }
+        }
       } else if (raw.includes('FOLLOWUP_AFTER_READ')) {
         delta = { content: 'chat available' };
       } else if (raw.includes('INTERRUPTED_PAGE_TEST')) {
@@ -655,4 +681,42 @@ test('one hour search rule excludes fetch, expires and leaves separate dispatch 
   assert.equal((await pending()).payload.toolName, 'web_search_exa');
   assert.equal(f.calls(), 2);
   await f.send('/stop');
+});
+
+test('DSH schedule draft waits for owner, approved MCP result resumes only that plan', async t => {
+  const f = await fixture(t);
+  const path = '/contacts/' + f.agent.id;
+  await f.send('SCHEDULE_TEST');
+  const chat = await f.wait(thread => thread.runs[0].status === 'completed');
+  const [draft] = (await f.api(path + '/control')).plans;
+  assert.equal(chat.runs[0].scheduleDraftId, draft.planId);
+  assert.equal(draft.draft, true);
+  assert.equal(draft.nextRunAt, null);
+  assert.equal(draft.scheduler.allowTools, false);
+  const { planId, version } = draft;
+  const plan = await f.api(path + '/control', { planId, version, goal: { ...draft.goal, status: 'active' },
+    scheduler: { ...draft.scheduler, enabled: true, allowTools: true } });
+  const run = await f.api(path + '/run', { planId, version: plan.version });
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions.find(item => item.state === 'pending');
+  assert.equal(f.calls(), 0);
+  await f.restart();
+  await f.wait(thread => thread.runs.find(item => item.id === run.runId).status === 'running');
+  await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
+  const finished = await f.wait(thread => thread.runs.find(item => item.id === run.runId).status === 'completed');
+  assert.equal(f.calls(), 1);
+  assert.equal(finished.messages.at(-1).text, 'Scheduled check completed');
+  assert.equal((await f.api(path + '/control')).plans[0].state, 'completed');
+});
+
+test('one-shot DSH plan runs without chat, subagent or external tools by default', async t => {
+  const f = await fixture(t);
+  const path = '/contacts/' + f.agent.id;
+  const defaults = await f.api(path + '/control');
+  const plan = await f.api(path + '/control', { version: 0, goal: { text: 'NO_TOOLS_CHECK', status: 'active' },
+    scheduler: { ...defaults.scheduler, enabled: true, mode: 'once', at: new Date(Date.now() + 3600000).toISOString() } });
+  await f.api(path + '/run', { version: plan.version });
+  const finished = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(finished.messages.at(-1).text, 'Checked without tools');
+  assert.equal((await f.api(path + '/control')).state, 'completed');
 });

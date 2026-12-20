@@ -1,7 +1,9 @@
 export type AgentGoal = { text: string; status: "active" | "paused" | "completed" };
 export type AgentSchedule = {
   enabled: boolean;
-  mode: "interval" | "daily" | "autonomous";
+  mode: "interval" | "daily" | "autonomous" | "once" | "weekdays";
+  at?: string;
+  allowTools?: boolean;
   intervalMinutes: number;
   time: string;
   timeZone: string;
@@ -9,6 +11,9 @@ export type AgentSchedule = {
 };
 export type AgentControl = {
   contactId: string;
+  planId?: string;
+  plans?: AgentControl[];
+  draft?: boolean;
   version: number;
   goal: AgentGoal;
   scheduler: AgentSchedule;

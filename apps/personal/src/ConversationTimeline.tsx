@@ -75,7 +75,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
   directoryRecovery?: { runId: string; content: ReactNode }; directoryFailureIds?: string[];
   onChatTools?: () => void; viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
-  onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
+  onContact: (id: string, planId?: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
   onOpenAttachment?: (source: Attachment, messageId: string, index: number) => void;
   onRun: (run: Run, action: string) => void; onReaction: (message: Message, emoji: string, active: boolean) => void; onError: (error: string) => void; busy: string;
   onPin?: (messageId: string, pinned: boolean) => void;
@@ -344,6 +344,8 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <ReplyQuote target={{ id: reply.id, name: reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend"), text: reply.text.trim() || reply.attachments?.map(file => file.name).join(", ") || "" }} jump={jumpTo} /> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
         {incoming && !preview && ownerControls && viewerId === "self" && run?.localAgentId === "dsh" && run.mode !== "connection" && <DshActivity run={run} decisions={thread.decisions} onChatTools={onChatTools}/>}
+        {incoming && !preview && ownerControls && viewerId === "self" && run?.scheduleDraftId && run.contactId &&
+          <button type="button" className="im-plan-review" data-testid="im-plan-review" onClick={() => onContact(run.contactId!, run.scheduleDraftId)}>{t("agentprofile.schedule.review")} →</button>}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
           : fileOnly ? fileCards[0] : preview ? body : automaticResult ? (

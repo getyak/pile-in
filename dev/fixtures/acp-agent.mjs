@@ -30,6 +30,11 @@ async function checkChatTools() {
     write('notifications/initialized');
     write('tools/list', 2);
     const {tools} = await read();
+    if (mode === 'schedule-tools') {
+      if (!tools.some(tool => tool.name === 'schedule_checkpoint') || tools.some(tool => tool.name === 'send_direct_message' || tool.name === 'schedule_propose')) throw Error('bad schedule scope');
+      write('tools/call', 3, {name:'schedule_checkpoint',arguments:{goalStatus:'continue',nextRunMinutes:45,reason:'Check later'}});
+      return (await read()).structuredContent.status;
+    }
     if (!['list_contacts','send_direct_message','mcp_search','mcp_request'].every(name => tools.some(t=>t.name===name))) throw Error('incomplete catalog');
     write('tools/call', 3, {name:'list_contacts',arguments:{query:'Fixture Recipient'}});
     const result = await read();
@@ -83,7 +88,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
         content: { type: 'text', text: JSON.stringify({ challenge, example: 'code' }) } } } });
       return send({ id: request.id, result: { stopReason: 'end_turn' } });
     }
-    if (mode === 'acpx-persistent-tools' || mode === 'tools') {
+    if (mode === 'acpx-persistent-tools' || mode === 'tools' || mode === 'schedule-tools') {
       const sessionId = request.params.sessionId;
       const status = await checkChatTools();
       send({method:'session/update',params:{sessionId,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:status}}}});

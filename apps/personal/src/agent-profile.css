@@ -22,7 +22,9 @@
 .im-agent-basic:hover { background: var(--im-hover); }
 .im-agent-basic > span { flex: 1; min-width: 0; color: var(--im-ink); font-size: 12px; }
 .im-agent-basic small { display: block; color: var(--im-muted); margin-top: 4px; font-size: 10px; overflow-wrap: anywhere; }
-.im-agent-control.im-form { padding: 0; gap: 22px; }
+.im-agent-control.im-form { padding: 0; gap: 16px; }
+.im-agent-control .im-agent-section { padding-top: 15px; }
+.im-agent-control .im-agent-section-heading { margin-bottom: 9px; }
 .im-agent-section { border-top: 1px solid var(--im-line); padding-top: 21px; }
 .im-agent-section h3 { font-size: 13px; font-weight: 600; margin: 0; }
 .im-agent-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
@@ -34,13 +36,18 @@
 .im-agent-goal-status select { width: 120px; }
 .im-agent-switch { display: inline-flex; gap: 7px; align-items: center; font-size: 11px; color: var(--im-muted); cursor: pointer; }
 .im-agent-switch input { accent-color: var(--im-blue); width: 16px; height: 16px; }
-.im-agent-schedule-fields { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
+.im-agent-schedule-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.im-agent-schedule-fields > :is(.im-agent-field-row, .im-field-hint, :last-child) { grid-column: 1 / -1; }
+.im-agent-schedule-fields:has(.im-agent-field-row) > :first-child { grid-column: 1 / -1; }
+@media (max-width: 480px) {
+  .im-agent-schedule-fields { grid-template-columns: 1fr; }
+}
 .im-agent-field-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; }
 .im-agent-next { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding: 13px 0; font-size: 11px; color: var(--im-muted); }
 .im-agent-next > span { display: flex; flex: 1; flex-direction: column; gap: 4px; }
 .im-agent-next strong { font-size: 12px; color: var(--im-ink); font-weight: 500; }
 .im-agent-next > small { font-size: 10px; }
-.im-agent-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.im-agent-actions { position: sticky; bottom: 0; z-index: 1; padding-block: 10px; background: color-mix(in srgb, var(--profile-accent, var(--im-blue)) 4%, var(--im-paper)); border-top: 1px solid var(--im-line); display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .im-agent-actions .im-primary, .im-agent-actions .im-secondary { font-size: 12px; min-height: 37px; padding: 9px 13px; }
 .im-agent-actions .im-text-button { font-size: 11px; }
 .im-agent-error { color: var(--danger); font-size: 12px; line-height: 1.8; margin-top: 14px; overflow-wrap: anywhere; }
@@ -338,3 +345,17 @@
   .im-soul-editor-heading { margin-block: 11px 13px; }
   .im-soul-footer { gap: 5px; }
 }
+
+.im-plan-picker .im-agent-section-heading { margin-bottom: 8px; }
+.im-plan-row, .im-plan-review { color: var(--im-blue); border: 0; border-radius: 9px; background: transparent; font-size: 12px; }
+.im-plan-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px; padding: 11px 10px; width: 100%; color: var(--im-ink); text-align: left; }
+.im-plan-row span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.im-plan-row small { color: var(--im-muted); font-variant-numeric: tabular-nums; }
+.im-plan-row:hover:enabled { background: color-mix(in srgb, var(--im-ink) 5%, transparent); }
+.im-plan-row[aria-pressed=true], .im-plan-review { color: var(--im-blue); background: color-mix(in srgb, var(--im-blue) 9%, transparent); }
+.im-plan-review { display: block; padding: 8px 12px; margin-bottom: 8px; }
+.im-plan-tools { margin-top: 18px; align-items: flex-start; gap: 10px; font-size: 12px; color: var(--im-ink); }
+.im-plan-tools input { flex-shrink: 0; margin: 1px 0; }
+.im-plan-tools small { display: block; margin-top: 4px; font-size: 11px; line-height: 1.55; color: var(--im-muted); }
+.im-agent-control .im-agent-next { background: color-mix(in srgb, var(--im-blue) 6%, transparent); padding: 12px; border-radius: 10px; }
+.im-agent-control .im-agent-next svg { color: var(--im-blue); }

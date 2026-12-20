@@ -472,9 +472,11 @@ export async function createPersonalServer(options = {}) {
   const playNetwork = new PlayNetwork(playrooms, { ...options.playNetwork, notify });
   playrooms.options.networkStatus = () => playNetwork.status();
   if (options.autoGroupNetwork !== false && process.env.AGENTROOM_AUTO_GROUP_NETWORK !== '0') playrooms.options.openNetwork = () => playNetwork.start();
-  const scheduler = new AgentScheduler(store, messenger, { clock: options.schedulerNow, validateInput: input => validateInput(store, input),
+  const scheduler = new AgentScheduler(store, messenger, { cancelChildren: (threadId, runId) => mcpAccess.cancelChildren(threadId, runId), clock: options.schedulerNow, validateInput: input => validateInput(store, input),
     refresh: async () => messenger.sync(await localAgents()), kick: () => worker.kick(), notify });
   worker.options.agentScheduler = scheduler;
+  chatTools.options.scheduler = scheduler;
+  mcpAccess.options.scheduler = scheduler;
   scheduler.recover();
   const acceptedLocalInput = (body, detected) => {
     if (Object.hasOwn(body, 'artifactHandoff')) throw new APIError(403, 'artifact_share_scope', t('servercore.artifact.shareScope'));
@@ -1274,10 +1276,10 @@ export async function createPersonalServer(options = {}) {
       if ((match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/(control|run)$/))) {
         const contactId = match[1], action = match[2];
         messenger.sync(await localAgents());
-        if (method === 'GET' && action === 'control') return json(response, 200, scheduler.get(contactId));
+        if (method === 'GET' && action === 'control') return json(response, 200, scheduler.catalog(contactId));
         if (method === 'POST') {
           const body = await readJSON(request);
-          if (Object.keys(body).some(key => !(action === 'control' ? ['version', 'clientId', 'goal', 'scheduler'] : ['version', 'clientId']).includes(key))) invalid(t('servercore.workspace.goalScheduleOptions'));
+          if (Object.keys(body).some(key => !(action === 'control' ? ['version', 'clientId', 'goal', 'scheduler', 'planId'] : ['version', 'clientId', 'planId']).includes(key))) invalid(t('servercore.workspace.goalScheduleOptions'));
           const result = store.idempotent(`contacts:${contactId}:${action}`, body.clientId, body, () => action === 'control' ? scheduler.save(contactId, body) : scheduler.runNow(contactId, body));
           notify({ contactId }); worker.kick(); return json(response, action === 'run' ? 202 : 200, result);
         }

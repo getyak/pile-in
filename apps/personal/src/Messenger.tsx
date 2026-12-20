@@ -389,7 +389,7 @@ function Messenger() {
     setApprovalNotice(undefined);
   }, []);
   const [approvalAgentId, setApprovalAgentId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<{ id: string; initialSection?: "runs" | "fork" } | null>(null);
+  const [profile, setProfile] = useState<{ id: string; initialSection?: "runs" | "fork"; planId?: string } | null>(null);
   const profileId = profile?.id ?? null;
   const setProfileId = useCallback((id: string | null) => setProfile(id ? { id } : null), []);
   const [groupEditor, setGroupEditor] = useState<Thread | "new" | "promote" | null>(null);
@@ -2449,7 +2449,7 @@ function Messenger() {
             onDraftToFriend={draftScope && directContact?.kind === "agent" ? text => {
               cancelNotificationRouting();
               setFriendDraft({ scope: draftScope, threadId: thread.id, text });
-            } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={id => { cancelNotificationRouting(); setContactId(id); setScreen(contacts.find(item => item.id === id)?.kind === "human" ? "contacts" : "agents"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} continueWithResult={continueWithResult} />}
+            } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={(id, planId) => { cancelNotificationRouting(); if (planId) { setProfile({ id, initialSection: "runs", planId }); return; } setContactId(id); setScreen(contacts.find(item => item.id === id)?.kind === "human" ? "contacts" : "agents"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} continueWithResult={continueWithResult} />}
           {!orderedThread && pendingTimelineContent}
         </AgentMessageList>
         {newMessages && <button className="im-new-messages" data-testid="im-new-results" onClick={() => {
@@ -2705,7 +2705,7 @@ function Messenger() {
     {shareCard && <Modal title={translate("messenger.contact.shareAgent")} className="im-dialog im-agent-share-dialog" onClose={() => setShareCardId(undefined)}>
       <AgentShareControls key={shareCard.id} contact={shareCard} openConfiguration={() => { setShareCardId(undefined); setProfileId(shareCard.id); setContactEditor(shareCard); }} />
     </Modal>}
-    {profileContact && <AgentProfile initialFork={profile?.initialSection === "fork"} onForked={id => { setProfileId(null); openImportedAgent(id); }} key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
+    {profileContact && <AgentProfile initialFork={profile?.initialSection === "fork"} onForked={id => { setProfileId(null); openImportedAgent(id); }} key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialPlanId={profile?.planId} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
       onWorkingDirectoryChanged={workingDirectory.reload}
       onAntigravity={() => { setProfileId(null); setLocalPicker("antigravity"); }}
       onShare={canOpenAgentSharing(profileContact) ? () => openAgentSharing(profileContact.id) : undefined}

@@ -296,10 +296,12 @@ export class PersonalStore {
         previous.contactId === run.contactId && (['queued', 'running', 'verifying', 'needs_input'].includes(previous.status) || this.unresolved(previous)))) || null;
     }
     let index = thread.runs.findIndex((run) => run.status === 'queued');
-    // Owner messages can pass waiting goal ticks, never running or uncertain work.
+    // A recovered DSH turn must reclaim its continuation before its approved
+    // MCP child can run. Only a fresh timer tick can yield its queue position.
+    const waitingTick = run => run.agentSchedule && !run.dshWaitingFor;
     const ownerIndex = thread.runs.findIndex(run => run.status === 'queued' && !run.agentSchedule);
-    if (ownerIndex >= 0 && !thread.runs.slice(0, ownerIndex).some(run => ['running', 'verifying', 'needs_input'].includes(run.status) || this.unresolved(run) || (run.status === 'queued' && !run.agentSchedule))) index = ownerIndex;
-    if (index < 0 || thread.runs.slice(0, index).some((run) => ['running', 'verifying', 'needs_input'].includes(run.status) || this.unresolved(run) || (run.status === 'queued' && (!run.agentSchedule || thread.runs[index].agentSchedule)))) return null;
+    if (ownerIndex >= 0 && !thread.runs.slice(0, ownerIndex).some(run => ['running', 'verifying', 'needs_input'].includes(run.status) || this.unresolved(run) || (run.status === 'queued' && !waitingTick(run)))) index = ownerIndex;
+    if (index < 0 || thread.runs.slice(0, index).some((run) => ['running', 'verifying', 'needs_input'].includes(run.status) || this.unresolved(run) || (run.status === 'queued' && (!waitingTick(run) || thread.runs[index].agentSchedule)))) return null;
     return eligible(thread.runs[index]) ? thread.runs[index] : null;
   }
 
