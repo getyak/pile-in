@@ -349,9 +349,12 @@ export class FriendsMobileSources {
       // this publisher's previous row for the same thread and Agent.
       if (thread?.retainHistory === true) {
         if (!indexedId(thread.id) || !agents.has(thread.agentId) || Object.keys(thread).length !== 3) throw invalid();
+        // Retained rows borrow the active clock at activation, since an accepted
+        // send may be cancelled during upload. Negative timestamps are reserved
+        // for staged rows and cannot be supplied by a publisher.
         this.db.prepare(`INSERT INTO mobile_source_threads
           (owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience)
-          SELECT owner,source_id,?,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience
+          SELECT owner,source_id,?,thread_id,agent_id,title,-1,read_sequence,read_baseline,history_version,account_kind,audience
           FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation=? AND thread_id=? AND agent_id=?
           AND history_version IS NOT NULL`).run(generation, owner, sourceId, previous, thread.id, thread.agentId);
         continue;
@@ -389,6 +392,12 @@ export class FriendsMobileSources {
     if (!complete) {
       this.db.prepare('UPDATE mobile_source_thread_indexes SET next_batch=? WHERE owner=? AND source_id=?').run(batch + 1, owner, sourceId);
     } else {
+      this.db.prepare(`UPDATE mobile_source_threads AS staged SET updated_at=(
+        SELECT active.updated_at FROM mobile_source_threads AS active
+        WHERE active.owner=staged.owner AND active.source_id=staged.source_id AND active.generation=?
+          AND active.thread_id=staged.thread_id AND active.agent_id=staged.agent_id
+      ) WHERE staged.owner=? AND staged.source_id=? AND staged.generation=? AND staged.updated_at=-1`)
+        .run(previous, owner, sourceId, generation);
       this.db.prepare('UPDATE mobile_source_thread_indexes SET active=?,pending=NULL,next_batch=NULL,pending_agents=NULL WHERE owner=? AND source_id=?')
         .run(generation, owner, sourceId);
       this.db.prepare('DELETE FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation<>?').run(owner, sourceId, generation);

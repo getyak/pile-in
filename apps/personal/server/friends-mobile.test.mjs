@@ -2030,6 +2030,9 @@ test('canceling an accepted account send restores conversation activity and orde
   assert.equal(listed.threads[0].id, 'thread-empty');
   assert.equal(listed.threads[0].updatedAt, emptyAcceptedAt);
   assert.equal((await read('thread-empty')).thread.updatedAt, new Date(emptyAcceptedAt).toISOString());
+  const pending = randomUUID();
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation: pending,
+    previous: generation, batch: 0, threads: [{ id: 'thread-empty', agentId, retainHistory: true }], complete: false })).status, 200);
   assert.equal((await cancel('thread-empty', emptyClient)).state, 'canceled');
   const acceptedSnapshot = listed.snapshot;
   listed = await list();
@@ -2037,6 +2040,11 @@ test('canceling an accepted account send restores conversation activity and orde
   assert.deepEqual(listed.threads.map(thread => [thread.id, thread.updatedAt]),
     [['thread-filled', base], ['thread-empty', base - 5_000]]);
   assert.equal((await read('thread-empty')).thread.updatedAt, new Date(base - 5_000).toISOString());
+
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation: pending,
+    previous: generation, batch: 1, threads: [threads[0]], complete: true })).status, 200);
+  assert.deepEqual((await list()).threads.map(thread => [thread.id, thread.updatedAt]),
+    [['thread-filled', base], ['thread-empty', base - 5_000]], 'retaining history must preserve cancellation during upload');
 
   addTime(10_000);
   const filledClient = randomUUID();
