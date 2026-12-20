@@ -6,7 +6,7 @@ export function LanguageSettings() {
   return (
     <section className="im-preferences" data-testid="personal-language-settings">
       <h3>{t("settings.language")}</h3>
-      <label className="im-field">
+      <label className="im-field language-field">
         {t("settings.displayLanguage")}
         <select
           data-testid="personal-language-select"

@@ -83,6 +83,8 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/hit-area-followup-acceptance.mjs` 检查计划中心搜索框 `im-plan-search`、审批来源的原会话链接 `im-approval-source-chat` 和复用授权的折叠标题 `personal-decision-reuse-summary`。三者的可点击区域宽高都应至少为 24 CSS 像素。折叠标题保留列表标记，展开只显示复用选项，不触发批准。
 
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/settings-hit-area-acceptance.mjs` 检查设置里的语言选择框 `personal-language-select` 与允许静音开关 `im-allow-silence`：按审计的口径（输入控件连同它的标签）量到的可点击高度都至少 24 CSS 像素，复选框本身至少 16 像素。
+
 ## 发现、连接和聊天工具
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/connections-jump-current-acceptance.mjs` 检查连接与设置里的跳转导航：跳转后指向该分区的按钮声明 `aria-current="location"` 并保持到下一次跳转，焦点落到目标标题，到达提示只持续片刻；同一个跳转在提示期间再按一次仍声明当前态而不改变界面。粘性导航不得遮住面板滚动到可见位置的内容，去掉滚动留白后该控件会落到导航下面。 另在 1440 像素、320 像素放大字号、恢复宽屏三个状态测量导航底边和控件顶边，确认换行后仍可命中。
