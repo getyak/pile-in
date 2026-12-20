@@ -13,6 +13,8 @@ const categoryIds: Record<OwnedApprovalPreview["category"], MessageId> = {
 };
 /** When an approval arrived, in the active language. */
 const approvalDate = () => dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" });
+const reviewable = (approval: Pick<OwnedApprovalPreview, "canReview" | "originalAppOnly">) =>
+  approval.canReview === true && !approval.originalAppOnly;
 type Preview = { source: OwnedAgentSource } & ({ state: "loading" | "unsupported" | "offline" | "failed" | "deferred" }
   | { state: "ready"; approvals: OwnedApprovalPreview[] });
 
@@ -124,7 +126,7 @@ export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionCh
     .some(agent => agent.id === reviewing?.approval.agentId));
   const approvalStillPending = reviewSource?.state === "ready" && reviewSource.approvals
     .some(approval => approval.id === reviewing?.approval.id && approval.agentId === reviewing.approval.agentId &&
-      approval.threadId === reviewing.approval.threadId && approval.canReview === true && !approval.originalAppOnly);
+      approval.threadId === reviewing.approval.threadId && reviewable(approval));
 
   useEffect(() => {
     if (reviewing && (reviewing.actorCode !== actorCode || previews !== undefined && !sourceStillShares)) setReviewing(undefined);
@@ -172,7 +174,7 @@ export function WebOwnedApprovalPreviews({ actorCode, reloadVersion, onSessionCh
           {item.state === "ready" && (item.approvals.length === 0
             ? <p className="friends-muted">{t("webworkspace.approval.empty.pending")}</p>
             : <ul>{item.approvals.map(approval => {
-              const canReview = item.source.webApprovalDecisions?.online === true && approval.canReview === true && !approval.originalAppOnly;
+              const canReview = item.source.webApprovalDecisions?.online === true && reviewable(approval);
               const reviewOpen = canReview && reviewing?.actorCode === actorCode &&
                 reviewing.sourceId === item.source.id && reviewing.approval.id === approval.id;
               return <li key={approval.id} className="web-owned-approval-item"

@@ -13,6 +13,25 @@ export const reviewFingerprint = /^[a-f0-9]{64}$/;
 export const originalOnly = decision => decision.originalAppOnly === true || decision.authority === 'original_app_only'
   || decision.capabilities?.response === 'original_app';
 
+export const ownedApprovalCategories = new Set(['tool', 'agent', 'provider', 'permission', 'action']);
+
+export function ownedApprovalCategory(decision) {
+  switch (decision.kind) {
+    case 'provider_approval': return 'provider';
+    case 'acp_permission': return 'permission';
+    case 'chat_action': return 'action';
+    default:
+      if (decision.kind !== undefined) return undefined;
+      if (decision.operationType === 'mcp' || decision.operationType === 'web') return 'tool';
+      if (decision.operationType === 'a2a') return 'agent';
+      return undefined;
+  }
+}
+
+export function reviewableOwnedApproval({ canReview, originalAppOnly, category }) {
+  return canReview === true && originalAppOnly === false && category === 'action';
+}
+
 export function approvalLabel(value) {
   return typeof value === 'string' && value === value.trim()
     && /^[\p{L}\p{N}\p{M}][\p{L}\p{N}\p{M} .()·&+_-]{0,59}$/u.test(value)
