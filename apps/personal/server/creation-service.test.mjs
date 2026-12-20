@@ -604,9 +604,14 @@ test('a confirmed normal stop remains cancelled after the executor rejection is 
 });
 
 test('a stop requested just before a normal executor finish clears cancelPending and stopped markers', async t => {
-  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), started = Promise.withResolvers(), release = Promise.withResolvers();
-  f.service.options.cancelRun = () => {};
-  f.service.options.executeLocalAgent = async () => { started.resolve(); return release.promise; };
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), started = Promise.withResolvers();
+  // Production wiring aborts the executor signal; this executor resolves normally after the abort.
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    started.resolve();
+    await new Promise(resolve => input.signal.addEventListener('abort', resolve, { once: true }));
+    return { markdown: 'Finished after stop requested', identity: { id: ctx.localAgentId } };
+  };
   const thread = f.store.require('thread', ctx.threadId);
   const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
   await started.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'finish-race-stop' });
@@ -614,13 +619,13 @@ test('a stop requested just before a normal executor finish clears cancelPending
   assert.equal(stopping.status, 'cancelling');
   assert.ok(stopping.steps.some(step => step.stoppedStatus === 'running'));
   assert.equal(f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId).cancelPending, true);
-  release.resolve({ markdown: 'Finished after stop requested', identity: { id: ctx.localAgentId } });
   await execution;
   const finished = f.store.require('collaboration', work.id);
   assert.equal(finished.status, 'cancelled');
   assert.ok(finished.steps.every(step => step.stoppedStatus === undefined));
   const stoppedRun = f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId);
   assert.equal(stoppedRun.status, 'cancelled'); assert.notEqual(stoppedRun.cancelPending, true);
+  assert.ok(!stoppedRun.requiresReconciliation && !stoppedRun.stopUnconfirmed);
 });
 
 test('adopting a saved step updates a waiting_permission sibling message and cancels its pending request', async t => {

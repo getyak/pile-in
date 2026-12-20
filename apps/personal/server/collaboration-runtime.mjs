@@ -239,7 +239,7 @@ export class CollaborationRuntime {
   stopExecution(runId) { this.activeExecutions.get(runId)?.abort(); }
   finish(threadId, runId, result) {
     const thread = this.store.require('thread', threadId), run = thread.runs.find(item => item.id === runId), work = this.store.require('collaboration', run.collaboration.workId), step = work.steps.find(item => item.id === run.collaboration.stepId);
-    if (!(work.haltReason && step.status === 'blocked')) {
+    if (!(work.haltReason && step.status === 'blocked') && step.status !== 'cancelled') {
       try { this.service.grant({ grantId: work.grantId, contactId: run.contactId }); }
       catch (error) { step.status = 'cancelled'; step.error = error.message; }
     }
@@ -312,7 +312,9 @@ export class CollaborationRuntime {
         : await (this.options.executeLocalAgent || executeLocalAgent)({ id: run.localAgentId, prompt, workspace: this.store.require('artifact_stage', context.stageId).directory,
         signal: executionSignal, executionSnapshot: run.executionSnapshot, toolSession: session, deps: this.options.localAgentDeps || {}, onEvent: () => {} });
       if (deadline.aborted) deadline.throwIfAborted();
-      if (!signal.aborted) this.finish(thread.id, run.id, result);
+      // A stop may have aborted the executor signal while it still resolved normally.
+      // Settle through finish so a cancelling work still terminates instead of staying pending.
+      this.finish(thread.id, run.id, result);
     } catch (error) {
       const work = this.store.require('collaboration', run.collaboration.workId), step = work.steps.find(item => item.id === run.collaboration.stepId);
       const uncertain = error.code === 'stop_unconfirmed';
