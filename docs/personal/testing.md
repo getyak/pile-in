@@ -67,9 +67,9 @@ node dev/agentroom-acceptance.mjs --native
 
 ## 请求型按钮的进度反馈
 
-构建 personal 后运行 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/refresh-progress-acceptance.mjs`，验收插件目录与 MCP 权限的刷新按钮：点击前必须空闲可用，点击后必须报告 `aria-busy`，请求结束后必须恢复可用并清除进度。脚本在点击前确认控件空闲，并只在点击前才开始记录，避免挂载期的忙碌态让断言恒真；每个观察器用完即释放。
+构建 personal 后运行 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/refresh-progress-acceptance.mjs`。脚本确认插件目录、MCP 权限和好友重试按钮初始可用，只挂起点击后的请求。它检查请求期间的 `aria-busy` 和禁用状态，释放请求后再确认进度已清除、按钮已恢复。
 
-`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并把 `/api/friends` 的读取挂起，验收 `friends-retry` 的进度与真实请求同生共死：请求仍挂起时，等待超过 600 ms 后仍须报告进度；期间再次点击、Enter 与空格都不得发起第二个请求；请求返回后按钮恢复可用且键盘焦点不丢失。
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
 
 ## 发现、连接和聊天工具
 
