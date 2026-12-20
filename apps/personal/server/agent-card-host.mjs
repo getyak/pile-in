@@ -5,6 +5,7 @@ import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { agentCardAvatar, agentCardDetails } from './agent-card-profile.mjs';
 import { codexAuthSource } from './codex-isolation.mjs';
 import { executeLocalAgent } from './local-agents.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 import { piGuestBindings } from './pi-isolation.mjs';
 import { createPlayExecutor } from './play-executor.mjs';
 import { APIError, digest } from './store.mjs';
@@ -39,7 +40,7 @@ export class AgentCardHost {
       const backend = contact?.binding?.localAgentId;
       if (contact?.kind !== 'agent' || contact.discovered && contact.added === false ||
         contact.systemRole || contact.externalGuest || contact.groupLegacy ||
-        contact.binding?.type !== 'local' || !['codex', 'pi'].includes(backend)) throw unavailable();
+        contact.binding?.type !== 'local' || !isSharedAgentHarness(backend)) throw unavailable();
       const current = messenger.publicContact(contact);
       const execution = current.execution;
       if (current.availability !== 'ready' || current.profile?.guestCompatible === false ||

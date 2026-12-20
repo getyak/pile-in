@@ -5,6 +5,7 @@ import { join, extname, sep } from 'node:path';
 import { APIError, digest, id } from './store.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
 const text = (value, max, label, empty = false) => {
@@ -40,7 +41,7 @@ export class Playrooms {
   create(body, contact) {
     fields(body, ['clientId', 'template', 'title', 'brief', 'persona', 'hostName', 'maxGuests', 'maxTurns', 'ttlHours', 'contactId']);
     if (!Object.hasOwn(tasks, body.template)) fail(400, 'invalid_input', t('serverchat.playrooms.templateRequired'));
-    if (contact?.kind !== 'agent' || contact.binding?.type !== 'local' || !['codex', 'pi'].includes(contact.binding.localAgentId)) fail(400, 'unsupported_agent', t('serverchat.playrooms.localAgentOnly'));
+    if (contact?.kind !== 'agent' || contact.binding?.type !== 'local' || !isSharedAgentHarness(contact.binding.localAgentId)) fail(400, 'unsupported_agent', t('serverchat.playrooms.localAgentOnly'));
     if (this.store.list('play_room').filter(r => !r.closedAt && Date.parse(r.expiresAt) > this.clock()).length >= 30) fail(429, 'room_limit', t('serverchat.playrooms.roomLimit'));
     const title = draft(body.title, 80, t('serverchat.playrooms.labelRoomName')), brief = draft(body.brief, 6000, t('serverchat.playrooms.labelSharedBackground')), persona = draft(body.persona, 1500, t('serverchat.playrooms.labelPersona'));
     const hostName = draft(body.hostName || this.store.get('contact', 'self')?.name || '主人', 40, t('serverchat.playrooms.labelHostName'));

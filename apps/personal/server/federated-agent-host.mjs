@@ -5,6 +5,7 @@ import { AgentCallPermissions } from './agent-call-permissions.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { piGuestBindings } from './pi-isolation.mjs';
 import { executeLocalAgent } from './local-agents.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 import { callerFolderTools } from './caller-folder.mjs';
 import { createPlayExecutor } from './play-executor.mjs';
 import { FederatedAgentArtifacts } from './federated-agent-artifacts.mjs';
@@ -97,7 +98,7 @@ export class FederatedAgentHost {
   #contact(agentId) {
     const contact = this.store.get('contact', agentId);
     if (!contact || contact.kind !== 'agent' || contact.added === false || contact.systemRole || contact.externalGuest
-      || contact.binding?.type !== 'local' || !['codex', 'pi'].includes(contact.binding.localAgentId)) throw accessChanged();
+      || contact.binding?.type !== 'local' || !isSharedAgentHarness(contact.binding.localAgentId)) throw accessChanged();
     return contact;
   }
 

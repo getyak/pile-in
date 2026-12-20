@@ -7,6 +7,7 @@ import { Modal } from "./ConversationPanels";
 import { ContactStatusDetails } from "./ContactStatusDetails";
 import type { AgentControl, AgentGoal, AgentSchedule } from "./agent-control-types";
 import type { Contact } from "./types";
+import { isSharedAgentHarness } from "../server/local-harness.mjs";
 import "./agent-profile.css";
 import "./agent-fork.css";
 import antigravityIcon from "@agentstudio/brand/assets/antigravity.png";
@@ -231,7 +232,7 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
           if (path === "SOUL.md") setWorkspaceRevision(revision => revision + 1);
         }} />}
       </>}
-      {contact.kind === "agent" && contact.binding?.type === "local" && ["codex", "pi"].includes(contact.binding.localAgentId) &&
+      {contact.kind === "agent" && contact.binding?.type === "local" && isSharedAgentHarness(contact.binding.localAgentId) &&
         !contact.systemRole && !contact.externalGuest && !contact.groupLegacy && contact.added !== false && <section className="im-agent-section">
         <label className="im-agent-switch"><input type="checkbox" checked={contact.federatedVisibility !== "private"} disabled={changingVisibility}
           data-testid="im-agent-federated-visibility" onChange={() => void changeVisibility()} /><span>{t("agentprofile.visibility.matrix")}</span></label>

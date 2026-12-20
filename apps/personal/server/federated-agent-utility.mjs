@@ -4,6 +4,7 @@ import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { hasControlCharacters } from './message-control.mjs';
 import { randomUUID } from 'node:crypto';
 import { readCallGroup } from './agent-call-permissions.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 import { piGuestBindings } from './pi-isolation.mjs';
 import { resolveExecution } from './agent-profiles.mjs';
 import { canonical } from './decisions.mjs';
@@ -244,7 +245,7 @@ export class FederatedAgentUtility {
     const base = this.store.get('contact', `agent_${backend}`);
     const profile = base?.profile;
     if (contact?.kind !== 'agent' || contact.added === false || contact.systemRole || contact.externalGuest || contact.groupLegacy || contact.federatedVisibility === 'private'
-      || contact.binding?.type !== 'local' || !['codex', 'pi'].includes(backend)) return null;
+      || contact.binding?.type !== 'local' || !isSharedAgentHarness(backend)) return null;
     const bindingRevision = contact.federatedBindingRevision;
     if (requireProof && bindingRevision !== publishedBindingRevision) return null;
     if (requireProof && base?.availability !== 'ready') throw paused();

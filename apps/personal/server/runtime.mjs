@@ -1,5 +1,6 @@
 import { isWebTool, deepseekProfile, webSettings } from './web-tools.mjs';
 import { acpChat, discoveryInstructions } from './chat-tool-transport.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 import { ownedACPProcessGroupAlive } from './acp-client.mjs';
 import { ownedACPChildrenAlive } from './acp-runtime.mjs';
 import { ConversationSessions } from './conversation-sessions.mjs';
@@ -968,7 +969,7 @@ export class PersonalWorker {
 
   async prepareConversation(thread,run,nativeTools,signal) {
     const isACP = thread.kind === 'direct' && run.executionSnapshot?.runtime?.protocol === 'acp';
-    if(run.managedOnce || (!isACP && !['pi','codex'].includes(run.localAgentId)) || run.mode!=='codex' || !run.contactSnapshot || thread.purpose || run.agentSchedule || run.workspaceTrigger || run.sharedGroup || run.projectSnapshot || (run.workingProject && !isACP) || run.collaboration || this.options.codexArgs)return null;
+    if(run.managedOnce || (!isACP && !isSharedAgentHarness(run.localAgentId)) || run.mode!=='codex' || !run.contactSnapshot || thread.purpose || run.agentSchedule || run.workspaceTrigger || run.sharedGroup || run.projectSnapshot || (run.workingProject && !isACP) || run.collaboration || this.options.codexArgs)return null;
     // Pi's pinned receipt binds the exact user text. A CLI media turn uses
     // file arguments and a turn-specific attachment context outside that format.
     if (!isACP && run.localAgentId === 'pi' && thread.messages.find(message => message.id === run.messageId)?.attachments?.some(attachment => attachment.media)) return null;
@@ -1172,7 +1173,7 @@ export class PersonalWorker {
     const sourceTools = thread.purpose !== 'device_request' || thread.sharedAgent;
     const dsh = run.mode === 'codex' && run.localAgentId === 'dsh';
     const localChat = run.contactSnapshot && !run.agentSchedule && !run.workspaceTrigger && run.mode === 'codex' && (dsh || !this.options.codexArgs) && run.executionSnapshot?.runtime?.protocol !== 'acp';
-    const useTools = !thread.taskTeam && sourceTools && creation && localChat && (dsh || ['codex', 'pi'].includes(run.localAgentId));
+    const useTools = !thread.taskTeam && sourceTools && creation && localChat && (dsh || isSharedAgentHarness(run.localAgentId));
     const acpTools = acpChat(thread, run) && run.contactSnapshot && run.mode === 'codex' && !this.options.codexArgs && this.options.chatTools;
     const useChatTools = acpTools || (!thread.purpose || thread.sharedAgent) && this.options.chatTools && localChat && ['codex', 'claude', 'pi'].includes(run.localAgentId);
     const useMCPTools = sourceTools && this.options.mcpAccess && (acpTools || localChat && ['codex', 'claude', 'pi'].includes(run.localAgentId));

@@ -1,6 +1,7 @@
 import { APIError, digest, now } from './store.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { canonical } from './decisions.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 
 export const STANDING_FILES = ['AGENTS.md', 'SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md'];
 const ROOT_FILES = [...STANDING_FILES, 'BOOTSTRAP.md', 'HEARTBEAT.md', 'TOOLS.md'];
@@ -10,7 +11,6 @@ const MAX_CONTEXT_FILE_BYTES = 12 * 1024;
 const LIFECYCLE_FILES = { bootstrap: 'BOOTSTRAP.md', heartbeat: 'HEARTBEAT.md' };
 const nextHeartbeat = (date, minutes) => new Date(+date + minutes * 60_000).toISOString();
 const scopedAdapters = ['codex', 'claude', 'pi', 'dsh'];
-const lifecycleAdapters = ['codex', 'pi'];
 
 export const WORKSPACE_READ_TOOL = {
   name: 'workspace_read', description: 'Read a file version explicitly selected by the owner for this Agent and this run. Discover approved paths and revisions in agentWorkspace.onDemand.',
@@ -257,7 +257,7 @@ export class AgentWorkspaces {
 
   lifecycleSupported(contact) {
     const localAgentId = contact.binding?.localAgentId;
-    return lifecycleAdapters.includes(localAgentId) && this.store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp';
+    return isSharedAgentHarness(localAgentId) && this.store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp';
   }
 
   lifecycleBinding(agentId) {

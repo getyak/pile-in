@@ -4,10 +4,11 @@ import { APIError, connectionIdentity, digest, now } from './store.mjs';
 import { canonical, connectionBinding } from './decisions.mjs';
 import { WEB_TOOLS, deepseekProfile, webAction, webTarget, webCatalog, webSettings, webRevision } from './web-tools.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 
 const fail = (code, message, status = 409) => { throw new APIError(status, code, message); };
 const local = contact => contact?.kind === 'agent' && !contact.externalGuest && !contact.groupLegacy && contact.binding?.type === 'local' && (['codex', 'claude', 'pi', 'dsh'].includes(contact.binding.localAgentId) || isACPAgent(contact.binding.localAgentId) && contact.added !== false);
-const federated = contact => local(contact) && !contact.systemRole && contact.added !== false && ['codex', 'pi'].includes(contact.binding.localAgentId);
+const federated = contact => local(contact) && !contact.systemRole && contact.added !== false && isSharedAgentHarness(contact.binding.localAgentId);
 const chatKind = thread => ['group', 'direct'].includes(thread?.kind);
 const openPlayRoom = room => room.state === 'published' && !room.closedAt;
 export const quickMCPBinding = connection => digest(canonical(connectionIdentity(connection)));
