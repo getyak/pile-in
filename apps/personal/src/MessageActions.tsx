@@ -74,7 +74,7 @@ export function MessageActions({ scope, rows, children }: { scope: string; rows:
       clear();
       if (event.pointerType !== "touch" || !(event.target instanceof Element)) return;
       const row = event.target.closest(".im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message");
-      tapped = row?.querySelector<HTMLElement>(".message-tools-trigger") ?? undefined;
+      tapped = row?.querySelector<HTMLElement>(".im-message-actions") ?? undefined;
       if (tapped) tapped.dataset.tapped = "";
     }
     const controller = new AbortController();

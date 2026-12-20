@@ -1041,7 +1041,7 @@ Expired cloud invitations in Contacts expose cloud-request-renewal. The owner ca
 
 ### Selecting and forwarding text
 
-On Mac and Web, hover or tap a message, or Tab to its `message-tools-trigger` inside `im-message-actions`. Open it with a click or Enter before using actions in `message-tools-panel`. Only one message shows a trigger at a time. The trigger sits left of outgoing bubbles and right of incoming ones in direct and group chats. Escape dismisses the panel and restores trigger focus.
+On Mac and Web, hover or tap a message or Tab to a quick action in `im-message-actions`. Reply and reactions are directly accessible where supported, with Copy as a fallback. Only one set appears at a time, left of outgoing bubbles and right of incoming ones in direct and group chats. Secondary click, touch and hold, Shift+F10 or the context menu key expands the same `message-tools-panel` at the pointer or keyboard anchor. Use Up/Down, Home/End and Escape in the expanded panel.
 
 In the personal Mac app, `im-message-copy` copies the original message text, including links and line breaks, without a text selection. Only the trusted main chat document may request sanitized clipboard writes in the personal session. Clipboard reads remain blocked.
 

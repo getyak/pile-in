@@ -163,7 +163,6 @@ try {
   await expect(chat.getByTestId(`runner-reply-${jobId}`)).toHaveText(reply, { timeout: 10_000 });
   await expect(chat.getByTestId('runner-pending-message')).toHaveCount(0);
   await chat.getByTestId(`runner-reply-${jobId}`).hover();
-  await chat.getByTestId(`runner-reply-${jobId}`).getByTestId('message-tools-trigger').click();
   await chat.getByTestId(`im-react-${jobId}/reply`).click();
   await page.getByTestId(`im-react-choice-${jobId}/reply-👍`).click();
   const reacted = chat.getByTestId(`im-reaction-${jobId}/reply-👍`);
@@ -365,18 +364,14 @@ try {
   assert.ok(count > 0);
   for (let index = count - 1; index >= 0; index--) {
     await page.keyboard.press('Shift+Tab');
-    const trigger = chat.getByTestId('message-tools-trigger').nth(index);
-    await expect(trigger).toBeFocused();
-    await trigger.press('Enter');
-    await expect(replies.nth(index)).toBeFocused();
-    await page.keyboard.press('Tab');
     await expect(chat.getByTestId(/^im-react-/).nth(index)).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(chat.getByTestId("message-select").nth(index)).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(copies.nth(index)).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(replies.nth(index)).toBeFocused();
+    await replies.nth(index).press('Shift+F10');
+    await expect(chat.getByTestId("message-select").nth(index)).toBeVisible();
+    await expect(copies.nth(index)).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(trigger).toBeFocused();
+    await expect(replies.nth(index)).toBeFocused();
   }
   await page.keyboard.press('Shift+Tab');
   if (await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'runner-messages') {

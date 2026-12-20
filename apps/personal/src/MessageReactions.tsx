@@ -1,5 +1,5 @@
 import { MessageTools } from "./MessageTools";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { SmilePlus } from "lucide-react";
 import thumbsUp from "./assets/reactions/thumbs-up.svg";
@@ -44,17 +44,10 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
   const [portal, setPortal] = useState<HTMLElement>();
   const [open, setOpen] = useState(false);
 
-  useEffect(() => {
-    if (!open || !portal?.matches(".message-tools-panel")) return;
-    const close = () => setOpen(false);
-    portal.addEventListener("beforetoggle", close);
-    return () => portal.removeEventListener("beforetoggle", close);
-  }, [open, portal]);
-
   function changeOpen(next: boolean) {
     if (next) {
       const button = trigger.current;
-      setPortal(button?.closest<HTMLElement>(".message-tools-panel") ?? button?.closest<HTMLElement>("dialog[open]") ?? button?.closest<HTMLElement>(".im-app") ?? undefined);
+      setPortal(button?.closest<HTMLElement>("dialog[open]") ?? button?.closest<HTMLElement>(".im-app") ?? undefined);
     }
     setOpen(next);
   }
@@ -85,7 +78,6 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
             onClick={async () => {
               if (await onSelect(emoji) === false) return;
               setOpen(false);
-              if (portal?.matches(".message-tools-panel:popover-open")) portal.hidePopover();
             }}>
             <ReactionIcon emoji={emoji} />
           </button>; })}

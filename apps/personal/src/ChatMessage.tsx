@@ -27,7 +27,7 @@ export function CopyMessageButton({ text, messageId, onError, onCopied }: { text
       onCopied?.();
     } catch { onError(t("message.copy.failed")); }
   };
-  return <>{messageId && <SelectMessage id={messageId} />}<button className="im-icon" type="button" data-testid="im-message-copy" aria-label={t("message.copy.label")} title={t("message.copy.label")} onClick={() => void copy()}><Copy size={14} aria-hidden="true" /></button></>;
+  return <>{messageId && <SelectMessage id={messageId} />}<button className="im-icon" type="button" data-copy data-testid="im-message-copy" aria-label={t("message.copy.label")} title={t("message.copy.label")} onClick={() => void copy()}><Copy size={14} aria-hidden="true" /></button></>;
 }
 
 export function ChatSendButton({ disabled, sending, label, testId = "im-send" }: {

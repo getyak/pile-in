@@ -518,7 +518,7 @@ async function reactionMessage(page) {
 async function verifyDirectMessageLayout(row, outgoing) {
   const avatar = await row.getByTestId('im-avatar').boundingBox();
   const bubble = await row.getByTestId('matrix-message-text').boundingBox();
-  const reply = await row.getByTestId('message-tools-trigger').boundingBox();
+  const reply = await row.getByTestId('im-message-actions').boundingBox();
   const quoteNode = row.getByTestId('matrix-message-quote');
   const quote = await quoteNode.count() ? await quoteNode.boundingBox() : null;
   assert(avatar && bubble && reply, 'The portrait, bubble and controls have layout boxes');
@@ -534,7 +534,7 @@ async function verifyDirectMessageLayout(row, outgoing) {
 }
 
 async function setReaction(page, message, emoji, keyboard = false) {
-  await message.row.getByTestId('message-tools-trigger').press('Enter');
+  await message.row.hover();
   if (keyboard) {
     await message.trigger.focus();
     await message.trigger.press('Enter');
@@ -571,7 +571,6 @@ async function verifyQuoteSend(page) {
   const input = page.getByTestId('matrix-composer');
   await input.fill('保留现有草稿');
   await source.hover();
-  await source.getByTestId('message-tools-trigger').press('Enter');
   await source.getByTestId('matrix-reply').click();
   await page.getByTestId('matrix-composer-quote').waitFor();
   await page.getByTestId('matrix-cancel-reply').click();
@@ -584,7 +583,6 @@ async function verifyQuoteSend(page) {
   const original = source.first();
   assert.equal(await original.getAttribute('data-message-id'), targetId);
   await original.hover();
-  await original.getByTestId('message-tools-trigger').press('Enter');
   await original.getByTestId('matrix-reply').click();
   const draft = page.getByTestId('matrix-composer-quote');
   assert.equal(await draft.getAttribute('data-reply-to'), targetId);
@@ -613,8 +611,7 @@ async function verifyQuoteReceived(page, account, senderMxid) {
     });
   });
   try {
-    await quotedRow.hover();
-    await quotedRow.getByTestId('message-tools-trigger').press('Enter');
+    await quotedRow.click({ button: 'right' });
     await quotedRow.getByTestId('im-message-copy').click();
     await page.getByTestId('matrix-copy-status').getByText('已复制消息', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.acceptanceClipboard), quoteReplyText);
@@ -717,7 +714,6 @@ async function verifyDraftRecovery(page, otherChat, peerChat, account) {
   const source = page.getByTestId('matrix-message').filter({ hasText: 'Federated encrypted reply after Alice restart' });
   await input.fill(draftOriginal);
   await source.hover();
-  await source.getByTestId('message-tools-trigger').press('Enter');
   await source.getByTestId('matrix-reply').click();
   const replyTo = await source.getAttribute('data-message-id');
   await otherChat.click();
@@ -821,9 +817,9 @@ async function exercise(stage, { a, b, evaluationId }) {
       await verifyDirectMessageLayout(message.row, true);
       await page.getByTestId('matrix-composer').hover();
       await page.getByTestId('matrix-composer').focus();
-      assert.equal(await message.row.getByTestId('message-tools-trigger').evaluate(el => getComputedStyle(el).opacity), '0', 'Reaction picker should be concealed before hover');
+      assert.equal(await message.row.getByTestId('im-message-actions').evaluate(el => getComputedStyle(el).opacity), '0', 'Reaction picker should be concealed before hover');
       await message.row.hover();
-      assert.equal(await message.row.getByTestId('message-tools-trigger').evaluate(el => getComputedStyle(el).opacity), '1', 'Hover should reveal the message menu');
+      assert.equal(await message.row.getByTestId('im-message-actions').evaluate(el => getComputedStyle(el).opacity), '1', 'Hover should reveal quick actions');
       await setReaction(page, message, '👍');
       await message.chip('👍').waitFor();
       assert.equal(await message.chip('👍').getAttribute('aria-pressed'), 'true');
@@ -1633,7 +1629,6 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
 
       const answerRow = peer.getByTestId('matrix-message').filter({ has: answer });
       await answerRow.hover();
-      await answerRow.getByTestId('message-tools-trigger').press('Enter');
       await answerRow.getByTestId('matrix-reply').click();
       await peer.getByTestId('matrix-room-agent-question').filter({ hasText: friendAgentName }).waitFor(wait);
       await composer.fill(followup);

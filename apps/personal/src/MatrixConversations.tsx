@@ -691,7 +691,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
     actors={reactions.map(reaction => ({ emoji: reaction.emoji, name: reaction.senderName, own: reaction.sender === mxid }))}
     onSelect={onReact && chooseReaction} />;
   const controls = message.text !== null && <MessageTools>
-    {onReply && <button type="button" className="im-icon matrix-reply-action" data-testid="matrix-reply" title={t("timeline.action.reply")}
+    {onReply && <button type="button" className="im-icon matrix-reply-action" data-reply data-testid="matrix-reply" title={t("timeline.action.reply")}
       aria-label={t("timeline.action.reply")} onClick={onReply}><Reply size={15} aria-hidden="true" /></button>}
     {onReact && <MessageReactionPicker scope="matrix" messageId={message.id} disabled={reacting}
       selected={emoji => ownReactions.has(emoji)} onSelect={chooseReaction} />}
