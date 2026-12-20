@@ -56,7 +56,7 @@ export function NavigationRail({ onPlans, page, owner, ownerContact, pending, un
   const chatsLabel = [t("nav.chats"), unread > 0 && t("nav.unread", { count: unread }), friendsUnread && t("nav.unreadConversations")].filter(Boolean).join(separator);
   return <nav className="im-rail" aria-label={t("nav.main")} data-testid="im-rail">
     <div className="im-rail-drag" />
-    <button type="button" className="im-owner" aria-label={t("nav.me")} title={owner || t("nav.me")} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || t("nav.me"), kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
+    <button type="button" className="im-owner" aria-label={[t("profile.home.identity"), owner].filter(Boolean).join(separator)} title={owner || t("nav.me")} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || t("nav.me"), kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
     <div className="im-rail-pages">{railPages.map(([id, Icon, messageId]) => {
       const label = t(messageId);
       const displayLabel = id === "chats" ? chatsLabel : id === "approvals" && pending > 0 ? [label, t("nav.pending", { count: pending })].join(separator) : label;
