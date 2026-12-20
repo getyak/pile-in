@@ -27,17 +27,31 @@ try {
 
   await page.getByTestId('im-nav-discover').click();
   for (const id of ['catalog.image', 'catalog.web', 'catalog.flights']) {
-    await expect(page.getByTestId('discovery-shortcut-' + id)).toBeVisible();
+    const shortcut = page.getByTestId('discovery-shortcut-' + id);
+    await expect(shortcut).toBeVisible();
+    const query = (await shortcut.innerText()).trim();
+    expect(query).not.toBe('');
+    await shortcut.focus();
+    await expect(shortcut).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('discovery-search')).toHaveValue(query);
+    await page.getByTestId('discovery-search').fill('');
   }
 
   await page.getByTestId('im-settings').click();
   await page.getByTestId('personal-tab-connections').click();
   const details = page.getByTestId('personal-connection-details-synthetic_custom');
   await expect(details).toBeVisible();
-  await details.click();
-  await expect(page.getByTestId('personal-connection-remove-synthetic_custom')).toBeVisible();
+  const expanded = () => details.evaluate(summary => summary.parentElement.open);
+  await expect.poll(expanded).toBe(false);
+  await details.focus();
+  await expect(details).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect.poll(expanded).toBe(true);
   await page.screenshot({ path: join(output, 'connection-details.png') });
 
+  await details.click();
+  await expect.poll(expanded).toBe(false);
   expect(errors).toEqual([]);
   console.log('PASS every reachable control in this check carries a data-testid: ' + output);
 } finally {
