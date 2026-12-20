@@ -168,7 +168,7 @@ export function CloudAgents({ actor, friends, onLocal }: { actor: string; friend
         }}>
           <input data-testid="cloud-message" value={text} maxLength={8000} onChange={e => setText(e.target.value)}
             placeholder={label("Message", "发送消息", "傳送訊息", "メッセージ")} />
-          <button className="friends-button primary" data-testid="cloud-send" disabled={pending || !text.trim()}
+          <button type="submit" className="friends-button primary" data-testid="cloud-send" disabled={pending || !text.trim()}
             aria-label={label("Send", "发送", "傳送", "送信")}><Send size={16} /></button>
         </form>
         <details><summary>{label("Manage Agent", "管理 Agent", "管理 Agent", "Agent の管理")}</summary>

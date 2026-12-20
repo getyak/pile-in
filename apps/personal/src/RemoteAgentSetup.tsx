@@ -99,7 +99,7 @@ export function RemoteAgentSetup({ entry, onClose, onOpen }: {
     </>}
     {error && <p className="im-error" role="alert" data-testid="im-directory-connect-error">{error}</p>}
     <div className="im-directory-connect-action">
-      <button ref={primary} className="im-primary" disabled={busy || !url.trim() || (!preview && authRequired && !token)} data-testid="im-directory-connect-submit">
+      <button type="submit" ref={primary} className="im-primary" disabled={busy || !url.trim() || (!preview && authRequired && !token)} data-testid="im-directory-connect-submit">
         {busy && <Loader2 size={14} className="working" />}
         {preview ? preview.connectionId ? t("approvals.decision.openChat") : t("nodes.connect.submit") : t("runs.recovery.checkConnection")}{!busy && <ArrowRight size={14} />}
       </button>

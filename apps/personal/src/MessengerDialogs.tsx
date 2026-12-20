@@ -120,7 +120,7 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
       </div></details>
       {kind === "human" && <p className="im-callout">{t("contacts.editor.humanCallout")}</p>}
       {error && <p role="alert" className="im-error">{error}</p>}
-      <button className="im-primary" disabled={busy || refreshing || (kind === "agent" && backend === "null")} data-testid="im-contact-save">{busy ? t("contacts.saving") : contact ? t("contacts.saveChanges") : t(kind === "agent" ? "profile.agents.add" : "localagents.action.saveLocalContact")}</button>
+      <button type="submit" className="im-primary" disabled={busy || refreshing || (kind === "agent" && backend === "null")} data-testid="im-contact-save">{busy ? t("contacts.saving") : contact ? t("contacts.saveChanges") : t(kind === "agent" ? "profile.agents.add" : "localagents.action.saveLocalContact")}</button>
     </form>
   </Modal>;
 }
@@ -289,7 +289,7 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
       <footer className="im-picker-footer">
         {error && <p role="alert" className="im-error" data-testid="im-group-error">{error}</p>}
         <p data-testid="im-group-selection-hint">{selectionHint}{!issue && !pair && !title.trim() && <span>{t(thread ? "contacts.group.nameThenSave" : "contacts.group.nameThenCreate")}</span>}</p>
-        <div><button type="button" className="im-secondary" disabled={busy} data-testid="im-group-cancel" onClick={onClose}>{t("common.cancel")}</button><button className="im-primary" disabled={busy || invalid} data-testid="im-group-save">{busy ? t("contacts.saving") : thread ? t("contacts.saveChanges") : pair ? t("contacts.group.startChat") : review ? t("contacts.group.createReview") : !local ? t("friends.groups.createAndInvite") : <><Plus size={16} />{t("contacts.group.createGroup")}</>}</button></div>
+        <div><button type="button" className="im-secondary" disabled={busy} data-testid="im-group-cancel" onClick={onClose}>{t("common.cancel")}</button><button type="submit" className="im-primary" disabled={busy || invalid} data-testid="im-group-save">{busy ? t("contacts.saving") : thread ? t("contacts.saveChanges") : pair ? t("contacts.group.startChat") : review ? t("contacts.group.createReview") : !local ? t("friends.groups.createAndInvite") : <><Plus size={16} />{t("contacts.group.createGroup")}</>}</button></div>
       </footer>
     </form>
   </Modal>;

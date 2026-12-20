@@ -120,7 +120,7 @@ function UserInputForm({
           {f.description && <small className="muted">{f.description}</small>}
         </label>
       ))}
-      <button data-testid="login-submit" className="btn primary" disabled={busy}>
+      <button type="submit" data-testid="login-submit" className="btn primary" disabled={busy}>
         {busy ? "Connecting…" : "Continue"}
       </button>
     </form>

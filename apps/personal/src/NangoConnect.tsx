@@ -144,7 +144,7 @@ export function NangoConnect({ onConnected, refreshToken, showAdd = true }: { sh
       <p className="field-help">{t("integrations.nango.help.existingSession", { label: t("connections.add.mcp") })}</p>
       <div className="form-actions">
         <button type="button" className="text-button" data-testid="personal-nango-cancel" disabled={busy} onClick={() => { setApiKey(""); pending.current = null; setOpen(false); setError(""); }}>{t("common.cancel")}</button>
-        <button className="integration-button" data-testid="personal-nango-save" disabled={busy}>{busy ? t("integrations.nango.action.connecting") : t("integrations.nango.action.connect")}</button>
+        <button type="submit" className="integration-button" data-testid="personal-nango-save" disabled={busy}>{busy ? t("integrations.nango.action.connecting") : t("integrations.nango.action.connect")}</button>
         {error && <button type="button" className="text-button" data-testid="personal-nango-new-attempt" disabled={busy} onClick={event => {
           pending.current = null;
           event.currentTarget.form?.requestSubmit();

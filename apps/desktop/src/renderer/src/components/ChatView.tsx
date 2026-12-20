@@ -257,7 +257,7 @@ export function ChatView({ roomId }: { roomId: string }) {
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
         />
-        <button data-testid="composer-send" className="send-btn" disabled={!text.trim()} title="Send" aria-label="Send">
+        <button type="submit" data-testid="composer-send" className="send-btn" disabled={!text.trim()} title="Send" aria-label="Send">
           <Icon name="send" size={18} stroke={2.2} />
         </button>
       </form>

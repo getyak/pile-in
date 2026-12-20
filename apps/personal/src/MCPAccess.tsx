@@ -296,7 +296,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved, targeted }: {
       {notice && <p className="integration-notice" role="status" data-testid={`${prefix}-notice`}>{notice}</p>}
       <div className="form-actions">
         <button type="button" className="text-button" data-testid={`${prefix}-reload`} disabled={saving} onClick={() => void reload()}>{conflict || versionChanged ? t("mcp.reloadReplace") : t("mcp.reload")}</button>
-        <button className="integration-button" data-testid={`${prefix}-save`} disabled={saving || conflict || versionChanged || !dirty || refused}>{saving ? t("mcp.saving") : t("mcp.save")}</button>
+        <button type="submit" className="integration-button" data-testid={`${prefix}-save`} disabled={saving || conflict || versionChanged || !dirty || refused}>{saving ? t("mcp.saving") : t("mcp.save")}</button>
       </div>
       {conflict && <p className="field-help">{t("mcp.conflict")}</p>}
       {refused && <p className="field-help" role="status" data-testid={`${prefix}-refused`}>{t("mcp.refused")}</p>}
