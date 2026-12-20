@@ -48,7 +48,7 @@ try {
   await agents.click();
   await expect(agents).toHaveAttribute('aria-current', 'location');
   expect(await tools.getAttribute('aria-current')).toBeNull();
-  await expect(page.locator('#connections-add-agent-title')).toBeFocused();
+  await expect(page.getByTestId('personal-connections-heading-add-agent')).toBeFocused();
   await expect(agentSection).toHaveClass(/integration-jump-target/);
 
   // Pressing the same jump again keeps the same answer instead of changing nothing
@@ -64,7 +64,7 @@ try {
   await tools.click();
   await expect(tools).toHaveAttribute('aria-current', 'location');
   expect(await agents.getAttribute('aria-current')).toBeNull();
-  await expect(page.locator('#connections-tools-title')).toBeFocused();
+  await expect(page.getByTestId('personal-connections-heading-tools')).toBeFocused();
   await expect(toolsSection).toHaveClass(/integration-jump-target/);
 
   // A jump inside a section declares itself the same way.
@@ -78,24 +78,34 @@ try {
   await expect.poll(async () => tools.evaluate(element => getComputedStyle(element).boxShadow)).toContain('inset');
 
   // The sticky navigation must not cover what the panel scrolls into view.
-  const scrolled = await page.getByTestId('personal-add-a2a').evaluate(element => {
-    const panel = element.closest('.preferences-content');
-    const before = panel.scrollTop;
-    element.scrollIntoView({ block: 'start' });
-    const rect = element.getBoundingClientRect();
-    const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    const nav = document.querySelector('.integration-jumps').getBoundingClientRect();
-    return {
-      scrolled: panel.scrollTop !== before,
-      covered: !(top === element || element.contains(top)),
-      navBottom: Math.round(nav.bottom),
-      controlTop: Math.round(rect.top),
-    };
-  });
-  expect(scrolled.scrolled, 'the panel really scrolled').toBe(true);
-  expect(scrolled.covered, 'the sticky navigation covers the control: ' + JSON.stringify(scrolled)).toBe(false);
-  expect(scrolled.controlTop, 'the control sits below the sticky navigation').toBeGreaterThanOrEqual(scrolled.navBottom);
-
+  const panel = page.getByTestId('personal-preference-panel');
+  const jumps = page.getByTestId('personal-connections-jumps');
+  const add = page.getByTestId('personal-add-a2a');
+  for (const width of [1440, 320, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const jump of [agents, tools]) {
+      await jump.evaluate((button, large) => { button.style.fontSize = large ? '22px' : ''; }, width === 320);
+    }
+    await panel.evaluate(element => { element.scrollTop = 0; });
+    await expect.poll(async () => {
+      const navHeight = await jumps.evaluate(nav => nav.getBoundingClientRect().height);
+      return panel.evaluate(element => {
+        const style = getComputedStyle(element);
+        return parseFloat(style.scrollPaddingTop) - parseFloat(style.paddingTop);
+      }).then(space => space - navHeight);
+    }).toBeCloseTo(12);
+    const result = await add.evaluate(element => {
+      element.scrollIntoView({ block: 'start' });
+      const rect = element.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return { visible: element.contains(top), controlTop: rect.top };
+    });
+    const navBottom = await jumps.evaluate(nav => nav.getBoundingClientRect().bottom);
+    expect(await panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    expect(result.visible, 'sticky navigation covered the button at width ' + width).toBe(true);
+    expect(result.controlTop).toBeGreaterThanOrEqual(navBottom);
+    console.log('width', width, 'navBottom', navBottom, 'controlTop', result.controlTop);
+  }
   expect(errors).toEqual([]);
   console.log('PASS connections jump current acceptance: ' + output);
 } finally {

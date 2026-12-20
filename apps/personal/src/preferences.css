@@ -27,9 +27,7 @@
 .integration-run-fact { display: block; margin-top: 5px; color: var(--im-muted); font-size: 11px; line-height: 1.6; }
 .integration-run-fact time { font-variant-numeric: tabular-nums; }
 .im-app .integration-button.is-selected:disabled { opacity: 1; }
-/* The sticky jump navigation must not hide what the panel scrolls into view. It
-   sticks below the panel padding, so its box ends 91px below the panel top. */
-.im-app .preferences-layout .preferences-content:has(.integration-jumps) { scroll-padding-top: 100px; }
+.im-app .preferences-layout .preferences-content:has(.integration-jumps) { scroll-padding-top: var(--jump-offset, auto); }
 .integration-instances { margin: 0 0 12px 48px; border-left: 1px solid var(--im-line); padding-left: 12px; }
 .integration-instance .pa-info { min-width: 0; flex: 1 1 155px; overflow-wrap: anywhere; }
 .pa-title, .pa-label-form { display: flex; align-items: center; gap: 6px; }
