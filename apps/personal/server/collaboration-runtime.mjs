@@ -257,7 +257,7 @@ export class CollaborationRuntime {
       if (step.error) accepted.error = step.error;
       this.store.event(item, 'collaboration', `${run.contactSnapshot.name}：${step.status === 'completed' ? '已完成共创步骤' : step.status === 'waiting_permission' ? '等待权限决定，工作副本已保留' : step.status === 'waiting_dependency' ? '正在等待依赖，执行槽已释放' : '共创步骤需要处理'}`, { runId, workId: work.id, stepId: step.id });
     });
-    if (work.status === 'cancelling') { work.status = 'cancelled'; this.store.put('collaboration', work); }
+    if (work.status === 'cancelling') { work.status = 'cancelled'; for (const item of work.steps) delete item.stoppedStatus; this.store.put('collaboration', work); }
     this.enqueueNext(work.id); this.service.notify({ threadId }); return this.store.require('collaboration', work.id);
   }
   async session(threadId, runId, signal) {
@@ -322,7 +322,9 @@ export class CollaborationRuntime {
       }
       if (!signal.aborted && (stop.signal.aborted || deadline?.aborted) && !uncertain) { this.finish(thread.id, run.id, {}); return; }
       if (step.status !== 'cancelled' || uncertain) step.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked';
-      step.error = error.message; delete step.activeRunId; delete step.stoppedStatus; work.status = uncertain ? 'unknown' : signal.aborted && ['cancelled', 'cancelling'].includes(work.status) ? 'cancelled' : 'blocked'; this.store.put('collaboration', work);
+      step.error = error.message; delete step.activeRunId; delete step.stoppedStatus; work.status = uncertain ? 'unknown' : signal.aborted && ['cancelled', 'cancelling'].includes(work.status) ? 'cancelled' : 'blocked';
+      if (work.status === 'cancelled') for (const item of work.steps) delete item.stoppedStatus;
+      this.store.put('collaboration', work);
       this.store.updateThread(thread.id, item => { const accepted = item.runs.find(candidate => candidate.id === run.id); accepted.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked'; accepted.error = error.message; accepted.finishedAt = now(); accepted.cancelPending = false; if (uncertain) { accepted.stopUnconfirmed = true; accepted.requiresReconciliation = true; item.summary = accepted.error; this.store.event(item, 'unknown', accepted.error, { runId: run.id }); } else if (signal.aborted) { item.summary = '本机助手已停止，本次执行已取消'; this.store.event(item, 'cancelled', item.summary, { runId: run.id }); } });
       this.service.notify({ threadId: thread.id });
     } finally { session?.close(); this.activeExecutions.delete(run.id); }
@@ -334,6 +336,7 @@ export class CollaborationRuntime {
       this.store.put('collaboration', work);
       if (!['unknown', 'completed', 'cancelled', 'cancelling', 'waiting_preview', 'waiting_local_changes'].includes(work.status)) this.enqueueNext(work.id);
       if (work.status === 'waiting_local_changes') this.resumeAfterLocal(work.artifactId);
+      if (work.reconcileProjectionPending?.runId) this.projectReconciledAdoption(work.id, work.threadId, work.reconcileProjectionPending.runId);
     }
   }
   requestPreview(work) {
@@ -405,13 +408,15 @@ export class CollaborationRuntime {
           for (const other of work.steps) if (other.id !== step.id && other.stoppedStatus) {
             const previous = other.stoppedStatus; delete other.stoppedStatus;
             if (['queued', 'waiting_dependency'].includes(previous)) { other.status = previous; delete other.error; }
+            else if (previous === 'waiting_permission' && other.status === 'cancelled') other.error = '所有者已确认停止，等待的权限请求已取消';
           }
-          work.status = 'queued'; delete work.haltReason; delete work.error; work.reconcileProjectionPending = true;
+          work.status = 'queued'; delete work.haltReason; delete work.error; work.reconcileProjectionPending = { runId: body.runId };
         } else {
           step.status = 'cancelled'; step.error = '所有者已确认停止';
           for (const other of work.steps) if (other.id !== step.id) {
+            const interrupted = other.stoppedStatus || (['queued', 'waiting_dependency', 'waiting_permission'].includes(other.status) ? other.status : null);
             delete other.stoppedStatus;
-            if (!['queued', 'waiting_dependency', 'waiting_permission'].includes(other.status)) continue;
+            if (!interrupted || other.status === 'unknown') continue;
             other.status = 'cancelled'; other.error = '所有者已确认停止'; delete other.activeRunId;
             for (const otherRunId of other.runIds) {
               const otherRun = thread.runs.find(item => item.id === otherRunId);
@@ -421,6 +426,7 @@ export class CollaborationRuntime {
           work.status = 'cancelled'; delete work.error;
           thread.summary = reconciledAbandonSummary;
           const grant = this.store.require('capability_grant', work.grantId); grant.state = 'revoked'; this.store.put('capability_grant', grant);
+          for (const request of this.store.listForThread('capability_request', work.threadId).filter(item => item.workId === workId && item.state === 'pending')) this.store.put('capability_request', { ...request, state: 'cancelled', version: request.version + 1 });
           this.store.refreshThread(thread);
           this.store.event(thread, 'cancelled', reconciledAbandonSummary, { runId: run.id });
         }
