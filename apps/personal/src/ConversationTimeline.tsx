@@ -405,7 +405,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
           </div>}
           {waiting && workspaceAgent && <AgentActivity state={waiting} agentName={workspaceAgent.name}
             loginCommand={workspaceLoginCommand} testId="im-workspace-agent-activity" />}
-          {row.lastInRun && row.run && planCards(row.run, onContact)}
+          {planCards(row.message.id, onContact)}
           {row.lastInRun && row.run && runStatus(row.run, true)}
         </>;
       }

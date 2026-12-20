@@ -291,3 +291,27 @@ test('plan title, stale approvals and cross-plan isolation', async t => {
   assert.throws(() => f.service.save('agent_codex', approval), e => e.code === 'version_conflict');
   assert.deepEqual(f.service.overview().map(item => [item.goal.title, item.draft]).sort(), [['Discuss notes', true], ['Read notes', false]]);
 });
+
+test('renaming preserves an autonomous checkpoint or blocked state and cannot invalidate a live turn', async t => {
+  const f = await setup(t);
+  save(f, { mode: 'autonomous', intervalMinutes: 15 });
+  const rename = title => {
+    const plan = f.service.get('agent_codex');
+    return f.service.save('agent_codex', { ...plan, goal: { ...plan.goal, title } });
+  };
+  for (const status of ['continue', 'needs_input']) {
+    const version = f.service.get('agent_codex').version;
+    const turn = f.service.runNow('agent_codex', { version });
+    assert.throws(() => rename('Busy'), e => e.code === 'agent_busy');
+    f.store.updateThread(turn.threadId, thread => Object.assign(thread.runs.at(-1), { status: 'completed',
+      goalDecision: { goalStatus: status, nextRunMinutes: status === 'continue' ? 180 : null, reason: status } }));
+    f.service.afterRun(turn.threadId, turn.runId);
+    const before = f.service.get('agent_codex');
+    f.advance(1);
+    const after = rename(status);
+    assert.equal(after.goal.title, status);
+    assert.equal(after.nextRunAt, before.nextRunAt);
+    assert.equal(after.state, before.state);
+    assert.equal(after.lastReason, status);
+  }
+});

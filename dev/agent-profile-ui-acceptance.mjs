@@ -386,6 +386,16 @@ try {
   await expect(page.getByTestId('im-plan-title')).toHaveValue(morning.goal.title);
   await page.getByTestId('personal-modal-close').last().click();
   check('result links back to the original plan with its trigger');
+  threads.thr_direct.messages.push({ id: 'silent-input', role: 'user', contactId: 'self', text: '再加一个晚间提醒', createdAt: now });
+  threads.thr_direct.runs.push({ id: 'no-answer', messageId: 'silent-input', contactId: 'researcher', mode: 'codex',
+    status: 'completed', scheduleDraftId: 'plan_silent', createdAt: now, finishedAt: now });
+  controls.researcher.plans.push({ ...morning, draft: true, planId: 'plan_silent', state: 'paused',
+    scheduler: { ...morning.scheduler, time: '21:00', enabled: false }, goal: { title: '写读书心得', text: '提醒我写一句读书心得', status: 'paused' } });
+  await page.reload();
+  await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(1);
+  await page.getByTestId('im-plan-chat-decline').click();
+  await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(0);
+  check('a silent proposal stays actionable beneath its original user message');
 
   await page.getByTestId('im-chat-thr_group').click();
   await page.getByTestId('im-message-input').fill('群聊中的未发送草稿');

@@ -3,7 +3,7 @@ import { CalendarClock, ChevronRight } from "lucide-react";
 import { activeLocale, t, type MessageId } from "@agentstudio/i18n";
 import { api, key, RequestError } from "./api";
 import type { AgentControl, AgentSchedule } from "./agent-control-types";
-import type { Run, Thread } from "./types";
+import type { Thread } from "./types";
 import "./plan-ui.css";
 
 const stateIds: Record<AgentControl["state"], MessageId> = {
@@ -59,11 +59,17 @@ export function PlanRow({ plan, agent }: { plan: AgentControl; agent?: string })
 // One read per conversation, even when several turns edited the same plan.
 export function useChatPlans(thread: Thread, owner: boolean) {
   const proposals = new Map<string, string>();
+  // A tool call may finish with just a reaction or silence. Anchor it to the owner's message then.
+  const replies = new Map<string, string>();
+  if (owner && thread.kind === "direct") for (const message of thread.messages) {
+    if (message.role === "assistant" && message.runId && !message.agentUpdate) replies.set(message.runId, message.id);
+  }
   let contactId: string | undefined;
   if (owner && thread.kind === "direct") for (const run of thread.runs) {
-    if (!run.contactId || run.status !== "completed") continue;
+    const source = replies.get(run.id) ?? run.messageId;
+    if (!run.contactId || !source || run.status !== "completed") continue;
     for (const id of run.scheduleDraftIds ?? (run.scheduleDraftId ? [run.scheduleDraftId] : [])) {
-      proposals.set(id, run.id);
+      proposals.set(id, source);
       contactId = run.contactId;
     }
   }
@@ -88,12 +94,13 @@ export function useChatPlans(thread: Thread, owner: boolean) {
     window.addEventListener("pile-plan-change", changed);
     return () => { disposed = true; clearInterval(timer); window.removeEventListener("pile-plan-change", changed); };
   }, [contactId, signature, revision]);
-  const plans = catalog && catalog.contactId === contactId ? [catalog, ...(catalog.plans ?? [])] : [];
+  const plans = new Map((catalog && catalog.contactId === contactId ? [catalog, ...(catalog.plans ?? [])] : [])
+    .map(plan => [plan.planId, plan]));
   const bySource = new Map<string, string[]>();
   for (const [planId, source] of proposals) bySource.set(source, [...(bySource.get(source) ?? []), planId]);
-  return (run: Run, open: (id: string, planId?: string) => void) =>
-    bySource.get(run.id)?.map(id =>
-      <ChatPlan key={id} plan={plans.find(p => p.planId === id)} onReview={() => open(run.contactId!, id)} />);
+  return (messageId: string, open: (id: string, planId?: string) => void) =>
+    bySource.get(messageId)?.map(id =>
+      <ChatPlan key={id} plan={plans.get(id)} onReview={() => open(contactId!, id)} />);
 }
 
 function ChatPlan({ plan, onReview }: { plan?: AgentControl; onReview: () => void }) {

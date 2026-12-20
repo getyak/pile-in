@@ -241,7 +241,18 @@ export class AgentScheduler {
     const normalized = Object.fromEntries(Object.keys(defaults()).map(key => [key, scheduler[key] ?? defaults()[key]]));
     if (!capability.autonomousSupported) normalized.allowTools = false;
     if (scheduler.mode === 'once') normalized.at = new Date(scheduler.at).toISOString();
-    const record = { ...previous, contactId, planId, draft, version: previous.version + 1, goal: { ...(goal.title?.trim() ? { title: goal.title.trim() } : {}), text: goal.text.trim(), status: goal.status }, scheduler: normalized,
+    const nextGoal = { ...(goal.title?.trim() ? { title: goal.title.trim() } : {}), text: goal.text.trim(), status: goal.status };
+    // Renaming must never reschedule, unblock, or authorize a changed execution identity.
+    if (previous.version && Boolean(previous.draft) === draft && previous.goal.title !== nextGoal.title &&
+        previous.goal.text === nextGoal.text && previous.goal.status === nextGoal.status &&
+        Object.keys(normalized).every(key => normalized[key] === (previous.scheduler[key] ?? defaults()[key]))) {
+      if (this.runs(contactId).some(run => matches(run, previous) && isActiveRunStatus(run.status))) {
+        fail(t('serveractions.goalBusy'), 'agent_busy', 409);
+      }
+      this.store.put('agent_control', { ...previous, goal: nextGoal, version: previous.version + 1, updatedAt: this.clock().toISOString() });
+      return this.get(contactId, planId);
+    }
+    const record = { ...previous, contactId, planId, draft, version: previous.version + 1, goal: nextGoal, scheduler: normalized,
       nextRunAt: normalized.enabled ? nextTime(this.clock(), normalized) : null,
       state: goal.status === 'completed' ? 'completed' : goal.status === 'paused' ? 'paused' : normalized.enabled ? 'scheduled' : 'idle', lastReason: '', updatedAt: this.clock().toISOString() };
     this.store.put('agent_control', record);
