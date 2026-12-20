@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { ownerWorkspaceRun } from './agent-workspaces.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 const endpoints = new Map([
   ['openai', 'https://api.openai.com/v1'],
@@ -34,7 +35,7 @@ function modelRoute(input) {
   if (provider === 'custom') {
     let url;
     try { url = new URL(input.url); } catch { fail('invalid_endpoint', '请输入完整的模型服务地址'); }
-    const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    const local = isLoopbackHost(url.hostname);
     if (url.username || url.password || url.href.includes('?') || url.href.includes('#') || !(url.protocol === 'https:' || local && url.protocol === 'http:') ||
         !protocols.includes(protocol)) fail('invalid_endpoint', '请检查 API 协议和地址。远程服务需要 HTTPS，地址不能包含凭据。');
     profile.protocol = protocol;

@@ -6,6 +6,7 @@ import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs
 import { APIError } from './store.mjs';
 import { maxReply, pileInAiId, PileInAiLedger, pileInAiMessages, readPileInAi, requestPileInAi, validatePileInAiQuestion } from './pile-in-ai.mjs';
 import { controlCharacterPattern as invalidControl } from './message-control.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 const agentId = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const jobId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -85,7 +86,7 @@ function directoryEntries(entries, accounts) {
     }
     let url;
     try { url = new URL(entry.url); } catch { throw new Error('Invalid Web Agent endpoint'); }
-    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    const loopback = isLoopbackHost(url.hostname);
     if (!(url.protocol === 'https:' || loopback && url.protocol === 'http:') ||
         url.username || url.password || url.search || url.hash) throw new Error('Invalid Web Agent endpoint');
     const protocolVersion = entry.protocolVersion ?? '0.3';

@@ -5,13 +5,14 @@ import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
 import { PersonalStore, APIError, digest, id, now } from './store.mjs';
 import { discoverLocalAgents, executeLocalAgent, LocalAgentError } from './local-agents.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 const names = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi' };
 const maxProgressText = 12_000;
 export function nodePublicURL(value) {
   let url;
   try { url = new URL(value); } catch { throw new Error('Node public URL must be a Tailscale HTTPS origin'); }
-  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  const loopback = isLoopbackHost(url.hostname);
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
     !(url.protocol === 'https:' && url.hostname.endsWith('.ts.net') || url.protocol === 'http:' && loopback)) {
     throw new Error('Node public URL must be a Tailscale HTTPS origin (loopback HTTP is allowed for tests)');

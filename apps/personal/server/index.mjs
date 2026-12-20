@@ -15,6 +15,7 @@ import { readFile, stat, realpath } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { directoryContactName } from './desktop-directory.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now, terminal } from './store.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
@@ -139,7 +140,7 @@ function endpointURL(value) {
   let parsed;
   try { parsed = new URL(value); } catch { invalid(t('servercore.validation.endpointUrl')); }
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) invalid(t('servercore.validation.connectionUrlPlain'));
-  if (parsed.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) invalid(t('servercore.validation.connectionUrlHttps'));
+  if (parsed.protocol === 'http:' && !isLoopbackHost(parsed.hostname)) invalid(t('servercore.validation.connectionUrlHttps'));
   return parsed.href;
 }
 

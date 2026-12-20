@@ -9,6 +9,7 @@ import { dirname, extname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { APIError, digest } from './store.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 import { readContactLabelName } from './contact-label-name.mjs';
 import { FriendsDrafts } from './friends-drafts.mjs';
 import { FriendGroups, friendGroupActions } from './friends-groups.mjs';
@@ -179,7 +180,7 @@ const contentTypes = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascr
 
 export function friendsOrigin(value) {
   const url = new URL(value);
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) throw new Error('好友服务需要 HTTPS');
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && isLoopbackHost(url.hostname))) throw new Error('好友服务需要 HTTPS');
   if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('好友服务地址只接受源站地址');
   return url.origin;
 }

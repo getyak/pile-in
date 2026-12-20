@@ -28,7 +28,7 @@ export const copiedRuntimeFiles = Object.freeze([
   'friends-provider.mjs', 'friends-service.mjs', 'friends-welcome-matrix.mjs', 'group-artifacts.mjs',
   'group-avatar.mjs', 'group-routing.mjs', 'group-sharing.mjs', 'group-tools.mjs',
   'guide-name.mjs', 'host-discovery.mjs', 'im-participation.mjs', 'index.mjs',
-  'integrations.mjs', 'library-material-index.mjs', 'local-agent-registration.mjs', 'local-agents.mjs', 'local-harness.mjs',
+  'integrations.mjs', 'library-material-index.mjs', 'local-agent-registration.mjs', 'local-agents.mjs', 'local-harness.mjs', 'loopback.mjs',
   'material-api.mjs', 'matrix-own-agent.mjs', 'mcp-access.mjs', 'mcp-oauth.mjs',
   'mcp-sdk.mjs', 'message-control.mjs', 'messenger.mjs', 'mobile-companion.mjs',
   'mobile-run-live-activity.mjs', 'nango.mjs', 'native-agent-card-portrait.mjs', 'native-services.mjs',

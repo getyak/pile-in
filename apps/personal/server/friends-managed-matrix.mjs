@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { APIError } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { t } from './i18n.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 export const managedMatrixPath = '/api/friends/matrix-session';
 export const isManagedDeviceId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(value);
@@ -13,7 +14,7 @@ const matrixUnavailable = () => new APIError(502, 'managed_matrix_unavailable', 
 export function readManagedMatrixOrigin(value) {
   if (typeof value !== 'string' || value.length > 2048 || value !== value.trim()) throw new Error('Invalid managed Matrix URL');
   const url = new URL(value);
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  const loopback = isLoopbackHost(url.hostname);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) ||
     url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw new Error('Invalid managed Matrix URL');
   return url.origin;

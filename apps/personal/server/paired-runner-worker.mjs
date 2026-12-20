@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { release } from 'node:os';
 import { setTimeout as wait } from 'node:timers/promises';
+import { isLoopbackHost } from './loopback.mjs';
 
 export function pairedRunnerPlatform(platform = process.platform, kernel = release()) {
   if (platform === 'darwin') return 'darwin';
@@ -11,7 +12,7 @@ export function pairedRunnerPlatform(platform = process.platform, kernel = relea
 
 export function pairedRunnerOrigin(value) {
   const url = new URL(value);
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  const local = isLoopbackHost(url.hostname);
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) ||
       url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
     throw new Error('请填写 Pile In 的 HTTPS 源站地址');
