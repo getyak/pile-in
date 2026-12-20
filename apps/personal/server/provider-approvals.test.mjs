@@ -125,11 +125,14 @@ test('stale provider delivery flags do not project a locally cancelled approval 
 });
 
 test('a provider response reference keeps a cancelled approval unknown',async t=>{
- const f=await approvalFixture(t);const thread=f.thread();const decision=thread.decisions[0];
- decision.state='cancelled';decision.version+=1;f.store.put('thread',thread);
- f.setCards([{...f.cards()[0],deliveryState:'unknown',responseRequestId:'provider_response_1'}]);await f.sync.tick();
- const current=f.thread().decisions[0];
- assert.equal(current.state,'unknown');assert.equal(current.deliveryState,'unknown');assert.equal(current.decision,null);
+ for(const card of [{deliveryState:'unknown',responseRequestId:'provider_response_1'},{responseRequestId:'provider_response_2'}]){
+  const f=await approvalFixture(t);const thread=f.thread();const decision=thread.decisions[0];
+  decision.state='cancelled';decision.version+=1;f.store.put('thread',thread);
+  f.setCards([{...f.cards()[0],...card}]);await f.sync.tick();
+  const current=f.thread().decisions[0];
+  assert.equal(current.state,'unknown',JSON.stringify(card));assert.equal(current.deliveryState,'unknown',JSON.stringify(card));
+  assert.equal(current.decision,null);assert.equal(f.thread().decisions.length,1);
+ }
 });
 
 test('original-app-only classification follows authority rather than an answered card provenance',async t=>{

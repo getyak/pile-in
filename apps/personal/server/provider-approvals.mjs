@@ -131,9 +131,14 @@ export class ProviderApprovals {
     // The provider keeps reporting the same pending card after a local stop; stale
     // delivery flags must not turn that stopped approval back into an unknown outcome.
     // A provider response reference still means an answer may exist, so keep that unknown.
+    const providerResponseReferenced = typeof card.responseRequestId === 'string' && card.responseRequestId.length > 0;
     const cancelledStaleDelivery = cancelledPrior && state === 'unknown' && !answer && !uncertainPrior
-      && !card.responseRequestId && ['sending','unknown'].includes(card.deliveryState);
-    if (cancelledPrior && (state === 'pending' || cancelledStaleDelivery)) state = 'cancelled';
+      && ['sending','unknown'].includes(card.deliveryState);
+    let cancelledProjection = false;
+    if (cancelledPrior && (state === 'pending' || cancelledStaleDelivery)) {
+      state = providerResponseReferenced && !answer && !uncertainPrior ? 'unknown' : 'cancelled';
+      cancelledProjection = true;
+    }
     const boundRunId = prior?.runId || card.replyTo;
     const run = boundRunId ? thread.runs.find(item => item.id === boundRunId && item.connectionId === source.id) : null;
     // An external resolution only records our choice when the provider confirms it
@@ -144,7 +149,7 @@ export class ProviderApprovals {
       ...(run ? { runId: run.id } : {}), title: card.title, summary: card.originalAppOnly ? '请在 Grok Bot 中核对本机权限。处理结果会自动同步到这里。' : 'Grok Bot 的原始确认卡。仅将你选择的选项回传给这张卡。',
       preview: JSON.stringify({ service: connection.name, prompt: card.title, options: card.choices.map(item => item.label) }, null, 2), choices: card.choices,
       state, choiceLabel: card.choiceLabel || (answerProjects ? answer.label : null) || null, providerSource: card.source || (answer ? 'agentroom' : null),
-      deliveryState: cancelledPrior && !answer && state === 'cancelled' ? 'not_sent' : answer?.state === 'accepted' ? 'delivered' : answer?.state || (card.state === 'resolved' ? 'not_required' : card.deliveryState || 'not_sent'),
+      deliveryState: cancelledProjection ? state === 'cancelled' ? 'not_sent' : 'unknown' : answer?.state === 'accepted' ? 'delivered' : answer?.state || (card.state === 'resolved' ? 'not_required' : card.deliveryState || 'not_sent'),
       actionState: 'not_observed', verificationState: 'not_provided',
       decision: answerProjects ? { choice: answer.choice, decidedAt: prior?.decision?.decidedAt || now() } : null };
     const previous = prior && Object.fromEntries(Object.entries(prior).filter(([key]) => !['version','createdAt'].includes(key)));
