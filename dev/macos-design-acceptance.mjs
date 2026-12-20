@@ -373,6 +373,16 @@ try {
     await expect.poll(async () => (await timeline.boundingBox())?.height ?? 0).toBeGreaterThan(120);
     await shot('short-conversation');
     check('short windows keep the main rail, settings, conversation and composer reachable');
+    const reaction = messages.first().getByTestId(/^im-react-/);
+    await firstBody.hover();
+    await reaction.click();
+    await expect(reaction).toHaveAttribute('aria-expanded', 'true');
+    await timeline.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    await expect(reaction).not.toBeInViewport();
+    await expect(reaction).toHaveAttribute('aria-expanded', 'false');
+    await messages.last().getByTestId('im-message-content').hover();
+    await expect(actions.last()).toHaveCSS('opacity', '1');
+    check('scrolling past the open reaction picker releases other messages without another click');
     const touch = await browser.newPage({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, colorScheme: 'light' });
     touch.on('pageerror', error => errors.push(error.message));
     await touch.goto(page.url());

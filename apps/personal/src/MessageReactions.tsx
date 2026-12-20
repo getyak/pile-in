@@ -1,5 +1,5 @@
 import { MessageTools } from "./MessageTools";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { SmilePlus } from "lucide-react";
 import thumbsUp from "./assets/reactions/thumbs-up.svg";
@@ -44,8 +44,22 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
   const [portal, setPortal] = useState<HTMLElement>();
   const [open, setOpen] = useState(false);
 
+  const scrolledAway = useRef(false);
+  useEffect(() => {
+    const slot = trigger.current?.closest(".im-message-actions");
+    if (!open || !slot) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry || entry.isIntersecting) return;
+      scrolledAway.current = true;
+      setOpen(false);
+    });
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, [open]);
+
   function changeOpen(next: boolean) {
     if (next) {
+      scrolledAway.current = false;
       const button = trigger.current;
       setPortal(button?.closest<HTMLElement>("dialog[open]") ?? button?.closest<HTMLElement>(".im-app") ?? undefined);
     }
@@ -59,6 +73,7 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
     </Popover.Trigger>
     <Popover.Portal container={portal}>
       <Popover.Content className="im-reaction-popover" aria-label={t("chatmedia.reaction.group.label")} side="top" sideOffset={7}
+        onCloseAutoFocus={event => { if (scrolledAway.current) event.preventDefault(); }}
         collisionPadding={10} collisionBoundary={portal?.tagName === "DIALOG" ? portal : undefined}
         data-testid={`${scope}-react-picker-${messageId}`} onKeyDown={event => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;

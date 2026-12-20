@@ -25,6 +25,7 @@ export function MessageTools({ children }: { children: ReactNode }) {
     const menu = panel.current!;
     const row = menu.closest<HTMLElement>(messageRow);
     if (!row) return;
+    const slot = menu.parentElement!;
     const controller = new AbortController();
     const options = { signal: controller.signal };
     const contextTarget = (target: EventTarget | null): target is Element => target instanceof Element &&
@@ -57,6 +58,20 @@ export function MessageTools({ children }: { children: ReactNode }) {
       const rect = menu.parentElement!.getBoundingClientRect();
       openMenu(menu, rect.left, rect.bottom);
     }, options);
+    const clearKeyboard = () => {
+      delete slot.dataset.keyboard;
+      window.removeEventListener("pointermove", clearKeyboard);
+    };
+    menu.addEventListener("focusin", event => {
+      if (!(event.target instanceof Element) || !event.target.matches(":focus-visible")) return;
+      slot.dataset.keyboard = "";
+      window.addEventListener("pointermove", clearKeyboard, { once: true });
+    }, options);
+    menu.addEventListener("focusout", event => {
+      clearKeyboard();
+      const next = event.relatedTarget;
+      if (next instanceof Element && !next.contains(menu) && !menu.contains(next)) menu.hidePopover();
+    }, options);
     // WebKit light-dismisses an auto popover on the very pointerup that
     // finishes a secondary click or touch hold. Dismiss on the next press.
     let dismissal: AbortController | undefined;
@@ -64,7 +79,13 @@ export function MessageTools({ children }: { children: ReactNode }) {
       dismissal?.abort();
       if (event.newState !== "open") return;
       dismissal = new AbortController();
+      const anchor = slot.getBoundingClientRect();
       const dismiss = (e: Event) => {
+        // Tab can scroll the row into view before its scroll event arrives.
+        if (e.type === "scroll") {
+          const current = slot.getBoundingClientRect();
+          if (current.top === anchor.top && current.left === anchor.left) return;
+        }
         if (e.target instanceof Node && menu.contains(e.target)) return;
         menu.hidePopover();
       };
@@ -83,6 +104,7 @@ export function MessageTools({ children }: { children: ReactNode }) {
     }, options);
     return () => {
       cancelHold();
+      clearKeyboard();
       dismissal?.abort();
       controller.abort();
     };
@@ -91,18 +113,6 @@ export function MessageTools({ children }: { children: ReactNode }) {
   return <div className="im-message-actions" data-testid="im-message-actions">
     <div ref={panel} className="message-tools-panel" data-testid="message-tools-panel" role="group"
       popover="manual" aria-label={t("message.actions")}
-      onFocus={event => {
-        const slot = event.currentTarget.parentElement!;
-        if (!event.target.matches(":focus-visible")) return;
-        slot.dataset.keyboard = "";
-        window.addEventListener("pointermove", () => { delete slot.dataset.keyboard; }, { once: true });
-      }}
-      onBlur={event => {
-        const menu = event.currentTarget;
-        delete menu.parentElement!.dataset.keyboard;
-        const next = event.relatedTarget;
-        if (next instanceof Element && !next.contains(menu) && !menu.contains(next)) menu.hidePopover();
-      }}
       onKeyDown={event => {
         const menu = event.currentTarget;
         if (!menu.matches(":popover-open") || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
