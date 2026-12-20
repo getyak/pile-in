@@ -88,3 +88,7 @@ node dev/agentroom-acceptance.mjs --native
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
 
 `node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。
+
+## 键盘焦点
+
+`AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/pin-focus-acceptance.mjs` 在浏览器用 Tab 键检查置顶会话。键盘焦点比选中状态多一层外圈。脚本分别检查鼠标选中、键盘聚焦以及其余磁贴。
