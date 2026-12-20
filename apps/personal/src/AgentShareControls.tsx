@@ -6,6 +6,7 @@ import { api, key, RequestError } from "./api";
 import { AgentShareGuideEditor, shareGuideSnapshot, type AgentShareGuide, type AgentShareGuideDraft } from "./AgentShareOnboarding";
 import { AgentCardIdentity, ownedAgentCardPortrait } from "./SharedAgentProfile";
 import { contactDescription } from "./contact-presence";
+import { isSharedAgentHarness } from "../server/local-harness.mjs";
 import type { FriendsProvider } from "./friends-provider";
 import { FriendsSignIn } from "./FriendsSignIn";
 import { ShareField } from "./FriendShare";
@@ -35,7 +36,7 @@ const durationIds = { "1d": "sharing.duration.1d", "7d": "sharing.duration.7d", 
 
 export function canOpenAgentSharing(contact: Contact | undefined): contact is Contact {
   return Boolean(contact?.kind === "agent" && contact.binding?.type === "local" &&
-    ["codex", "pi"].includes(contact.binding.localAgentId) && contact.added !== false &&
+    isSharedAgentHarness(contact.binding.localAgentId) && contact.added !== false &&
     !contact.systemRole && !contact.externalGuest && !contact.groupLegacy);
 }
 

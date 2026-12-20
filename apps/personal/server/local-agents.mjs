@@ -5,6 +5,7 @@ import { PI_CONVERSATION_VERSION, piBindingFingerprint, validatePiSession, inspe
 import { CODEX_CONVERSATION_INPUT_LIMIT, CODEX_CONVERSATION_VERSION, codexConversationHome, codexDialogue, codexFileReceipt, validCodexHistory } from './conversation-codex.mjs';
 import { codexAuthSource, codexConversationTransport, guestCodexSession } from './codex-isolation.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 import { digest } from './store.mjs';
 import { executeACP } from './acp-client.mjs';
 import { StringDecoder } from 'node:string_decoder';
@@ -525,7 +526,7 @@ export async function localAgentScope(id, injected) {
   const deps = options(injected);
   const [profile, stamp, binding] = await Promise.all([
     readAgentProfile(id, deps), configurationStamp(id, deps),
-    ['codex', 'pi'].includes(id) ? agentBindingIdentity(id, deps, { accountOnly: true }).catch(() => null) : null,
+    isSharedAgentHarness(id) ? agentBindingIdentity(id, deps, { accountOnly: true }).catch(() => null) : null,
   ]);
   const account = binding || (stamp ? digest(JSON.stringify(stamp)) : null);
   return { account, key: digest(JSON.stringify([profile.version, stamp, account])) };

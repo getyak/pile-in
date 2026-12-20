@@ -2,6 +2,7 @@ import { agentPair } from './agent-direct.mjs';
 import { t } from './i18n.mjs';
 import { randomBytes } from 'node:crypto';
 import { Playrooms } from './playrooms.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 import { addReaction, REACTIONS } from './im-participation.mjs';
 import { APIError, digest, id, now } from './store.mjs';
 
@@ -55,7 +56,7 @@ export class GroupSharing extends Playrooms {
     const agents = body.agents.map(item => {
       groupFields(item, ['contactId', 'persona']);
       const contact = this.store.require('contact', item.contactId);
-      if (!thread.memberIds.includes(contact.id) || contact.kind !== 'agent' || contact.binding?.type !== 'local' || !['codex', 'pi'].includes(contact.binding.localAgentId)) groupError(400, 'unsupported_agent', t('serveractions.publicAgents'));
+      if (!thread.memberIds.includes(contact.id) || contact.kind !== 'agent' || contact.binding?.type !== 'local' || !isSharedAgentHarness(contact.binding.localAgentId)) groupError(400, 'unsupported_agent', t('serveractions.publicAgents'));
       const publicContact = this.messenger.publicContact(contact);
       if (contact.binding.localAgentId === 'codex' && (publicContact.profile?.guestCompatible === false || publicContact.execution && publicContact.execution.provider !== 'openai')) groupError(409, 'guest_configuration_unsupported', t('serveractions.publicProfile'));
       return { contactId: contact.id, persona: groupText(item.persona, 1500), backend: contact.binding.localAgentId, binding: structuredClone(contact.binding), executionSnapshot: publicContact.execution || contact.executionSnapshot };

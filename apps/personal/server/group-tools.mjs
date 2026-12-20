@@ -2,6 +2,7 @@ import { t } from './i18n.mjs';
 import { digest, id, now } from './store.mjs';
 import { groupError as fail, groupFields as fields, groupText as text } from './group-sharing.mjs';
 import { validateArtifactInput } from './artifact-tools.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 
 const str = { type: 'string' }, ids = { type: 'array', items: str, minItems: 1, maxItems: 10 };
 const tool = (name, description, properties, required = []) => ({ name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } });
@@ -64,7 +65,7 @@ export class GroupTools {
       this.validate(context, name, args);
       if (name === 'group_info') return this.info(context, args.threadId);
       const { thread } = this.run(context);
-      return { contacts: this.sharing.messenger.contacts().filter(c => (!thread.sharedAgent || thread.memberIds.includes(c.id)) && c.kind === 'agent' && c.added !== false && !c.externalGuest && !c.groupLegacy && c.binding?.type === 'local' && ['codex', 'pi'].includes(c.binding.localAgentId)).map(c => ({ id: c.id, name: c.name, handle: c.handle, description: c.description, availability: c.availability, backend: c.binding.localAgentId })) };
+      return { contacts: this.sharing.messenger.contacts().filter(c => (!thread.sharedAgent || thread.memberIds.includes(c.id)) && c.kind === 'agent' && c.added !== false && !c.externalGuest && !c.groupLegacy && c.binding?.type === 'local' && isSharedAgentHarness(c.binding.localAgentId)).map(c => ({ id: c.id, name: c.name, handle: c.handle, description: c.description, availability: c.availability, backend: c.binding.localAgentId })) };
     }
     const operationId = `group_tool_${digest(`${context.runId}:${callId}`).slice(0, 40)}`, hash = digest(JSON.stringify({ name, args })), previous = this.store.get('group_tool_operation', operationId);
     if (previous) {
@@ -110,7 +111,7 @@ export class GroupTools {
   }
   agents(agentIds) {
     if (new Set(agentIds).size !== agentIds.length) fail(400, 'invalid_agents', t('serveractions.duplicateContact'));
-    for (const agentId of agentIds) { const c = this.store.require('contact', agentId); if (c.kind !== 'agent' || c.added === false || c.externalGuest || c.groupLegacy || c.binding?.type !== 'local' || !['codex', 'pi'].includes(c.binding.localAgentId)) fail(403, 'invalid_agents', t('serveractions.localContact')); }
+    for (const agentId of agentIds) { const c = this.store.require('contact', agentId); if (c.kind !== 'agent' || c.added === false || c.externalGuest || c.groupLegacy || c.binding?.type !== 'local' || !isSharedAgentHarness(c.binding.localAgentId)) fail(403, 'invalid_agents', t('serveractions.localContact')); }
   }
   card(context, target, state) {
     const thread = this.store.require('thread', context.threadId);

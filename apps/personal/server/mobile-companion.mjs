@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { APIError, digest, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 import { desktopRows, directoryContactName, publishDesktopRows } from './desktop-directory.mjs';
 import { assistantReadPosition } from './unread.mjs';
 import { audienceVersion, createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
@@ -524,7 +525,7 @@ export function createMobileCompanion({
       const info = messenger.publicContact(contact);
       return { id: info.id, name: directoryContactName(store, contact, info.name) || 'Agent', description: info.card?.description ?? (info.description || ''), status: info.availability || 'unknown',
         appearance: sharedAppearance(info),
-        canShare: config.allowSharing && info.binding?.type === 'local' && ['codex', 'pi'].includes(info.binding.localAgentId),
+        canShare: config.allowSharing && info.binding?.type === 'local' && isSharedAgentHarness(info.binding.localAgentId),
         ...(config.allowSharing && groupSharing?.canShareMobile(contact) && { canShareToGroup: true }) };
     }));
   };

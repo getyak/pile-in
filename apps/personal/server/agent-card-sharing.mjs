@@ -4,6 +4,7 @@ import { avatarChoices, normalizeAgentAvatar } from './agent-avatar.mjs';
 import { normalizeEmail } from './friends-account.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { t } from './i18n.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 
 // Native login device keys are always digests. Only the server worker owns this source.
 export const cloudCardDevice = 'cloud:responses';
@@ -139,7 +140,7 @@ function profileSnapshot(value) {
   const providerId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !keys.includes(key))) throw invalid();
   const { harness, color, icon, avatar, model } = value;
-  if (!['codex', 'pi'].includes(harness) || !avatarChoices.palette.includes(color) ||
+  if (!isSharedAgentHarness(harness) || !avatarChoices.palette.includes(color) ||
       !['auto', 'spark', 'code', 'research', 'write', 'compass', 'brain', 'person'].includes(icon)) throw invalid();
   const snapshot = { harness, color, icon };
   if (avatar !== undefined) {

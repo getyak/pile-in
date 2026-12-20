@@ -3,6 +3,7 @@ import { isStopRequest } from './agent-turn-control.mjs';
 import { t } from './i18n.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 
 const PAIR_LIFETIME = 5 * 60_000;
 const RUNNER_ONLINE = 25_000;
@@ -10,7 +11,6 @@ const QUEUE_LIFETIME = 90_000;
 const RUN_LEASE = 2 * 60_000;
 const VISIBLE_TURNS = 200;
 const runnerPlatforms = ['darwin', 'linux', 'wsl2'];
-const runnerHarnesses = ['codex', 'pi'];
 const runnerReports = ['configuration_changed', 'stopped', 'stop_unconfirmed'];
 const failureReasons = ['execution_failed', 'execution_timeout', 'runner_stopped', 'stop_unconfirmed'];
 const codePattern = /^[A-Za-z0-9_-]{16}$/;
@@ -151,7 +151,7 @@ export class PairedRunnerService {
   consumePair(input, now) {
     const code = string(input.code, 16, codePattern);
     const name = string(input.name, 64);
-    if (/[\r\n\t]/.test(name) || !runnerHarnesses.includes(input.harness) || !runnerPlatforms.includes(input.platform)) throw invalid();
+    if (/[\r\n\t]/.test(name) || !isSharedAgentHarness(input.harness) || !runnerPlatforms.includes(input.platform)) throw invalid();
     const codeHash = digest(code);
     const invite = this.db.prepare('SELECT code_hash,owner FROM runner_pair_codes WHERE (code_hash=? OR code_hash GLOB ?) AND expires_at>?')
       .get(codeHash, codeHash + '.*', now);
@@ -170,7 +170,7 @@ export class PairedRunnerService {
   browser(owner, input, now) {
     if (input.action === 'start-pair') {
       const { platform, harness } = input;
-      if ((platform !== undefined || harness !== undefined) && (!runnerPlatforms.includes(platform) || !runnerHarnesses.includes(harness))) throw invalid();
+      if ((platform !== undefined || harness !== undefined) && (!runnerPlatforms.includes(platform) || !isSharedAgentHarness(harness))) throw invalid();
       const active = this.db.prepare('SELECT COUNT(*) count FROM paired_runners WHERE owner=? AND revoked_at IS NULL').get(owner).count;
       const recent = this.db.prepare('SELECT COUNT(*) count FROM paired_runners WHERE owner=? AND created_at>?').get(owner, now - 86_400_000).count;
       if (active >= 10 || recent >= 20) {

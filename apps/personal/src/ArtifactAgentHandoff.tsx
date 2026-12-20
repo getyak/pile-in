@@ -5,6 +5,7 @@ import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import type { ArtifactHandoffDraft } from "./conversation-state";
 import type { Contact, ThreadSummary } from "./types";
+import { isSharedAgentHarness } from "../server/local-harness.mjs";
 
 type Props = {
   artifactId: string;
@@ -21,7 +22,7 @@ export function ArtifactAgentHandoff({ artifactId, title, revisionId, versionNum
   useI18n();
   const agents = contacts.filter(contact => contact.kind === "agent" && contact.availability === "ready" && !contact.systemRole
     && !contact.externalGuest && !contact.groupLegacy && contact.added !== false && Number.isSafeInteger(contact.version)
-    && contact.execution?.runtime?.protocol !== "acp" && contact.binding?.type === "local" && ["codex", "pi"].includes(contact.binding.localAgentId || ""));
+    && contact.execution?.runtime?.protocol !== "acp" && contact.binding?.type === "local" && isSharedAgentHarness(contact.binding.localAgentId));
   const groups = threads.filter(thread => thread.kind === "group" && !thread.taskTeam && thread.version !== undefined
     && thread.memberIds?.includes("self") && agents.some(agent => thread.memberIds?.includes(agent.id)));
   const [destination, setDestination] = useState("direct");

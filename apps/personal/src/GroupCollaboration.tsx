@@ -7,6 +7,7 @@ import { desktopBridge } from './native';
 import { Modal } from './ConversationPanels';
 import { GroupRoster } from './GroupRoster';
 import { compareDirectoryContacts, contactDisplayName } from './contact-directory.mjs';
+import { isSharedAgentHarness } from '../server/local-harness.mjs';
 import { GroupArtifacts } from './GroupArtifacts';
 import { friendKey, type DirectoryFriend } from './friend-directory';
 import { groupInvitationUrl } from './GroupInvitationMessage';
@@ -33,7 +34,7 @@ export function GroupCollaboration({ thread, contacts, owner, recipients = [], o
   const invitationKey = JSON.stringify([snapshot?.id, snapshot?.share?.invitationVersion, network.url]);
   const recipientName = (friend: DirectoryFriend) => recipients.some(other => other !== friend && other.name === friend.name)
     ? `${friend.name} (${friend.id})` : friend.name;
-  const agents = contacts.filter(c => thread.memberIds?.includes(c.id) && c.kind === 'agent' && c.binding?.type === 'local' && ['codex', 'pi'].includes(c.binding.localAgentId));
+  const agents = contacts.filter(c => thread.memberIds?.includes(c.id) && c.kind === 'agent' && c.binding?.type === 'local' && isSharedAgentHarness(c.binding.localAgentId));
   const agentOptions = [...agents].sort(compareDirectoryContacts);
   useEffect(() => { mounted.current = true; let polling = false;
     const load = async () => { if (polling) return; polling = true; try { const [info, works, rule, net] = await Promise.all([api<GroupSnapshot>(`/chats/${thread.id}/sharing`), api<{ artifacts: GroupArtifact[] }>(`/chats/${thread.id}/artifacts`), api<GroupRules>('/group-rules'), api<typeof network>('/play-network')]); if (mounted.current) { setSnapshot(info); setArtifacts(works.artifacts); setRules(previous => previous || rule); setNetwork(net); } } catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : t('groupchat.error.offline')); } finally { polling = false; } };

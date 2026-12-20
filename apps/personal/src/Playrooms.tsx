@@ -6,6 +6,7 @@ import { api, key } from './api';
 import { desktopBridge } from './native';
 import { Modal } from './ConversationPanels';
 import { compareDirectoryContacts, contactDisplayName } from './contact-directory.mjs';
+import { isSharedAgentHarness } from '../server/local-harness.mjs';
 import { PlayRoomView } from './PlayRoom';
 import { acceptPlaySnapshot, playCases, playError, type PlayRoom, type PlayTemplate, type PlayAction } from './play-types';
 import type { Contact, Thread } from './types';
@@ -18,7 +19,7 @@ export function Playrooms({ contacts, owner, thread, onClose }: { contacts: Cont
   useI18n();
   const [template, setTemplate] = useState<PlayTemplate | null>(null), [room, setRoom] = useState<PlayRoom | null>(null), [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [title, setTitle] = useState(''), [brief, setBrief] = useState(''), [persona, setPersona] = useState(''), [hostName, setHostName] = useState(owner);
-  const agents = contacts.filter(c => c.kind === 'agent' && c.binding?.type === 'local' && ['codex', 'pi'].includes(c.binding.localAgentId));
+  const agents = contacts.filter(c => c.kind === 'agent' && c.binding?.type === 'local' && isSharedAgentHarness(c.binding.localAgentId));
   const agentOptions = [...agents].sort(compareDirectoryContacts);
   const [agentId, setAgentId] = useState(agents.find(c => thread?.memberIds?.includes(c.id))?.id || agents[0]?.id || ''), [network, setNetwork] = useState<Network>({ state: 'off', url: null, error: null });
   const [invitation, setInvitation] = useState<Invitation | null>(null), [copied, setCopied] = useState<'public' | 'local' | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);

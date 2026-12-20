@@ -1,5 +1,6 @@
 import { MessageTools } from "./MessageTools";
 import { communityHost } from "./community-host";
+import { isSharedAgentHarness } from "../server/local-harness.mjs";
 import { memberServer, serverLabel } from "../../desktop/src/shared/group-directory";
 import { ChatHistory } from "./ChatHistory";
 import { MatrixGroupInfo, groupPortraits } from "./MatrixGroupInfo";
@@ -369,7 +370,7 @@ function MatrixKeyFiles({ act, disabled }: { act: MatrixAction; disabled: boolea
 
 function invitationCandidates(localContacts: readonly Contact[]): FederatedAgentCandidate[] {
   return localContacts.filter(contact => contact.kind === "agent" && contact.added !== false &&
-    contact.binding?.type === "local" && ["codex", "pi"].includes(contact.binding.localAgentId) && !contact.externalGuest && !contact.groupLegacy &&
+    contact.binding?.type === "local" && isSharedAgentHarness(contact.binding.localAgentId) && !contact.externalGuest && !contact.groupLegacy &&
     !contact.systemRole && contact.federatedVisibility !== "private")
     .slice(0, 30).map(contact => ({ agentId: contact.id, name: contact.name, avatar: contact.avatar ?? null, capability: "conversation",
       visibilityVersion: contact.federatedVisibilityVersion ?? 1,

@@ -1,4 +1,5 @@
 import { agentPair } from './agent-direct.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { defaultAgentAvatar, normalizeAgentAvatar, agentAvatarActivity, avatarChoices } from './agent-avatar.mjs';
 import { agentCardAvatar, agentCardDetails } from './agent-card-profile.mjs';
@@ -173,7 +174,7 @@ export class Messenger {
     const taskTeamIdentity = contact.kind === 'agent' && binding ? digest(JSON.stringify([
       contact.id, contact.version, binding, execution, connection ? connectionIdentity(connection) : null,
     ])) : undefined;
-    const card = contact.kind === 'agent' && binding?.type === 'local' && ['codex', 'pi'].includes(binding.localAgentId) &&
+    const card = contact.kind === 'agent' && binding?.type === 'local' && isSharedAgentHarness(binding.localAgentId) &&
       !contact.systemRole && !contact.externalGuest && !contact.groupLegacy && contact.added !== false
       ? { ...agentCardDetails(contact, binding.localAgentId), avatar: agentCardAvatar(contact) } : undefined;
     return { ...publicContact, ...appearance, ...(card && { card }), taskTeamIdentity, agentInfo, agentOrigin, localCodexAccount, avatarActivity, presence,
@@ -266,7 +267,7 @@ export class Messenger {
     if (kind === 'agent' && binding?.type === 'connection' && !chatBackend && (configuration.modelMode !== 'follow' || configuration.thinking !== 'follow')) fail(t('serverchat.contacts.serviceManagedModel'));
     let federatedVisibility;
     if (body.federatedVisibility !== undefined) {
-      if (kind !== 'agent' || binding?.type !== 'local' || !['codex', 'pi'].includes(binding.localAgentId) || previous?.systemRole ||
+      if (kind !== 'agent' || binding?.type !== 'local' || !isSharedAgentHarness(binding.localAgentId) || previous?.systemRole ||
           previous?.externalGuest || previous?.groupLegacy || !['shareable', 'private'].includes(body.federatedVisibility)) fail(t('serverchat.contacts.visibilityOnlyLocal'));
       const changed = body.federatedVisibility !== (previous?.federatedVisibility ?? 'shareable');
       federatedVisibility = { federatedVisibility: body.federatedVisibility, federatedVisibilityVersion: (previous?.federatedVisibilityVersion ?? 1) + Number(changed) };
@@ -292,7 +293,7 @@ export class Messenger {
       const binding = linkedBinding ?? (localAgentId.startsWith('model_')
         ? { type: 'local', localAgentId: 'dsh', modelProfileId: localAgentId } : { type: 'local', localAgentId });
       const contact = this.saveContact({ kind: 'agent', name, handle: id('fork').slice(0, 29), binding, ...appearance, instructions,
-        ...(['codex', 'pi'].includes(localAgentId) ? { federatedVisibility: 'private' } : {}) });
+        ...(isSharedAgentHarness(localAgentId) ? { federatedVisibility: 'private' } : {}) });
       if (origin) this.store.put('contact', { ...this.store.require('contact', contact.id), forkOrigin: origin });
       for (const { path, text } of files) this.workspaces.save(contact.id, { path, text, expectedRevision: 0 });
       return { contactId: contact.id, name: contact.name };
