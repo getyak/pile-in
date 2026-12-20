@@ -13,7 +13,7 @@ import { desktopRows, directoryContactName, publishDesktopRows } from './desktop
 import { assistantReadPosition } from './unread.mjs';
 import { audienceVersion, createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
-import { createOwnedRoomApprovals, originalOnly } from './owned-workspace-approval.mjs';
+import { createOwnedRoomApprovals, originalOnly, ownedApprovalCategory, reviewableOwnedApproval } from './owned-workspace-approval.mjs';
 import { maximumOwnedApprovalPreviews } from './owned-workspace-relay.mjs';
 import { normalizeEmail } from './friends-account.mjs';
 import { createMobileRunActivityRelay } from './mobile-run-live-activity.mjs';
@@ -222,19 +222,6 @@ function projectRunStatus(run, decisions = []) {
   };
 }
 
-function approvalCategory(decision) {
-  switch (decision.kind) {
-    case 'provider_approval': return 'provider';
-    case 'acp_permission': return 'permission';
-    case 'chat_action': return 'action';
-    default:
-      if (decision.kind !== undefined) return undefined;
-      if (decision.operationType === 'mcp' || decision.operationType === 'web') return 'tool';
-      if (decision.operationType === 'a2a') return 'agent';
-      return undefined;
-  }
-}
-
 function isPhoneDecision(decision) {
   return decision.kind !== 'provider_approval' && !originalOnly(decision)
     && (decision.state !== 'pending' || decision.choices?.length > 0);
@@ -331,10 +318,10 @@ export function createMobileCompanion({
       if (!agentId || !identifierPattern.test(thread.id)) return [];
       return (thread.decisions ?? []).flatMap(decision => {
         if (decision.state !== 'pending' || typeof decision.id !== 'string' || !identifierPattern.test(decision.id)) return [];
-        const category = approvalCategory(decision);
+        const category = ownedApprovalCategory(decision);
         if (!category) return [];
         const createdAt = runTime(decision.createdAt);
-        const canReview = mayDecide && category === 'action'
+        const canReview = reviewableOwnedApproval({ canReview: mayDecide, originalAppOnly: originalOnly(decision), category })
           && Boolean(roomApprovals?.detail({ decisionId: decision.id, threadId: thread.id, agentId }).approvalDetail);
         return [{ id: decision.id, threadId: thread.id, agentId, category, originalAppOnly: originalOnly(decision),
           ...(createdAt?.length === 24 && { createdAt }), ...(canReview && { canReview }) }];

@@ -3,7 +3,7 @@ import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
-import { approvalChoices, approvalLabel, minimumRoomMembers, maximumRoomMembers, reviewFingerprint } from './owned-workspace-approval.mjs';
+import { approvalChoices, approvalLabel, minimumRoomMembers, maximumRoomMembers, reviewFingerprint, ownedApprovalCategories, reviewableOwnedApproval } from './owned-workspace-approval.mjs';
 import { OwnedWorkspaceSendQueue } from './owned-workspace-send-queue.mjs';
 
 const identifier = /^[A-Za-z0-9_-]{1,128}$/;
@@ -22,7 +22,6 @@ const maximumQueuedPreviews = 20;
 const maximumQueuedChatCommands = 24;
 const maximumQueuedApprovalDecisions = 4;
 export const maximumOwnedApprovalPreviews = 24;
-const approvalCategories = new Set(['tool', 'agent', 'provider', 'permission', 'action']);
 const executionStates = new Set(['waiting-login', 'waiting-agent', 'running', 'needs-check', 'failed']);
 export const maximumWorkspaceResultBytes = 60_000;
 const invalid = () => new APIError(400, 'owned_workspace_invalid', t('servererrors.ownedWorkspaceInvalid'));
@@ -113,11 +112,11 @@ function projectedApprovals(value, agents) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw invalid();
     const { id, agentId, threadId, category, originalAppOnly, createdAt } = row;
     for (const field of [id, agentId, threadId]) validate(field, identifier);
-    if (ids.has(id) || !agents.has(agentId) || !approvalCategories.has(category) || typeof originalAppOnly !== 'boolean') throw invalid();
+    if (ids.has(id) || !agents.has(agentId) || !ownedApprovalCategories.has(category) || typeof originalAppOnly !== 'boolean') throw invalid();
     if (createdAt !== undefined && (typeof createdAt !== 'string' || createdAt.length !== 24 ||
         !Number.isFinite(Date.parse(createdAt)) || new Date(createdAt).toISOString() !== createdAt)) throw invalid();
     ids.add(id);
-    const canReview = row.canReview === true && !originalAppOnly && category === 'action';
+    const canReview = reviewableOwnedApproval(row);
     return { id, agentId, threadId, category, originalAppOnly, ...(createdAt && { createdAt }), ...(canReview && { canReview }) };
   });
   return { approvals };
