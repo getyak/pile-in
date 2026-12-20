@@ -522,6 +522,44 @@ test('web tools honor group scopes, named filters, revocation, and shared chat e
   assert.deepEqual(names(chat), []);
 });
 
+test('web tools keep custom and authenticated presets private, with explicit cross-model selection and stale offer rejection', async t => {
+  const { webSettings } = await import('./web-tools.mjs');
+  const { saveWebSettings } = await import('./web-settings.mjs');
+  const f = await fixture(t);
+  const chat = f.store.require('thread', 'chat');
+  chat.kind = 'direct';
+  chat.memberIds.pop();
+  chat.members.pop();
+  const [run] = chat.runs;
+  run.participantMemberships = chat.members;
+  f.store.put('thread', chat);
+  const connection = f.store.require('connection', 'trip');
+  f.access.options.webPreset = { url: connection.url };
+  const providers = () => f.access.webTools(chat, run).map(t => t.inputSchema.properties.provider.enum);
+  const profile = { id: 'verified', provider: 'deepseek', model: 'd', url: 'https://api.deepseek.com/v1', verifiedAt: 'test', credentialRef: 'fixture' };
+  f.store.put('dsh_profile', profile);
+  assert.deepEqual(providers(), [['local']]);
+  f.store.put('connection', { ...connection, presetId: 'exa' });
+  assert.deepEqual(providers(), [['exa'], ['local', 'exa']]);
+  f.store.put('mcp_oauth_connection', { id: 'trip', status: 'authorized' });
+  assert.deepEqual(providers(), [['local']]);
+  const offered = webSettings(f.store);
+  const input = { search: 'deepseek', fetch: 'off', sourceId: profile.id };
+  await saveWebSettings(f.store, { version: 0, ...input });
+  assert.deepEqual(providers(), [['deepseek']]);
+  assert.deepEqual(f.access.webTools({ ...chat, sharedAgent: {} }, run), []);
+  const search = (...args) => f.access.requestWeb(f.context, 'web_search', { query: 'topic' }, 'one', ...args);
+  await assert.rejects(search(offered), { code: 'mcp_access_changed' });
+  const accepted = await search();
+  const current = f.store.require('thread', 'chat');
+  const child = current.runs.find(r => r.id === accepted.runId);
+  assert.equal(f.access.assertRequest(current, child), true);
+  await saveWebSettings(f.store, { ...input, version: 1, search: 'off' });
+  assert.deepEqual(providers(), []);
+  await saveWebSettings(f.store, { ...input, version: 2 });
+  assert.throws(() => f.access.assertRequest(current, child), { code: 'mcp_access_changed' });
+});
+
 test('DeepSeek search and local fetch are the owner defaults and have no dependency on an Exa grant', async t => {
   const f = await fixture(t);
   const chat = f.store.require('thread', 'chat');

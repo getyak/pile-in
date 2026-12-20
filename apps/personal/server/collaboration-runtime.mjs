@@ -1,4 +1,4 @@
-import { isWebTool } from './web-tools.mjs';
+import { isWebTool, webSettings } from './web-tools.mjs';
 import { t } from './i18n.mjs';
 import { APIError, id, now } from './store.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
@@ -267,6 +267,7 @@ export class CollaborationRuntime {
     const replyFiles = chat ? this.options.friendsReplyFiles?.tools(threadId, runId) ?? [] : [];
     const isReplyFile = name => replyFiles.some(tool => tool.name === name);
     const activeChat = chat?.context({ threadId, runId });
+    const offeredSettings = webSettings(this.store);
     const webTools = activeChat && mcp ? mcp.webTools(activeChat.thread, activeChat.run) : [];
     if (chat) { this.store.updateThread(threadId, thread => { thread.runs.find(r => r.id === runId).chatToolsEnabled = true; }); }
     const catalog = [...this.service.tools(context), ...attachments, ...replyFiles, ...(chat ? CHAT_TOOLS : []), ...(mcp ? MCP_AGENT_TOOLS : []), ...webTools, ...(workspace?.runTools(threadId, runId) || [])];
@@ -279,7 +280,7 @@ export class CollaborationRuntime {
       if (chat && name === replyWithFilesTool.name) return chat.stageReplyFiles(trusted, args);
       if (workspace && name === 'workspace_read') return workspace.readRunFile(threadId, runId, args);
       if (chat && CHAT_TOOLS.some(tool => tool.name === name)) return chat.call(trusted, name, args, callId);
-      if (mcp && isWebTool(name)) return mcp.requestWeb(trusted, name, args, callId);
+      if (mcp && isWebTool(name)) return mcp.requestWeb(trusted, name, args, callId, offeredSettings);
       if (mcp && name === 'mcp_search') return mcp.search(trusted, args);
       if (mcp && name === 'mcp_request') return mcp.request(trusted, args, callId);
       return this.service.call({ ...trusted, signal: trusted.signal }, name, args, callId);
