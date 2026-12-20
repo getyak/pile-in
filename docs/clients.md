@@ -241,7 +241,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Connect a PA / add account | `discovery-services`, `personal-service-connect-<id>`, `discovery-service-chat-<connectionId>` |
 | Discovery contacts and public catalog | `discovery-open-local-<contactId>`, `discovery-open-connection-<contactId>`, `discovery-result-<catalogId>` |
 | Discovery preview and device selection | `discovery-preview`, `discovery-preview-close`, `discovery-preview-confirm`, `discovery-preview-retry`, `discovery-device-agent-<agentId>`, `discovery-error`, `discovery-notice` |
-| New / settings / search / refresh | `im-new`, `im-settings`, `im-search`, `im-refresh` |
+| New / settings / search / refresh | `im-new`, `im-settings`, `im-search`, `im-refresh`, `im-refresh-status` (always present; empty and visually hidden while idle, otherwise busy, completed or incomplete workspace refresh) |
 | Owner profile / list toolbar / integrated search | `im-profile`, `im-list-toolbar`, `im-search-group` |
 | Native window drag strip | `im-window-drag` |
 | Filter disclosure / options | `im-filter-toggle`, `im-filter-options`, `im-filter-clear` (keeps the search text) |
@@ -372,7 +372,8 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Reader / save / font / save receipt | `personal-reader`, `personal-reader-download`, `personal-reader-font`, `personal-save-receipt` |
 | Modal / close / tabs | `personal-modal`, `personal-modal-close`, `personal-tab-connections`, `personal-tab-memory`, `personal-tab-about` |
 | Web access on the executing device | `personal-tab-web`, `web-settings`, `web-settings-{search,source,key,fetch,save,saved,reload}` |
-| Preferences content / connection jumps | `personal-preference-panel`, `personal-jump-mac`, `personal-jump-agents`, `personal-jump-servers`, `personal-jump-tools`, `personal-connections-heading-tools` |
+| Preferences content / connection jumps | `personal-preference-panel`, `personal-jump-mac`, `personal-jump-agents`, `personal-jump-servers`, `personal-jump-tools`, `personal-connections-heading-tools`, `personal-connections-section-add-agent`, `personal-connections-section-tools` |
+| Discover directory and method list | `discovery-public-directory`, `discovery-more-methods` |
 | Agent sources / jump targets | `personal-add-agent-local`, `personal-add-agent-directory`, `personal-jump-services`, `personal-connections-heading-add-agent`, `personal-connections-heading-remote` |
 | Typed and automatic connection entry / recorded run fact | `personal-add-a2a`, `personal-add-mcp`, `personal-own-service`, `personal-own-service-authorize` (the automatic form cannot authorize in a browser, so the address moves to the typed MCP form), `personal-connection-run-fact` |
 | Native service groups / management | `personal-service-instances-<service>`, `personal-service-instances-toggle-<service>` (more than two instances), `personal-service-remove-<instanceId>` |
@@ -385,6 +386,8 @@ The shared reader, connection preferences and decision cards retain these IDs:
 ### Friends
 
 The personal Contacts screen opens Friends through `im-friends-open` or opens person lookup directly through `im-new`. A configured service hosts the same friends panel at `/friends`. Profile invitations and shared Agents use URL fragments. The landing offers browser continuation, the Mac client, a Mac download and copying the link. Friend requests require an explicit send, and linked Agents open with the target preselected after verifying access through the existing group view.
+
+Every `friends-retry` reports `aria-busy` and `aria-disabled` for exactly as long as its own request runs, keeps keyboard focus while it is busy, and ignores further activations until that request settles. A retry that starts no request of its own, such as the share retry that re-runs an effect, clears the panel immediately instead of reporting progress.
 
 Confirming a named recipient for an Agent draft saves their exact Friends code for that reply in the local profile. Reopening or reloading restores the confirmed recipient and waits for an explicit retry with the original request ID. If that recipient is unavailable, the draft stays with the original recipient and still requires an explicit retry when the relationship is restored. A new Agent draft requires its own recipient confirmation.
 

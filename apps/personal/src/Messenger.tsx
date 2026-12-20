@@ -1,4 +1,5 @@
 import { PlanCenter } from "./PlanCenter";
+import { useActionFeedback } from "./use-action-feedback";
 import { lastLocalReply, useLocalReplyChecks } from "./local-agent-registration";
 import { groupPortraits } from "./MatrixGroupInfo";
 import { useInboxSourceFilter } from "./InboxSourceFilter";
@@ -231,6 +232,7 @@ function Messenger() {
   const [libraryHasItems, setLibraryHasItems] = useState(false);
   const [libraryRefreshKey, setLibraryRefreshKey] = useState(0);
   const refreshLibrary = useCallback(() => setLibraryRefreshKey(key => key + 1), []);
+  const refreshFeedback = useActionFeedback();
   const libraryVisible = useRef(false);
   libraryVisible.current = screen === "library";
   const [materialId, setMaterialId] = useState<string | null>(() => new URL(location.href).searchParams.get("material"));
@@ -292,7 +294,10 @@ function Messenger() {
   }, []);
   const [draft, setDraftState] = useState<Draft>(() => selected ? drafts.read(selected) : emptyDraft());
   const draftRef = useRef(draft); draftRef.current = draft;
-  const [error, setError] = useState(""), [draftWarning, setDraftWarning] = useState(false);
+  const [banner, setBanner] = useState({ message: "", refresh: false });
+  const error = banner.message;
+  const setError = useCallback((message: string) => setBanner({ message, refresh: false }), []);
+  const [draftWarning, setDraftWarning] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
   useEffect(() => { setShowArchive(false); }, [screen, conversationOrganization.actorCode]);
   const [search, setSearch] = useState(""), [filter, setFilter] = useState("all");
@@ -583,12 +588,16 @@ function Messenger() {
     visibleSequence > (conversationReading.read(workspaceReadKey)?.sequence ?? 0)
     ? { id: lastAgentReply.id, key: workspaceReadKey, sequence: visibleSequence } : undefined,
   readTimeline, conversationReading.observe, messageLimit, conversationReading.revision);
-  const refresh = useCallback(async (waitForDetails = true) => {
+  const refreshWorkspace = useCallback(async (waitForDetails = true): Promise<"idle" | "done" | "failed"> => {
     lastFullRefresh.current = Date.now();
     const sequence = ++syncing.current;
     const current = () => mounted.current && sequence === syncing.current;
+    let failed = false;
     const reportRefreshError = (error: unknown) => {
-      if (current() && !workspaceConnectionFailed(error)) setError(errorText(error));
+      failed = true;
+      if (current() && !workspaceConnectionFailed(error)) {
+        setBanner({ message: errorText(error), refresh: true });
+      }
     };
     // Decorative provider identity must never hold up conversations or approvals.
     void desktop?.nativeIntegration?.({ kind: "services" }).then(catalog => {
@@ -639,8 +648,14 @@ function Messenger() {
     else {
       void details.catch(reportRefreshError);
       await workspace;
+      return "idle";
     }
+    if (!current()) return "idle";
+    return failed ? "failed" : "done";
   }, [desktop, loadThread]);
+  const refresh = useCallback(async (waitForDetails = true) => {
+    await refreshWorkspace(waitForDetails);
+  }, [refreshWorkspace]);
   const refreshRelationshipApprovals = async () => {
     await Promise.allSettled([refresh(), refreshFriends(), matrix.enabled ? matrix.act({ action: "status" }) : undefined]);
   };
@@ -1451,7 +1466,17 @@ function Messenger() {
   useEffect(() => desktop?.onChanged(event => {
     if (event?.openAgentCardApprovals) switchScreen("approvals");
   }), [desktop, switchScreen]);
-  const refreshContacts = async () => { try { await api("/integrations/refresh", {}); await refresh(); } catch (e) { setError(errorText(e)); } };
+  const refreshContacts = async () => {
+    try {
+      await refreshFeedback.run(async () => {
+        setBanner(current => current.refresh ? { message: "", refresh: false } : current);
+        await api("/integrations/refresh", {});
+        return refreshWorkspace();
+      });
+    } catch (e) {
+      setBanner({ message: errorText(e), refresh: true });
+    }
+  };
   const startNotes = () => { setNewChat(false); openThread("new"); requestAnimationFrame(() => input.current?.focus()); };
   const reconnect = async () => {
     setBusy("reconnect");
@@ -2117,13 +2142,20 @@ function Messenger() {
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
 
+    {/* The live region stays mounted and only carries text while there is something to say:
+        a region that appears together with its first message may not be announced. */}
+    <p className={`im-refresh-status ${refreshFeedback.state === "idle" ? "im-refresh-status-idle" : ""}`} role="status" data-testid="im-refresh-status">
+      {refreshFeedback.state === "busy" ? translate("messenger.refresh.busy")
+        : refreshFeedback.state === "done" ? translate("messenger.refresh.done")
+        : refreshFeedback.state === "failed" ? translate("messenger.refresh.failed") : ""}
+    </p>
     <NavigationRail onPlans={() => setPlanCenter(true)} ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
       pending={pendingCount} unread={localUnread}
       friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||
         Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
         localThreads.some(item => !localAccountThreads.has(item.id) && !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
-      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
+      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
       setDraftWarning(true);

@@ -168,13 +168,20 @@ try {
   assert.equal((await api('/connections')).connections.some(item => item.id === connection.id), false);
   check('local removal reports unconfirmed remote revocation without hiding its receipt');
   const recoveryRefresh = page.getByTestId('personal-nango-recovery-refresh');
-  await recoveryRefresh.click();
+  const [refreshReceipt] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === 'GET' &&
+      new URL(response.url()).pathname === '/api/integrations/nango/recovery'),
+    recoveryRefresh.click(),
+  ]);
+  assert.equal(refreshReceipt.status(), 200);
+  await expect(recoveryRefresh).toBeEnabled();
   const recoveries = (await api('/integrations/nango/recovery')).records;
   assert.equal(recoveries.length, 2);
   const revocationsBeforeRetire = revocations.length;
   for (const record of recoveries) {
     const retire = page.getByTestId(`personal-nango-recovery-retire-${record.id}`);
     const route = `/api/integrations/nango/recovery/${encodeURIComponent(record.id)}/retire`;
+    await expect(retire).toBeEnabled();
     const [receipt] = await Promise.all([
       page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === route),
       retire.click(),

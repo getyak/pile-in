@@ -1009,6 +1009,12 @@ kbd {
 summary {
   cursor: pointer;
 }
+/* Keep the native disclosure marker in both regular and high-contrast themes. */
+.decision-preview-toggle {
+  display: list-item;
+  line-height: 24px;
+  min-height: 24px;
+}
 .decision-preview {
   max-height: 260px;
   overflow: auto;
@@ -1923,6 +1929,7 @@ summary {
 /* Connections share the reading surface: short rows, details when needed. */
 .connections { min-width: 0; }
 .integration-section + .integration-section { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 22px; }
+.integration-section.integration-jump-target { border-radius: 12px; background: color-mix(in srgb, var(--im-blue, var(--pile-blue, #4c6ef5)) 8%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--im-blue, var(--pile-blue, #4c6ef5)) 35%, transparent); }
 .integration-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .integration-section-heading h3 { margin: 0; font-size: 17px; line-height: 1.5; font-weight: 600; }
 .integration-section-heading .text-button { display: flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 11px; min-height: 34px; }

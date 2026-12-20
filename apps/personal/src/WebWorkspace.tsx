@@ -13,10 +13,12 @@ const WebSignedWorkspace = lazy(() => import("./WebSignedWorkspace").then(module
 export function WebWorkspace() {
   useI18n();
   const { state, error, failure, browserAuthEpoch, browserAuthPending, setState, refresh } = useFriendsAccount();
-  const refreshAccount = useCallback(() => { void refresh({ fresh: true }); }, [refresh]);
+  // The failure panel reports progress until this read settles, so it is
+  // returned rather than started and forgotten.
+  const refreshAccount = useCallback(async () => { await refresh({ fresh: true }); }, [refresh]);
   const sessionChanged = useCallback(() => {
     setState(null);
-    refreshAccount();
+    void refreshAccount();
   }, [refreshAccount, setState]);
   const profile = state?.auth?.signedIn === true ? state.profile : null;
   if (profile && state) return <Suspense fallback={<main className="web-entry"><p role="status">{t("chatmedia.workspace.status.opening")}</p></main>}>

@@ -114,6 +114,8 @@ function RunFact({ run }: { run?: Run }) {
   return <small className="integration-run-fact" data-testid="personal-connection-run-fact">{t("connections.run.recent")}{t(RUN_STATES[run.status])}{Number.isFinite(timestamp) && <>{t("connections.run.separator")}<time dateTime={at}>{runTime().format(timestamp)}</time></>}</small>;
 }
 
+const jumpHighlights = new WeakMap<HTMLElement, { target: HTMLElement; timer: number }>();
+
 function jumpTo(source: HTMLElement, headingId: string) {
   const panel = source.closest<HTMLElement>(".preferences-content");
   const heading = panel?.querySelector<HTMLElement>(`#${headingId}`);
@@ -122,6 +124,19 @@ function jumpTo(source: HTMLElement, headingId: string) {
   const offset = navHeight + parseFloat(getComputedStyle(panel).paddingTop) + 12;
   panel.scrollTop += heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - offset;
   heading.focus({ preventScroll: true });
+  // The target is often already in view, which makes the jump read as a dead click.
+  const target = heading.closest<HTMLElement>(".integration-section") ?? heading;
+  const previous = jumpHighlights.get(panel);
+  if (previous) {
+    window.clearTimeout(previous.timer);
+    previous.target.classList.remove("integration-jump-target");
+  }
+  target.classList.add("integration-jump-target");
+  const timer = window.setTimeout(() => {
+    target.classList.remove("integration-jump-target");
+    jumpHighlights.delete(panel);
+  }, 1200);
+  jumpHighlights.set(panel, { target, timer });
 }
 const message = (error: unknown) => error instanceof Error ? error.message : t("connections.error.generic");
 function restoreFlow(): Flow | null {
@@ -669,7 +684,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   if (directory) return <PluginDirectory inputRef={directory.search} presets={presets} contacts={directory.contacts}
     onDiscover={directory.onDiscover}
     custom={custom.filter(item => item.type === "mcp" && !item.nativeService).map(item => ({ id: item.id, name: item.name, saved: true, connectionId: item.id, row: manage => customRow(item, manage) }))}
-    loading={loading} busy={Boolean(busy)} adding={manual === "mcp"} onAdd={button => toggleAddress("mcp", button)}
+    loading={loading} busy={Boolean(busy)} refreshing={busy === "refresh"} adding={manual === "mcp"} onAdd={button => toggleAddress("mcp", button)}
     form={manual === "mcp" && <>{addressForm}{authorizeAddress}</>}
     nango={showAdd => <NangoConnect showAdd={showAdd} onConnected={() => refresh()} refreshToken={data.connections} />}
     access={(query, history, targetId) => <MCPAccess targetId={targetId} refreshToken={data.connections} query={query}
@@ -684,7 +699,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       <button type="button" data-testid="personal-jump-agents" onClick={event => jumpTo(event.currentTarget, "connections-add-agent-title")}><Bot size={16} aria-hidden="true" />{t("connections.form.addAgent")}</button>
       <button type="button" data-testid="personal-jump-tools" onClick={event => jumpTo(event.currentTarget, "connections-tools-title")}><Unplug size={16} aria-hidden="true" />{t("connections.nav.addTools")}</button>
     </nav>
-    <section className="integration-section" aria-labelledby="connections-add-agent-title">
+    <section className="integration-section" data-testid="personal-connections-section-add-agent" aria-labelledby="connections-add-agent-title">
       <div className="integration-section-heading"><h3 id="connections-add-agent-title" tabIndex={-1} data-testid="personal-connections-heading-add-agent">{t("connections.section.sources")}</h3></div>
       <div className="integration-entry-options">
         <button type="button" data-testid="personal-add-agent-local" onClick={() => onOpenAgentPicker("local")}><Laptop size={17} aria-hidden="true" />{t("connections.entry.local")}<ChevronRight size={14} aria-hidden="true" /></button>
@@ -726,7 +741,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
       {customRows("a2a")}
     </section>
 
-    <section className="integration-section" aria-labelledby="connections-tools-title">
+    <section className="integration-section" data-testid="personal-connections-section-tools" aria-labelledby="connections-tools-title">
       <div className="integration-section-heading"><h3 id="connections-tools-title" tabIndex={-1} data-testid="personal-connections-heading-tools">{t("connections.section.tools")}</h3></div>
       <p className="integration-intro">{t("connections.tools.intro")}</p>
       <button type="button" className="text-button integration-own-toggle" data-testid="personal-add-mcp" aria-expanded={manual === "mcp"} disabled={Boolean(busy)} onClick={event => toggleAddress("mcp", event.currentTarget)}><Plus size={15} aria-hidden="true" />{t("connections.add.mcp")}</button>

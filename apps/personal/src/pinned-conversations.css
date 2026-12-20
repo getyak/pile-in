@@ -83,6 +83,14 @@
   outline: 2px solid var(--im-blue, var(--web-accent));
   outline-offset: 2px;
 }
+/* Selection and focus draw the same outline here, so a keyboard user cannot tell a focused
+   tile from the selected one. Focus moves the ring outward, thickens it and adds a halo. */
+.pin-grid .im-chat-item .im-chat-row:focus-visible,
+.web-inbox-items .pin-grid .web-inbox-row > a:focus-visible {
+  outline-width: 3px;
+  outline-offset: 4px;
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--im-blue, var(--web-accent)) 26%, transparent);
+}
 .pin-grid .im-chat-item .im-row-pin, .web-inbox-items .pin-grid .web-conversation-options summary {
   grid-area: 1 / 1;
   position: relative;

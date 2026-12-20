@@ -65,6 +65,12 @@ node dev/agentroom-acceptance.mjs --native
 
 使用独立合成身份，不登录或重置真实账号。原生验收实际关闭并逐轮启动应用；只截取 `app.relaunch` 的启动参数，随后以这些参数启动下一轮，避免产生无人管理的测试进程。检查首次引导持久化、重新查看、数据/cookie/localStorage 隔离、全新测试身份及原工作区恢复。证据和实际覆盖范围另存验收记录。
 
+## 请求型按钮的进度反馈
+
+构建 personal 后运行 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/refresh-progress-acceptance.mjs`。脚本确认插件目录、MCP 权限和好友重试按钮初始可用，只挂起点击后的请求。它检查请求期间的 `aria-busy` 和禁用状态，释放请求后再确认进度已清除、按钮已恢复。
+
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
+
 ## 发现、连接和聊天工具
 
 构建 personal 后运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/discovery-browser-eval.mjs`。如果前端构建使用外置输出目录，再设 `AGENTROOM_DISCOVERY_STATIC_DIR=<构建目录>`。Eval 用隔离工作区与回环服务验证本机一键进聊、中英文能力搜索、只读预览与确认、A2A 重复连接复用和显式发送回包、MCP 当前聊天权限与草稿、设备凭据与列表变化、390px 暗色布局及事件流关闭。输出包含各项断言、截图和调用计数。GitHub CI 运行同一份脚本。
@@ -78,3 +84,17 @@ node dev/agentroom-acceptance.mjs --native
 `ROOMIE_EVIDENCE_DIR=<隔离产物目录> node dev/roomie-acceptance.mjs` 验证 Scout 的项目目录、资料链接、真实连接挑战、角色与群建议的明确采用、配置监测和重载恢复；原生加 `--native`，仍走统一隐藏窗口启动器。Scout 使用普通联系人行和默认置顶的会话。对话内的「整理项目与组队」打开扩展配置，消息框只有一个。发送目标后点击 `roomie-prepare` 才准备建议。`ROOMIE_EVIDENCE_DIR=<隔离产物目录> node dev/roo-chat-acceptance.mjs --real` 验证真实 CLI 自动选择、两轮记号回忆和旧草稿迁移；加 `--native` 验证隐藏 Electron，使用 `AGENTSTUDIO_PACKAGED_APP` 可指定已安装包。Gemini ACP 的确定性子进程回归不等同于真实 Google 账号模型验收。
 
 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/integrated-groups-acceptance.mjs` 使用合成助手、独立访客会话验证邀请公开确认、私有历史不外泄、消息与群作品同步、失败草稿及移除失效。单元回归另外覆盖项目/群作品来源撤回、转公开后的旧审批失效，以及公开群没有私人 MCP 或聊天工具权限。
+
+## 按钮审计
+
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。脚本按预算枚举可见控件，只点击名单中具有唯一 test ID 的导航按钮。其他控件仅记录观察结果。页面无法恢复时停止该页的操作并报告 `replay-failed`。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
+
+焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。
+
+脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
+
+`node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。
+
+## 键盘焦点
+
+`AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/pin-focus-acceptance.mjs` 在浏览器用 Tab 键检查置顶会话。键盘焦点比选中状态多一层外圈。脚本分别检查鼠标选中、键盘聚焦以及其余磁贴。

@@ -176,15 +176,13 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
   const { error: accountError } = useFriendsAccount();
   const offline = Boolean(accountError);
   const [readFailure, setReadFailure] = useState<unknown>();
-  const [attempt, setAttempt] = useState(0);
-  const retryRead = useCallback(() => setAttempt(value => value + 1), []);
+  const reloadProfile = useRef<() => Promise<void>>(undefined);
+  const retryRead = useCallback(() => reloadProfile.current?.(), []);
   const [copyNotice, setCopyNotice] = useState("");
   useEffect(() => {
     let current = true;
-    let refreshing = false;
-    const load = async () => {
-      if (refreshing) return;
-      refreshing = true;
+    let pending: Promise<void> | undefined;
+    const read = async () => {
       try {
         if (social) {
           const { socialProfile } = await act<{ socialProfile: SocialProfile }>("profile-view", { code: person.code, actorCode: viewer.code });
@@ -197,12 +195,14 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
         if (current) setReadFailure(undefined);
       } catch (failure) {
         if (current) { setCard(undefined); setAgents(undefined); setReadFailure(failure); }
-      } finally { refreshing = false; }
+      }
     };
+    const load = () => pending ??= read().finally(() => { pending = undefined; });
+    reloadProfile.current = load;
     void load();
     const timer = social ? window.setInterval(() => void load(), 15000) : undefined;
-    return () => { current = false; window.clearInterval(timer); };
-  }, [person.code, viewer.code, revision, social, friendVersion, attempt, offline]);
+    return () => { current = false; reloadProfile.current = undefined; window.clearInterval(timer); };
+  }, [person.code, viewer.code, revision, social, friendVersion, offline]);
   const card = useMemo(() => {
     if (!loaded) return;
     if (friendVersion !== undefined && loaded.friendVersion === friendVersion) return loaded.profile;
@@ -1022,9 +1022,15 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const run = async (work: () => Promise<void>, step: MessageId = "friends.step.operateService", retryQuery?: string) => {
     if (busy) return false;
     setBusy(true);
-    setFailure(undefined);
+    // A retry owns the existing focused button until its lookup settles.
+    const retryingLookup = retryQuery !== undefined && failure?.retryQuery === retryQuery;
+    if (!retryingLookup) setFailure(undefined);
     setNotice("");
-    try { await work(); return true; }
+    try {
+      await work();
+      if (retryingLookup) setFailure(current => current === failure ? undefined : current);
+      return true;
+    }
     catch (error) {
       if (!isCurrentAccount()) return false;
       setFailure({ error, step, retryQuery });
@@ -1351,11 +1357,18 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const retryShare = failure?.step === "friends.step.findContactCard" || failure?.step === "friends.step.previewInvite" ||
     Boolean((sharedContactCode || inviteToken) && failure?.error instanceof RequestError && failure.error.code === "friends_request_changed");
   const retrySearch = failure?.retryQuery === query.trim() && !busy;
-  const retryFailure = () => {
-    if (retrySearch) { void search(); return; }
-    setFailure(undefined);
-    if (retryShare) setShareRetry(attempt => attempt + 1);
-    else void refresh({ fresh: true });
+  // The failure panel reports progress until this settles, so every branch
+  // returns the work it starts. The share retry re-runs an effect and owns no
+  // promise; it clears the panel immediately instead of faking progress.
+  const retryFailure = async () => {
+    if (retrySearch) { await search(); return; }
+    if (retryShare) {
+      setFailure(undefined);
+      setShareRetry(attempt => attempt + 1);
+      return;
+    }
+    await refresh({ fresh: true });
+    setFailure(current => current === failure ? undefined : current);
   };
   const errorPanel = failureMessage && <FriendsFailure message={failureMessage}
     error={failure?.error ?? accountFailure ?? friendsUnconfigured()} step={t(failure?.step ?? "friends.step.readAccount")}
