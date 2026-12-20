@@ -22,7 +22,9 @@ const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 
 // Holding the response keeps the read open, so initial loading cannot satisfy
-// the progress check and a fixed timer would be caught.
+// the progress check. The clock is installed for the same reason as in
+// dev/friends-retry-acceptance.mjs: a fixed timer that clears the busy state
+// early must be caught deterministically, without waiting in real time.
 let reads = 0;
 let hold = false;
 let outcome = 'fail';
@@ -60,6 +62,7 @@ try {
   await expect(retry).not.toHaveAttribute('aria-disabled', 'true');
   const before = reads;
 
+  await page.clock.install();
   hold = true;
   await retry.click();
   await expect.poll(() => reads).toBe(before + 1);
@@ -67,6 +70,12 @@ try {
   await expect(retry).toHaveAttribute('aria-busy', 'true');
   await expect(retry).toHaveAttribute('aria-disabled', 'true');
   await page.screenshot({ path: join(output, 'retry-pending.png') });
+
+  // A fixed timer would report the retry as finished while the read is still
+  // open, so advance past a plausible one and require the progress to still be there.
+  await page.clock.fastForward(900);
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  await expect(retry).toHaveAttribute('aria-disabled', 'true');
 
   // A second activation while the first read is open must not open another.
   await retry.click({ force: true });
@@ -91,6 +100,7 @@ try {
   nextRead = followUp;
   hold = false;
   release();
+  await page.clock.resume();
   await expect.poll(() => reads).toBe(during + 1);
   await expect(retry).toBeFocused();
   await expect(retry).toHaveAttribute('aria-busy', 'true');

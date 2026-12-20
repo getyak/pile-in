@@ -68,19 +68,24 @@ export function ContactLabelsProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(() => {
     again.current = true;
     return reading.current ?? (reading.current = (async () => {
-      while (live.current && again.current) {
-        again.current = false;
-        const atStart = latest.current;
-        try {
-          const next = await api<LabelSnapshot>("/contact-labels");
-          // Keep the focused notice mounted until the last requested read settles.
-          if (live.current && !again.current) accept(next);
-        } catch {
-          // A successful write already supplied a newer snapshot.
-          if (live.current && !again.current && latest.current === atStart) setLoadError(true);
+      // The flag is cleared inside this function, before its promise settles, so a
+      // caller that arrives while it is finishing starts a fresh read instead of
+      // joining one that can no longer see its request.
+      try {
+        while (live.current && again.current) {
+          again.current = false;
+          const atStart = latest.current;
+          try {
+            const next = await api<LabelSnapshot>("/contact-labels");
+            // Keep the focused notice mounted until the last requested read settles.
+            if (live.current && !again.current) accept(next);
+          } catch {
+            // A successful write already supplied a newer snapshot.
+            if (live.current && !again.current && latest.current === atStart) setLoadError(true);
+          }
         }
-      }
-    })().finally(() => { reading.current = undefined; }));
+      } finally { reading.current = undefined; }
+    })());
   }, [accept]);
   const [retrying, start] = usePendingAction();
   const retry = useCallback(() => start(reload), [start, reload]);
