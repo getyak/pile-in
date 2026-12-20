@@ -140,6 +140,29 @@ test('cancelled dispatched Pi input remains unknown and blocks replay after the 
  await f.wait(f.chat.id,t=>t.runs[0].status==='unknown');assert.equal((await f.calls()).length,1);
 });
 
+test('cancelling a queued conversation reconcile keeps the unconfirmed result barrier',async t=>{
+ const f=await fixture(t);f.app.worker.closed=true;
+ const accepted=await f.api(`/threads/${f.chat.id}/messages`,{text:'Original request'});assert.equal(accepted.status,200);
+ const runId=accepted.body.runs[0].id;
+ f.app.store.updateThread(f.chat.id,t=>{t.runs[0].status='running';});
+ let thread=f.app.store.require('thread',f.chat.id);
+ await f.app.worker.prepareConversation(thread,thread.runs[0],true);
+ f.app.worker.conversations.markSending(runId);
+ const input=f.app.store.get('conversation_input',runId),session=f.app.store.get('conversation_session',input.sessionId);
+ assert.equal(input.state,'sending');assert.equal(session.state,'awaiting_result');assert.equal(session.pendingRunId,runId);
+ f.app.store.recover();
+ thread=f.app.store.require('thread',f.chat.id);assert.equal(thread.runs[0].status,'queued');assert.equal(thread.runs[0].phase,'conversation_reconcile');
+ const cancelled=await f.api(`/threads/${f.chat.id}/cancel`,{runId});assert.equal(cancelled.status,200);
+ const stopped=f.app.store.require('thread',f.chat.id),run=stopped.runs[0];
+ assert.equal(run.status,'cancelled');assert.equal(run.requiresReconciliation,true);assert.notEqual(run.cancelPending,true);
+ assert.equal(stopped.status,'unknown');assert.match(stopped.summary,/必须先核查/);
+ assert.equal(f.app.store.get('conversation_input',runId).state,'sending');assert.equal(f.app.store.get('conversation_session',input.sessionId).state,'awaiting_result');
+ const next=await f.api(`/threads/${f.chat.id}/messages`,{text:'Next message'});assert.equal(next.status,409);
+ assert.equal(f.app.store.require('thread',f.chat.id).runs.length,1);
+ assert.equal((await f.api(`/threads/${f.chat.id}/retry`,{runId})).status,409);
+ assert.equal((await f.api(`/threads/${f.chat.id}/reconcile`,{runId})).status,200);
+});
+
 test('owner chat interrupts a running Agent without dispatching a second prompt',async t=>{
  const f=await fixture(t);f.cli.deps.env.SYNTHETIC_HANG='1';
  const path=`/threads/${f.chat.id}/messages`;

@@ -643,11 +643,14 @@ export async function createPersonalServer(options = {}) {
   };
   function requestTurnStop(thread, run, dismissNote = false) {
     const localStopping = run.mode === 'codex' && ['running', 'verifying'].includes(run.status);
+    const conversation = run.mode === 'codex' && store.get('conversation_input', run.id);
     const uncertain = run.mode === 'connection' && ['sending', 'delivered', 'unknown'].includes(run.deliveryState);
+    const conversationUncertain = !localStopping && Boolean(conversation && !['prepared', 'not_sent'].includes(conversation.state));
+    const unconfirmed = uncertain || conversationUncertain;
     if (uncertain && store.interruptWebRead(thread, run, 'cancelled')) return;
     run.status = 'cancelled'; run.finishedAt = now(); thread.status = 'cancelled';
-    thread.summary = uncertain ? '已停止本机等待；远端执行未获取消确认，请在远端核查' : '任务已取消';
-    run.requiresReconciliation = !dismissNote && uncertain;
+    thread.summary = conversationUncertain ? `已请求停止；${t('servererrors.conversationReconcileRequired')}` : uncertain ? '已停止本机等待；远端执行未获取消确认，请在远端核查' : '任务已取消';
+    run.requiresReconciliation = !dismissNote && unconfirmed;
     if (dismissNote) {
       run.tormieNoteDismissedAt = run.finishedAt;
       run.verificationState = 'not_provided';
@@ -655,7 +658,7 @@ export async function createPersonalServer(options = {}) {
       thread.summary = '已结束等待；Tormie 原任务的保存结果仍未确认。';
     }
     if (localStopping) { run.cancelPending = true; thread.summary = '已请求停止，正在确认本机助手退出'; }
-    if (uncertain || dismissNote) run.error = thread.summary;
+    if (unconfirmed || dismissNote) run.error = thread.summary;
     for (const decision of thread.decisions.filter((item) => item.runId === run.id && item.state === 'pending')) {
       decision.state = 'cancelled'; decision.version += 1;
     }
