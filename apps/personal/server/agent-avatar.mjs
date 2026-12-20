@@ -1,4 +1,5 @@
 // Shared with the renderer. No IO, URLs or user-provided markup.
+import { isProcessingRunStatus } from './run-phase.mjs';
 export const avatarChoices = Object.freeze({
   palette: ['blue', 'violet', 'orange', 'teal', 'rose'],
   eyes: ['round', 'happy', 'eva', 'robocop'],
@@ -29,7 +30,7 @@ export function agentAvatarActivity(runs = [], decisions = [], remote = {}) {
   if (card) return { state: 'waiting', ...(card.runId ? { runId: card.runId } : {}) };
   const waiting = ordered.find(run => run.status === 'needs_input' || decisions.some(d => d.runId === run.id && ['pending', 'sending', 'unknown'].includes(d.state)));
   if (waiting) return { state: 'waiting', runId: waiting.id };
-  const active = ordered.find(run => ['running', 'verifying'].includes(run.status));
+  const active = ordered.find(run => isProcessingRunStatus(run.status));
   if (active) return { state: active.status === 'running' && active.progress?.phase === 'thinking' ? 'thinking' : 'working', runId: active.id };
   if (remote.running > 0) return { state: 'working' };
   const queued = ordered.find(run => run.status === 'queued');

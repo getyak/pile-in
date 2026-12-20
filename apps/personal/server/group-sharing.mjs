@@ -3,7 +3,7 @@ import { t } from './i18n.mjs';
 import { randomBytes } from 'node:crypto';
 import { Playrooms } from './playrooms.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
-import { isLiveRunStatus } from './run-phase.mjs';
+import { isLiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 import { addReaction, REACTIONS } from './im-participation.mjs';
 import { APIError, digest, id, now } from './store.mjs';
 
@@ -115,7 +115,7 @@ export class GroupSharing extends Playrooms {
       const runs = thread.runs.filter(r => r.contactId === contactId && !terminal(r));
       return { ...person(contact), name: contactId === 'self' && room ? room.hostName : contact.name, membership: 'joined',
         presence: contactId === 'self' ? 'host' : contact.kind === 'agent' ? 'unknown' : guest?.lastSeenAt && this.clock() - Date.parse(guest.lastSeenAt) < 45000 ? 'recently_active' : 'unknown',
-        execution: contact.kind !== 'agent' ? null : runs.some(r => r.status === 'unknown' || r.stopUnconfirmed || r.requiresReconciliation) ? 'unknown' : runs.some(r => ['blocked', 'needs_input'].includes(r.status)) ? 'waiting_owner' : runs.some(r => ['running', 'verifying'].includes(r.status)) ? 'running' : runs.some(r => r.status === 'queued') ? 'queued' : this.messenger.publicContact(contact).availability === 'ready' ? 'ready' : 'unavailable' };
+        execution: contact.kind !== 'agent' ? null : runs.some(r => r.status === 'unknown' || r.stopUnconfirmed || r.requiresReconciliation) ? 'unknown' : runs.some(r => ['blocked', 'needs_input'].includes(r.status)) ? 'waiting_owner' : runs.some(r => isProcessingRunStatus(r.status)) ? 'running' : runs.some(r => r.status === 'queued') ? 'queued' : this.messenger.publicContact(contact).availability === 'ready' ? 'ready' : 'unavailable' };
     });
   }
   publicMessages(thread, room) {

@@ -7,7 +7,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { CredentialVault } from './vault.mjs';
 import { LibraryMaterialIndex } from './library-material-index.mjs';
 import { ConversationOrder, orderedConversationKinds } from './conversation-order.mjs';
-import { isActiveRunStatus, isLiveRunStatus } from './run-phase.mjs';
+import { isActiveRunStatus, isLiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 export const now = () => new Date().toISOString();
 export const id = (prefix) => `${prefix}_${randomUUID()}`;
@@ -301,8 +301,8 @@ export class PersonalStore {
     // MCP child can run. Only a fresh timer tick can yield its queue position.
     const waitingTick = run => run.agentSchedule && !run.dshWaitingFor;
     const ownerIndex = thread.runs.findIndex(run => run.status === 'queued' && !run.agentSchedule);
-    if (ownerIndex >= 0 && !thread.runs.slice(0, ownerIndex).some(run => ['running', 'verifying', 'needs_input'].includes(run.status) || this.unresolved(run) || (run.status === 'queued' && !waitingTick(run)))) index = ownerIndex;
-    if (index < 0 || thread.runs.slice(0, index).some((run) => ['running', 'verifying', 'needs_input'].includes(run.status) || this.unresolved(run) || (run.status === 'queued' && (!waitingTick(run) || thread.runs[index].agentSchedule)))) return null;
+    if (ownerIndex >= 0 && !thread.runs.slice(0, ownerIndex).some(run => (isProcessingRunStatus(run.status) || run.status === 'needs_input') || this.unresolved(run) || (run.status === 'queued' && !waitingTick(run)))) index = ownerIndex;
+    if (index < 0 || thread.runs.slice(0, index).some((run) => (isProcessingRunStatus(run.status) || run.status === 'needs_input') || this.unresolved(run) || (run.status === 'queued' && (!waitingTick(run) || thread.runs[index].agentSchedule)))) return null;
     return eligible(thread.runs[index]) ? thread.runs[index] : null;
   }
 
@@ -321,7 +321,7 @@ export class PersonalStore {
     const unknown = thread.runs.find((run) => this.unresolved(run) && !run.cancelPending);
     const stopping = thread.runs.find(run => run.cancelPending);
     const queued = thread.runs.filter((run) => run.status === 'queued');
-    const active = thread.runs.find((run) => ['running', 'verifying'].includes(run.status));
+    const active = thread.runs.find((run) => isProcessingRunStatus(run.status));
     const pending = thread.runs.find((run) => run.status === 'needs_input');
     if (unknown) {
       thread.status = 'unknown';
@@ -447,7 +447,7 @@ export class PersonalStore {
       }
       for (const run of thread.runs) {
         const stoppedBeforePrompt = thread.purpose === matrixOwnAgentPurpose && run.stopUnconfirmed && !Number.isSafeInteger(run.matrixOwnAgentPid);
-        if (!['running', 'verifying'].includes(run.status) && !run.cancelPending && !stoppedBeforePrompt) continue;
+        if (!isProcessingRunStatus(run.status) && !run.cancelPending && !stoppedBeforePrompt) continue;
         delete run.remoteReconnecting;
         if (run.mode === 'codex' && run.localAgentId === 'dsh' && run.status === 'running' &&
             !run.cancelPending && run.dshWaitingFor && !run.requiresReconciliation &&

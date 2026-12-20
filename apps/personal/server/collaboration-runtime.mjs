@@ -8,7 +8,7 @@ import { executeDsh } from './dsh.mjs';
 import { executeLocalAgent } from './local-agents.mjs';
 import { CHAT_TOOLS, readMessageAttachmentTool, replyWithFilesTool } from './chat-tools.mjs';
 import { MCP_AGENT_TOOLS } from './mcp-access.mjs';
-import { isActiveRunStatus } from './run-phase.mjs';
+import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 const fail = (code, message) => { throw new APIError(409, code, message); };
 const ownerStopReason = '所有者停止本轮创作';
@@ -45,7 +45,7 @@ export class CollaborationRuntime {
   enqueueNext(workId) {
     const work = this.store.require('collaboration', workId);
     if (work.haltReason || ['completed', 'cancelled', 'cancelling', 'unknown', 'failed'].includes(work.status)) return null;
-    if (work.steps.some(step => ['running', 'verifying'].includes(step.status) || step.activeRunId)) return null;
+    if (work.steps.some(step => isProcessingRunStatus(step.status) || step.activeRunId)) return null;
     const ready = step => step.dependencies.every(dependency => finished(work.steps.find(item => item.id === dependency) || {}));
     const step = work.steps.find(item => item.status === 'waiting_dependency' && ready(item)) || work.steps.find(item => item.status === 'queued' && ready(item));
     if (!step) {
@@ -343,7 +343,7 @@ export class CollaborationRuntime {
   }
   recover() {
     for (const work of this.store.list('collaboration')) {
-      for (const step of work.steps.filter(item => ['running', 'verifying'].includes(item.status) || (item.activeRunId && this.store.require('thread', work.threadId).runs.find(run => run.id === item.activeRunId)?.status !== 'queued'))) { step.status = 'unknown'; step.error = '应用中断，先核查本次贡献与工具回执'; delete step.activeRunId; }
+      for (const step of work.steps.filter(item => isProcessingRunStatus(item.status) || (item.activeRunId && this.store.require('thread', work.threadId).runs.find(run => run.id === item.activeRunId)?.status !== 'queued'))) { step.status = 'unknown'; step.error = '应用中断，先核查本次贡献与工具回执'; delete step.activeRunId; }
       if (work.steps.some(item => item.status === 'unknown')) work.status = 'unknown';
       this.store.put('collaboration', work);
       if (!['unknown', 'completed', 'cancelled', 'cancelling', 'waiting_preview', 'waiting_local_changes'].includes(work.status)) this.enqueueNext(work.id);
@@ -382,7 +382,7 @@ export class CollaborationRuntime {
       if (step.status !== 'unknown' && !['blocked', 'cancelled'].includes(step.status)) { step.stoppedStatus = step.status; step.status = 'cancelled'; step.error = reason; }
       for (const runId of step.runIds) {
         this.activeSessions.get(runId)?.close(); const run = thread.runs.find(run => run.id === runId);
-        if (['running', 'verifying'].includes(run?.status)) { stopping = true; run.cancelPending = true; this.options.cancelRun?.(thread.id, runId); }
+        if (isProcessingRunStatus(run?.status)) { stopping = true; run.cancelPending = true; this.options.cancelRun?.(thread.id, runId); }
         else if (run?.status === 'queued') { run.status = 'cancelled'; run.finishedAt = now(); run.error = reason; this.store.event(thread, 'cancelled', reason, { runId }); delete step.activeRunId; }
       }
     }

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RUN_STATUSES, TERMINAL_RUN_PHASES, RUN_ACTIVITY_PHASES, RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES,
-  isRunStatus, isTerminalRunPhase, isRunActivityPhase, isActiveRunStatus, isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
+import { RUN_STATUSES, TERMINAL_RUN_PHASES, RUN_ACTIVITY_PHASES, RUN_PROCESSING_STATUSES, RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES,
+  isRunStatus, isTerminalRunPhase, isRunActivityPhase, isProcessingRunStatus, isActiveRunStatus, isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
 
 const personalRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const canonicalPhaseModule = join(personalRoot, 'server', 'run-phase.mjs');
@@ -64,11 +64,14 @@ async function productionFiles(dir) {
   return files;
 }
 
-test('active, live and open run status sets derive from the shared statuses', () => {
+test('processing, active, live and open run status sets derive from the shared statuses', () => {
+  assert.deepEqual(RUN_PROCESSING_STATUSES, ['running', 'verifying']);
   assert.deepEqual(RUN_ACTIVE_STATUSES, ['queued', 'running', 'verifying', 'needs_input']);
   assert.deepEqual(RUN_LIVE_STATUSES, ['queued', 'running', 'verifying']);
   assert.deepEqual(RUN_OPEN_STATUSES, ['queued', 'running', 'verifying', 'needs_input', 'unknown']);
-  for (const list of [RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES]) assert.equal(Object.isFrozen(list), true);
+  for (const list of [RUN_PROCESSING_STATUSES, RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES]) assert.equal(Object.isFrozen(list), true);
+  assert.deepEqual(RUN_LIVE_STATUSES, ['queued', ...RUN_PROCESSING_STATUSES]);
+  assert.deepEqual(RUN_ACTIVE_STATUSES, ['queued', ...RUN_PROCESSING_STATUSES, 'needs_input']);
   assert.deepEqual(RUN_STATUSES.filter(value => !TERMINAL_RUN_PHASES.includes(value)), [...RUN_OPEN_STATUSES]);
   assert.deepEqual(RUN_OPEN_STATUSES.filter(value => value !== 'unknown'), [...RUN_ACTIVE_STATUSES]);
   assert.deepEqual(RUN_ACTIVE_STATUSES.filter(value => value !== 'needs_input'), [...RUN_LIVE_STATUSES]);
@@ -76,24 +79,27 @@ test('active, live and open run status sets derive from the shared statuses', ()
     assert.equal(isActiveRunStatus(value), true, value);
     assert.equal(isOpenRunStatus(value), true, value);
     assert.equal(isLiveRunStatus(value), value !== 'needs_input', value);
+    assert.equal(isProcessingRunStatus(value), value === 'running' || value === 'verifying', value);
   }
   assert.equal(isOpenRunStatus('unknown'), true);
-  for (const guard of [isActiveRunStatus, isLiveRunStatus]) assert.equal(guard('unknown'), false);
+  for (const guard of [isActiveRunStatus, isLiveRunStatus, isProcessingRunStatus]) assert.equal(guard('unknown'), false);
   for (const value of TERMINAL_RUN_PHASES) {
     assert.equal(isActiveRunStatus(value), false, value);
     assert.equal(isLiveRunStatus(value), false, value);
     assert.equal(isOpenRunStatus(value), false, value);
+    assert.equal(isProcessingRunStatus(value), false, value);
   }
   const rejected = [undefined, null, 1, true, {}, [], ['queued'], new String('queued'), '', ' ', '__proto__', 'constructor', 'toString', 'Queued', 'RUNNING'];
   for (const value of rejected) {
     assert.equal(isActiveRunStatus(value), false, String(value));
     assert.equal(isLiveRunStatus(value), false, String(value));
     assert.equal(isOpenRunStatus(value), false, String(value));
+    assert.equal(isProcessingRunStatus(value), false, String(value));
   }
 });
 
-test('production code does not hand-maintain active, live or open run status sets outside run-phase.mjs', async () => {
-  const targets = [RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES];
+test('production code does not hand-maintain processing, active, live or open run status sets outside run-phase.mjs', async () => {
+  const targets = [RUN_PROCESSING_STATUSES, RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES];
   const sameSet = (values, target) => values.length === target.length && new Set(values).size === target.length && target.every(value => values.includes(value));
   const declarationsFor = source => new Map([...source.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*\[([^\[\]]*)\]/g)].map(match => [match[1], match[2]]));
   // Resolve quoted array literals that may spread other same-file literal constants; anything else returns null.

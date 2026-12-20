@@ -8,6 +8,7 @@ import { validateArtifactInput } from './artifact-tools.mjs';
 import { bindChatAttachments, captureChatAttachment, chatAttachmentLimit, chatAttachmentName, chatMessageFileLimit, copyChatAttachment, readChatAttachment, stageChatAttachment } from './chat-attachments.mjs';
 import { messagesForRun } from './runtime.mjs';
 import { t } from './i18n.mjs';
+import { isProcessingRunStatus } from './run-phase.mjs';
 
 const fail = (code, message, status = 403) => { throw new APIError(status, code, message); };
 const str = maxLength => ({ type: 'string', minLength: 1, maxLength });
@@ -90,7 +91,7 @@ export class ChatTools {
   }
   context({ threadId, runId }, { publishOnly = false } = {}) {
     const thread = this.store.require('thread', threadId), run = thread.runs.find(r => r.id === runId), contact = this.store.get('contact', run?.contactId);
-    if (run?.sharedGroup || this.options.creation?.options?.groupSharing?.current(thread.id)?.state === 'published' || !['direct', 'group'].includes(thread.kind) || (!publishOnly && thread.purpose && !thread.sharedAgent) || !run || !['running', 'verifying'].includes(run.status) || (!publishOnly && (run.collaboration || run.agentSchedule))
+    if (run?.sharedGroup || this.options.creation?.options?.groupSharing?.current(thread.id)?.state === 'published' || !['direct', 'group'].includes(thread.kind) || (!publishOnly && thread.purpose && !thread.sharedAgent) || !run || !isProcessingRunStatus(run.status) || (!publishOnly && (run.collaboration || run.agentSchedule))
       || !contact || contact.kind !== 'agent' || !thread.memberIds.includes(contact.id)) fail('inactive_chat_tool', t('serverchat.chattools.runInactive'));
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     const binding = contact.chatBackend || contact.binding;

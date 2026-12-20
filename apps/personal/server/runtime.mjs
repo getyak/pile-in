@@ -28,10 +28,9 @@ import { chatStyle, chatBubbles, conversational } from './chat-reply.mjs';
 import { agentWorkspaceContext } from './agent-workspaces.mjs';
 import { hasIMPolicy, strictParticipation, participationDecision, audienceForRun, acknowledgeInput, addReaction, REACTIONS } from './im-participation.mjs';
 import { t } from './i18n.mjs';
-import { isActiveRunStatus } from './run-phase.mjs';
+import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 const chatMessageEligible = (thread, run) => (!thread.purpose || thread.sharedAgent) && run.contactSnapshot && !run.collaboration && !run.agentSchedule && run.mode === 'connection';
-const activeStates = ['running', 'verifying'];
 
 export function messagesForRun(thread, run) {
   const index = thread.messages.findIndex((message) => message.id === run.messageId);
@@ -83,7 +82,7 @@ export function localReport(thread, run) {
 function recordSuppliedMessages(store, thread, run, messages) {
   if (run.contactId && !run.agentSchedule && !run.collaboration && thread.runs.some(item => item.id === run.id)) store.updateThread(thread.id, item => {
     const selected = item.runs.find(entry => entry.id === run.id);
-    if (activeStates.includes(selected.status)) selected.inputReceipt = { state: 'supplied', messageIds: messages.map(message => message.id), suppliedAt: now() };
+    if (isProcessingRunStatus(selected.status)) selected.inputReceipt = { state: 'supplied', messageIds: messages.map(message => message.id), suppliedAt: now() };
   });
 }
 
@@ -629,7 +628,7 @@ export class PersonalWorker {
   change(threadId, runId, fn, progressOnly = false) {
     const current = this.store.require('thread', threadId);
     const run = current.runs.find((item) => item.id === runId);
-    if (!run || !activeStates.includes(run.status)) return false;
+    if (!run || !isProcessingRunStatus(run.status)) return false;
     const thread = this.store.updateThread(threadId, (item) => {
       const selected = item.runs.find((entry) => entry.id === runId);
       fn(item, selected);
@@ -1272,7 +1271,7 @@ export class PersonalWorker {
 
   assertPublishable(threadId, runId) {
     const thread = this.store.require('thread', threadId), run = thread.runs.find(item => item.id === runId);
-    if (!run || !activeStates.includes(run.status)) return false;
+    if (!run || !isProcessingRunStatus(run.status)) return false;
     if (thread.sharedAgent) this.options.assertDeviceRun(thread, run);
     if(this.store.get('conversation_input',runId)){const context=threadContext(this.store,thread,run,this.options.creationService);this.conversations.assertCurrent(thread,run,context,session=>this.canReadConversation(thread,run,session));}
     if (run.chatToolsUsed || run.chatToolReads?.length) {
@@ -1500,7 +1499,7 @@ export class PersonalWorker {
     const pollDeadline = Date.now() + (this.options.remoteWaitMs || 600_000);
     while (!signal.aborted) {
       const current = this.store.require('thread', thread.id).runs.find((item) => item.id === run.id);
-      if (!activeStates.includes(current.status)) return;
+      if (!isProcessingRunStatus(current.status)) return;
       const state = result?.status?.state;
       if (state === 'completed' || result?.kind === 'message') {
         const resultParts = result.kind === 'message' ? result.parts : (result.artifacts || []).flatMap(artifact => artifact.parts);

@@ -1,5 +1,6 @@
 import { t } from "@agentstudio/i18n";
 import type { Message, Thread } from "./types";
+import { isProcessingRunStatus } from "../server/run-phase.mjs";
 
 export type AppendTarget = {
   threadId: string;
@@ -55,13 +56,13 @@ export function supplementState(thread: Thread | undefined, message: Message): S
   if (message.withdrawnAt) return { state: "withdrawn", label: t("append.state.withdrawn") };
   // A round that is still reading this message wins, so the label names the current round rather than an earlier one.
   const readers = thread?.runs.filter(run => run.inputReceipt?.messageIds.includes(message.id)) || [];
-  const read = readers.find(run => run.status === "running" || run.status === "verifying") ?? readers.at(-1);
+  const read = readers.find(run => isProcessingRunStatus(run.status)) ?? readers.at(-1);
   if (read) {
-    const active = read.status === "running" || read.status === "verifying";
+    const active = isProcessingRunStatus(read.status);
     const step = read.groupTask?.step;
     return { state: active ? "applied-current" : "applied", label: active ? t("append.state.appliedCurrent") : step ? t("append.state.appliedStep", { step }) : t("append.state.applied") };
   }
-  if (own.some(run => run.status === "running" || run.status === "verifying")) return { state: "running", label: t("append.state.running") };
+  if (own.some(run => isProcessingRunStatus(run.status))) return { state: "running", label: t("append.state.running") };
   if (own.some(run => run.status === "queued")) return { state: "queued", label: t("append.state.queued") };
   return null;
 }

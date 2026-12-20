@@ -33,6 +33,7 @@ import { NotificationSettings } from "./NotificationSettings";
 import { DecisionView, Modal, Preferences, Reader } from "./ConversationPanels";
 import { WorkspaceWelcome } from "./WorkspaceTools";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
+import { isProcessingRunStatus } from "../server/run-phase.mjs";
 import { OfficialWelcomeInvitation, useOfficialWelcome, WorkspaceGuide } from "./WorkspaceGuide";
 import { RoomieChat } from "./RoomieChat";
 import { NativeAgent } from "./NativeAgent";
@@ -1476,7 +1477,7 @@ function Messenger() {
   const sibling = pair && data?.threads.find(item => item.id !== thread?.id &&
     JSON.stringify(agentPair(item)) === JSON.stringify(pair));
   const chatTitle = (chat: ThreadSummary) => pair ? pairTitle(pair, contacts) : chat.kind === "direct" ? contacts.find(c => c.id !== "self" && chat.memberIds?.includes(c.id))?.name || chat.title : chat.title;
-  const runningAgents = thread?.runs.filter(run => run.status === "running" || run.status === "verifying").length ?? 0;
+  const runningAgents = thread?.runs.filter(run => isProcessingRunStatus(run.status)).length ?? 0;
   const hasQueuedAgents = thread?.runs.some(run => run.status === "queued");
   const directPresence = directContact ? contactStatus(directContact) : undefined;
   const latestDirectRun = thread?.runs.at(-1);

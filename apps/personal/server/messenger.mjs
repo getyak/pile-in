@@ -16,7 +16,7 @@ import { contactIcons, peerAvatarId } from './peer-avatars.mjs';
 import { hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
 import { directGroupRecipient, explicitGroupPlan, followupGroupReply, mentionedHandles } from './group-routing.mjs';
 import { t } from './i18n.mjs';
-import { isActiveRunStatus } from './run-phase.mjs';
+import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 const SELF = 'self';
 const currentDevice = process.platform === 'darwin' ? '这台 Mac' : '本机';
@@ -115,7 +115,7 @@ export class Messenger {
     let presence = contact.kind !== 'agent' ? null : node ? { ...nodePresence(node), ...(observed?.activity || {}), deviceAccess: observed?.deviceAccess }
       : chatBinding?.type === 'local' ? { state: !configurationError && (base?.availability || contact.availability) === 'ready' ? 'online' : 'attention', deviceName: currentDevice,
         ...(configurationError ? { reason: configurationError } : {}),
-        running: runs.filter(run => ['running', 'verifying'].includes(run.status)).length, waiting: runs.filter(run => run.status === 'needs_input').length, lastSeenAt: null }
+        running: runs.filter(run => isProcessingRunStatus(run.status)).length, waiting: runs.filter(run => run.status === 'needs_input').length, lastSeenAt: null }
       : native ? { state: native.status === 'ready' ? 'online' : native.status === 'reconnecting' ? 'reconnecting' : native.status === 'starting' ? 'unknown' : 'attention',
         deviceName: currentDevice, reason: native.status === 'starting' ? t('serverchat.presence.connectingService') : native.status === 'ready' ? '' : t('serverchat.presence.serviceUnrestored'), lastSeenAt: null }
       : { state: connection ? this.options.a2aPresence?.(connection) || 'unknown' : 'offline', deviceName: '', lastSeenAt: null };

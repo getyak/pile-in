@@ -9,7 +9,7 @@ import { projectTools } from './project-resources.mjs';
 import { materialPromotionVisible, ownerMaterialThread } from './library-material-index.mjs';
 import { libraryVisibleAfterFederatedReview } from './federated-agent-artifacts.mjs';
 import { t } from './i18n.mjs';
-import { isLiveRunStatus } from './run-phase.mjs';
+import { isLiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
 const matches = (paths, path) => path === undefined || paths.some(pattern => pattern === '**' || pattern === path || (pattern.endsWith('/**') && path.startsWith(`${pattern.slice(0, -3)}/`)));
@@ -36,7 +36,7 @@ export class CreationService {
   context(threadId, runId, { allowYielded = false } = {}) {
     const thread = this.store.require('thread', threadId), run = thread.runs.find(item => item.id === runId);
     if (thread.taskTeam) fail(403, 'task_team_scope', t('serverrun.creation.taskTeam.scope'));
-    if (!run?.contactId || !['running', 'verifying'].includes(run.status) || !thread.memberIds?.includes(run.contactId)) fail(403, 'grant_revoked', t('serverrun.creation.run.stopped'));
+    if (!run?.contactId || !isProcessingRunStatus(run.status) || !thread.memberIds?.includes(run.contactId)) fail(403, 'grant_revoked', t('serverrun.creation.run.stopped'));
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     if (this.options.groupSharing && !this.options.groupSharing.canUseTools(thread, run)) fail(403, 'group_changed', t('serverrun.creation.group.changed'));
     const contact = this.store.require('contact', run.contactId);
@@ -47,7 +47,7 @@ export class CreationService {
       ...(run.sharedGroup ? { sharedGroup: run.sharedGroup } : {}), ...(run.artifactHandoff && { artifactHandoff: run.artifactHandoff }), mode: run.collaboration ? 'work' : 'conversation', audienceIds: [...(message?.recipientIds || run.participantSnapshot?.map(peer => peer.id) || thread.memberIds)].filter(contactId => thread.memberIds.includes(contactId)) };
     if (run.collaboration) {
       const work = this.store.require('collaboration', run.collaboration.workId), step = work.steps.find(item => item.id === run.collaboration.stepId);
-      if (!step || step.contactId !== run.contactId || !(['running', 'verifying'].includes(step.status) || (allowYielded && step.status === 'waiting_dependency' && step.activeRunId === runId)) || ['cancelled', 'unknown'].includes(work.status)) fail(403, 'grant_revoked', t('serverrun.creation.step.stopped'));
+      if (!step || step.contactId !== run.contactId || !(isProcessingRunStatus(step.status) || (allowYielded && step.status === 'waiting_dependency' && step.activeRunId === runId)) || ['cancelled', 'unknown'].includes(work.status)) fail(403, 'grant_revoked', t('serverrun.creation.step.stopped'));
       Object.assign(context, { workId: work.id, stepId: step.id, grantId: work.grantId, stageId: step.stageId, mandatoryPaths: step.mandatoryPaths || [], audienceIds: work.audienceIds, deferMaterialization: work.kind === 'website' });
       this.grant(context);
     }

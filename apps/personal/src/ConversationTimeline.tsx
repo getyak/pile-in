@@ -30,10 +30,9 @@ import { activeLocale, dateTimeFormat, numberFormat, t } from "@agentstudio/i18n
 import { useI18n } from "./use-i18n";
 import type { Approval, Artifact, Attachment, Contact, Decision, Message, NoteStatistics, Run, Thread } from "./types";
 import type { PersonalServiceId } from "./desktop-contract";
-import { isActiveRunStatus } from "../server/run-phase.mjs";
+import { isActiveRunStatus, isProcessingRunStatus } from "../server/run-phase.mjs";
 
 const date = (value: string) => dateTimeFormat(activeLocale(), { month: "long", day: "numeric" }).format(new Date(value));
-const runningStatuses = ["running", "verifying"];
 const attentionStatuses = ["blocked", "failed", "unknown", "cancelled"];
 const tormieNoteDraftPrefix = "/tormie create\n";
 
@@ -203,7 +202,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       }
     }
     const contact = run.contactSnapshot || (run.groupTask ? contacts.find(item => item.id === run.contactId) : undefined);
-    const running = runningStatuses.includes(run.status);
+    const running = isProcessingRunStatus(run.status);
     const activeStatus = run.groupTask ? run.cancelPending || run.remoteReconnecting || run.requiresReconciliation || run.stopUnconfirmed : running && run.remoteReconnecting;
     const text = activeStatus ? runLabel(run)
       : run.status === "queued" ? queuedRunLabel(run, thread.runs)
@@ -287,7 +286,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
     const replyId = message.replyTo || sourceMessageId;
     const reply = replyId ? messagesById.get(replyId) : undefined;
     const incoming = message.contactId ? message.contactId !== viewerId : message.role !== "user", group = thread.kind === "group";
-    const incomplete = preview && !["running", "verifying"].includes(run?.status || "");
+    const incomplete = preview && !isProcessingRunStatus(run?.status);
     const noDispatch = groupHasAgents && !incoming && message.role === "user" && !dispatchedMessageIds.has(message.id);
     const stage = group && run ? groupStageLabel(run, thread.runs) : undefined;
     const reactions = message.reactions ?? [];
@@ -300,7 +299,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
     const automaticResult = !preview && run?.mode === "connection" && run.status === "completed" &&
       run.localAgentId === "dsh" && message.runId === run.id && thread.runs.some(parent =>
         parent.mode === "codex" && parent.localAgentId === "dsh" && parent.contactId === run.contactId &&
-        parent.messageId === run.messageId && ["running", "verifying", "completed"].includes(parent.status));
+        parent.messageId === run.messageId && (isProcessingRunStatus(parent.status) || parent.status === "completed"));
     const resultName = automaticResult ? (run.remoteReceipt as { toolName?: unknown } | undefined)?.toolName : null;
     const continueAction = !preview && !automaticResult && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
@@ -406,7 +405,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       }
       case "reply": {
         const { run } = row;
-        const preview = run.mode !== "connection" || runningStatuses.includes(run.status) ? run.progress?.text : undefined;
+        const preview = run.mode !== "connection" || isProcessingRunStatus(run.status) ? run.progress?.text : undefined;
         return <>
           {preview && (run.progress?.bubbles || [preview]).map((text, index) =>
             <Fragment key={index}>{bubble({ id: `preview-${run.id}-${index}`, text, role: "assistant",
