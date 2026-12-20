@@ -124,7 +124,7 @@ export class ProviderApprovals {
     // Cancellation is local and terminal for the request generation: a provider
     // revision update on the same generation must not revive a stopped approval.
     // Legacy records without a generation remain terminal only for their exact revision.
-    const cancelledPrior = prior?.state === 'cancelled' && (generation
+    const cancelledPrior = (prior?.state === 'cancelled' || prior?.cancelledLocally === true) && (generation
       ? (prior.providerRequestGeneration || null) === generation || (!prior.providerRequestGeneration && prior.providerRevision === card.revision)
       : !prior.providerRequestGeneration && prior.providerRevision === card.revision);
     let state = card.state === 'resolved' ? 'decided' : answer ? answer.state === 'accepted' ? 'decided' : ['queued','sending'].includes(answer.state) ? 'sending' : 'unknown' : uncertainPrior || ['sending','unknown','accepted'].includes(card.deliveryState) ? 'unknown' : 'pending';
@@ -148,6 +148,7 @@ export class ProviderApprovals {
       id: decisionId, providerConnectionId: source.id, providerCardId: card.id, providerRevision: card.revision, providerRequestGeneration: generation,
       ...(run ? { runId: run.id } : {}), title: card.title, summary: card.originalAppOnly ? '请在 Grok Bot 中核对本机权限。处理结果会自动同步到这里。' : 'Grok Bot 的原始确认卡。仅将你选择的选项回传给这张卡。',
       preview: JSON.stringify({ service: connection.name, prompt: card.title, options: card.choices.map(item => item.label) }, null, 2), choices: card.choices,
+      ...(cancelledPrior && state === 'unknown' && { cancelledLocally: true }),
       state, choiceLabel: card.choiceLabel || (answerProjects ? answer.label : null) || null, providerSource: card.source || (answer ? 'agentroom' : null),
       deliveryState: cancelledProjection ? state === 'cancelled' ? 'not_sent' : 'unknown' : answer?.state === 'accepted' ? 'delivered' : answer?.state || (card.state === 'resolved' ? 'not_required' : card.deliveryState || 'not_sent'),
       actionState: 'not_observed', verificationState: 'not_provided',

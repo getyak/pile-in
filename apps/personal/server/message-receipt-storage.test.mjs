@@ -72,6 +72,25 @@ test('a legacy full-thread receipt is compacted on open and still replays', t =>
   assert.equal(f.store.db.prepare('PRAGMA user_version').get().user_version, 2);
 });
 
+test('legacy compaction visits all matching rows and preserves other receipts', t => {
+  const f = workspaceFixture(t);
+  const route = 'threads:legacy:messages';
+  const insert = f.store.db.prepare('INSERT INTO idempotency VALUES (?, ?, ?, ?)');
+  const legacy = i => JSON.stringify({ messages: [{ role: 'user', id: 'm' + i }, { role: 'assistant', id: 'other' }] });
+  const unchanged = ['bad json', 'null', '{"messages":[]}', '{"ownedMessageId":"already"}', '{"messages":[{"role":"assistant"}]}'];
+  f.store.transaction(() => {
+    for (let i = 0; i < 301; i++) insert.run(route, 'key' + i, 'fp', legacy(i));
+    unchanged.forEach((body, i) => insert.run(route, 'unchanged' + i, 'fp', body));
+    insert.run('other', 'key0', 'fp', legacy(0));
+    f.store.db.exec('PRAGMA user_version=1');
+  });
+  f.restart();
+  const read = f.store.db.prepare('SELECT body FROM idempotency WHERE route=? AND key=?');
+  for (let i = 0; i < 301; i++) assert.deepEqual(JSON.parse(read.get(route, 'key' + i).body), { ownedMessageId: 'm' + i });
+  unchanged.forEach((body, i) => assert.equal(read.get(route, 'unchanged' + i).body, body));
+  assert.equal(read.get('other', 'key0').body, legacy(0));
+});
+
 test('a compact receipt survives a restart and replays without appending again', t => {
   const f = workspaceFixture(t);
   const { chats, messenger } = f.open();

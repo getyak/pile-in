@@ -81,7 +81,12 @@ export class PersonalStore {
         this.db.exec('BEGIN;');
         try {
           const update = this.db.prepare('UPDATE idempotency SET body=? WHERE route=? AND key=?');
-          for (const row of this.db.prepare("SELECT route,key,body FROM idempotency WHERE route LIKE 'threads:%:messages'").all()) {
+          // Each legacy body may contain the entire conversation. Finish each
+          // read before updating its row and keep just one snapshot in memory.
+          const next = this.db.prepare(`SELECT rowid,route,key,body FROM idempotency
+            WHERE rowid > ? AND route LIKE 'threads:%:messages' ORDER BY rowid LIMIT 1`);
+          next.setReadBigInts(true);
+          for (let row = next.get(0); row; row = next.get(row.rowid)) {
             let body;
             try { body = JSON.parse(row.body); } catch { continue; }
             if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.messages) || typeof body.ownedMessageId === 'string') continue;

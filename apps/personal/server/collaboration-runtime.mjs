@@ -64,7 +64,12 @@ export class CollaborationRuntime {
       conversationSnapshot: { kind: thread.kind, title: thread.title, version: thread.version }, responsePolicy: 'manual', reuseMessageId: work.messageId, preservePending: true, attachments: [] }); }
     catch (error) { step.status = 'blocked'; step.error = error.message; work.status = 'blocked'; this.store.put('collaboration', work); return null; }
     run.collaboration = { workId, stepId: step.id }; step.status = 'queued'; step.activeRunId = run.id; step.runIds.push(run.id); delete step.error;
-    work.status = 'running'; this.store.put('thread', thread); this.store.put('collaboration', work);
+    work.status = 'running';
+    // A queued run and its step pointer must survive a restart together.
+    this.store.transaction(() => {
+      this.store.put('thread', thread);
+      this.store.put('collaboration', work);
+    });
     this.service.notify({ threadId: thread.id }); return { threadId: thread.id, runId: run.id };
   }
   approvedRevision(work) { const grant = this.store.require('capability_grant', work.grantId); return (grant.producedRevisionIds || []).at(-1) || grant.baseRevisionId || null; }
@@ -251,21 +256,23 @@ export class CollaborationRuntime {
     }
     delete step.activeRunId;
     const cancelling = work.status === 'cancelling';
-    this.store.put('collaboration', work);
     const stopped = cancelling && ['cancelled', 'blocked'].includes(step.status);
-    this.store.updateThread(threadId, item => {
-      const accepted = item.runs.find(candidate => candidate.id === runId);
-      accepted.status = stopped ? 'cancelled' : ['completed', 'waiting_dependency', 'waiting_permission'].includes(step.status) ? 'completed' : step.status === 'cancelled' ? 'cancelled' : 'blocked'; accepted.finishedAt = now(); accepted.cancelPending = false; delete accepted.progress;
-      accepted.chosenExecutor = run.localAgentId; accepted.executionIdentity = result.identity; accepted.verificationState = step.status === 'completed' ? 'verified' : 'not_started';
-      if (step.error) accepted.error = step.error;
-      if (stopped) {
-        item.summary = '本机助手已停止，本次执行已取消';
-        this.store.event(item, 'cancelled', item.summary, { runId, workId: work.id, stepId: step.id });
-      } else {
-        this.store.event(item, 'collaboration', `${run.contactSnapshot.name}：${step.status === 'completed' ? '已完成共创步骤' : step.status === 'waiting_permission' ? '等待权限决定，工作副本已保留' : step.status === 'waiting_dependency' ? '正在等待依赖，执行槽已释放' : '共创步骤需要处理'}`, { runId, workId: work.id, stepId: step.id });
-      }
+    if (cancelling) { work.status = 'cancelled'; for (const item of work.steps) delete item.stoppedStatus; }
+    this.store.transaction(() => {
+      this.store.put('collaboration', work);
+      this.store.updateThread(threadId, item => {
+        const accepted = item.runs.find(candidate => candidate.id === runId);
+        accepted.status = stopped ? 'cancelled' : ['completed', 'waiting_dependency', 'waiting_permission'].includes(step.status) ? 'completed' : step.status === 'cancelled' ? 'cancelled' : 'blocked'; accepted.finishedAt = now(); accepted.cancelPending = false; delete accepted.progress;
+        accepted.chosenExecutor = run.localAgentId; accepted.executionIdentity = result.identity; accepted.verificationState = step.status === 'completed' ? 'verified' : 'not_started';
+        if (step.error) accepted.error = step.error;
+        if (stopped) {
+          item.summary = '本机助手已停止，本次执行已取消';
+          this.store.event(item, 'cancelled', item.summary, { runId, workId: work.id, stepId: step.id });
+        } else {
+          this.store.event(item, 'collaboration', `${run.contactSnapshot.name}：${step.status === 'completed' ? '已完成共创步骤' : step.status === 'waiting_permission' ? '等待权限决定，工作副本已保留' : step.status === 'waiting_dependency' ? '正在等待依赖，执行槽已释放' : '共创步骤需要处理'}`, { runId, workId: work.id, stepId: step.id });
+        }
+      });
     });
-    if (work.status === 'cancelling') { work.status = 'cancelled'; for (const item of work.steps) delete item.stoppedStatus; this.store.put('collaboration', work); }
     this.enqueueNext(work.id); this.service.notify({ threadId }); return this.store.require('collaboration', work.id);
   }
   async session(threadId, runId, signal) {
@@ -336,8 +343,10 @@ export class CollaborationRuntime {
       if (step.status !== 'cancelled' || uncertain) step.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked';
       step.error = error.message; delete step.activeRunId; delete step.stoppedStatus; work.status = uncertain ? 'unknown' : signal.aborted && ['cancelled', 'cancelling'].includes(work.status) ? 'cancelled' : 'blocked';
       if (work.status === 'cancelled') for (const item of work.steps) delete item.stoppedStatus;
-      this.store.put('collaboration', work);
-      this.store.updateThread(thread.id, item => { const accepted = item.runs.find(candidate => candidate.id === run.id); accepted.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked'; accepted.error = error.message; accepted.finishedAt = now(); accepted.cancelPending = false; if (uncertain) { accepted.stopUnconfirmed = true; accepted.requiresReconciliation = true; item.summary = accepted.error; this.store.event(item, 'unknown', accepted.error, { runId: run.id }); } else if (signal.aborted) { item.summary = '本机助手已停止，本次执行已取消'; this.store.event(item, 'cancelled', item.summary, { runId: run.id }); } });
+      this.store.transaction(() => {
+        this.store.put('collaboration', work);
+        this.store.updateThread(thread.id, item => { const accepted = item.runs.find(candidate => candidate.id === run.id); accepted.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked'; accepted.error = error.message; accepted.finishedAt = now(); accepted.cancelPending = false; if (uncertain) { accepted.stopUnconfirmed = true; accepted.requiresReconciliation = true; item.summary = accepted.error; this.store.event(item, 'unknown', accepted.error, { runId: run.id }); } else if (signal.aborted) { item.summary = '本机助手已停止，本次执行已取消'; this.store.event(item, 'cancelled', item.summary, { runId: run.id }); } });
+      });
       this.service.notify({ threadId: thread.id });
     } finally { session?.close(); this.activeExecutions.delete(run.id); }
   }
@@ -375,8 +384,19 @@ export class CollaborationRuntime {
     else { this.store.put('collaboration', work); this.finalize(work); }
     this.service.notify({ threadId: work.threadId }); return this.store.require('collaboration', workId);
   }
-  revokeWork(workId, reason) {
+  cancelPendingRequests(work) {
+    for (const request of this.store.listForThread('capability_request', work.threadId, null)) {
+      if (request.workId === work.id && request.state === 'pending') {
+        this.store.put('capability_request', { ...request, state: 'cancelled', version: request.version + 1 });
+      }
+    }
+  }
+  revokeWork(workId, reason, { ownerStop = false } = {}) {
     const work = this.store.require('collaboration', workId), grant = this.store.require('capability_grant', work.grantId), thread = this.store.require('thread', work.threadId);
+    // Only an explicit stop of an active grant can later be reconciled.
+    // Revocation is terminal even when the owner repeats the stop afterwards.
+    if (!ownerStop) delete grant.stoppedByOwner;
+    else if (grant.state === 'active') grant.stoppedByOwner = true;
     grant.state = 'revoked'; this.store.put('capability_grant', grant); let stopping = false;
     for (const step of work.steps.filter(step => step.status !== 'completed')) {
       if (step.status !== 'unknown' && !['blocked', 'cancelled'].includes(step.status)) { step.stoppedStatus = step.status; step.status = 'cancelled'; step.error = reason; }
@@ -393,7 +413,7 @@ export class CollaborationRuntime {
     if (work.status === 'cancelled' && !thread.runs.some(run => isActiveRunStatus(run.status) || this.store.unresolved(run))) thread.summary = reason;
     const link = this.store.list('artifact_link').find(link => link.threadId === work.threadId && link.artifactId === work.artifactId && link.state === 'active');
     if (link) this.store.put('artifact_link', { ...link, state: 'revoked', version: (link.version || 1) + 1 });
-    for (const request of this.store.listForThread('capability_request', work.threadId).filter(item => item.workId === workId && item.state === 'pending')) this.store.put('capability_request', { ...request, state: 'cancelled', version: request.version + 1 });
+    this.cancelPendingRequests(work);
     this.store.put('thread', thread); this.store.put('collaboration', work); this.service.notify({ threadId: thread.id }); return work;
   }
   control(workId, body) {
@@ -401,7 +421,7 @@ export class CollaborationRuntime {
       const work = this.store.require('collaboration', workId), thread = this.store.require('thread', work.threadId);
       if (body.action === 'stop') {
         if (work.status === 'completed') return work;
-        return this.revokeWork(workId, ownerStopReason);
+        return this.revokeWork(workId, ownerStopReason, { ownerStop: true });
       } else if (body.action === 'retry') {
         const step = work.steps.find(item => item.id === body.stepId);
         if (!step || step.status !== 'blocked' || work.status === 'unknown' || work.steps.some(item => item.activeRunId) || thread.runs.some(run => run.collaboration?.workId === workId && (run.status === 'unknown' || run.stopUnconfirmed || run.requiresReconciliation))) fail('reconciliation_required', t('serveractions.rerun'));
@@ -415,15 +435,20 @@ export class CollaborationRuntime {
         if (body.choice === 'adopt_saved') {
           const contribution = this.store.get('artifact_contribution', step.contributionId), grant = this.store.require('capability_grant', work.grantId);
           if (!contribution || contribution.state !== 'integrated' || contribution.runId !== run.id || contribution.revisionId !== step.submittedRevisionId) fail('contribution_required', t('serveractions.mergedContribution'));
-          if (grant.expiresAt <= this.service.clock() || grant.revokedContacts.includes(step.contactId)) fail('grant_revoked', t('serverrun.creation.grant.expired'));
+          // The idempotent transaction rolls back this provisional change if
+          // any current participant, source, expiry or revision check fails.
+          if (grant.state === 'revoked' && grant.stoppedByOwner === true) {
+            delete grant.stoppedByOwner;
+            grant.state = 'active';
+            this.store.put('capability_grant', grant);
+          }
+          this.service.grant({ grantId: work.grantId, contactId: step.contactId });
           this.service.artifacts.revision(work.artifactId, contribution.revisionId);
         }
         run.status = body.choice === 'adopt_saved' ? 'completed' : 'cancelled'; run.stopUnconfirmed = false; run.requiresReconciliation = false; run.cancelPending = false; run.reconciliation = { source: 'owner_confirmed_stopped', choice: body.choice, checkedAt: now() };
         delete run.error; delete step.activeRunId; delete step.stoppedStatus;
         if (body.choice === 'adopt_saved') {
           step.status = 'completed'; delete step.error;
-          const grant = this.store.require('capability_grant', work.grantId);
-          if (grant.state === 'revoked') { grant.state = 'active'; this.store.put('capability_grant', grant); }
           // A stop request cancelled the rest of the approved plan while this step waited
           // for owner review; adopt resumes only steps the stop itself interrupted and
           // leaves blocked or previously cancelled steps with their own state and error.
@@ -447,8 +472,8 @@ export class CollaborationRuntime {
           }
           work.status = work.steps.some(step => step.status === 'unknown') ? 'unknown' : 'cancelled'; delete work.error;
           thread.summary = reconciledAbandonSummary;
-          const grant = this.store.require('capability_grant', work.grantId); grant.state = 'revoked'; this.store.put('capability_grant', grant);
-          for (const request of this.store.listForThread('capability_request', work.threadId).filter(item => item.workId === workId && item.state === 'pending')) this.store.put('capability_request', { ...request, state: 'cancelled', version: request.version + 1 });
+          const grant = this.store.require('capability_grant', work.grantId); delete grant.stoppedByOwner; grant.state = 'revoked'; this.store.put('capability_grant', grant);
+          this.cancelPendingRequests(work);
           this.store.refreshThread(thread);
           this.store.event(thread, 'cancelled', reconciledAbandonSummary, { runId: run.id });
         }
@@ -465,8 +490,7 @@ export class CollaborationRuntime {
   }
   projectReconciledAdoption(workId, threadId, runId) {
     const work = this.store.require('collaboration', workId);
-    if (!work.reconcileProjectionPending) return;
-    delete work.reconcileProjectionPending; this.store.put('collaboration', work);
+    if (work.reconcileProjectionPending?.runId !== runId) return;
     const thread = this.store.require('thread', threadId);
     this.store.refreshThread(thread);
     const otherUnresolved = thread.runs.some(run => run.id !== runId && (this.store.unresolved(run) || run.cancelPending));
@@ -487,7 +511,11 @@ export class CollaborationRuntime {
       thread.summary = '已采用已保存的贡献，继续本轮创作';
       this.store.event(thread, 'recovery', '所有者已确认停止并采用已保存的贡献', { runId, workId });
     }
-    this.store.put('thread', thread);
+    this.store.transaction(() => {
+      this.store.put('thread', thread);
+      delete work.reconcileProjectionPending;
+      this.store.put('collaboration', work);
+    });
   }
   async close() { for (const session of this.activeSessions.values()) session.close(); this.activeSessions.clear(); await this.broker.close(); }
 }

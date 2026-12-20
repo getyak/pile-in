@@ -131,6 +131,8 @@ test('a provider response reference keeps a cancelled approval unknown',async t=
   f.setCards([{...f.cards()[0],...card}]);await f.sync.tick();
   const current=f.thread().decisions[0];
   assert.equal(current.state,'unknown',JSON.stringify(card));assert.equal(current.deliveryState,'unknown',JSON.stringify(card));
+  await f.sync.tick();
+  assert.deepEqual(f.thread().decisions[0],current,'the same response must remain uncertain after repeated polls');
   assert.equal(current.decision,null);assert.equal(f.thread().decisions.length,1);
  }
 });

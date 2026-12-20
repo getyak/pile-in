@@ -1858,10 +1858,17 @@ test('owned thread index orders a just-sent conversation before older rows acros
   assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
     batch: 1, threads: threads.slice(50), complete: true })).status, 200);
   assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  const list = () => call('owned-agent-thread-index', null, { actorCode }, web);
+  const beforeSend = await list();
+  const nextGeneration = randomUUID();
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation: nextGeneration,
+    previous: generation, batch: 0, threads: threads.slice(0, 50), complete: false })).status, 200);
   const clientId = randomUUID();
   const sent = await call('owned-workspace-send-enqueue', null, { actorCode, sourceId, clientId,
     agentId, threadId: oldest.id, text: 'New question' }, web);
   assert.equal(sent.state, 'queued');
+  const afterSend = await list();
+  assert.notEqual(afterSend.snapshot, beforeSend.snapshot, 'inserting activity invalidates an older page cursor');
   const firstAcceptedAt = now();
   addTime(1_000);
   const retry = await call('owned-workspace-send-enqueue', null, { actorCode, sourceId, clientId,
@@ -1886,6 +1893,12 @@ test('owned thread index orders a just-sent conversation before older rows acros
   for (const promoted of [oldest.id, nextOldest.id, thirdOldest.id]) {
     assert.ok(!second.threads.some(thread => thread.id === promoted));
   }
+  // The Mac started uploading before acceptance. Activation must retain the newer account activity.
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation: nextGeneration,
+    previous: generation, batch: 1, threads: threads.slice(50), complete: true })).status, 200);
+  const refreshed = await list();
+  assert.deepEqual(refreshed.threads.map(row => row.id), first.threads.map(row => row.id));
+  assert.equal(refreshed.threads[0].updatedAt, concurrentAt);
 });
 
 test('owned thread index refreshes activity when committed history grows', async t => {
@@ -2018,7 +2031,9 @@ test('canceling an accepted account send restores conversation activity and orde
   assert.equal(listed.threads[0].updatedAt, emptyAcceptedAt);
   assert.equal((await read('thread-empty')).thread.updatedAt, new Date(emptyAcceptedAt).toISOString());
   assert.equal((await cancel('thread-empty', emptyClient)).state, 'canceled');
+  const acceptedSnapshot = listed.snapshot;
   listed = await list();
+  assert.notEqual(listed.snapshot, acceptedSnapshot, 'cancellation invalidates a page ordered by the queued send');
   assert.deepEqual(listed.threads.map(thread => [thread.id, thread.updatedAt]),
     [['thread-filled', base], ['thread-empty', base - 5_000]]);
   assert.equal((await read('thread-empty')).thread.updatedAt, new Date(base - 5_000).toISOString());
@@ -2183,6 +2198,18 @@ async function twoScoutMacs(options) {
   return { first, second, web, harness, a, b, readSequence: () => options.call('owned-agent-thread-index', null,
     { actorCode: harness.actorCode }, web).then(result => result.threads[0].readSequence) };
 }
+
+for (const action of ['remove-read', 'remove-unread', 'withdraw-read']) test('partial Scout reads survive ' + action, async t => {
+  const state = await fixture(t);
+  const { second, harness, a, b, readSequence } = await twoScoutMacs(state);
+  const { actorCode, key } = harness;
+  assert.equal((await state.call('conversation-read', second.token, { actorCode, key, operation: 'observe', sequence: 1 })).status, 200);
+  const result = action === 'withdraw-read' ? await a.post('owned-workspace-withdraw', { epoch: 1 })
+    : await (action === 'remove-read' ? a : b).post('owned-agent-source-remove', {});
+  assert.equal(result.status, 200);
+  assert.equal(await readSequence(), 1);
+  assert.equal((await harness.record(second)).sequence, action === 'remove-unread' ? 1 : 0);
+});
 
 test('removing a Mac clamps the shared read sequence so the next Scout reply is unread', async t => {
   const fixtureState = await fixture(t);
