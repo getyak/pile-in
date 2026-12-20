@@ -178,8 +178,12 @@ try {
     busy: button.getAttribute('aria-busy'), disabled: button.getAttribute('aria-disabled'),
     opacity: getComputedStyle(button).opacity, cursor: getComputedStyle(button).cursor })));
   const running = entries.find(entry => entry.busy === 'true'), waiting = entries.filter(entry => entry.busy !== 'true');
+  // A text button that still runs keeps the accent ink, so the running entry has to differ from it.
+  const accentInk = await page.getByTestId('im-append-action-queue').evaluate(button => getComputedStyle(button).color);
   expect(running.opacity).toBe('1');
   expect(running.cursor).toBe('default');
+  // The ink change arrives through a 140ms transition, so the settled colour has to be polled rather than read once.
+  await expect.poll(() => page.getByTestId('im-append-withdraw-msg_supplement').evaluate(button => getComputedStyle(button).color)).not.toBe(accentInk);
   expect(waiting.length).toBeGreaterThan(0);
   for (const entry of waiting) { expect(entry.disabled).toBe('true'); expect(Number(entry.opacity)).toBeLessThan(1); }
   await expect.poll(() => page.evaluate(() => window.retryFixture.withdraws)).toBe(1);
