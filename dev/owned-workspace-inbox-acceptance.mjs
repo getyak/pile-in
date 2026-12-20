@@ -180,8 +180,20 @@ try {
   const total = page.getByTestId('im-unread-total');
   await expect(agentRow.getByTestId('im-chat-preview')).toContainText('资料助手 的历史消息');
   await expect(total).toHaveText('1');
+  await page.evaluate(() => { document.hasFocus = () => false; });
   await agentRow.click();
   await expect(pane.getByTestId('web-owned-chat-message').last()).toBeInViewport();
+  const checkAfterPaint = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.agentReadAttempts.length)))));
+  assert.equal(await checkAfterPaint(), 0);
+  await page.evaluate(() => {
+    delete document.hasFocus;
+    window.cover = document.body.appendChild(document.createElement('dialog'));
+    window.cover.showModal();
+    window.dispatchEvent(new Event('online'));
+  });
+  assert.equal(await checkAfterPaint(), 0);
+  await page.evaluate(() => { window.cover.close(); window.cover.remove(); window.dispatchEvent(new Event('online')); });
   await expect.poll(() => page.evaluate(() => window.agentReadAttempts.length)).toBeGreaterThan(0);
   await expect(total).toHaveText('1');
   await page.evaluate(() => { window.failAgentReads = false; });
@@ -189,7 +201,6 @@ try {
   await expect(total).toHaveCount(0, { timeout: 10000 });
   await expect(agentRow).not.toContainText('1');
   assert.deepEqual([...new Set(await page.evaluate(() => window.agentReadAttempts))], [1]);
-  await pane.getByTestId('web-owned-chat-back').click();
   await expect(groupRow.getByTestId('im-chat-preview')).toContainText('你：那就从木桥折返');
   await expect(row('thr_synced').getByTestId('im-chat-preview')).toContainText('Latest reply');
   await expect(row('thr_synced')).not.toContainText('测试 MacBook');
