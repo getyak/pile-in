@@ -77,10 +77,13 @@ try {
   const setChecked = value => toggle.evaluate((element, checked) => element.setAttribute('aria-checked', String(checked)), value);
   for (const direction of ['ltr', 'rtl']) {
     await page.evaluate(dir => { document.documentElement.dir = dir; }, direction);
+    await expect(toggle).toHaveCSS('direction', direction);
     await setChecked(false);
     const off = await gaps();
     await setChecked(true);
     const on = await gaps();
+    expect(off.start).toBe(2);
+    expect(on.start).toBeGreaterThan(off.start);
     if (off.start !== on.end || off.end !== on.start) throw new Error(direction + ' knob travel is not symmetric: off ' + JSON.stringify(off) + ', on ' + JSON.stringify(on));
     console.log('PASS knob travel ' + direction + ' ' + JSON.stringify(off) + ' -> ' + JSON.stringify(on));
   }

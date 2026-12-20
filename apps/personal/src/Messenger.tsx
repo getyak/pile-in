@@ -2142,10 +2142,13 @@ function Messenger() {
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
 
-    {refreshFeedback.state !== "idle" && <p className="im-refresh-status" role="status" data-testid="im-refresh-status">
+    {/* The live region stays mounted and only carries text while there is something to say:
+        a region that appears together with its first message may not be announced. */}
+    <p className={`im-refresh-status ${refreshFeedback.state === "idle" ? "im-refresh-status-idle" : ""}`} role="status" data-testid="im-refresh-status">
       {refreshFeedback.state === "busy" ? translate("messenger.refresh.busy")
-        : refreshFeedback.state === "done" ? translate("messenger.refresh.done") : translate("messenger.refresh.failed")}
-    </p>}
+        : refreshFeedback.state === "done" ? translate("messenger.refresh.done")
+        : refreshFeedback.state === "failed" ? translate("messenger.refresh.failed") : ""}
+    </p>
     <NavigationRail onPlans={() => setPlanCenter(true)} ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
       pending={pendingCount} unread={localUnread}
       friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||

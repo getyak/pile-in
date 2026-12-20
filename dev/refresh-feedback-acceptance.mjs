@@ -23,8 +23,11 @@ try {
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
   const status = page.getByTestId('im-refresh-status');
-  await expect(status).toHaveCount(0);
   const refresh = page.getByTestId('im-refresh');
+  const width = () => status.evaluate(element => element.getBoundingClientRect().width);
+  // Idle keeps the live region mounted for screen readers but silent and off screen.
+  await expect.poll(() => status.textContent()).toBe('');
+  await expect.poll(width).toBeLessThanOrEqual(1);
   let release;
   const hold = new Promise(resolve => { release = resolve; });
   let requests = 0;
@@ -37,16 +40,24 @@ try {
     await refresh.click();
     await expect(status).toHaveText('正在刷新联系人、Agent 和聊天…');
     await expect(status).toBeInViewport();
-    await expect(refresh).toBeDisabled();
-    await refresh.evaluate(button => button.click());
+    await expect(refresh).toHaveAttribute('aria-disabled', 'true');
+    // Activating again while the first refresh is in flight must join it. Both a pointer
+    // and a keyboard activation are tried, because aria-disabled stops neither.
+    await refresh.click({ force: true });
+    await refresh.focus();
+    await page.keyboard.press('Enter');
+    // Check again after the full feedback cycle below to catch a late request.
+    await expect(refresh).toBeFocused();
     await expect.poll(() => requests).toBe(1);
+    await expect(status).toHaveText('正在刷新联系人、Agent 和聊天…');
   } finally {
     release();
   }
   await expect(status).toHaveText('工作区已刷新。', { timeout: 8000 });
-  await expect(refresh).toBeEnabled();
+  await expect(refresh).not.toHaveAttribute('aria-disabled', 'true');
   await page.screenshot({ path: join(output, 'refresh-done.png') });
-  await expect(status).toHaveCount(0, { timeout: 8000 });
+  await expect.poll(() => status.textContent(), { timeout: 8000 }).toBe('');
+  await expect.poll(width).toBeLessThanOrEqual(1);
   expect(requests).toBe(1);
 
   await page.route('**/api/contacts', route => route.fulfill({ status: 500, json: { error: 'contacts failed' } }));

@@ -73,7 +73,7 @@ export function NavigationRail({ onPlans, page, owner, ownerContact, pending, un
       {onPlans && <button type="button" className="im-nav-item" title={t("agentprofile.plan.center")} aria-label={t("agentprofile.plan.center")}
         data-testid="im-nav-plans" onClick={onPlans}><span><CalendarClock size={21} strokeWidth={1.7} /></span></button>}
     </div>
-    <div className="im-rail-bottom">{updateControl}<button type="button" className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" disabled={refreshing} aria-busy={refreshing || undefined} onClick={onRefresh}><RefreshCw size={18} className={refreshing ? "working" : undefined} /></button><button type="button" className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
+    <div className="im-rail-bottom">{updateControl}<button type="button" className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" aria-disabled={refreshing || undefined} aria-busy={refreshing || undefined} onClick={onRefresh}><RefreshCw size={18} className={refreshing ? "working" : undefined} /></button><button type="button" className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;
 }
 
