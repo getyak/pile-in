@@ -141,6 +141,16 @@ test('Web room approval stops offering review when frozen member scope changes',
   assert.deepEqual(detail(joined.decisionId), { unavailable: true });
 });
 
+test('same-room send keeps the sent message summary instead of the synthetic receipt summary', t => {
+  const f = fixture(t);
+  const sent = f.call('send_message', { roomId: f.thread.id, text: '我在群里发言' });
+  f.approve(sent);
+  const thread = f.store.require('thread', f.thread.id);
+  assert.equal(thread.summary, '我在群里发言');
+  assert.ok(thread.messages.some(message => message.contactId === 'planner' && message.text === '我在群里发言'));
+  assert.ok(thread.messages.some(message => message.chatActionReceipt?.threadId === f.thread.id));
+});
+
 test('approved chat action advances the source conversation preview time and summary', t => {
   const f = fixture(t);
   f.store.updateThread(f.thread.id, thread => { thread.updatedAt = '2026-01-01T00:00:00.000Z'; thread.summary = '原始摘要'; });

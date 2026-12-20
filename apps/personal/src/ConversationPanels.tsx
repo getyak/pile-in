@@ -584,7 +584,7 @@ export function DecisionView({
       <h3>{decision.title}</h3>
       <p>{decision.summary}</p>
       {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">{translate("approvals.decision.chatActionDone", { title: decision.result.title })}{onOpenChat && <button className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>{translate("approvals.decision.openChat")}</button>}</p>}
-      {decision.kind === "provider_approval" && decision.providerSource && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
+      {decision.kind === "provider_approval" && decision.providerSource && (decision.providerSource !== "original" || decision.state === "decided") && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
       {readable && (
         <dl className="decision-scope" data-testid="personal-decision-scope">
           {decision.identity && (

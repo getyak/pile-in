@@ -159,4 +159,27 @@ test('decision outcomes keep their summary after thread refresh for single and m
  assert.equal(thread.status,'cancelled');
  assert.equal(thread.summary,'这次操作没有执行');
  assert.equal(thread.events.at(-1)?.text,'这次操作没有执行');
+ const followUp=await fixture(t);
+ followUp.store.updateThread('thread',thread=>{thread.runs.push({id:'run_queued',status:'queued',mode:'connection',connectionId:'connection'});});
+ const multi=followUp.prepare();
+ followUp.decisions.respond(multi.id,{version:multi.version,choice:'reject',clientId:'answer_reject_multi'},owner);
+ const multiThread=followUp.store.require('thread','thread');
+ assert.equal(multiThread.runs.find(run=>run.id==='run_1').status,'cancelled');
+ assert.equal(multiThread.status,'queued');
+ assert.equal(multiThread.summary,'这次操作没有执行');
+ assert.equal(multiThread.events.at(-1)?.type,'decision');
+ assert.equal(multiThread.events.at(-1)?.text,'这次操作没有执行');
+});
+
+test('revocation keeps an unresolved-run warning as the thread summary',async t=>{
+ const f=await fixture(t);const first=f.prepare();f.answer(first,{grantDuration:'conversation_exact'});
+ f.store.updateThread('thread',thread=>{thread.runs.push({id:'run_unknown',status:'unknown',mode:'connection',connectionId:'connection',error:'远端执行尚未确认，请先核查原任务'});});
+ const current=f.decisions.read({threadId:'thread'}).find(decision=>decision.id===first.id);
+ f.decisions.respond(first.id,{action:'revoke',version:current.version,clientId:'revoke_with_unresolved'},owner);
+ const thread=f.store.require('thread','thread');
+ assert.equal(thread.runs.find(run=>run.id==='run_1').status,'cancelled');
+ assert.equal(thread.status,'unknown');
+ assert.equal(thread.summary,'远端执行尚未确认，请先核查原任务');
+ assert.equal(thread.events.at(-1)?.type,'decision');
+ assert.equal(thread.events.at(-1)?.text,'后续授权已撤销，这次操作没有派发');
 });

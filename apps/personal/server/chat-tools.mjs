@@ -383,7 +383,7 @@ export class ChatTools {
       }
       task = { ...edited, sourceMessageId: task.sourceMessageId };
     }
-    let receipt, preview;
+    let receipt, preview, wroteTargetSummary = false;
     if (command.choice === 'approve') {
       this.assertSnapshot(action.source); this.assertReads(action.reads);
       if (action.artifactReads.length && !this.options.creation?.readDependenciesAllowed(action.source.roomId, action.artifactReads, action.source.members.map(m => m.contactId))) fail('artifact_scope_changed', t('serverchat.chattools.artifactScopeChangedNotExecuted'));
@@ -453,7 +453,7 @@ export class ChatTools {
         target.messages.push({ id: messageId, role: 'assistant', text, attachments, contactId: action.actorId,
           contactSnapshot: this.messenger.senderPortrait(action.actorId, action.actorName), recipientIds: [...target.memberIds], createdAt: now(), deliveryState: 'saved',
           chatActionId: decision.id, originRunId: action.sourceRunId, chatToolReads: action.reads.map(dep => ({ ...dep, shareActionId: action.id })), artifactReads: deliveryReads });
-        target.updatedAt = now(); target.summary = (text || attachments.map(file => file.name).join('、')).slice(0, 120); this.store.put('thread', target);
+        target.updatedAt = now(); target.summary = (text || attachments.map(file => file.name).join('、')).slice(0, 120); wroteTargetSummary = true; this.store.put('thread', target);
       }
       receipt = { status: 'completed', ...(action.name === 'send_direct_message' && { directTo: action.input.contactId }), threadId: target.id, title: target.title, messageId, deliveryState: 'saved', scope: 'local_workspace', agentsWoken: Boolean(task) };
     }
@@ -467,7 +467,8 @@ export class ChatTools {
       const receiptText = `${action.actorName}已完成：${receipt.title}${receipt.messageId ? '，消息已保存在该聊天' : ''}。`;
       fresh.messages.push({ id: id('msg'), role: 'assistant', text: receiptText,
         attachments: [], contactId: action.actorId, contactSnapshot: this.messenger.senderPortrait(action.actorId, action.actorName), recipientIds: [...fresh.memberIds], createdAt: now(), chatActionReceipt: receipt });
-      fresh.updatedAt = now(); fresh.summary = receiptText.slice(0, 120);
+      fresh.updatedAt = now();
+      if (!(receipt.threadId === fresh.id && wroteTargetSummary)) fresh.summary = receiptText.slice(0, 120);
     }
     return this.store.put('thread', fresh);
   }
