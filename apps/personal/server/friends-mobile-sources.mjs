@@ -61,10 +61,11 @@ function agentCatalog(agents) {
 }
 
 export class FriendsMobileSources {
-  constructor(db, clock, onChange) {
+  constructor(db, clock, onChange, onHistoryChange) {
     this.db = db;
     this.clock = clock;
     this.onChange = onChange;
+    this.onHistoryChange = onHistoryChange;
     db.exec(`
       CREATE TABLE IF NOT EXISTS mobile_source_proofs (
         proof_hash TEXT PRIMARY KEY, session_hash TEXT NOT NULL REFERENCES friend_login_sessions(token_hash) ON DELETE CASCADE,
@@ -243,7 +244,11 @@ export class FriendsMobileSources {
     const removed = this.db.prepare(`
       DELETE FROM mobile_source_threads WHERE owner=? AND source_id=? AND agent_id NOT IN (SELECT value FROM json_each(?))
     `).run(owner, sourceId, JSON.stringify([...identifiers]));
-    if (removed.changes) { this.pruneHistory(owner, sourceId); this.im.prune(owner, sourceId); }
+    if (removed.changes) {
+      this.pruneHistory(owner, sourceId);
+      this.im.prune(owner, sourceId);
+      this.onHistoryChange?.(owner, sourceId);
+    }
     this.pruneAgentPortraits(owner, sourceId, projection);
     if (!present || present.source_name !== sourceName.trim() || present.agents !== JSON.stringify(projection) ||
         removed.changes) this.onChange?.(owner);
@@ -379,6 +384,7 @@ export class FriendsMobileSources {
       for (const route of this.db.prepare(`SELECT * FROM account_im_routes r WHERE owner=? AND source_id=?
         AND NOT EXISTS (SELECT 1 FROM account_im_events e WHERE e.owner=r.owner AND e.executor=r.source_id
           AND e.local_thread=r.thread_id AND e.local_id IS NOT NULL)`).all(owner, sourceId)) this.im.ingest(route, 1);
+      this.onHistoryChange?.(owner, sourceId);
       this.onChange?.(owner);
     }
     return { ok: true, ...(checkpoints.length && { checkpoints }) };
@@ -557,6 +563,7 @@ export class FriendsMobileSources {
     }
     this.db.prepare('DELETE FROM mobile_source_portraits WHERE owner=? AND source_id=?').run(owner, sourceId);
     this.db.prepare('DELETE FROM mobile_sources WHERE owner=? AND source_id=?').run(owner, sourceId);
+    this.onHistoryChange?.(owner, sourceId);
     return { ok: true };
   }
 }
