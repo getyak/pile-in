@@ -109,7 +109,9 @@ struct RoomOwnedWorkspaceDeliveryTest {
 
         // Terminal delivery states decide whether Retry can create a fresh request
         // or must give way to checking the source and removing the local copy.
-        precondition(RoomOwnedDeliveryDisposition(deliveryState: "delivered") == .delivered)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "delivered", messageId: "source-message") == .delivered)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "delivered") == .checkOnSource)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "delivered", messageId: "") == .checkOnSource)
         precondition(RoomOwnedDeliveryDisposition(deliveryState: "queued") == .accepted)
         precondition(RoomOwnedDeliveryDisposition(deliveryState: "delivering") == .accepted)
         precondition(RoomOwnedDeliveryDisposition(deliveryState: "unavailable") == .retryWithNewRequest)
