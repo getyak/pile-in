@@ -71,7 +71,15 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
 
+`apps/personal/src/use-pending-action.ts` 让好友重试、计划、Agent 工具、Roomie 和 Web 设置在请求期间保留键盘焦点，并阻止重复触发。计划变更通知会让未完成的旧读取失效，连续通知只追加一次读取。`dev/refresh-progress-acceptance.mjs` 同时检查这个场景。
+
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/web-settings-reload-acceptance.mjs` 检查重载按钮的忙碌提示与焦点，模拟保存冲突并挂起重载，验证期间不能继续编辑或提交表单。
+
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/messenger-retry-progress-acceptance.mjs` 用本地好友服务登录合成身份，并让浏览器桥替身转发请求、挂起账号读取与补充撤回。它检查账号重试期间的 `aria-busy`、`aria-disabled` 与「正在同步」提示、再次激活不发起第二个请求、失败后恢复可重试、成功后提示消失；以及撤回期间同样的进度与去重、完成后草稿恢复且控件消失。群聊连接重试（`im-group-retry`）只在桌面端的社区房间里出现，仍由 `dev/desktop-directory-acceptance.mjs` 与社区验收覆盖。
+
+## 最小命中面积
+
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/hit-area-followup-acceptance.mjs` 检查计划中心搜索框 `im-plan-search`、审批来源的原会话链接 `im-approval-source-chat` 和复用授权的折叠标题 `personal-decision-reuse-summary`。三者的可点击区域宽高都应至少为 24 CSS 像素。折叠标题保留列表标记，展开只显示复用选项，不触发批准。
 
 ## 发现、连接和聊天工具
 

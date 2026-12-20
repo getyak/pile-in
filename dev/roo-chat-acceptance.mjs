@@ -92,6 +92,14 @@ try {
  expect(result.messages.at(-1).text).toContain(marker);expect((await api('/roomie')).job).toBe(null);check('two CLI turns retain conversational context without starting role recommendation jobs');
  await page.reload();await guideChat.click();await page.getByTestId('workspace-guide-pin').click();await page.getByTestId('workspace-guide-setup').click();expect((await api('/roomie')).threadId).toBe(threadId);expect((await api('/threads/'+threadId)).runs).toHaveLength(2);check('reopening setup and reloading retain the same messages and execution history');
  if(!real){
+  const refresh=page.getByTestId('roomie-refresh');
+  await expect(page.getByTestId('roomie-prepare')).toBeEnabled();
+  await page.route('**/api/roomie',route=>route.fulfill({status:400,json:{error:{code:'invalid_request',message:'Temporary read failure'}}}),{times:1});
+  await refresh.click();
+  await expect(page.getByTestId('roomie-error')).toBeVisible();
+  await refresh.click();
+  await expect(page.getByTestId('roomie-error')).toBeHidden();
+  check('a successful Roomie retry clears a failed read');
   await page.getByTestId('roomie-model-options').click();await page.getByTestId('im-model-select').selectOption('fixed');await page.getByTestId('im-model-name').fill('unsaved-model');await page.getByTestId('roomie-refresh').click();await expect(page.getByTestId('im-model-name')).toHaveValue('unsaved-model');
   let releaseOld,oldArrived;const oldGate=new Promise(resolve=>{releaseOld=resolve;});const oldSeen=new Promise(resolve=>{oldArrived=resolve;});await page.route('**/api/roomie',async route=>{const response=await route.fetch();oldArrived();await oldGate;await route.fulfill({response});});await page.getByTestId('roomie-refresh').click();await oldSeen;
   let releaseSave,saveArrived;const gate=new Promise(resolve=>{releaseSave=resolve;});const arrived=new Promise(resolve=>{saveArrived=resolve;});

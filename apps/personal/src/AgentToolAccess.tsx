@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { api, key } from "./api";
 import { useI18n } from "./use-i18n";
+import { usePendingAction } from "./use-pending-action";
 import type { Access, AccessConnection, Catalog } from "./MCPAccess";
 import type { Contact } from "./types";
 
@@ -68,17 +69,23 @@ function ToolConnection({ connection, contact, catalog, onChange }: {
 export function AgentToolAccess({ contact }: { contact: Contact }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [error, setError] = useState("");
+  const [refreshing, startRefresh] = usePendingAction();
   useI18n();
   const epoch = useRef(0);
-  const refresh = useCallback(async () => {
+  const pending = useRef<{ version: number; request: Promise<void> } | null>(null);
+  const refresh = useCallback(() => {
+    if (pending.current?.version === epoch.current) return pending.current.request;
     const version = ++epoch.current;
     setError("");
-    try {
-      const next = await api<Catalog>("/mcp/access");
+    const request = api<Catalog>("/mcp/access").then(next => {
       if (version === epoch.current) setCatalog(next);
-    } catch (cause) {
+    }).catch(cause => {
       if (version === epoch.current) setError(explain(cause));
-    }
+    }).finally(() => {
+      if (pending.current?.version === version) pending.current = null;
+    });
+    pending.current = { version, request };
+    return request;
   }, []);
   useEffect(() => { void refresh(); return () => { epoch.current++; }; }, [refresh]);
   function update(access: Access) {
@@ -94,7 +101,9 @@ export function AgentToolAccess({ contact }: { contact: Contact }) {
   return <section className="integration-section mcp-access im-agent-tool-access" data-testid="im-agent-tool-access">
     <div className="integration-section-heading">
       <h3>{t("agentprofile.action.toolAccess")}</h3>
-      <button className="text-button" type="button" data-testid="im-agent-tools-refresh" onClick={() => void refresh()}><RefreshCw size={14} />{t("quicktools.action.refresh")}</button>
+      <button className="text-button" type="button" data-testid="im-agent-tools-refresh"
+        aria-busy={refreshing || undefined} aria-disabled={refreshing || undefined}
+        onClick={() => startRefresh(refresh)}><RefreshCw size={14} className={refreshing ? "working" : undefined} />{t("quicktools.action.refresh")}</button>
     </div>
     <p className="field-help">{t("toolaccess.hint.priority")}</p>
     {error && <p role="alert" className="error-text">{error}</p>}
