@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { usePageWindow } from "./ConversationMore";
+import { useEffect, useState } from "react";
 import { friendError } from "./friend-api";
 import { useFriendsAccount } from "./FriendsAccount";
 import { readOwnedThreadPage, type OwnedThreadCursor, type OwnedThreadIndexEntry, type OwnedThreadPage } from "./web-agent-api";
@@ -7,23 +8,18 @@ type Loaded = { actorCode: string; snapshot: string; threads: OwnedThreadIndexEn
 
 export function useOwnedWorkspaceThreads(actorCode: string | undefined, initial?: OwnedThreadPage) {
   const [loaded, setLoaded] = useState<Loaded>();
-  const [pages, setPages] = useState(1);
-  const [attempt, setAttempt] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const reading = useRef(false);
+  const { pages, attempt, loading, markReading, request } = usePageWindow(actorCode);
   const { refresh } = useFriendsAccount();
   const snapshot = actorCode && initial?.snapshot;
   const current = loaded?.actorCode === actorCode && loaded?.snapshot === snapshot ? loaded : undefined;
   const { updatedAt, sourceId, threadId } = initial?.nextCursor ?? {};
 
   useEffect(() => {
-    if (!actorCode || !snapshot || updatedAt === undefined || !sourceId || !threadId || pages < 2) { reading.current = false; setLoading(false); return; }
+    if (!actorCode || !snapshot || updatedAt === undefined || !sourceId || !threadId || pages < 2) { markReading(false); return; }
     const first = { updatedAt, sourceId, threadId };
     const controller = new AbortController();
-    // Progress belongs to the read itself: it starts when the reader asks for a page and ends when that read settles.
-    reading.current = true;
-    setLoading(true);
-    const settle = () => { if (controller.signal.aborted) return; reading.current = false; setLoading(false); };
+    markReading(true);
+    const settle = () => { if (controller.signal.aborted) return; markReading(false); };
     const read = async () => {
       const threads: OwnedThreadIndexEntry[] = [];
       let next: OwnedThreadCursor | undefined = first;
@@ -39,10 +35,14 @@ export function useOwnedWorkspaceThreads(actorCode: string | undefined, initial?
       if (!controller.signal.aborted) setLoaded({ actorCode, snapshot, threads, next });
     };
     void read().catch(error => {
-      if (!controller.signal.aborted) setLoaded({ actorCode, snapshot, threads: [], next: first, error: friendError(error) });
+      if (controller.signal.aborted) return;
+      setLoaded(previous => {
+        const current = previous?.actorCode === actorCode && previous.snapshot === snapshot ? previous : undefined;
+        return { actorCode, snapshot, threads: current?.threads ?? [], next: current?.next ?? first, error: friendError(error) };
+      });
     }).finally(settle);
     return () => controller.abort();
-  }, [actorCode, attempt, pages, snapshot, updatedAt, sourceId, threadId, refresh]);
+  }, [actorCode, attempt, pages, snapshot, updatedAt, sourceId, threadId, refresh, markReading]);
 
   const next = current ? current.next : actorCode ? initial?.nextCursor : undefined;
   return {
@@ -50,12 +50,6 @@ export function useOwnedWorkspaceThreads(actorCode: string | undefined, initial?
     hasMore: Boolean(next),
     error: current?.error,
     loading,
-    loadMore: () => {
-      // A second activation while a page read is open must not restart it.
-      if (reading.current) return;
-      reading.current = true;
-      if (current?.error) setAttempt(currentAttempt => currentAttempt + 1);
-      else setPages(count => count + 1);
-    },
+    loadMore: () => { if (next) request(Boolean(current?.error)); },
   };
 }

@@ -1,3 +1,4 @@
+import { ConversationMore } from "./ConversationMore";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -65,6 +66,7 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
   const request = useRef<AbortController | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const stageFocus = useRef<HTMLElement | null>(null);
+  const targetSelect = useRef<HTMLSelectElement>(null);
   const sourceInput = useRef<HTMLTextAreaElement>(null);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [conversationId, setConversationId] = useState("");
@@ -223,7 +225,7 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
         </label>
         {excerpt.length > maximumExcerptLength && <p role="status">{t("webworkspace.excerpt.tooLong")}</p>}
         <label>{t("webworkspace.excerpt.target.label")}
-          <select value={target?.conversationId ?? ""} onChange={event => setConversationId(event.target.value)}
+          <select ref={targetSelect} value={target?.conversationId ?? ""} onChange={event => setConversationId(event.target.value)}
             data-testid="web-owned-excerpt-target">
             <option value="">{t("webworkspace.excerpt.target.placeholder")}</option>
             {targets.map(item => <option key={item.conversationId} value={item.conversationId}>{item.name} · {item.detail}</option>)}
@@ -231,9 +233,8 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
         </label>
         {!targets.length && <p>{t("webworkspace.excerpt.empty.targets")}</p>}
         <div className="web-excerpt-actions">
-          {hasMore && <button type="button" className="web-button" data-testid="web-owned-excerpt-more"
-            aria-busy={loading || undefined} aria-disabled={loading || undefined}
-            onClick={onMore}>{t("webworkspace.excerpt.action.loadMore")}</button>}
+          <ConversationMore className="web-button" testId="web-owned-excerpt-more" hasMore={hasMore}
+            loading={loading} fallback={targetSelect} onMore={onMore}>{t("webworkspace.excerpt.action.loadMore")}</ConversationMore>
           <button type="submit" className="web-button web-primary" disabled={!target || !selectionValid}
             data-testid="web-owned-excerpt-review">{t("webworkspace.excerpt.action.preview")}</button>
         </div>

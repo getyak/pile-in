@@ -1,3 +1,4 @@
+import { ConversationMore } from "./ConversationMore";
 import { PlanCenter } from "./PlanCenter";
 import { useActionFeedback } from "./use-action-feedback";
 import { lastLocalReply, useLocalReplyChecks } from "./local-agent-registration";
@@ -2293,13 +2294,15 @@ function Messenger() {
             setMode: (threadId, value) => changeNotificationSettings({ kind: "mode", threadId, value }),
           }} />}
         {screen === "chats" && receivedIndex.error && <p className="im-list-note" role="alert">{receivedIndex.error}</p>}
-        {screen === "chats" && receivedIndex.hasMore && <button type="button" className="im-secondary im-chat-archive-toggle"
-          data-testid="im-shared-conversations-more" aria-busy={receivedIndex.loading || undefined} aria-disabled={receivedIndex.loading || undefined}
-          onClick={receivedIndex.loadMore}>{translate("webworkspace.more.shared")}</button>}
+        {screen === "chats" && <ConversationMore className="im-secondary im-chat-archive-toggle"
+          testId="im-shared-conversations-more" hasMore={receivedIndex.hasMore} loading={receivedIndex.loading}
+          fallback={searchInput} rowSelector='[data-testid^="im-received-chat-"]'
+          onMore={receivedIndex.loadMore}>{translate("webworkspace.more.shared")}</ConversationMore>}
         {screen === "chats" && ownedThreadIndex.error && <p className="im-list-note" role="alert">{ownedThreadIndex.error}</p>}
-        {screen === "chats" && ownedThreadIndex.hasMore && <button type="button" className="im-secondary im-chat-archive-toggle"
-          data-testid="im-owned-conversations-more" aria-busy={ownedThreadIndex.loading || undefined} aria-disabled={ownedThreadIndex.loading || undefined}
-          onClick={ownedThreadIndex.loadMore}>{translate("webworkspace.more.workspace")}</button>}
+        {screen === "chats" && <ConversationMore className="im-secondary im-chat-archive-toggle"
+          testId="im-owned-conversations-more" hasMore={ownedThreadIndex.hasMore} loading={ownedThreadIndex.loading}
+          fallback={searchInput} rowSelector='[data-testid^="im-owned-chat-"]'
+          onMore={ownedThreadIndex.loadMore}>{translate("webworkspace.more.workspace")}</ConversationMore>}
         {agentPage && !search && !hasLabelFilter && <button type="button" className="im-chat-row" data-testid="im-agent-invitations" onClick={() => openDirectory("agents")}>
           <span className="im-avatar im-avatar-group" aria-hidden="true"><Link2 size={19} /></span>
           <span className="im-row-copy"><strong>{translate("messenger.newChat.inviteAgent")}</strong><small>{translate("requests.heading.invitations")}</small></span>

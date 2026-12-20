@@ -14,8 +14,10 @@ const output = await mkdtemp(join(root, 'run-'));
 const codes = new Map();
 const errors = [];
 const email = 'more-progress@example.test';
-const revision = 1;
+let revision = 1;
 const snapshot = 'snapshot-1';
+const thread = i => ({ id: 'thread-' + i, sourceId: 'source-' + i, sourceName: 'Mac ' + i,
+  title: '工作区 ' + i, agentId: 'agent-' + i, online: true, updatedAt: 1_700_000_000_000 - i });
 const cursor = index => ({ createdAt: 1_700_000_000_000 - index, id: 'cursor-' + index });
 const ownedCursor = index => ({ updatedAt: 1_700_000_000_000 - index, sourceId: 'source-' + index, threadId: 'thread-' + index });
 // Synthetic shared conversations: an accepted card share link on this origin, so the inbox can open it.
@@ -65,17 +67,20 @@ try {
     if (request.method() === 'POST') {
       let body = {};
       try { body = JSON.parse(request.postData() ?? '{}'); } catch { body = {}; }
-      if (body.action === 'card-received') {
+      if (body.action === 'card-received' && body.scope === 'conversations') {
         reads.shared++;
         if (mode === 'hold' && gate) await gate;
         if (mode === 'fail') return route.fulfill({ status: 500, contentType: 'application/json',
           body: JSON.stringify({ error: { code: 'friends_http_error', message: '验收：分页读取失败' } }) });
-        return route.fulfill({ json: { revision, invitations: [invitation(3)], nextCursor: cursor(2) } });
+        const i = Number(body.before.id.split('-').pop()) + 1;
+        return route.fulfill({ json: { revision, invitations: [invitation(i + 1)], nextCursor: i < 4 ? cursor(i) : undefined } });
       }
       if (body.action === 'owned-agent-thread-index') {
         reads.owned++;
         if (mode === 'hold' && gate) await gate;
-        return route.fulfill({ json: { snapshot, threads: [], nextCursor: ownedCursor(2) } });
+        if (mode === 'fail') return route.fulfill({ status: 500, json: { error: { code: 'friends_http_error' } } });
+        const i = Number(body.before.threadId.split('-').pop()) + 1;
+        return route.fulfill({ json: { snapshot, threads: [thread(i)], nextCursor: i < 4 ? ownedCursor(i) : undefined } });
       }
       return route.continue();
     }
@@ -83,7 +88,7 @@ try {
     return route.fulfill({ response, json: {
       ...(await response.json()),
       receivedConversations: { revision, invitations: [invitation(1), invitation(2)], nextCursor: cursor(1) },
-      ownedAgentThreads: { snapshot, threads: [], nextCursor: ownedCursor(1) },
+      ownedAgentThreads: { snapshot, threads: [thread(1)], nextCursor: ownedCursor(1) },
     } });
   });
 
@@ -113,6 +118,7 @@ try {
   await expect(sharedMore).not.toHaveAttribute('aria-busy', 'true');
   await expect(sharedMore).toBeVisible();
   await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
+  assert.equal(reads.shared, 1);
   await page.screenshot({ path: join(output, 'shared-more-loaded.png') });
   console.log('PASS the shared load-more follows its page read');
 
@@ -131,11 +137,14 @@ try {
   release();
   await expect(ownedMore).not.toHaveAttribute('aria-busy', 'true');
   await expect(ownedMore).toBeVisible();
+  assert.equal(reads.owned, 1);
+  const ownedRows = page.getByTestId('web-workspace-conversation');
+  await expect(ownedRows).toHaveCount(2);
   await page.screenshot({ path: join(output, 'owned-more-loaded.png') });
   console.log('PASS the owned load-more follows its page read');
 
   // A page read that fails leaves a control that can be tried again.
-  // Every further page widens the window, so this only counts that a read was attempted.
+  // Retrying a failed read must request the same window without adding a page.
   mode = 'fail';
   const before = reads.shared;
   await sharedMore.click();
@@ -143,13 +152,55 @@ try {
   await expect(page.getByTestId('web-shared-conversations-error')).toBeVisible();
   await expect(sharedMore).not.toHaveAttribute('aria-busy', 'true');
   await expect(sharedMore).toBeVisible();
+  await expect(page.getByTestId('web-shared-conversation')).toHaveCount(3);
+  const beforeRetry = reads.shared;
   mode = 'serve';
   await sharedMore.click();
   await expect(page.getByTestId('web-shared-conversations-error')).toHaveCount(0);
   await expect(sharedMore).not.toHaveAttribute('aria-busy', 'true');
+  assert.equal(reads.shared - beforeRetry, 2, 'retry reads only pages two and three');
+  await expect(page.getByTestId('web-shared-conversation')).toHaveCount(4);
   await page.screenshot({ path: join(output, 'shared-more-recovered.png') });
   console.log('PASS a failed page read can be tried again');
 
+  mode = 'fail';
+  await ownedMore.click();
+  await expect.poll(() => reads.owned).toBe(2);
+  await expect(ownedMore).not.toHaveAttribute('aria-busy', 'true');
+  await expect(ownedRows).toHaveCount(2);
+  mode = 'serve';
+  await ownedMore.click();
+  await expect(ownedRows).toHaveCount(3);
+  await expect(ownedMore).not.toHaveAttribute('aria-busy', 'true');
+  assert.equal(reads.owned, 4);
+  console.log('PASS workspace retry preserves earlier pages and repeats the requested window');
+
+  await sharedMore.focus();
+  await page.keyboard.press('Enter');
+  await expect(sharedMore).toHaveCount(0);
+  await expect(page.getByTestId('web-shared-conversation').last()).toBeFocused();
+  mode = 'hold';
+  hold();
+  await ownedMore.click();
+  await expect(ownedMore).toHaveAttribute('aria-busy', 'true');
+  const search = page.getByTestId('web-conversation-search');
+  await search.focus();
+  release();
+  await expect(ownedMore).toHaveCount(0);
+  await expect(search).toBeFocused();
+  console.log('PASS final pages preserve keyboard focus without stealing it');
+
+  // A revision change can fail even after the last page was reached.
+  mode = 'fail';
+  revision++;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(page.getByTestId('web-shared-conversations-error')).toBeVisible();
+  await expect(sharedMore).toBeVisible();
+  mode = 'serve';
+  await sharedMore.click();
+  await expect(sharedMore).toHaveCount(0);
+  await expect(page.getByTestId('web-shared-conversations-error')).toHaveCount(0);
+  console.log('PASS a failed refresh of a complete window still offers retry');
   assert.deepEqual(errors, []);
   console.log('PASS conversations more progress acceptance: ' + output);
 } finally {
