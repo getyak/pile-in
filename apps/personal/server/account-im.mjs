@@ -109,6 +109,16 @@ export class AccountIM {
     this.db.prepare(`INSERT INTO account_im_events
       (owner,source,thread,executor,local_thread,client_id,message_id,payload) VALUES (?,?,?,?,?,?,?,?)`)
       .run(owner, source, thread, executor, localThread, clientId, id, payload);
+    this.touch(route, now);
+  }
+
+  // The index row carries the ordering and pagination key for every activity
+  // source, so a conversation cannot rank by one clock and page by another.
+  touch(route, at) {
+    if (!Number.isFinite(at) || at <= 0) return;
+    this.db.prepare(`UPDATE mobile_source_threads SET updated_at=?
+      WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND generation=? AND updated_at<?`)
+      .run(at, route.owner, route.source_id, route.thread_id, route.agent_id, route.generation, at);
   }
 
   // Only committed earlier messages from other executors belong here. The

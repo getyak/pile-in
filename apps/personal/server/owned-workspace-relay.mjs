@@ -433,6 +433,9 @@ export class OwnedWorkspaceRelay {
         this.db.prepare(`DELETE FROM workspace_history WHERE ${scope} AND position>=?`).run(...key, start);
         this.db.prepare(`UPDATE workspace_history SET staged=0 WHERE ${all} AND staged=1`).run(...key);
         if (route) this.im.ingest(route, start);
+        const committed = this.db.prepare(`SELECT payload FROM workspace_history WHERE ${scope}
+          ORDER BY position DESC LIMIT 1`).get(...key);
+        if (committed) this.im.touch(indexed, Date.parse(JSON.parse(committed.payload).createdAt));
         this.db.prepare(`UPDATE mobile_source_thread_indexes SET history_revision=history_revision+1
           WHERE owner=? AND source_id=?`).run(source.owner, source.source_id);
         this.directory.bump(source.owner);

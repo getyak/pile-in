@@ -115,6 +115,9 @@ export class FriendsMobileSources {
         FOREIGN KEY(owner,source_id) REFERENCES mobile_sources(owner,source_id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS mobile_source_thread_order ON mobile_source_threads(owner,updated_at DESC,source_id DESC,thread_id DESC);
+      CREATE TABLE IF NOT EXISTS mobile_source_migrations (
+        name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL
+      );
     `);
     const columns = db.prepare('PRAGMA table_info(mobile_sources)').all();
     if (!columns.some(column => column.name === 'publisher_device')) {
@@ -130,6 +133,42 @@ export class FriendsMobileSources {
     if (!threadColumns.includes('audience')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN audience TEXT');
     this.im = new AccountIM(db);
     if (!threadColumns.includes('read_baseline')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN read_baseline INTEGER');
+    this.migrateActivity();
+  }
+
+  // Rows written before activity updates followed accepted sends and committed
+  // history may carry a stale ordering key. Reconcile them once without moving
+  // any key backwards, then rely on the write paths to keep it current.
+  migrateActivity() {
+    const name = 'thread-activity-v1';
+    if (this.db.prepare('SELECT 1 FROM mobile_source_migrations WHERE name=?').get(name)) return;
+    const rows = this.db.prepare(`SELECT t.owner,t.source_id,t.thread_id,t.agent_id,t.generation,
+      t.account_kind,t.updated_at FROM mobile_source_threads t JOIN mobile_source_thread_indexes i
+      ON i.owner=t.owner AND i.source_id=t.source_id AND i.active=t.generation
+      WHERE t.history_version IS NOT NULL`).all();
+    const committed = this.db.prepare(`SELECT payload FROM workspace_history
+      WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND staged=0
+      ORDER BY position DESC LIMIT 1`);
+    const update = this.db.prepare(`UPDATE mobile_source_threads SET updated_at=?
+      WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND generation=? AND updated_at<?`);
+    for (const row of rows) {
+      let activity = row.updated_at;
+      const tail = committed.get(row.owner, row.source_id, row.thread_id, row.agent_id);
+      if (tail) {
+        const at = Date.parse(JSON.parse(tail.payload).createdAt);
+        if (Number.isFinite(at) && at > activity) activity = at;
+      }
+      if (row.account_kind) {
+        const [source, thread] = row.agent_id === scoutAgent
+          ? [accountSource, scoutThread] : [row.source_id, row.thread_id];
+        const central = this.im.summary(row.owner, source, thread).updatedAt;
+        if (central > activity) activity = central;
+      }
+      if (activity > row.updated_at) {
+        update.run(activity, row.owner, row.source_id, row.thread_id, row.agent_id, row.generation, activity);
+      }
+    }
+    this.db.prepare('INSERT INTO mobile_source_migrations(name,applied_at) VALUES (?,?)').run(name, this.clock());
   }
 
   mint(sessionToken, sourceOrigin) {
