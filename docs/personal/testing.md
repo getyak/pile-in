@@ -78,3 +78,9 @@ node dev/agentroom-acceptance.mjs --native
 `ROOMIE_EVIDENCE_DIR=<隔离产物目录> node dev/roomie-acceptance.mjs` 验证 Scout 的项目目录、资料链接、真实连接挑战、角色与群建议的明确采用、配置监测和重载恢复；原生加 `--native`，仍走统一隐藏窗口启动器。Scout 使用普通联系人行和默认置顶的会话。对话内的「整理项目与组队」打开扩展配置，消息框只有一个。发送目标后点击 `roomie-prepare` 才准备建议。`ROOMIE_EVIDENCE_DIR=<隔离产物目录> node dev/roo-chat-acceptance.mjs --real` 验证真实 CLI 自动选择、两轮记号回忆和旧草稿迁移；加 `--native` 验证隐藏 Electron，使用 `AGENTSTUDIO_PACKAGED_APP` 可指定已安装包。Gemini ACP 的确定性子进程回归不等同于真实 Google 账号模型验收。
 
 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/integrated-groups-acceptance.mjs` 使用合成助手、独立访客会话验证邀请公开确认、私有历史不外泄、消息与群作品同步、失败草稿及移除失效。单元回归另外覆盖项目/群作品来源撤回、转公开后的旧审批失效，以及公开群没有私人 MCP 或聊天工具权限。
+
+## 按钮审计
+
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本用隔离的合成工作区启动 personal 服务，在 1440×900 视口遍历每个可达界面，枚举全部可点击控件并逐个截图，对安全控件真实点击，记录反馈时延、状态变化、遮挡、命中面积、可读名称、键盘可达与焦点环，输出 `report.json`、`report.md` 和带截图的 `index.html`（默认写入 `output/playwright/button-audit/`）。删除、发送、授权一类控件只截图不点击。范围可用 `--max-states`、`--max-clicks`、`--max-controls`、`--depth`、`--viewport`、`--dir` 调整。它不接触任何真实账号。
+
+`node dev/button-contract.mjs` 做静态检查：统计 `<button>` 是否声明 `type`、图标按钮是否带可读名称、是否使用内联样式。它只报告，不修改源码。
