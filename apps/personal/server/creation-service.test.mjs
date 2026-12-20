@@ -611,6 +611,20 @@ test('an unconfirmed collaboration stop clears cancelPending and surfaces the un
   assert.equal(run.status, 'unknown'); assert.equal(run.stopUnconfirmed, true); assert.equal(run.requiresReconciliation, true);
   assert.notEqual(run.cancelPending, true);
   assert.equal(thread.status, 'unknown'); assert.match(thread.summary, /停止尚未确认/);
+  assert.equal(thread.events.at(-1).type, 'unknown'); assert.equal(thread.events.at(-1).runId, ctx.runId);
+});
+
+test('owner stop of a queued collaboration step updates the thread projection and event', t => {
+  const f = fixture(t), proposal = f.prepare(), { collaboration } = f.service.decide(proposal.id, { choice: 'approve', version: proposal.version, clientId: 'queued-stop-plan' });
+  const thread = f.store.require('thread', f.group.id), queued = thread.runs.find(run => run.collaboration?.workId === collaboration.id && run.status === 'queued');
+  assert.ok(queued, 'approved collaboration should queue a run');
+  f.service.runtime.control(collaboration.id, { action: 'stop', clientId: 'queued-stop' });
+  const stopped = f.store.require('thread', f.group.id), run = stopped.runs.find(item => item.id === queued.id), work = f.store.require('collaboration', collaboration.id);
+  assert.equal(work.status, 'cancelled');
+  assert.equal(run.status, 'cancelled'); assert.equal(run.error, '所有者停止本轮创作'); assert.ok(run.finishedAt);
+  assert.notEqual(stopped.status, 'queued'); assert.equal(stopped.status, 'cancelled');
+  assert.equal(stopped.summary, '所有者停止本轮创作');
+  assert.equal(stopped.events.at(-1).type, 'cancelled'); assert.equal(stopped.events.at(-1).runId, queued.id);
 });
 
 test('website work keeps the old Finder and shared version until native checks accept the final output', t => {

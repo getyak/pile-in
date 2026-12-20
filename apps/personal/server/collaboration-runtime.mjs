@@ -321,7 +321,7 @@ export class CollaborationRuntime {
       if (!signal.aborted && (stop.signal.aborted || deadline?.aborted) && !uncertain) { this.finish(thread.id, run.id, {}); return; }
       if (step.status !== 'cancelled') step.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked';
       step.error = error.message; delete step.activeRunId; work.status = uncertain ? 'unknown' : signal.aborted && ['cancelled', 'cancelling'].includes(work.status) ? 'cancelled' : 'blocked'; this.store.put('collaboration', work);
-      this.store.updateThread(thread.id, item => { const accepted = item.runs.find(candidate => candidate.id === run.id); accepted.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked'; accepted.error = error.message; accepted.finishedAt = now(); accepted.cancelPending = false; if (uncertain) { accepted.stopUnconfirmed = true; accepted.requiresReconciliation = true; } else if (signal.aborted) { item.summary = '本机助手已停止，本次执行已取消'; this.store.event(item, 'cancelled', item.summary, { runId: run.id }); } });
+      this.store.updateThread(thread.id, item => { const accepted = item.runs.find(candidate => candidate.id === run.id); accepted.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked'; accepted.error = error.message; accepted.finishedAt = now(); accepted.cancelPending = false; if (uncertain) { accepted.stopUnconfirmed = true; accepted.requiresReconciliation = true; item.summary = accepted.error; this.store.event(item, 'unknown', accepted.error, { runId: run.id }); } else if (signal.aborted) { item.summary = '本机助手已停止，本次执行已取消'; this.store.event(item, 'cancelled', item.summary, { runId: run.id }); } });
       this.service.notify({ threadId: thread.id });
     } finally { session?.close(); this.activeExecutions.delete(run.id); }
   }
@@ -356,11 +356,13 @@ export class CollaborationRuntime {
       for (const runId of step.runIds) {
         this.activeSessions.get(runId)?.close(); const run = thread.runs.find(run => run.id === runId);
         if (['running', 'verifying'].includes(run?.status)) { stopping = true; run.cancelPending = true; this.options.cancelRun?.(thread.id, runId); }
-        else if (run?.status === 'queued') { run.status = 'cancelled'; run.finishedAt = now(); delete step.activeRunId; }
+        else if (run?.status === 'queued') { run.status = 'cancelled'; run.finishedAt = now(); run.error = reason; this.store.event(thread, 'cancelled', reason, { runId }); delete step.activeRunId; }
       }
     }
     for (const contribution of this.store.list('artifact_contribution').filter(item => item.state === 'submitted' && work.steps.some(step => step.runIds.includes(item.runId)))) this.store.put('artifact_contribution', { ...contribution, state: 'quarantined' });
     work.status = work.steps.some(step => step.status === 'unknown') ? 'unknown' : stopping ? 'cancelling' : 'cancelled';
+    this.store.refreshThread(thread);
+    if (work.status === 'cancelled' && !thread.runs.some(run => ['queued', 'running', 'verifying', 'needs_input'].includes(run.status) || this.store.unresolved(run))) thread.summary = reason;
     const link = this.store.list('artifact_link').find(link => link.threadId === work.threadId && link.artifactId === work.artifactId && link.state === 'active');
     if (link) this.store.put('artifact_link', { ...link, state: 'revoked', version: (link.version || 1) + 1 });
     for (const request of this.store.listForThread('capability_request', work.threadId).filter(item => item.workId === workId && item.state === 'pending')) this.store.put('capability_request', { ...request, state: 'cancelled', version: request.version + 1 });
