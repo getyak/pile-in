@@ -136,6 +136,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-view-resilience" node dev/web-view-resilience-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-session-expiry" node dev/web-session-expiry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-shared-pagination" node dev/web-shared-conversations-pagination-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/feedback-retry" node dev/feedback-retry-acceptance.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
