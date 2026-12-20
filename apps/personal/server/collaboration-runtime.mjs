@@ -252,7 +252,7 @@ export class CollaborationRuntime {
     this.store.put('collaboration', work);
     this.store.updateThread(threadId, item => {
       const accepted = item.runs.find(candidate => candidate.id === runId);
-      accepted.status = ['completed', 'waiting_dependency', 'waiting_permission'].includes(step.status) ? 'completed' : step.status === 'cancelled' ? 'cancelled' : 'blocked'; accepted.finishedAt = now(); delete accepted.progress;
+      accepted.status = ['completed', 'waiting_dependency', 'waiting_permission'].includes(step.status) ? 'completed' : step.status === 'cancelled' ? 'cancelled' : 'blocked'; accepted.finishedAt = now(); accepted.cancelPending = false; delete accepted.progress;
       accepted.chosenExecutor = run.localAgentId; accepted.executionIdentity = result.identity; accepted.verificationState = step.status === 'completed' ? 'verified' : 'not_started';
       if (step.error) accepted.error = step.error;
       this.store.event(item, 'collaboration', `${run.contactSnapshot.name}：${step.status === 'completed' ? '已完成共创步骤' : step.status === 'waiting_permission' ? '等待权限决定，工作副本已保留' : step.status === 'waiting_dependency' ? '正在等待依赖，执行槽已释放' : '共创步骤需要处理'}`, { runId, workId: work.id, stepId: step.id });
