@@ -99,6 +99,8 @@ jobs:
           node dev/platform-agent-cards-acceptance.mjs
           node dev/chat-tools-acceptance.mjs
           node dev/material-library-acceptance.mjs
+          node dev/artifact-file-actions-acceptance.mjs
+          node dev/messenger-retry-progress-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/discovery-eval" node dev/discovery-browser-eval.mjs
           node dev/cc-switch-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR=output/playwright/integrated-groups node dev/integrated-groups-acceptance.mjs

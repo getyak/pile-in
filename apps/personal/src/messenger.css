@@ -28,6 +28,9 @@
 .im-append { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--im-border, rgba(0, 0, 0, 0.08)); font-size: 12px; }
 .im-append [role="group"] { display: inline-flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .im-append [aria-pressed="true"] { font-weight: 600; }
+/* A withdrawal in flight says so in its own words, and the entries that cannot run stop looking clickable. */
+.im-append-withdraw .im-text-button[aria-busy="true"] { color: var(--im-muted); cursor: default; }
+.im-append-withdraw .im-text-button[aria-disabled="true"]:not([aria-busy="true"]) { color: var(--im-muted); cursor: default; opacity: .6; }
 .im-message.outgoing:has(+ .im-steering) { margin-bottom: 3px; }
 .im-append-state.im-steering { text-align: end; margin-bottom: 12px; }
 .im-message-group.im-joined > .im-message.incoming,

@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -14,4 +14,32 @@ it('exports only hash-checked revision files into a newly created directory', as
 });
 it('rejects arbitrary paths and command fields in native file actions', () => {
   for (const item of [{ kind: 'export', artifactId: '../../secret', revisionId: 'rev_own' }, { kind: 'reveal', artifactId: 'aw_own', path: '/etc' }, { kind: 'shell', artifactId: 'aw_own' }]) expect(() => readArtifactFileAction(item)).toThrow();
+});
+
+it('asks the shell to reveal the current local folder without opening the chooser', async () => {
+  const dataDir = realpathSync(mkdtempSync(join(tmpdir(), 'artifact-reveal-')));
+  try {
+    const current = join(dataDir, 'artifacts', 'aw_own', 'current');
+    mkdirSync(current, { recursive: true });
+    const requests: string[] = [], shown: string[] = [];
+    const result = await artifactFileAction({ kind: 'reveal', artifactId: 'aw_own', revisionId: 'rev_own' }, {
+      dataDir, chooseDirectory: async () => { throw new Error('unexpected directory chooser'); },
+      reveal: path => { shown.push(path); },
+      request: async input => { requests.push(input.method + ' ' + input.path); return { status: 200, body: {} }; },
+    });
+    expect(requests).toEqual(['GET /api/library/artifacts/aw_own']);
+    expect(shown).toEqual([current]);
+    expect(result).toEqual({ cancelled: false });
+  } finally { rmSync(dataDir, { recursive: true, force: true }); }
+});
+
+it('cancelling export stops before reading the revision or creating a destination', async () => {
+  const requests: string[] = [];
+  const result = await artifactFileAction({ kind: 'export', artifactId: 'aw_own', revisionId: 'rev_own' }, {
+    dataDir: tmpdir(), chooseDirectory: async () => null,
+    reveal: () => { throw new Error('unexpected reveal'); },
+    request: async input => { requests.push(input.method + ' ' + input.path); return { status: 200, body: {} }; },
+  });
+  expect(result).toEqual({ cancelled: true });
+  expect(requests).toEqual(['GET /api/library/artifacts/aw_own']);
 });

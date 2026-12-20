@@ -45,15 +45,19 @@ const navigation = new Set([
 // panel. A reviewed ID overrides the label heuristics below, because a name like
 // "连接与设置" is safe to press even though it reads like a guarded action; a
 // destructive name still wins.
+const fixtureChats = new Set(['im-chat-thr_direct', 'im-chat-thr_group', 'im-chat-thr_friend']);
 const reviewedIds = new Set([
+  ...navigation, ...fixtureChats,
+  ...['connections', 'web', 'language', 'directories', 'account', 'im', 'notifications', 'memory', 'about', 'testing'].map(id => 'personal-tab-' + id),
+  ...['all', 'draft', 'active', 'blocked', 'idle', 'paused', 'completed'].map(id => 'im-plan-filter-' + id),
+  ...['all', 'agent', 'human', 'group', 'pinned', 'attention', 'outgoing', 'history', 'people', 'groups', 'agents', 'operations', 'clear'].map(id => 'im-filter-' + id),
   'im-new', 'im-welcome-start', 'im-me-add-agent', 'im-agent-invitations',
   'im-owned-conversations-more', 'personal-add-mcp', 'im-plugins-add-custom',
 ]);
-const reviewedPrefixes = ['personal-tab-', 'im-plan-filter-', 'im-filter-', 'im-chat-thr_'];
-const reviewed = testid => Boolean(testid) && (navigation.has(testid) || reviewedIds.has(testid) || reviewedPrefixes.some(prefix => testid.startsWith(prefix)));
+const reviewed = testid => reviewedIds.has(testid);
 // Opening a conversation rewrites the URL and the read state, so the page can no
 // longer be restored for the controls that follow. Press those last.
-const stateChanging = testid => typeof testid === 'string' && (testid.startsWith('im-chat-thr_') || testid === 'im-owned-conversations-more');
+const stateChanging = testid => fixtureChats.has(testid) || testid === 'im-owned-conversations-more';
 const BLOCKED = /(删除|移除|清空|撤销|退出|登出|注销|拉黑|屏蔽|发送|提交|确认|批准|拒绝|允许|同意|驳回|通过|执行|安装|授权|购买|支付|升级|重启|重置|delete|remove|revoke|log ?out|sign ?out|send|submit|confirm|approve|reject|install|authorize|pay|upgrade|restart|reset|leave|block|disconnect|unlink)/i;
 const GUARDED = /(保存|新建|创建|添加|加入|邀请|连接|绑定|导入|采用|启用|开启|关闭|禁用|分享|共享|复制|save|create|new|add|join|invite|connect|bind|import|apply|enable|disable|share|copy|置顶|归档|archive|mute|静音)/i;
 
@@ -249,13 +253,28 @@ await page.addInitScript(installAuditHit);
 // Bound the observation window for transient animation and mutation timing.
 const settle = () => page.waitForTimeout(280);
 const snapshot = () => page.evaluate(SNAPSHOT);
+// An ID can also appear on a submit button in another screen. Recheck
+// the live control on both the first click and every replay.
+const canActivate = async locator => {
+  if (await locator.count() !== 1) return false;
+  const label = await locator.evaluate(element => {
+    if (!(element instanceof HTMLButtonElement) || element.type !== 'button' ||
+        element.disabled || element.getAttribute('aria-disabled') === 'true') return null;
+    return [element.getAttribute('aria-label'), element.title, element.innerText].join(' ');
+  });
+  return label !== null && !BLOCKED.test(label);
+};
 const enter = async state => {
   await page.goto(base + (state.path || '/'), { waitUntil: 'domcontentloaded' });
   await page.getByTestId('im-app').waitFor({ timeout: 20_000 });
   for (const step of state.steps) {
     if (!reviewed(step.testid)) return false;
-    try { await page.getByTestId(step.testid).click({ timeout: 4000 }); }
-    catch { return false; }
+    const target = page.getByTestId(step.testid);
+    try {
+      await target.waitFor({ state: 'visible', timeout: 4000 });
+      if (!await canActivate(target)) return false;
+      await target.click({ timeout: 4000 });
+    } catch { return false; }
     await settle();
   }
   await settle();
@@ -338,7 +357,11 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   await measureFocusRings(page, controls);
   await annotate(controls, stateFile);
   let clicks = 0;
-  for (const control of [...controls].sort((a, b) => Number(stateChanging(a.testid)) - Number(stateChanging(b.testid)))) {
+  // Keep all the other rows in the report even when only one chat can open.
+  const last = controls.find(control => !control.disabled && fixtureChats.has(control.testid))
+    ?? controls.find(control => !control.disabled && stateChanging(control.testid));
+  const ordered = last ? [...controls.filter(control => control !== last), last] : controls;
+  for (const control of ordered) {
     if (controlCount >= maxControls) break;
     controlCount += 1;
     const entry = { ...control, state: stateIndex };
@@ -367,15 +390,19 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
       entry.hit = hit;
       const clipX = Math.max(0, rect.x - 8), clipY = Math.max(0, rect.y - 8);
       const clip = { x: clipX, y: clipY, width: Math.min(viewportWidth - clipX, rect.width + 16), height: Math.min(viewportHeight - clipY, rect.height + 16) };
-      entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
-      if (clip.width > 2 && clip.height > 2) await page.screenshot({ path: join(output, entry.crop), clip }).catch(() => { entry.crop = ''; });
+      if (clip.width > 2 && clip.height > 2 && entry.hit !== 'offscreen') {
+        entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
+        await page.screenshot({ path: join(output, entry.crop), clip }).catch(() => { entry.crop = ''; });
+      }
     } else {
       entry.rect = control.rect;
     }
     const label = [control.accessibleName, control.testid, control.text].filter(Boolean).join(' ');
     const isInput = control.tag === 'input' || control.tag === 'textarea' || control.tag === 'select' || control.kind === 'combobox';
     const external = Boolean(control.href);
-    entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : entry.present && reviewed(control.testid) && control.tag === 'button' ? 'safe' : GUARDED.test(label) ? 'guarded' : 'observation';
+    const candidate = entry.present && reviewed(control.testid) && control.tag === 'button'
+      && (!stateChanging(control.testid) || control === last);
+    entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : candidate && await canActivate(locator) ? 'safe' : GUARDED.test(label) ? 'guarded' : 'observation';
     entry.clicked = false;
     if (entry.risk === 'safe') {
       if (clicks >= maxClicksPerState) entry.risk = 'budget';
@@ -395,6 +422,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
         }
         await settle();
         const after = await snapshot();
+        if (fixtureChats.has(control.testid)) entry.openedThread = after.testids.includes('im-timeline');
         const timing = await page.evaluate(readFeedbackProbe);
         entry.duration = duration; entry.latency = timing.latency; entry.preClick = timing.preClick; entry.mutations = timing.mutations;
         entry.clickError = clickError;
@@ -415,7 +443,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
           queue.push({ id: state.id + '>' + (control.testid || control.accessibleName || control.index), label: (control.accessibleName || control.testid || '控件') + ' → ' + state.label,
             steps: [...state.steps, { testid: control.testid, name: control.accessibleName || control.testid }], depth: state.depth + 1, parent: stateIndex });
         }
-        if (stateChanging(control.testid)) record.mutated = true;
+        if (stateChanging(control.testid)) record.mutated = entry.clicked;
         else record.incomplete = !await ensure(state);
       }
     }
