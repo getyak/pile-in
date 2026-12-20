@@ -1009,10 +1009,10 @@ kbd {
 summary {
   cursor: pointer;
 }
+/* Kept as a list item so the disclosure marker survives; see .discovery-more summary. */
 .decision-preview-toggle {
-  display: flex;
-  align-items: center;
   min-height: 24px;
+  line-height: 24px;
 }
 .decision-preview {
   max-height: 260px;

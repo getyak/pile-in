@@ -47,6 +47,15 @@ const smallest = selector => page.evaluate(target => {
   if (!nodes.length) return null;
   return Math.min(...nodes.map(node => Math.min(node.getBoundingClientRect().width, node.getBoundingClientRect().height)));
 }, selector);
+// A summary only draws its disclosure marker while it stays a list item.
+const expectMarker = async selector => {
+  const kept = await page.evaluate(target => {
+    const nodes = [...document.querySelectorAll(target)];
+    return nodes.length > 0 && nodes.every(node => { const style = getComputedStyle(node); return style.display === 'list-item' && style.listStyleType !== 'none'; });
+  }, selector);
+  if (!kept) throw new Error(selector + ' no longer draws a disclosure marker');
+  console.log('PASS disclosure marker ' + selector);
+};
 const expectAtLeast = async (label, selector) => {
   const value = await smallest(selector);
   if (value === null) throw new Error('no visible element for ' + selector);
@@ -66,6 +75,7 @@ try {
   await expect(page.locator('.discovery-section-heading a').first()).toBeVisible();
   await expectAtLeast('discover directory link', '.discovery-section-heading a');
   await expectAtLeast('discover more methods', '.discovery-more summary');
+  await expectMarker('.discovery-more summary');
 
   await page.getByTestId('im-nav-plugins').click();
   await expect(page.locator('.plugin-site').first()).toBeVisible();
@@ -75,6 +85,31 @@ try {
   await page.getByTestId('im-nav-approvals').click();
   await expect(page.getByTestId('personal-decision-preview-open')).toBeVisible();
   await expectAtLeast('approval preview toggle', '.decision-preview-toggle');
+  await expectMarker('.decision-preview-toggle');
+
+  // The switch knob has to leave the same gap at both ends of its travel, in both directions.
+  await page.getByTestId('im-profile').click();
+  await expect(page.locator('.im-my-visibility').first()).toBeVisible();
+  const gaps = () => page.evaluate(() => {
+    const element = document.querySelector('.im-my-visibility');
+    const before = getComputedStyle(element, '::before');
+    const style = getComputedStyle(element);
+    const inner = element.getBoundingClientRect().width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+    const start = parseFloat(style.direction === 'rtl' ? before.right : before.left);
+    return { start, end: inner - parseFloat(before.width) - start };
+  });
+  const setChecked = value => page.evaluate(checked => document.querySelector('.im-my-visibility').setAttribute('aria-checked', String(checked)), value);
+  for (const direction of ['ltr', 'rtl']) {
+    await page.evaluate(dir => { document.documentElement.dir = dir; }, direction);
+    await setChecked(false);
+    const off = await gaps();
+    await setChecked(true);
+    const on = await gaps();
+    if (off.start !== on.end || off.end !== on.start) throw new Error(direction + ' knob travel is not symmetric: off ' + JSON.stringify(off) + ', on ' + JSON.stringify(on));
+    console.log('PASS knob travel ' + direction + ' ' + JSON.stringify(off) + ' -> ' + JSON.stringify(on));
+  }
+  await page.evaluate(() => { document.documentElement.dir = ''; });
+  await page.keyboard.press('Escape');
 
   expect(errors).toEqual([]);
   console.log('PASS minimum hit area: ' + output);
