@@ -95,6 +95,8 @@ node dev/agentroom-acceptance.mjs --native
 
 ## 按钮审计
 
+运行 `node dev/icon-tooltip-contract.mjs --strict` 检查个人工作区和桌面端使用 `im-icon`、`icon-button` 或 `web-icon-button` 的按钮。检查范围是 TSX 中可静态解析的类名和显式标题属性。桌面更新按钮已有独立的 `im-update-tooltip`，保留其悬停和聚焦提示。构建个人工作区后，运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/icon-tooltip-acceptance.mjs`，核对弹窗关闭和本地目录刷新按钮的悬停提示与读屏名称一致。
+
 构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。脚本按预算枚举可见控件，只点击名单中具有唯一 test ID 的导航按钮。其他控件仅记录观察结果。页面无法恢复时停止该页的操作并报告 `replay-failed`。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
 
 焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。

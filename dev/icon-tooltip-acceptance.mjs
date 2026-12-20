@@ -1,6 +1,4 @@
-// Every icon-only control must tell a pointer user what it does: a hover tooltip
-// next to its readable name. Files owned by an open pull request are deferred
-// until that pull request lands.
+// Check the static icon contract and the localized titles on live controls.
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -11,16 +9,6 @@ const { chromium, expect } = createRequire(new URL('../apps/desktop/package.json
 const root = resolve(process.env.AGENTROOM_EVIDENCE_DIR || 'output/playwright/icon-tooltip');
 await mkdir(root, { recursive: true });
 const output = await mkdtemp(join(root, 'run-'));
-
-// Empty each entry once its pull request has landed.
-const DEFERRED = new Map([
-  ['apps/personal/src/Connections.tsx', 'integration pull request #546'],
-  ['apps/personal/src/ConversationPanels.tsx', 'integration pull request #546'],
-  ['apps/personal/src/Discovery.tsx', 'integration pull request #546'],
-  ['apps/personal/src/Friends.tsx', 'integration pull request #546'],
-  ['apps/personal/src/PlanCenter.tsx', 'progress pull request #547'],
-  ['apps/personal/src/RoomieChat.tsx', 'progress pull request #547'],
-]);
 
 const server = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, staticDir: resolve(process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist'),
   friendsOrigin: '', friendsFetch: async () => { throw new Error('Friends network disabled in synthetic acceptance'); },
@@ -38,14 +26,20 @@ page.on('pageerror', error => errors.push(error.message));
 
 try {
   const { iconButtons, findings } = await scanIconTooltips();
-  const unexpected = findings.filter(finding => !DEFERRED.has(finding.where.split(':')[0]));
   expect(iconButtons, 'icon buttons scanned').toBeGreaterThan(0);
-  expect(unexpected, 'icon controls without a tooltip').toEqual([]);
-  const deferred = findings.length - unexpected.length;
-  console.log('PASS static contract: ' + iconButtons + ' icon controls, ' + deferred + ' deferred to open pull requests');
+  expect(findings, 'icon controls without a tooltip').toEqual([]);
+  console.log('PASS static contract covers ' + iconButtons + ' icon controls');
 
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
+  await page.getByTestId('im-nav-plans').click();
+  const close = page.getByTestId('personal-modal-close');
+  await expect(close).toBeVisible();
+  const label = await close.getAttribute('aria-label');
+  expect(label, 'dialog close name').toBeTruthy();
+  await expect(close).toHaveAttribute('title', label);
+  await close.click();
+  await expect(page.getByTestId('personal-modal')).toHaveCount(0);
   await page.getByTestId('im-nav-agents').click();
   await page.getByTestId('im-welcome-start').click();
   const refresh = page.getByTestId('im-local-refresh');

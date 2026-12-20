@@ -5,9 +5,7 @@
 // Scope is the controls styled as icon buttons (im-icon, icon-button,
 // web-icon-button). Controls that read from their surroundings — avatars, colour
 // swatches, row pins, media viewer arrows — keep that contextual affordance and
-// are deliberately out of scope. A control that already points at its own
-// description element (aria-describedby) shows a tooltip of its own and is
-// skipped.
+// are deliberately out of scope. A description alone does not supply a hover tooltip.
 import { createRequire } from 'node:module';
 import { readFile, readdir } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
@@ -34,7 +32,7 @@ function classNames(node) {
     case 'JSXExpressionContainer': return classNames(node.expression);
     case 'ConditionalExpression': return [...classNames(node.consequent), ...classNames(node.alternate)];
     case 'LogicalExpression': return [...classNames(node.left), ...classNames(node.right)];
-    case 'TemplateLiteral': return node.quasis.map(part => part.value.raw);
+    case 'TemplateLiteral': return [...node.quasis.map(part => part.value.raw), ...node.expressions.flatMap(classNames)];
     case 'BinaryExpression': return [...classNames(node.left), ...classNames(node.right)];
     default: return [];
   }
@@ -58,9 +56,8 @@ export async function scanIconTooltips() {
           if (!ICON_CLASSES.some(kind => classes.split(/\s+/).includes(kind))) return;
           iconButtons += 1;
           if (attributes.has('title')) return;
-          // A control that already points at its own description element shows a
-          // tooltip of its own; a second native one would only duplicate it.
-          if (attributes.has('aria-describedby')) return;
+          // Desktop updates already show im-update-tooltip on hover and focus.
+          if (attributes.get('data-testid')?.value === 'im-update' && attributes.has('aria-describedby')) return;
           const named = attributes.has('aria-label') || attributes.has('aria-labelledby');
           const where = relative(resolve('.'), file) + ':' + source.slice(0, tag.start).split('\n').length;
           const snippet = source.slice(tag.start, tag.end).replace(/\s+/g, ' ').slice(0, 140);
