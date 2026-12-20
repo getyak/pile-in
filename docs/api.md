@@ -932,9 +932,9 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 会话键形式为 `direct/<好友码>`、`group/<群 ID>`、`shared/<接收对话 ID>` 或 `workspace/<来源 ID>/<原会话 ID>`。操作复用当前私聊关系、已加入群成员、定向 Agent 接收者和由发布 Mac 登记的原线程权限。整理状态由当前账号持有，变更仅推进该账号的修订号。归档和恢复保留原会话、置顶和未读状态。来源退役后快照收起相应设置。
 
-签入后的 Friends 状态通过 `conversationReads` 提供账号私有的变更记录 `{key,version,manualUnread,sequence?}`。初始版本为 0。列表中的 `conversationReadHeads` 提供已知的消息 ID 或结果序号。好友私聊以消息 ID 推进已有已读位置，好友群还重新验证该消息对成员可见。Agent 会话使用持久回复序号，历史基线由来源提供。托管 Web Agent 使用 `agent/<Agent ID>` 和服务端结果序号。
+签入后的 Friends 状态通过 `conversationReads` 提供账号私有的变更记录 `{key,version,manualUnread,sequence?}`。初始版本为 0。列表中的 `conversationReadHeads` 提供已知的消息 ID 或结果序号。好友私聊以消息 ID 推进已有已读位置，好友群还重新验证该消息对成员可见。Agent 会话使用持久回复序号，历史基线由来源提供。来源移除、撤回或索引重写令可见回复数减少时，服务端把已存的个人序号收敛到当前可见数并推进账号修订号，之后的新回复仍计为未读；旧版本留下的过大序号在服务启动时修复。托管 Web Agent 使用 `agent/<Agent ID>` 和服务端结果序号。
 
-`conversation-read` 接收 `actorCode`、`key` 和 `operation`。手动操作 `mark-unread` 和 `mark-read` 需要列表看到的 `version`，过期写入返回 409。标为已读仅确认请求提供的 `messageId` 或 `sequence` 及之前的消息。主动打开会话时，`open` 只清除请求版本对应的手动标记。自动读取 `observe` 只提交已显示的 Agent 回复序号。它与好友的 `read-position` 都可以推进位置，并保留手动标记。定向 Agent 的隔离名片窗口可通过绑定会话的 `card-observe-read` 提交同样的已读位置。
+`conversation-read` 接收 `actorCode`、`key` 和 `operation`。手动操作 `mark-unread` 和 `mark-read` 需要列表看到的 `version`，过期写入返回 409。标为已读仅确认请求提供的 `messageId` 或 `sequence` 及之前的消息。主动打开会话时，`open` 只清除请求版本对应的手动标记。自动读取 `observe` 只提交已显示的 Agent 回复序号，不能超过当前可见的最新序号；若账号已存序号大于当前可见数，`observe` 和 `mark-read` 会先将其收敛到当前值。它与好友的 `read-position` 都可以推进位置，并保留手动标记。定向 Agent 的隔离名片窗口可通过绑定会话的 `card-observe-read` 提交同样的已读位置。
 
 签入后的 Friends 状态另以 `conversationDraftPreviews` 提供该账号每份非空草稿的 `{ 会话标识: 预览 }`：空白折叠为单个空格，最多 120 个字符且不在代理对中间截断。预览即短草稿的完整正文；超过 120 个字符的草稿只带正文头部，尾部不入快照。草稿正文仍由 `conversation-draft` 按会话读取。快照只列出作者仍有权读取的会话，失去访问权后该会话的预览与偏好一起消失。
 

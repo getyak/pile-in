@@ -123,7 +123,7 @@ export class DesktopDirectory {
     } else {
       this.db.prepare('UPDATE desktop_indexes SET active=pending,pending=NULL,next=NULL WHERE owner=? AND source=?').run(owner, source);
       this.db.prepare('DELETE FROM desktop_rows WHERE owner=? AND source=? AND generation<>?').run(owner, source, generation);
-      this.changed(owner);
+      this.changed(owner, source);
     }
     return { ok: true };
   }
