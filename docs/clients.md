@@ -943,7 +943,7 @@ Pile In AI 的会话行是 `web-pile-in-ai-conversation`，Agent 页入口是 `w
 
 Mac 和 Web 的已验证好友私信在服务允许时显示 `friends-image-input`，选图后可在 `friends-image-draft` 预览或用 `friends-image-draft-remove` 移除，按原发送按钮提交。收到图片后，通过 `friends-image-open-<messageId>` 读取原消息中的图片，`friends-image-preview` 显示预览，`friends-image-download` 保存图片。
 
-好友私信和群聊的未读圆点使用 `web-friends-unread`。Mac 已有私信行使用 `im-friends-unread`，好友面板的群使用 `friends-group-unread`。每个圆点从当前账号的已读位置导出，会话行的可访问名称同步表明未读状态。
+好友私信和群聊的未读圆点使用 `web-friends-unread`。Mac 已有私信行使用 `im-friends-unread`，好友面板的群使用 `friends-group-unread`。每个圆点从当前账号的已读位置导出，会话行的可访问名称同步表明未读状态。Mac 本地未读数为零时，远端或共享会话的未读圆点 `im-friends-unread-total` 在切换到联系人等页面后仍保留。
 
 Web 同名好友群在会话列表显示可搜索的短标识 `web-group-hint`，打开后在 `web-peer-header` 中显示同一标识。按群名分组后从群 ID 末六位起取最短的可区分后缀。搜索和置顶不改变标识。
 

@@ -22,7 +22,7 @@ function ExistingContact({ contact, disabled, opening, onOpen, statusLabel }: { 
   return <article className="im-discovery-contact" data-testid="im-discovery-contact" data-contact-id={contact.contactId}>
     <Avatar size="small" contact={{ kind: "agent", name: contact.name, color: contact.color, icon: contact.icon, avatarAgent: contact.localAgentId }} />
     <div className="im-discovery-contact-copy"><strong>{contact.name}</strong><span>{contact.providerName} · {statusLabel || (contact.source === "existing_connection" ? t("discovery.source.existing") : t("discovery.source.local"))}</span></div>
-    <button className="im-discovery-open" data-testid={`im-discovery-open-${contact.contactId}`} disabled={disabled} onClick={onOpen} aria-label={t("discovery.openChatWith", { name: contact.name })}>
+    <button type="button" className="im-discovery-open" data-testid={`im-discovery-open-${contact.contactId}`} disabled={disabled} onClick={onOpen} aria-label={t("discovery.openChatWith", { name: contact.name })}>
       {opening ? <Loader2 size={15} className="working" /> : <>{t("approvals.decision.openChat")}<ChevronRight size={14} /></>}
     </button>
   </article>;
@@ -67,17 +67,17 @@ export function HostDiscovery({ onOpenContact, onPrepareRoles, onConnect, refres
   const memory = data?.host.totalMemoryGiB;
 
   return <section className="im-host-discovery" data-testid="im-host-discovery" aria-label={t("discovery.sectionLabel")}>
-    <header className="im-discovery-heading"><div><Laptop size={16} /><h3>{t("runs.details.assistantName")}</h3></div><button className="im-icon" data-testid="im-discovery-refresh" disabled={loading} onClick={() => setRevision(value => value + 1)} aria-label={t("discovery.recheck")}><RefreshCw size={15} className={loading ? "working" : ""} /></button></header>
+    <header className="im-discovery-heading"><div><Laptop size={16} /><h3>{t("runs.details.assistantName")}</h3></div><button type="button" className="im-icon" data-testid="im-discovery-refresh" disabled={loading} onClick={() => setRevision(value => value + 1)} aria-label={t("discovery.recheck")}><RefreshCw size={15} className={loading ? "working" : ""} /></button></header>
     <p className="im-discovery-intro">{t("discovery.intro")}</p>
     {loading && !data && <p className="im-discovery-status" role="status"><Loader2 size={15} className="working" />{t("discovery.checking")}</p>}
-    {error && <p className="im-discovery-error" role="alert">{error}<button className="im-text-button" data-testid="im-discovery-retry" onClick={() => setRevision(value => value + 1)}>{t("discovery.retry")}</button></p>}
+    {error && <p className="im-discovery-error" role="alert">{error}<button type="button" className="im-text-button" data-testid="im-discovery-retry" onClick={() => setRevision(value => value + 1)}>{t("discovery.retry")}</button></p>}
     {data && <>
       <div className="im-discovery-contacts">{suggested.map(contact => row(contact))}{expanded && remaining.map(contact => row(contact))}</div>
       {(suggestedConfigured.length > 0 || (expanded && remainingConfigured.length > 0)) && <div className="im-discovery-configured" data-testid="im-discovery-configured"><h4>{t("discovery.savedConnections")}</h4>{suggestedConfigured.map(contact => row(contact, t("discovery.status.savedConnection")))}{expanded && remainingConfigured.map(contact => row(contact, t("discovery.status.savedConnection")))}</div>}
       {!data.readyContacts.length && !configured.length && <p className="im-discovery-empty" data-testid="im-discovery-empty">{data.agents.length ? t("discovery.empty.installed") : t("discovery.empty.none")}</p>}
-      {remainingCount > 0 && <button className="im-text-button im-discovery-more" data-testid="im-discovery-more" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t("approvals.value.collapse") : t("discovery.more", { count: remainingCount })}</button>}
-      {data.canPrepareRoles && <div className="im-discovery-prepare"><div><Sparkles size={16} /><div><strong>{t("discovery.prepare.title")}</strong><p>{t("discovery.prepare.detail")}</p></div></div><button className="im-secondary" data-testid="im-discovery-prepare" onClick={onPrepareRoles} disabled={disabled}>{t("discovery.prepare.start")}<ChevronRight size={14} /></button></div>}
-      <div className="im-discovery-footer"><span>{loading ? t("discovery.footer.checking") : error ? t("discovery.footer.lastCheck") : t("discovery.footer.checkedAt")} {sampledTime(data.sampledAt)}</span><button className="im-text-button" data-testid="im-discovery-connect" onClick={onConnect}>{t("discovery.manageConnections")}<ArrowUpRight size={12} /></button></div>
+      {remainingCount > 0 && <button type="button" className="im-text-button im-discovery-more" data-testid="im-discovery-more" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t("approvals.value.collapse") : t("discovery.more", { count: remainingCount })}</button>}
+      {data.canPrepareRoles && <div className="im-discovery-prepare"><div><Sparkles size={16} /><div><strong>{t("discovery.prepare.title")}</strong><p>{t("discovery.prepare.detail")}</p></div></div><button type="button" className="im-secondary" data-testid="im-discovery-prepare" onClick={onPrepareRoles} disabled={disabled}>{t("discovery.prepare.start")}<ChevronRight size={14} /></button></div>}
+      <div className="im-discovery-footer"><span>{loading ? t("discovery.footer.checking") : error ? t("discovery.footer.lastCheck") : t("discovery.footer.checkedAt")} {sampledTime(data.sampledAt)}</span><button type="button" className="im-text-button" data-testid="im-discovery-connect" onClick={onConnect}>{t("discovery.manageConnections")}<ArrowUpRight size={12} /></button></div>
       <details className="im-discovery-details"><summary data-testid="im-discovery-details">{t("discovery.details")}</summary>
         {inventory.length > 0 && <ul>{inventory.map(agent => <li key={agent.id}><strong>{agent.name}</strong><span>{t(stateIds[agent.state])}{agent.version ? ` · ${agent.version}` : ""}</span></li>)}</ul>}
         <p>{t("discovery.basis.install")}</p>
@@ -86,7 +86,7 @@ export function HostDiscovery({ onOpenContact, onPrepareRoles, onConnect, refres
         <dl><div><dt>{t("discovery.host.memory")}</dt><dd>{memory == null ? t("discovery.unknown") : `${memory} GiB`}</dd></div><div><dt>{t("discovery.host.memoryPressure")}</dt><dd>{t("discovery.unknown")}</dd></div><div><dt>{t("discovery.host.disk")}</dt><dd>{data.host.diskAvailableGiB == null ? t("discovery.unknown") : `${data.host.diskAvailableGiB} GiB`}</dd></div><div><dt>{t("discovery.host.queue")}</dt><dd>{data.host.queueDepth == null ? t("discovery.unknown") : t("runs.receipt.resourceCount", { count: data.host.queueDepth })}</dd></div></dl>
       </details>
     </>}
-    {!loading && !data && <button className="im-text-button" data-testid="im-discovery-connect" onClick={onConnect}>{t("discovery.manageConnections")}<ArrowUpRight size={12} /></button>}
+    {!loading && !data && <button type="button" className="im-text-button" data-testid="im-discovery-connect" onClick={onConnect}>{t("discovery.manageConnections")}<ArrowUpRight size={12} /></button>}
     {actionError && <p className="im-discovery-error" role="alert">{actionError}</p>}
   </section>;
 }

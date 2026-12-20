@@ -62,7 +62,7 @@ export function ProposalCard({ proposal, contacts, refresh, onError, onResolved 
       </dl>
     </details>
     {editing && <form className="creation-edit" data-testid="creation-edit" onSubmit={async event => { event.preventDefault(); setBusy(true); try { await api(`/creation-proposals/${proposal.id}/change`, { version: proposal.version, goal, tasks, paths: Object.fromEntries(Object.entries(paths).map(([id, value]) => [id, value.split(',').map(p => p.trim()).filter(Boolean)])), dependencies, clientId: key() }); setEditing(false); await refresh(); } catch (error) { onError((error as Error).message); } finally { setBusy(false); } }}><label>{t('creation.edit.goal')}<textarea value={goal} onChange={e => setGoal(e.target.value)} maxLength={4000} data-testid="creation-edit-goal" /></label>{proposal.contributors.map(item => <label key={item.contactId}>{t('creation.edit.task', { name: name(item.contactId) })}<textarea value={tasks[item.contactId] ?? item.task} onChange={e => setTasks({ ...tasks, [item.contactId]: e.target.value })} maxLength={3000} /><span>{t('creation.edit.paths')}<input value={paths[item.contactId] ?? item.writePaths.join(',')} onChange={e => setPaths({ ...paths, [item.contactId]: e.target.value })} /></span><span>{t('creation.edit.dependencies')}<select multiple data-testid={`creation-dependencies-${item.contactId}`} value={dependencies[item.contactId] ?? item.dependsOnContacts} onChange={e => setDependencies({ ...dependencies, [item.contactId]: Array.from(e.target.selectedOptions, option => option.value) })}>{proposal.contributors.filter(other => other.contactId !== item.contactId).map(other => <option key={other.contactId} value={other.contactId}>{name(other.contactId)}</option>)}</select></span></label>)}<button className="im-primary" disabled={busy} data-testid="creation-save">{t('creation.edit.save')}</button></form>}
-    {['ready', 'needs_input'].includes(proposal.state) && <footer><button className="im-primary" disabled={busy || proposal.state !== 'ready' || editing} data-testid="creation-approve" onClick={() => void act('approve')}><Check size={16} />{t('creation.action.approve')}</button><button className="im-secondary" disabled={busy} data-testid="creation-adjust" onClick={() => setEditing(!editing)}>{t('creation.action.adjust')}</button><button className="im-text-button" disabled={busy} data-testid="creation-reject" onClick={() => void act('reject')}>{t('creation.action.reject')}</button></footer>}
+    {['ready', 'needs_input'].includes(proposal.state) && <footer><button type="button" className="im-primary" disabled={busy || proposal.state !== 'ready' || editing} data-testid="creation-approve" onClick={() => void act('approve')}><Check size={16} />{t('creation.action.approve')}</button><button type="button" className="im-secondary" disabled={busy} data-testid="creation-adjust" onClick={() => setEditing(!editing)}>{t('creation.action.adjust')}</button><button type="button" className="im-text-button" disabled={busy} data-testid="creation-reject" onClick={() => void act('reject')}>{t('creation.action.reject')}</button></footer>}
   </article>;
 }
 
@@ -93,7 +93,7 @@ export function CreationTimelineCard({ row, group, contacts, refresh, onOpen, on
             <small>{t('creation.permission.title', { state: request.state === 'pending' ? t('creation.permission.pending') : creationLabel(request.state) })}</small>
             <h3>{name(request.contactId)}</h3>
           </div></header>
-          <button className="im-secondary" data-testid="artifact-permission-review"
+          <button type="button" className="im-secondary" data-testid="artifact-permission-review"
             onClick={() => onReview({ kind: 'permission', id: request.id })}>{t('creation.permission.review')}</button>
         </article>;
       }
@@ -106,18 +106,18 @@ export function CreationTimelineCard({ row, group, contacts, refresh, onOpen, on
           </div></header>
           {work.error && <p className="im-field-hint" data-testid="collaboration-blocker">{work.error}</p>}
           <footer>
-            {artifactId && finalRevisionId && <button className="im-primary" data-testid="artifact-open"
+            {artifactId && finalRevisionId && <button type="button" className="im-primary" data-testid="artifact-open"
               onClick={() => onOpen(artifactId, finalRevisionId)}>{t('creation.work.openRevision')}<ArrowUpRight size={16} aria-hidden="true" /></button>}
-            <button className="im-text-button" data-testid="collaboration-owner-review"
+            <button type="button" className="im-text-button" data-testid="collaboration-owner-review"
               onClick={() => onReview({ kind: 'work', id: work.id })}>{t('creation.work.viewPrivate')}</button>
-            {!['completed', 'cancelled'].includes(work.status) && <button className="im-secondary" disabled={stopping}
+            {!['completed', 'cancelled'].includes(work.status) && <button type="button" className="im-secondary" disabled={stopping}
               data-testid="collaboration-stop" onClick={() => void stop(work.id)}><Square size={13} aria-hidden="true" />{t('creation.work.stop')}</button>}
           </footer>
         </article>;
       }
       case 'link': {
         const { link } = row;
-        return <button className="creation-linked" data-testid="artifact-linked" onClick={() => onOpen(link.artifactId, link.revisionId)}>
+        return <button type="button" className="creation-linked" data-testid="artifact-linked" onClick={() => onOpen(link.artifactId, link.revisionId)}>
           <FileText size={18} aria-hidden="true" /><span>{t('creation.link.shared', { revision: link.revisionId })}
             <small>{link.follow ? t('creation.link.follow') : t('creation.link.pinned')} · {link.paths.join(t('creation.listSeparator'))}</small></span><ArrowUpRight size={16} aria-hidden="true" />
         </button>;

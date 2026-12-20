@@ -136,7 +136,7 @@ export function ConnectScreen() {
                           <div className="catalog-name">{copy.name}</div>
                           <div className="catalog-blurb">{copy.blurb}</div>
                         </div>
-                        <button
+                        <button type="button"
                           data-testid={`flow-${f.id}`}
                           className="pill-btn soft"
                           disabled={!n.available || starting !== null}
@@ -175,7 +175,7 @@ export function ConnectScreen() {
                         {c.state_message ? `: ${c.state_message}` : ""}
                       </span>
                     </div>
-                    <button data-testid="connection-remove" className="pill-btn quiet" onClick={() => void remove(c)}>
+                    <button type="button" data-testid="connection-remove" className="pill-btn quiet" onClick={() => void remove(c)}>
                       Remove
                     </button>
                   </li>
@@ -197,7 +197,7 @@ export function ConnectScreen() {
               <h2 id="login-title" className="display">
                 {login.flowName}
               </h2>
-              <button className="icon-btn" aria-label="Close" onClick={() => setLogin(null)}>
+              <button type="button" className="icon-btn" aria-label="Close" onClick={() => setLogin(null)}>
                 <Icon name="close" />
               </button>
             </div>

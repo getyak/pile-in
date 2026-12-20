@@ -143,12 +143,22 @@ export class FriendsMobileSources {
   // history may carry a stale ordering key. Reconcile them once without moving
   // any key backwards, then rely on the write paths to keep it current.
   migrateActivity() {
-    const name = 'thread-activity-v1';
+    const name = 'thread-activity-v2';
     if (this.db.prepare('SELECT 1 FROM mobile_source_migrations WHERE name=?').get(name)) return;
+    const sources = this.db.prepare('SELECT owner,source_id FROM mobile_source_thread_indexes WHERE active IS NOT NULL').all();
+    for (const row of sources) this.refreshActivity(row.owner, row.source_id);
+    this.db.prepare('INSERT INTO mobile_source_migrations(name,applied_at) VALUES (?,?)').run(name, this.clock());
+  }
+
+  // A publisher can start uploading a new generation before acceptance or a
+  // history append. Recheck only this source's active rows at the commit boundary.
+  refreshActivity(owner, sourceId) {
     const rows = this.db.prepare(`SELECT t.owner,t.source_id,t.thread_id,t.agent_id,t.generation,
       t.account_kind,t.updated_at FROM mobile_source_threads t JOIN mobile_source_thread_indexes i
       ON i.owner=t.owner AND i.source_id=t.source_id AND i.active=t.generation
-      WHERE t.history_version IS NOT NULL`).all();
+      WHERE t.owner=? AND t.source_id=? AND t.history_version IS NOT NULL`).all(owner, sourceId);
+    const centralTail = this.db.prepare(`SELECT payload FROM account_im_events
+      WHERE owner=? AND source=? AND thread=? ORDER BY sequence DESC LIMIT 1`);
     const committed = this.db.prepare(`SELECT payload FROM workspace_history
       WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND staged=0
       ORDER BY position DESC LIMIT 1`);
@@ -164,14 +174,16 @@ export class FriendsMobileSources {
       if (row.account_kind) {
         const [source, thread] = row.agent_id === scoutAgent
           ? [accountSource, scoutThread] : [row.source_id, row.thread_id];
-        const central = this.im.summary(row.owner, source, thread).updatedAt;
-        if (central > activity) activity = central;
+        const event = centralTail.get(row.owner, source, thread);
+        if (event) {
+          const at = Date.parse(JSON.parse(event.payload).createdAt);
+          if (Number.isFinite(at) && at > activity) activity = at;
+        }
       }
       if (activity > row.updated_at) {
         update.run(activity, row.owner, row.source_id, row.thread_id, row.agent_id, row.generation, activity);
       }
     }
-    this.db.prepare('INSERT INTO mobile_source_migrations(name,applied_at) VALUES (?,?)').run(name, this.clock());
   }
 
   mint(sessionToken, sourceOrigin) {
@@ -337,9 +349,12 @@ export class FriendsMobileSources {
       // this publisher's previous row for the same thread and Agent.
       if (thread?.retainHistory === true) {
         if (!indexedId(thread.id) || !agents.has(thread.agentId) || Object.keys(thread).length !== 3) throw invalid();
+        // Retained rows borrow the active clock at activation, since an accepted
+        // send may be cancelled during upload. Negative timestamps are reserved
+        // for staged rows and cannot be supplied by a publisher.
         this.db.prepare(`INSERT INTO mobile_source_threads
           (owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience)
-          SELECT owner,source_id,?,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience
+          SELECT owner,source_id,?,thread_id,agent_id,title,-1,read_sequence,read_baseline,history_version,account_kind,audience
           FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation=? AND thread_id=? AND agent_id=?
           AND history_version IS NOT NULL`).run(generation, owner, sourceId, previous, thread.id, thread.agentId);
         continue;
@@ -377,6 +392,12 @@ export class FriendsMobileSources {
     if (!complete) {
       this.db.prepare('UPDATE mobile_source_thread_indexes SET next_batch=? WHERE owner=? AND source_id=?').run(batch + 1, owner, sourceId);
     } else {
+      this.db.prepare(`UPDATE mobile_source_threads AS staged SET updated_at=(
+        SELECT active.updated_at FROM mobile_source_threads AS active
+        WHERE active.owner=staged.owner AND active.source_id=staged.source_id AND active.generation=?
+          AND active.thread_id=staged.thread_id AND active.agent_id=staged.agent_id
+      ) WHERE staged.owner=? AND staged.source_id=? AND staged.generation=? AND staged.updated_at=-1`)
+        .run(previous, owner, sourceId, generation);
       this.db.prepare('UPDATE mobile_source_thread_indexes SET active=?,pending=NULL,next_batch=NULL,pending_agents=NULL WHERE owner=? AND source_id=?')
         .run(generation, owner, sourceId);
       this.db.prepare('DELETE FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation<>?').run(owner, sourceId, generation);
@@ -386,6 +407,7 @@ export class FriendsMobileSources {
       for (const route of this.db.prepare(`SELECT * FROM account_im_routes r WHERE owner=? AND source_id=?
         AND NOT EXISTS (SELECT 1 FROM account_im_events e WHERE e.owner=r.owner AND e.executor=r.source_id
           AND e.local_thread=r.thread_id AND e.local_id IS NOT NULL)`).all(owner, sourceId)) this.im.ingest(route, 1);
+      this.refreshActivity(owner, sourceId);
       this.onHistoryChange?.(owner, sourceId);
       this.onChange?.(owner);
     }
@@ -566,6 +588,7 @@ export class FriendsMobileSources {
       this.onChange?.(owner);
     }
     this.db.prepare('DELETE FROM mobile_source_portraits WHERE owner=? AND source_id=?').run(owner, sourceId);
+    if (source) this.im.prune(owner, sourceId, { removingSource: true });
     this.db.prepare('DELETE FROM mobile_sources WHERE owner=? AND source_id=?').run(owner, sourceId);
     this.onHistoryChange?.(owner, sourceId);
     return { ok: true };

@@ -165,7 +165,7 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
             These agents run in Pile In on this Mac. When you quit Pile In or the Mac sleeps, they pause until
             Pile In is open again.
           </p>
-          <button
+          <button type="button"
             className="btn quiet small"
             data-testid="local-mode-note-ok"
             onClick={() => {
@@ -201,11 +201,11 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
                   )}
                 </div>
                 {connected.length === 0 ? (
-                  <button data-testid={`local-service-${s.id}`} className="pill-btn soft" disabled={busy !== null} onClick={() => void connect(s.id)}>
+                  <button type="button" data-testid={`local-service-${s.id}`} className="pill-btn soft" disabled={busy !== null} onClick={() => void connect(s.id)}>
                     {active ? "Connecting…" : "Connect"}
                   </button>
                 ) : (
-                  <button
+                  <button type="button"
                     className="agent-pile-btn"
                     data-testid={`local-service-manage-${s.id}`}
                     aria-label={`Manage ${s.name} agents`}
@@ -259,7 +259,7 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
                       <p data-testid="local-login-status">{progress.message}</p>
                       <div className="choice-list">
                         {progress.choices.map((c) => (
-                          <button
+                          <button type="button"
                             key={c.id}
                             className="pill-btn soft"
                             data-testid={`local-login-choice-${c.id}`}
@@ -278,7 +278,7 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
                       </p>
                       {progress.state === "waiting" &&
                         progress.actions?.map((a) => (
-                          <button
+                          <button type="button"
                             key={a.id}
                             className="btn quiet small"
                             data-testid={`local-login-action-${a.id}`}
@@ -289,7 +289,7 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
                         ))}
                     </>
                   )}
-                  <button className="btn quiet small" data-testid="local-login-cancel" onClick={() => void cancel()}>
+                  <button type="button" className="btn quiet small" data-testid="local-login-cancel" onClick={() => void cancel()}>
                     Cancel
                   </button>
                 </div>
@@ -313,7 +313,7 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
                 {managed.name}
                 <span className="sheet-count">{managedRows.length === 1 ? "1 agent" : `${managedRows.length} agents`}</span>
               </h2>
-              <button className="icon-btn" aria-label="Close" data-testid="local-sheet-close" onClick={() => setManage(null)}>
+              <button type="button" className="icon-btn" aria-label="Close" data-testid="local-sheet-close" onClick={() => setManage(null)}>
                 <Icon name="close" />
               </button>
             </div>
@@ -331,7 +331,7 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
                   </div>
                   <div className="row-actions">
                     {c.canOpen && (
-                      <button
+                      <button type="button"
                         data-testid="local-connector-open"
                         className="pill-btn quiet small"
                         title="Opens it in your browser"
@@ -340,7 +340,7 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
                         View in {managed.site ?? managed.name}
                       </button>
                     )}
-                    <button data-testid="local-connector-remove" className="pill-btn quiet small" onClick={() => void remove(c)}>
+                    <button type="button" data-testid="local-connector-remove" className="pill-btn quiet small" onClick={() => void remove(c)}>
                       Remove
                     </button>
                   </div>
@@ -349,7 +349,7 @@ export function LocalAgents({ onConnected }: { onConnected: () => void }) {
             </ul>
             {(managed.id === "grokbot" || managed.id === "cue") && (
               <div className="modal-actions">
-                <button
+                <button type="button"
                   className="pill-btn soft"
                   data-testid="local-sheet-add"
                   disabled={busy !== null}

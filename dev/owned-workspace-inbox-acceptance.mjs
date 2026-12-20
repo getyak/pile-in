@@ -82,11 +82,11 @@ try {
         if (path === '/api/friends' && method === 'GET') return ok({
           enabled: true, origin: 'https://friends.example.test', auth: { signedIn: true }, relationships: [],
           profile: { code: actorCode, name: '工作区测试' }, localOwnedWorkspaceId: 'workspace_local',
-          conversationPreferenceSources: ['workspace_local'],
+          conversationPreferenceSources: ['workspace_local', sourceId],
           conversationReads: [{ key: readKey, version: 0, manualUnread: false, sequence: readThrough }],
           ownedAgentThreads: { snapshot: 'test', threads: rows.map((row, index) => ({
             sourceId, ...row, sourceName: '测试 MacBook', online: !row.historyVersion, updatedAt: Date.now() - index,
-            ...(row.id === 'thr_agent' && { readSequence: 1, readBaseline: 0 }),
+            ...(['thr_agent', 'thr_claude'].includes(row.id) && { readSequence: 1, readBaseline: 0 }),
             preview: { kind: 'text', mine: row.id === 'thr_group', at: Date.now() - index,
               text: row.id === 'thr_group' ? '那就从木桥折返。再帮我看看天气。' : row.id === 'thr_synced' ? 'Latest reply' : row.title + ' 的历史消息' },
           })) },
@@ -203,6 +203,11 @@ try {
   await expect(total).toHaveCount(0, { timeout: 10000 });
   await expect(badge).toHaveCount(0);
   assert.deepEqual([...new Set(await page.evaluate(() => window.agentReadAttempts))], [1]);
+  const remoteUnread = page.getByTestId('im-friends-unread-total');
+  await expect(remoteUnread).toBeVisible();
+  await page.getByTestId('im-nav-contacts').click();
+  await expect(remoteUnread).toBeVisible();
+  await page.getByTestId('im-nav-chats').click();
   await expect(groupRow.getByTestId('im-chat-preview')).toContainText('你：那就从木桥折返');
   await expect(row('thr_synced').getByTestId('im-chat-preview')).toContainText('Latest reply');
   await expect(row('thr_synced')).not.toContainText('测试 MacBook');

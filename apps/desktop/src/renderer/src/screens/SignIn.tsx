@@ -106,7 +106,7 @@ export function SignIn({
         )}
         {local && !useEmail && (
           <div className="signin-form">
-            <button
+            <button type="button"
               data-testid="signin-local"
               className="btn primary wide"
               disabled={busy}

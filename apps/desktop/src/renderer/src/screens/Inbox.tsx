@@ -57,7 +57,7 @@ export function InboxScreen({ composerNonce }: { composerNonce: number }) {
           </label>
           <div className="chips" role="tablist">
             {FILTERS.map((f) => (
-              <button
+              <button type="button"
                 key={f.id}
                 role="tab"
                 aria-selected={filter === f.id}
@@ -76,10 +76,10 @@ export function InboxScreen({ composerNonce }: { composerNonce: number }) {
               <span>
                 {troubled.length === 1 ? `${troubled[0]!.name} needs attention` : `${troubled.length} agents need attention`}
               </span>
-              <button className="btn quiet small" data-testid="agent-trouble-fix" onClick={() => go("connect")}>
+              <button type="button" className="btn quiet small" data-testid="agent-trouble-fix" onClick={() => go("connect")}>
                 Fix
               </button>
-              <button className="icon-btn small" aria-label="Dismiss" onClick={() => setTroubleDismissed(troubled.length)}>
+              <button type="button" className="icon-btn small" aria-label="Dismiss" onClick={() => setTroubleDismissed(troubled.length)}>
                 <Icon name="close" size={14} />
               </button>
             </div>
@@ -89,7 +89,7 @@ export function InboxScreen({ composerNonce }: { composerNonce: number }) {
               <div className="strip-label">{waiting.some((r) => r.needsYou) ? "Waiting on you" : "At work"}</div>
               <div className="strip-items">
                 {waiting.slice(0, WAITING_MAX).map((r) => (
-                  <button
+                  <button type="button"
                     key={r.roomId}
                     data-testid="agent-waiting-item"
                     className={`strip-item${r.roomId === selected ? " active" : ""}`}
@@ -100,7 +100,7 @@ export function InboxScreen({ composerNonce }: { composerNonce: number }) {
                   </button>
                 ))}
                 {waiting.length > WAITING_MAX && (
-                  <button className="strip-item strip-more" data-testid="agent-waiting-more" onClick={() => go("approvals")}>
+                  <button type="button" className="strip-item strip-more" data-testid="agent-waiting-more" onClick={() => go("approvals")}>
                     <span className="strip-more-count">+{waiting.length - WAITING_MAX}</span>
                     <span className="strip-name">More</span>
                   </button>
@@ -114,7 +114,7 @@ export function InboxScreen({ composerNonce }: { composerNonce: number }) {
             <div data-testid="inbox-empty" className="empty">
               <h3 className="display">Nobody's on the porch yet</h3>
               <p className="muted">Connect a chat account or an agent, and its conversations show up here.</p>
-              <button data-testid="inbox-connect" className="btn primary" onClick={() => go("connect")}>
+              <button type="button" data-testid="inbox-connect" className="btn primary" onClick={() => go("connect")}>
                 Connect an account
               </button>
             </div>
@@ -172,7 +172,7 @@ function ChatRowItem({
   const status = row.isAgent ? problem || row.agentStatusText || (row.agentStatus === "working" ? "Working" : null) : null;
   return (
     <li>
-      <button
+      <button type="button"
         data-testid="chat-row"
         data-room-name={row.name}
         className={`chat-row${active ? " active" : ""}${row.unread > 0 ? " unread" : ""}`}
