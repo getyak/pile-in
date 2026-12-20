@@ -33,6 +33,11 @@
 .im-message-group.im-joined > .im-message.incoming,
 .im-message.im-streaming:has(+ .im-streaming) { margin-bottom: 5px; }
 .im-append-state { margin: 2px 0 0; font-size: 11px; color: var(--im-muted); }
+.im-refresh-status {
+  position: fixed; z-index: 10; inset-inline-start: 76px; bottom: 60px; max-width: calc(100vw - 88px);
+  padding: 8px 12px; border: 1px solid var(--im-line); border-radius: 10px; pointer-events: none;
+  background: var(--im-paper); color: var(--im-ink); box-shadow: var(--im-row-shadow); font-size: 13px;
+}
 .im-rail { display: flex; align-items: center; gap: 5px; flex-shrink: 0; padding: 10px 14px; min-height: 56px; }
 .im-drag-area { display: none; }
 .im-nav-item { display: grid; place-items: center; color: var(--im-muted); width: 36px; height: 34px; border-radius: 9px; }

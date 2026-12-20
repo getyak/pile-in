@@ -23,11 +23,39 @@ try {
   await expect(page.getByTestId('im-app')).toBeVisible();
   const status = page.getByTestId('im-refresh-status');
   await expect(status).toHaveCount(0);
-  await page.getByTestId('im-refresh').click();
-  await expect(status).toBeVisible();
-  await expect(status).toHaveText('已是最新。', { timeout: 8000 });
+  const refresh = page.getByTestId('im-refresh');
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route('**/api/integrations/refresh', async route => {
+    requests++;
+    await hold;
+    await route.continue();
+  });
+  try {
+    await refresh.click();
+    await expect(status).toHaveText('正在刷新联系人、Agent 和聊天…');
+    await expect(status).toBeInViewport();
+    await expect(refresh).toBeDisabled();
+    await refresh.evaluate(button => button.click());
+    await expect.poll(() => requests).toBe(1);
+  } finally {
+    release();
+  }
+  await expect(status).toHaveText('工作区已刷新。', { timeout: 8000 });
+  await expect(refresh).toBeEnabled();
   await page.screenshot({ path: join(output, 'refresh-done.png') });
   await expect(status).toHaveCount(0, { timeout: 8000 });
+  expect(requests).toBe(1);
+
+  await page.route('**/api/contacts', route => route.fulfill({ status: 500, json: { error: 'contacts failed' } }));
+  await refresh.click();
+  await expect(status).toHaveText('工作区未能完整刷新，请重试。');
+  await expect(refresh).toBeEnabled();
+  await page.unroute('**/api/contacts');
+  await refresh.click();
+  await expect(status).toHaveText('工作区已刷新。');
+  expect(requests).toBe(3);
   expect(errors).toEqual([]);
   console.log('PASS refresh feedback: ' + output);
 } finally {

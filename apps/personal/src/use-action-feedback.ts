@@ -1,27 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type ActionFeedback = "idle" | "busy" | "done";
+export type ActionFeedback = "idle" | "busy" | "done" | "failed";
 
-/**
- * Runs an async action and exposes a short, visible busy/done state for it.
- * Buttons that only start a request look dead without this; the state settles
- * back to idle on its own so callers never have to reset it.
- */
+/** Share a pending action. Superseded requests return idle without announcing a result. */
 export function useActionFeedback(resetAfter = 2400) {
   const [state, setState] = useState<ActionFeedback>("idle");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const run = useCallback(async (action: () => Promise<unknown>) => {
+  const pending = useRef<Promise<void>>(undefined);
+  useEffect(() => () => {
+    pending.current = undefined;
+    clearTimeout(timer.current);
+  }, []);
+  const run = useCallback((action: () => Promise<Exclude<ActionFeedback, "busy">>) => {
+    if (pending.current) return pending.current;
     clearTimeout(timer.current);
     setState("busy");
-    try {
-      await action();
-      setState("done");
-    } catch (error) {
-      setState("idle");
+    const settle = (result: ActionFeedback) => {
+      if (pending.current !== request) return;
+      pending.current = undefined;
+      setState(result);
+      if (result !== "idle") timer.current = setTimeout(() => setState("idle"), resetAfter);
+    };
+    const request: Promise<void> = Promise.resolve().then(action).then(settle, error => {
+      settle("failed");
       throw error;
-    }
-    timer.current = setTimeout(() => setState("idle"), resetAfter);
+    });
+    pending.current = request;
+    return request;
   }, [resetAfter]);
   return { state, run };
 }

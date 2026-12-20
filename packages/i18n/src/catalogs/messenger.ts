@@ -10,7 +10,8 @@ import type { NamespaceCatalogs } from "../types.js";
 const en = {
   "error.network.dropped": "The connection dropped; your content is kept. Retrying checks the same request.",
   "refresh.busy": "Refreshing contacts, Agents and chats…",
-  "refresh.done": "Everything is up to date.",
+  "refresh.done": "Workspace refreshed.",
+  "refresh.failed": "Could not refresh the entire workspace. Try again.",
   "error.chat.pendingRequest": "This chat already has a request waiting to be sent. Send it or clear the draft first.",
   "error.artifact.sharedVersion": "The chosen version is shared. Open that chat to keep drafting.",
   "error.work.unavailable": "Agent work cannot be read right now. Try again later.",
@@ -178,7 +179,8 @@ export default {
   "zh-Hans": {
   "error.network.dropped": "连接中断，内容已保留。重试会核对同一个请求。",
   "refresh.busy": "正在刷新联系人、Agent 和聊天…",
-  "refresh.done": "已是最新。",
+  "refresh.done": "工作区已刷新。",
+  "refresh.failed": "工作区未能完整刷新，请重试。",
   "error.chat.pendingRequest": "这个聊天已有待发送的请求。请先发送或清除原草稿。",
   "error.artifact.sharedVersion": "已共享所选版本，请打开该聊天继续起草。",
   "error.work.unavailable": "暂时读不到 Agent 工作，请稍后再试。",
@@ -343,7 +345,8 @@ export default {
   "zh-Hant": {
   "error.network.dropped": "連線中斷，內容已保留。重試會核對同一個請求。",
   "refresh.busy": "正在重新整理聯絡人、Agent 與對話…",
-  "refresh.done": "已是最新。",
+  "refresh.done": "工作區已重新整理。",
+  "refresh.failed": "未能完整重新整理工作區，請再試一次。",
   "error.chat.pendingRequest": "這個聊天已有待傳送的請求。請先傳送或清除原草稿。",
   "error.artifact.sharedVersion": "已共享所選版本，請開啟該聊天繼續起草。",
   "error.work.unavailable": "暫時讀不到 Agent 工作，請稍後再試。",
@@ -508,7 +511,8 @@ export default {
   ja: {
   "error.network.dropped": "接続が切れました。内容は保持されています。再試行すると同じリクエストを確認します。",
   "refresh.busy": "連絡先・Agent・チャットを更新中…",
-  "refresh.done": "最新です。",
+  "refresh.done": "ワークスペースを更新しました。",
+  "refresh.failed": "ワークスペースの一部を更新できませんでした。もう一度お試しください。",
   "error.chat.pendingRequest": "このチャットには未送信のリクエストがすでにあります。先に送信するか下書きを破棄してください。",
   "error.artifact.sharedVersion": "選択したバージョンを共有しました。そのチャットを開いて下書きを続けてください。",
   "error.work.unavailable": "Agent の作業は今の時点では読み取れません。しばらくしてからお試しください。",

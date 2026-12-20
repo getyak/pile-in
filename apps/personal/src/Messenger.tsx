@@ -585,11 +585,13 @@ function Messenger() {
     visibleSequence > (conversationReading.read(workspaceReadKey)?.sequence ?? 0)
     ? { id: lastAgentReply.id, key: workspaceReadKey, sequence: visibleSequence } : undefined,
   readTimeline, conversationReading.observe, messageLimit, conversationReading.revision);
-  const refresh = useCallback(async (waitForDetails = true) => {
+  const refreshWorkspace = useCallback(async (waitForDetails = true): Promise<"idle" | "done" | "failed"> => {
     lastFullRefresh.current = Date.now();
     const sequence = ++syncing.current;
     const current = () => mounted.current && sequence === syncing.current;
+    let failed = false;
     const reportRefreshError = (error: unknown) => {
+      failed = true;
       if (current() && !workspaceConnectionFailed(error)) setError(errorText(error));
     };
     // Decorative provider identity must never hold up conversations or approvals.
@@ -641,8 +643,14 @@ function Messenger() {
     else {
       void details.catch(reportRefreshError);
       await workspace;
+      return "idle";
     }
+    if (!current()) return "idle";
+    return failed ? "failed" : "done";
   }, [desktop, loadThread]);
+  const refresh = useCallback(async (waitForDetails = true) => {
+    await refreshWorkspace(waitForDetails);
+  }, [refreshWorkspace]);
   const refreshRelationshipApprovals = async () => {
     await Promise.allSettled([refresh(), refreshFriends(), matrix.enabled ? matrix.act({ action: "status" }) : undefined]);
   };
@@ -1454,7 +1462,7 @@ function Messenger() {
     if (event?.openAgentCardApprovals) switchScreen("approvals");
   }), [desktop, switchScreen]);
   const refreshContacts = async () => {
-    try { await refreshFeedback.run(async () => { await api("/integrations/refresh", {}); await refresh(); }); }
+    try { await refreshFeedback.run(async () => { await api("/integrations/refresh", {}); return refreshWorkspace(); }); }
     catch (e) { setError(errorText(e)); }
   };
   const startNotes = () => { setNewChat(false); openThread("new"); requestAnimationFrame(() => input.current?.focus()); };
@@ -2122,13 +2130,17 @@ function Messenger() {
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
 
+    {refreshFeedback.state !== "idle" && <p className="im-refresh-status" role="status" data-testid="im-refresh-status">
+      {refreshFeedback.state === "busy" ? translate("messenger.refresh.busy")
+        : refreshFeedback.state === "done" ? translate("messenger.refresh.done") : translate("messenger.refresh.failed")}
+    </p>}
     <NavigationRail onPlans={() => setPlanCenter(true)} ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
       pending={pendingCount} unread={localUnread}
       friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||
         Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
         localThreads.some(item => !localAccountThreads.has(item.id) && !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
-      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
+      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
       setDraftWarning(true);
@@ -2150,7 +2162,6 @@ function Messenger() {
       </div>}
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
-        {refreshFeedback.state !== "idle" && <p className="im-list-note" role="status" data-testid="im-refresh-status">{refreshFeedback.state === "busy" ? translate("messenger.refresh.busy") : translate("messenger.refresh.done")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
         {accountState?.accountSyncFailed && <div className="im-list-note" role="status" data-testid="im-account-history-error">
           {translate("webworkspace.owned.syncFailed")}</div>}
