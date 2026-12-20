@@ -1815,3 +1815,89 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   assert.equal((await call('owned-workspace-send-enqueue', second.token, { ...send, text: 'Edited' })).status, 409);
   assert.deepEqual((await read()).thread.messages.map(m => m.text), ['mac-b']);
 });
+
+test('a rejected account send changes the history version and advances the account revision', async t => {
+  const { call, login, now, addTime, origin } = await fixture(t);
+  const mac = await login('owner');
+  addTime(61_000);
+  const sender = await login('owner');
+  const actorCode = mac.code;
+  const agentId = 'pile-in-scout';
+  const scope = { actorCode, sourceId: 'pile-in-account', agentId, threadId: 'scout' };
+  const agent = { id: agentId, name: 'Scout', description: '', status: 'ready' };
+  const localSource = 'mac-a';
+  const localThread = 'local-' + localSource;
+  const generation = randomUUID();
+  const welcome = { id: 'same-id', role: 'assistant', text: localSource, createdAt: new Date(now()).toISOString() };
+  const historyVersion = digest(digest('') + JSON.stringify(welcome));
+  const post = (action, fields) => call(action, mac.token, { actorCode, sourceId: localSource, ...fields });
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId: localSource, sourceName: localSource,
+    agents: [agent, { ...agent, id: 'pile-in-dialog' }] })).status, 200);
+  assert.equal((await post('mobile-source-thread-index', { generation, previous: null, batch: 0, complete: true,
+    threads: [{ id: localThread, agentId, accountKind: 'scout', title: 'Scout', updatedAt: now(), readSequence: 1, historyVersion }] })).status, 200);
+  assert.equal((await post('owned-history-append', { threadId: localThread, agentId, generation,
+    previousHash: digest(''), messages: [welcome], complete: true })).status, 200);
+  const claim = { epoch: 1, claim: randomToken() };
+  assert.equal((await post('owned-workspace-claim', claim)).status, 200);
+
+  const revision = async () => (await (await fetch(origin() + '/api/friends', {
+    headers: { Authorization: 'Bearer ' + sender.token },
+  })).json()).revision;
+  const clientId = randomUUID();
+  const send = { ...scope, text: 'Reject this message', clientId };
+  assert.equal((await call('owned-workspace-send-enqueue', sender.token, send)).state, 'queued');
+  const before = await call('owned-history-read', sender.token, scope);
+  assert.equal(before.thread.messages.at(-1).queued, true);
+  assert.equal(before.thread.messages.at(-1).executionState, 'waiting-agent');
+  assert.equal(before.thread.messages.at(-1).outgoingClientId, clientId);
+  const queuedRevision = await revision();
+  const { request } = await post('owned-workspace-send-claim', claim);
+  assert.equal(request.clientId, clientId);
+  assert.deepEqual(await post('owned-workspace-send-finish', {
+    ...claim, agentId, threadId: request.threadId, clientId, result: { unavailable: true },
+  }), { status: 200, ok: true });
+  const after = await call('owned-history-read', sender.token, scope);
+  assert.notEqual(after.version, before.version);
+  assert.equal(after.thread.messages.at(-1).queued, true);
+  assert.equal(after.thread.messages.at(-1).executionState, 'failed');
+  assert.equal(after.thread.messages.at(-1).outgoingClientId, clientId);
+  assert.equal(await revision(), queuedRevision + 1);
+});
+
+test('an expired queued account send advances the account revision', async t => {
+  const { call, login, now, addTime, origin } = await fixture(t);
+  const mac = await login('owner');
+  addTime(61_000);
+  const sender = await login('owner');
+  const actorCode = mac.code;
+  const agentId = 'pile-in-scout';
+  const scope = { actorCode, sourceId: 'pile-in-account', agentId, threadId: 'scout' };
+  const agent = { id: agentId, name: 'Scout', description: '', status: 'ready' };
+  const localSource = 'mac-a';
+  const localThread = 'local-' + localSource;
+  const generation = randomUUID();
+  const welcome = { id: 'same-id', role: 'assistant', text: localSource, createdAt: new Date(now()).toISOString() };
+  const historyVersion = digest(digest('') + JSON.stringify(welcome));
+  const post = (action, fields) => call(action, mac.token, { actorCode, sourceId: localSource, ...fields });
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId: localSource, sourceName: localSource,
+    agents: [agent, { ...agent, id: 'pile-in-dialog' }] })).status, 200);
+  assert.equal((await post('mobile-source-thread-index', { generation, previous: null, batch: 0, complete: true,
+    threads: [{ id: localThread, agentId, accountKind: 'scout', title: 'Scout', updatedAt: now(), readSequence: 1, historyVersion }] })).status, 200);
+  assert.equal((await post('owned-history-append', { threadId: localThread, agentId, generation,
+    previousHash: digest(''), messages: [welcome], complete: true })).status, 200);
+  assert.equal((await post('owned-workspace-claim', { epoch: 1, claim: randomToken() })).status, 200);
+  const revision = async () => (await (await fetch(origin() + '/api/friends', {
+    headers: { Authorization: 'Bearer ' + sender.token },
+  })).json()).revision;
+  const clientId = randomUUID();
+  assert.equal((await call('owned-workspace-send-enqueue', sender.token, { ...scope, text: 'Let this expire', clientId })).state, 'queued');
+  const before = await call('owned-history-read', sender.token, scope);
+  assert.equal(before.thread.messages.at(-1).executionState, 'waiting-agent');
+  const queuedRevision = await revision();
+  addTime(8 * 24 * 60 * 60_000);
+  assert.equal((await call('owned-workspace-send-status', sender.token, { ...scope, clientId })).state, 'unavailable');
+  const after = await call('owned-history-read', sender.token, scope);
+  assert.notEqual(after.version, before.version);
+  assert.equal(after.thread.messages.at(-1).executionState, 'failed');
+  assert.equal(await revision(), queuedRevision + 1);
+});
