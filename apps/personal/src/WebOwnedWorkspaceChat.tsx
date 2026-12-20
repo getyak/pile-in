@@ -269,8 +269,8 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
 
   useEffect(() => {
     for (const row of outgoing) {
-      const confirmed = thread?.messages.find(message => ownedWorkspaceMessageConfirmsSend(row, message));
-      if (confirmed && !confirmed.queued) reconcileOwnedWorkspaceRow(row, confirmed);
+      const confirmed = thread?.messages.find(message => !message.queued && ownedWorkspaceMessageConfirmsSend(row, message));
+      if (confirmed) reconcileOwnedWorkspaceRow(row, confirmed);
     }
   }, [outgoing, thread]);
 
