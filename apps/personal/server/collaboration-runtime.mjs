@@ -345,7 +345,17 @@ export class CollaborationRuntime {
       this.store.put('collaboration', work);
       if (!['unknown', 'completed', 'cancelled', 'cancelling', 'waiting_preview', 'waiting_local_changes'].includes(work.status)) this.enqueueNext(work.id);
       if (work.status === 'waiting_local_changes') this.resumeAfterLocal(work.artifactId);
-      if (work.reconcileProjectionPending?.runId) this.projectReconciledAdoption(work.id, work.threadId, work.reconcileProjectionPending.runId);
+      let current = this.store.require('collaboration', work.id);
+      if (current.reconcileProjectionPending === true) {
+        const thread = this.store.require('thread', current.threadId);
+        const adopted = [...thread.runs].reverse().find(run => run.reconciliation?.source === 'owner_confirmed_stopped' && run.reconciliation?.choice === 'adopt_saved'
+          && run.collaboration?.workId === current.id && current.steps.some(step => step.status === 'completed' && step.runIds.at(-1) === run.id));
+        if (adopted) current.reconcileProjectionPending = { runId: adopted.id };
+        else delete current.reconcileProjectionPending;
+        this.store.put('collaboration', current);
+      }
+      current = this.store.require('collaboration', work.id);
+      if (current.reconcileProjectionPending?.runId) this.projectReconciledAdoption(current.id, current.threadId, current.reconcileProjectionPending.runId);
     }
   }
   requestPreview(work) {
@@ -432,7 +442,7 @@ export class CollaborationRuntime {
               if (otherRun?.status === 'queued') { otherRun.status = 'cancelled'; otherRun.finishedAt = now(); otherRun.error = '所有者已确认停止'; this.store.event(thread, 'cancelled', '所有者已确认停止', { runId: otherRunId }); }
             }
           }
-          work.status = 'cancelled'; delete work.error;
+          work.status = work.steps.some(step => step.status === 'unknown') ? 'unknown' : 'cancelled'; delete work.error;
           thread.summary = reconciledAbandonSummary;
           const grant = this.store.require('capability_grant', work.grantId); grant.state = 'revoked'; this.store.put('capability_grant', grant);
           for (const request of this.store.listForThread('capability_request', work.threadId).filter(item => item.workId === workId && item.state === 'pending')) this.store.put('capability_request', { ...request, state: 'cancelled', version: request.version + 1 });
