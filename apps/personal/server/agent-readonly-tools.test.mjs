@@ -58,6 +58,9 @@ test('list_my_decisions is read-only and returns only this Agent decisions witho
       choices: [], state: 'pending', decision: null, createdAt: '2026-01-04T00:00:00.000Z' },
     { id: 'dec_orphan', kind: 'chat_action', runId: 'run-missing', version: 1, title: 'ORPHAN_TITLE', summary: 'SECRET_SUMMARY', preview: 'SECRET_PREVIEW',
       choices: [], state: 'pending', decision: null, createdAt: '2026-01-05T00:00:00.000Z' },
+    { id: 'dec_provider', kind: 'provider_approval', requestType: 'choice', runId: 'run-planner', version: 1, title: 'PROVIDER_TITLE', summary: 'SECRET_SUMMARY',
+      preview: 'SECRET_PREVIEW', choices: [{ key: 'SECRET_CHOICE_KEY', label: 'PROVIDER_LABEL' }], state: 'decided', createdAt: '2026-01-02T12:00:00.000Z',
+      decision: { choice: 'SECRET_CHOICE_KEY', decidedAt: '2026-01-02T12:30:00.000Z' }, actionState: 'SECRET_ACTION_STATE', deliveryState: 'SECRET_DELIVERY_STATE' },
     { id: 'dec_mcp', requestType: 'authorization', operationType: 'mcp', runId: 'run-planner', version: 1, title: 'MCP_TITLE', summary: 'SECRET_SUMMARY',
       preview: 'SECRET_PREVIEW', payload: { arguments: { secret: 'SECRET_PAYLOAD' } }, choices: [{ key: 'approve', label: '允许' }, { key: 'reject', label: '不执行' }],
       state: 'pending', decision: null, createdAt: '2026-01-02T00:00:00.000Z', deliveryState: 'not_sent', actionState: 'not_started', verificationState: 'not_started' });
@@ -74,6 +77,7 @@ test('list_my_decisions is read-only and returns only this Agent decisions witho
   const ids = result.decisions.map(item => item.id);
   assert.ok(ids.includes(pending.decisionId));
   assert.ok(ids.includes('dec_mcp'));
+  assert.ok(ids.includes('dec_provider'));
   assert.ok(!ids.includes('dec_writer'));
   assert.ok(!ids.includes('dec_unowned'));
   assert.ok(!ids.includes('dec_orphan'));
@@ -87,10 +91,16 @@ test('list_my_decisions is read-only and returns only this Agent decisions witho
   assert.equal(byId.get('dec_mcp').operationType, 'mcp');
   assert.equal(byId.get('dec_mcp').state, 'pending');
   assert.equal(byId.get('dec_mcp').decided, false);
+  // A provider card bound to this Agent's own run still never exposes its choice key or its unvalidated state strings.
+  assert.equal(byId.get('dec_provider').kind, 'provider_approval');
+  assert.equal(byId.get('dec_provider').choice, null);
+  assert.equal(byId.get('dec_provider').actionState, null);
+  assert.equal(byId.get('dec_provider').deliveryState, null);
   const sorted = [...result.decisions].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   assert.deepEqual(ids, sorted.map(item => item.id));
   const serialized = JSON.stringify(result);
-  for (const secret of ['SECRET_MESSAGE_TEXT', 'SECRET_PREVIEW', 'SECRET_PAYLOAD', 'SECRET_SUMMARY', 'WRITER_TITLE', 'OWNER_TITLE', 'ORPHAN_TITLE', 'PRIVATE_INSTRUCTIONS']) {
+  for (const secret of ['SECRET_MESSAGE_TEXT', 'SECRET_PREVIEW', 'SECRET_PAYLOAD', 'SECRET_SUMMARY', 'WRITER_TITLE', 'OWNER_TITLE', 'ORPHAN_TITLE', 'PRIVATE_INSTRUCTIONS',
+    'SECRET_CHOICE_KEY', 'PROVIDER_TITLE', 'PROVIDER_LABEL', 'SECRET_ACTION_STATE', 'SECRET_DELIVERY_STATE']) {
     assert.ok(!serialized.includes(secret), secret);
   }
   for (const item of result.decisions) for (const key of ['preview', 'payload', 'result', 'summary', 'title']) assert.ok(!(key in item), key);

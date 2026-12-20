@@ -242,18 +242,22 @@ export class ChatTools {
       .filter(decision => decision.runId && owned.has(decision.runId))
       .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
       .slice(0, 50)
-      .map(decision => ({
-        id: decision.id,
-        kind: decision.kind || decision.requestType || 'decision',
-        operationType: decision.operationType || null,
-        state: decision.state,
-        createdAt: decision.createdAt || null,
-        decided: decision.state === 'decided' || Boolean(decision.decision),
-        choice: decision.kind === 'provider_approval' ? null : decision.decision?.choice ?? null,
-        decidedAt: decision.decision?.decidedAt || null,
-        actionState: decision.actionState || null,
-        deliveryState: decision.deliveryState || null,
-      }));
+      .map(decision => {
+        // A provider card carries an unvalidated choice key and unvalidated state strings, so none of them reach the Agent.
+        const provider = decision.kind === 'provider_approval' || decision.requestType === 'choice';
+        return {
+          id: decision.id,
+          kind: decision.kind || decision.requestType || 'decision',
+          operationType: decision.operationType || null,
+          state: decision.state,
+          createdAt: decision.createdAt || null,
+          decided: decision.state === 'decided' || Boolean(decision.decision),
+          choice: provider ? null : decision.decision?.choice ?? null,
+          decidedAt: decision.decision?.decidedAt || null,
+          actionState: provider ? null : decision.actionState || null,
+          deliveryState: provider ? null : decision.deliveryState || null,
+        };
+      });
     return { scope: 'agent_conversation', decisions };
   }
   myServices(context) {
