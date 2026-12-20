@@ -140,7 +140,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
     const previousInput = attached ? undefined : { clientId: command.clientId, text: command.text };
     const receipt = store.idempotent('threads:' + threadId + ':messages', command.clientId, command, () => {
       const accepted = appendMessage(requireThread(threadId), command);
-      return attached ? { ownedMessageId: ownerMessageId(accepted) } : accepted;
+      return { ownedMessageId: ownerMessageId(accepted) };
     }, previousInput);
     onThreadChanged(threadId, true);
     const detail = threadDetail(requireThread(threadId));

@@ -703,7 +703,7 @@ export async function createPersonalServer(options = {}) {
       const links = store.get(localTextSendReceipt, result.id)?.byMessage ?? {};
       store.put(localTextSendReceipt, { id: result.id, byMessage: { ...links, [message.id]: clientId } });
     }
-    return result;
+    return message?.id;
   };
   const captureCompanionSession = ownerCode => {
     const current = friends.session;
@@ -1615,7 +1615,7 @@ export async function createPersonalServer(options = {}) {
             !requestedTurn(current, body, key => store.get('contact', key))) {
           await executionProjects.preflight(current, body.workingProjectId, route, body);
         }
-        const result = store.idempotent(route, body.clientId, body, () => {
+        store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           const originalLength = thread.messages.length;
           if (thread.kind) {
@@ -1628,15 +1628,15 @@ export async function createPersonalServer(options = {}) {
               next.steerRunId = body.steerRunId;
               store.put('thread', accepted);
             }
-            return recordChatSend(accepted, originalLength, body.clientId);
+            return { ownedMessageId: recordChatSend(accepted, originalLength, body.clientId) };
           }
           const input = acceptedLocalInput(body, detected);
           store.appendRun(thread, input);
-          return recordChatSend(store.put('thread', thread), originalLength, body.clientId);
+          return { ownedMessageId: recordChatSend(store.put('thread', thread), originalLength, body.clientId) };
         });
-        if (typeof body.steerRunId === 'string' && result.runs?.at(-1)?.steerRunId === body.steerRunId) worker.offerSteering(body.steerRunId);
+        const thread = store.require('thread', threadId);
+        if (typeof body.steerRunId === 'string' && thread.runs?.at(-1)?.steerRunId === body.steerRunId) worker.offerSteering(body.steerRunId);
         notify({ threadId }); worker.kick();
-        const thread = result.ownedMessageId || body.steerRunId ? store.require('thread', threadId) : result;
         return json(response, 200, { ...thread, ...projectTimeline(thread) });
       }
       if (method === 'GET' && (match = path.match(/^\/api\/threads\/([^/]+)\/append-options$/))) {

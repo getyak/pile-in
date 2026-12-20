@@ -72,6 +72,25 @@ export class PersonalStore {
           FROM documents WHERE kind='artifact_tool_operation' AND thread_id IS NOT NULL;
           PRAGMA user_version=1; COMMIT;`);
       }
+      // Version 1 stored the complete thread returned by every message send as
+      // the idempotency body, so receipt storage grew with the square of the
+      // transcript. Keep only the message id; replays rebuild the response from
+      // the current thread.
+      if (this.db.prepare('PRAGMA user_version').get().user_version < 2) {
+        this.db.exec('BEGIN;');
+        try {
+          const update = this.db.prepare('UPDATE idempotency SET body=? WHERE route=? AND key=?');
+          for (const row of this.db.prepare("SELECT route,key,body FROM idempotency WHERE route LIKE 'threads:%:messages'").all()) {
+            let body;
+            try { body = JSON.parse(row.body); } catch { continue; }
+            if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.messages) || typeof body.ownedMessageId === 'string') continue;
+            const message = body.messages.findLast(item => item?.role === 'user' && typeof item.id === 'string');
+            if (!message) continue;
+            update.run(JSON.stringify({ ownedMessageId: message.id }), row.route, row.key);
+          }
+          this.db.exec('PRAGMA user_version=2; COMMIT;');
+        } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+      }
       this.db.exec('CREATE INDEX IF NOT EXISTS documents_thread ON documents(kind,thread_id);');
       // Recheck under the exclusive worker lock before starting recovery,
       // approval polling or any other process that can send on a stored binding.
