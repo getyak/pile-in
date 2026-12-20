@@ -137,7 +137,7 @@ export class Decisions {
         if (revoked) {
           const summary = '后续授权已撤销，这次操作没有派发';
           this.store.event(thread, 'decision', summary, { decisionId });
-          if (thread.status !== 'unknown') thread.summary = summary;
+          if (!thread.runs.some(run => this.store.unresolved(run))) thread.summary = summary;
         }
         thread.updatedAt = now(); return this.store.put('thread', thread);
       }
@@ -192,8 +192,8 @@ export class Decisions {
       thread.status = run.status; thread.summary = summary;
       this.store.event(thread, 'decision', summary, { runId: run.id, decisionId });
       this.store.refreshThread(thread);
-      // refreshThread uses generic queue/recovery wording; a recorded decision keeps its own durable outcome unless another run is unresolved.
-      if (thread.status !== 'unknown') thread.summary = summary;
+      // refreshThread uses generic queue wording when the thread stays queued; a recorded decision keeps its own durable outcome there while stopping/unresolved warnings win.
+      if (thread.status === 'queued') thread.summary = summary;
       thread.updatedAt = now(); return this.store.put('thread', thread);
     });
     const liveChoice = this.acpPending.get(decisionId);
