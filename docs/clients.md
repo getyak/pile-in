@@ -855,7 +855,7 @@ GET-572: `roomie-proactive` controls consented model observation separately from
 
 自己的昵称和简介显示在 `im-me-identity`。名片入口使用 `im-me-share`、`im-me-add-friend` 和 `im-me-preview-open`。预览使用 `im-me-preview`、`im-me-preview-visitor`、`im-me-preview-friend`，`im-me-home` 返回。编辑名片时，支持改名的好友服务显示 `friends-profile-name`。从「我」打开加好友会聚焦原有 `friends-search`，需要登录时会在登录后回到搜索。加密账号详情用 `im-me-matrix-settings` 打开。
 
-「我的 Agent」列出本机已发现和已保存的助手。每行的好友名片开关使用 `im-me-agent-visibility-<id>`。好友列表通过 `friends-profile-open-<code>` 打开 `friends-peer-profile`，其中展示的 Agent 名称使用 `friends-peer-profile-agent`。
+「我的 Agent」列出本机已发现和已保存的助手。每行的好友名片开关使用 `im-me-agent-visibility-<id>`。好友列表通过 `friends-profile-open-<code>` 打开 `friends-peer-profile`，其中展示的 Agent 名称使用 `friends-peer-profile-agent`。档案里「我共享给对方」区的标题为 `friends-profile-agents-shared-heading`，读取失败时的重试为 `friends-profile-shared-retry`：读取期间报告 `aria-busy` 与 `aria-disabled`，再次激活不发起第二次读取；读取成功后它随错误一起消失，此时才把焦点交给该区标题，并且只在用户没有把焦点移到别处时才交。
 
 Mac 和 Web 的 Friends 私聊通过 `friends-chat-contact` 打开当前联系人的同一张名片。名片优先展示头像、姓名、公开简介和该用户分享的 Agent。`friends-peer-more` 展开 `friends-peer-identity` 中的好友码和已知服务主机名，`friends-peer-code-copy` 复制好友码。通过 `friends-peer-profile-back` 返回原私聊时保留草稿及键盘焦点。名片打开期间，私聊正文不可见，收到的消息保留未读。
 
