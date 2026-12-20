@@ -281,7 +281,8 @@ try {
   await page.evaluate(() => { window.resumeMacBook = true; });
   await row('thr_claude').click();
   const delivered = pane.getByTestId('web-owned-chat-message').filter({ hasText: '只发到 Claude 的测试消息' });
-  await expect(delivered).toHaveCount(1);
+  // Delivery can span both the 4s outbox poll and the following 3.5s history refresh.
+  await expect(delivered).toHaveCount(1, { timeout: 10_000 });
   await expect(delivered.getByTestId('web-owned-chat-execution')).toHaveCount(0);
   await expect(receipt).toHaveAttribute('data-status', 'delivered');
   await receipt.getByTestId('message-delivery-detail-toggle').click();
