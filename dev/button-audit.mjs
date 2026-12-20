@@ -153,7 +153,7 @@ const ENUMERATE = () => {
   const results = [];
   let background = 0;
   for (const element of document.querySelectorAll(SELECTOR)) {
-    const target = ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) ? (element.closest('label') || element) : element;
+    const target = window.__auditTarget(element);
     if (!visible(element) || !visible(target)) continue;
     if (modal && !modal.contains(element)) { background += 1; continue; }
     const rect = target.getBoundingClientRect();
