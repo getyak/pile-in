@@ -372,7 +372,9 @@ try {
       expect(actions.y + actions.height).toBeGreaterThan(content.y);
       expect(actions.x + actions.width <= content.x || actions.x >= content.x + content.width).toBe(true);
       await message.getByTestId('im-message-content').tap();
+      await expect(message.getByTestId('message-tools-trigger')).toHaveAttribute('data-tapped', '');
       await expect(message.getByTestId('message-tools-trigger')).toHaveCSS('opacity', '1');
+      await expect(message.getByTestId('message-tools-trigger')).toHaveCSS('pointer-events', 'auto');
       await message.getByTestId('message-tools-trigger').tap();
       await expect(message.getByTestId('message-tools-panel')).toBeVisible();
       await touch.keyboard.press('Escape');

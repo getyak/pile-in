@@ -30,9 +30,10 @@
 
 /* A mouse click can leave focus on a previous article. Only keyboard focus on the
    trigger itself competes with hover, and an open panel takes precedence over both. */
-body:not(:has(.message-tools-panel:popover-open, .message-tools-trigger[data-keyboard]))
+body:not(:has(.message-tools-panel:popover-open, .message-tools-trigger:is([data-keyboard], [data-tapped])))
   :is(.im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message):hover .message-tools-trigger,
-body:not(:has(.message-tools-panel:popover-open)) .im-message-actions > .message-tools-trigger[data-keyboard],
+body:not(:has(.message-tools-panel:popover-open, .message-tools-trigger[data-tapped])) .im-message-actions > .message-tools-trigger[data-keyboard],
+body:not(:has(.message-tools-panel:popover-open)) .im-message-actions > .message-tools-trigger[data-tapped],
 .im-message-actions:has(> .message-tools-panel:popover-open) > .message-tools-trigger {
   opacity: 1;
   pointer-events: auto;
