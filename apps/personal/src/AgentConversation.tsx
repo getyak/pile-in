@@ -21,9 +21,9 @@ export function ConversationHeader({ children, onClose, toolbar }: {
 }
 
 // The transport owns its history and permissions. The same controls render every turn.
-export function AgentConversation({ desktop, name, portrait, status, onClose, search, setSearch, query, setQuery, actions, children, toolbar, historySearch }: {
+export function AgentConversation({ desktop, name, portrait, status, onClose, search, setSearch, query, setQuery, searchInput, actions, children, toolbar, historySearch }: {
   desktop?: boolean; name: string; portrait: ReactNode; status?: string; onClose(): void; actions?: ReactNode;
-  historySearch?: ReactNode; search: boolean; setSearch(value: boolean): void; query: string; setQuery(value: string): void; children: ReactNode; toolbar?: ReactNode;
+  searchInput?: Ref<HTMLInputElement>; historySearch?: ReactNode; search: boolean; setSearch(value: boolean): void; query: string; setQuery(value: string): void; children: ReactNode; toolbar?: ReactNode;
 }) {
   const { t } = useI18n();
   const searchLabel = t("webchat.chat.searchMessages");
@@ -32,7 +32,7 @@ export function AgentConversation({ desktop, name, portrait, status, onClose, se
     onClick={() => { setSearch(!search); if (search) setQuery(""); }}><Search size={19} aria-hidden="true" /></button>;
   const field = search && <label className={desktop ? "im-search" : "web-search web-message-search"}>
     <Search size={17} aria-hidden="true" />
-    <input type="search" value={query} aria-label={t("webchat.search.label")} placeholder={t("webchat.search.label")} data-testid="web-agent-search"
+    <input ref={searchInput} type="search" value={query} aria-label={t("webchat.search.label")} placeholder={t("webchat.search.label")} data-testid="web-agent-search"
       onChange={event => setQuery(event.target.value)} />
   </label>;
   if (desktop) return <>

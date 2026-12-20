@@ -24,6 +24,7 @@ import { readOwnedHistory, openOwnedWorkspaceThread, readOwnedAgentSources, read
 import { WebConversationOptions } from "./WebConversationOptions";
 import { useConversationPreferences } from "./conversation-preferences";
 import { useConversationReading } from "./conversation-reading";
+import { usePendingRefresh, useRetryFocus } from "./use-pending-action";
 import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { clearDesktopOwnedSendReceipt, clearOwnedSendReceipt, ownedSendReceiptExpired, readDesktopOwnedSendReceipt,
   readOwnedSendReceipt, type OwnedSendReceipt } from "./owned-workspace-send-history";
@@ -85,6 +86,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   }, [actorCode, agentId, appearance, sourceId]);
   const portrait = appearance === undefined ? catalogAppearance : appearance;
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const retryFocus = useRetryFocus(composerInput);
   const [thread, setThread] = useState<OwnedWorkspaceThread>();
   const organization = useConversationPreferences(actorCode);
   const reading = useConversationReading(actorCode);
@@ -122,6 +124,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const [retryError, setRetryError] = useState<{ runId: string; text: string }>();
   const retrying = useRef<string>(undefined);
   const [retry, setRetry] = useState(0);
+  const { pending: retryingRead, refresh: retryRead, request: readRequest } = usePendingRefresh();
   const [historyOpen, setHistoryOpen] = useState(false);
   const approvalHistory = localControls?.approvalHistory;
   const [excerptDialog, setExcerptDialog] = useState<{ source: WebExcerptSource } | { recovery: OwnedExcerptReceipt }>();
@@ -258,14 +261,14 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
     const wake = () => { void read(); };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
-    void read(true);
+    void read(true).finally(() => { if (!controller.signal.aborted) readRequest?.complete(); });
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [actorCode, sourceId, agentId, initialThreadId, historyVersion, retry, clearPending, getSnapshot, historyCache, onConversationReady, report, replace, updatePending]);
+  }, [actorCode, sourceId, agentId, initialThreadId, historyVersion, retry, readRequest, clearPending, getSnapshot, historyCache, onConversationReady, report, replace, updatePending]);
 
   useEffect(() => {
     for (const row of outgoing) {
@@ -506,8 +509,10 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           onClick={() => setExcerptDialog({ recovery: excerptAttempt })}>{t("webworkspace.chat.excerpt.checkResult")}</button>
       </div>}
       {organization.error && <p role="alert">{organization.error}</p>}
-      {error && <div className="web-inline-status" role="alert"><p>{error}</p>
-        {!pending && <button className="web-button" type="button" onClick={() => setRetry(value => value + 1)}>{t("common.retry")}</button>}</div>}
+      {error && <div className="web-inline-status" role="alert" data-testid="web-owned-chat-error"><p>{error}</p>
+        {!pending && <button className="web-button" type="button" ref={retryFocus} data-testid="web-owned-chat-retry"
+          aria-busy={retryingRead || undefined} aria-disabled={retryingRead || undefined}
+          onClick={retryRead}>{t("common.retry")}</button>}</div>}
       {deviceDraft && !draft && threadId && <button type="button" data-testid="device-insert-draft"
         onClick={() => setDraft(deviceDraft)}>{t("devices.chats.insert")}</button>}
       <AccountDraftConflict draft={draftSync} />
@@ -532,7 +537,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
     </form>
     {historyOpen && approvalHistory?.renderDialog(() => setHistoryOpen(false))}
     {excerptDialog && excerptTargets && <WebAgentExcerpt actorCode={actorCode} sourceId={sourceId} agentId={agentId}
-      {...excerptDialog} conversations={excerptTargets.chats} hasMore={excerptTargets.hasMore} onMore={excerptTargets.loadMore}
+      {...excerptDialog} conversations={excerptTargets.chats} hasMore={excerptTargets.hasMore} loading={excerptTargets.loading} onMore={excerptTargets.loadMore}
       onBegin={beginExcerpt} onFinished={finishExcerpt}
       onClose={() => {
         setExcerptDialog(undefined);

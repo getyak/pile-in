@@ -88,6 +88,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-requests" node dev/web-friends-requests-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/contact-shared-retry" node dev/contact-shared-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-retry" node dev/web-retry-progress-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-chat-retry" node dev/web-chat-retry-progress-acceptance.mjs
           node dev/agentroom-acceptance.mjs
           node dev/agent-onboarding-acceptance.mjs
           node dev/assistant-management-ui-acceptance.mjs
@@ -103,6 +104,7 @@ jobs:
           node dev/material-library-acceptance.mjs
           node dev/artifact-file-actions-acceptance.mjs
           node dev/messenger-retry-progress-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-refresh" node dev/friends-refresh-progress-acceptance.mjs
           node dev/group-connection-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/contact-label-retry" node dev/contact-label-retry-acceptance.mjs
           node dev/control-testids-acceptance.mjs
@@ -137,6 +139,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-session-expiry" node dev/web-session-expiry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-shared-pagination" node dev/web-shared-conversations-pagination-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/feedback-retry" node dev/feedback-retry-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/conversations-more-progress" node dev/conversations-more-progress-acceptance.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

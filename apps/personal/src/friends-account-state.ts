@@ -85,6 +85,7 @@ type Snapshot = {
   error: string;
   failure?: unknown;
   refreshCount: number;
+  manualRefreshing: boolean;
   browserAuthEpoch: number;
   browserAuthPending: boolean;
   pages: ConversationPages;
@@ -93,7 +94,7 @@ type Snapshot = {
 type StateUpdate = FriendsState | null | ((state: FriendsState | null) => FriendsState | null);
 
 export function createFriendsAccountState(load: (active: () => boolean) => Promise<FriendsState>) {
-  let snapshot: Snapshot = { state: null, error: "", refreshCount: 0, browserAuthEpoch: 0, browserAuthPending: false,
+  let snapshot: Snapshot = { state: null, error: "", refreshCount: 0, manualRefreshing: false, browserAuthEpoch: 0, browserAuthPending: false,
     pages: new ConversationPages(), ownedWorkspaceHistory: new Map() };
   let version = 0;
   let pending: { request: Promise<FriendsState | null>; revalidate: boolean } | undefined;
@@ -139,9 +140,16 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
       }
       if (!next.officialFeedback) pages.forget("feedback");
     }
-    snapshot = { state: next, pages, error, failure, refreshCount, browserAuthEpoch, browserAuthPending, ownedWorkspaceHistory };
+    snapshot = { state: next, pages, error, failure, refreshCount, manualRefreshing: false, browserAuthEpoch, browserAuthPending, ownedWorkspaceHistory };
     for (const listener of listeners) listener();
     return next;
+  };
+  // Only a manual action shows progress. A superseding read inherits it
+  // until the effective result (or an account transition) is published.
+  const showManualProgress = () => {
+    if (snapshot.manualRefreshing) return;
+    snapshot = { ...snapshot, manualRefreshing: true };
+    for (const listener of listeners) listener();
   };
   const withOrigin = (state: FriendsState | null) =>
     state && !state.origin && snapshot.state?.origin ? { ...state, origin: snapshot.state.origin } : state;
@@ -178,12 +186,14 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
       pending = undefined;
       publish(withOrigin(state));
     },
-    refresh({ fresh = false, background = false } = {}) {
+    refresh({ fresh = false, background = false, manual = false } = {}) {
       if (browserAuthPending) return Promise.resolve(null);
-      if (pending && !fresh) {
+      if (pending && (!fresh || (manual && snapshot.manualRefreshing))) {
         // A heartbeat or manual retry can join the desktop account timer.
         if (!background) pending.revalidate = true;
-        return pending.request;
+        const { request } = pending;
+        if (manual) showManualProgress();
+        return request;
       }
       const current = ++version;
       const request = Promise.resolve().then(() => load(() => current === version)).then(
@@ -192,11 +202,13 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
           // Healthy account-only polling must not fetch a full conversation
           // page. Revision changes and recovery still revalidate the view.
           const revalidate = pending?.revalidate || snapshot.failure != null;
+          pending = undefined;
           return publish(withOrigin(state), "", snapshot.refreshCount + Number(revalidate));
         },
         error => {
           if (current === version) {
             const message = error instanceof Error ? error.message : t("friendsign.error.unreachableRetry");
+            pending = undefined;
             publish(snapshot.state, message, snapshot.refreshCount, error);
           }
           return null;
@@ -205,6 +217,7 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
         if (pending?.request === request) pending = undefined;
       });
       pending = { request, revalidate: !background };
+      if (manual) showManualProgress();
       return request;
     },
   };

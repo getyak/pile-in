@@ -77,7 +77,7 @@ function assertNoPrivateDiningInputs(value) {
   const json = JSON.stringify(value, (key, field) => {
     if (typeof field === 'number') assert.equal(privateBudgets.has(field), false, `Private budget in ${key}`);
     if (typeof field === 'string' && !opaqueReference.test(field) &&
-        !(key === 'shareAudience' && /^[a-f0-9]{64}$/.test(field))) {
+        !((key === 'shareAudience' || key === 'historyScope') && /^[a-f0-9]{64}$/.test(field))) {
       assert.doesNotMatch(field, budgetInText);
     }
     return field;
@@ -87,6 +87,11 @@ function assertNoPrivateDiningInputs(value) {
 
 test('the Dining privacy check distinguishes private inputs from opaque references', () => {
   const shareAudience = '27b76520034a'.padEnd(64, 'a');
+  const historyScope = '7f14301560b00b314d0ee630222235daedae8ced4500a66f465d0c001b5f8cbd';
+  assert.match(historyScope, budgetInText);
+  assertNoPrivateDiningInputs({ room: { historyScope } });
+  assert.throws(() => assertNoPrivateDiningInputs({ summary: historyScope }), { operator: 'doesNotMatch' });
+  assert.throws(() => assertNoPrivateDiningInputs({ room: { historyScope: '4500' } }), { operator: 'doesNotMatch' });
   assert.match(shareAudience, /5200/);
   assertNoPrivateDiningInputs({ shareAudience, room: { id: 'fg_00000000-5200-4000-8000-000000000000', owner: 'AR-4500-ABCD-1234' } });
   for (const budget of privateBudgets) {

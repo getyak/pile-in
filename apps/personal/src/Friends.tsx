@@ -824,7 +824,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   };
 }) {
   useI18n();
-  const { state, error: accountError, failure: accountFailure, setState, refresh, getSnapshot, refreshCount, unconfirmedRequests } = useFriendsAccount();
+  const { state, error: accountError, failure: accountFailure, setState, refresh, getSnapshot, refreshCount, unconfirmedRequests, manualRefreshing: refreshing } = useFriendsAccount();
   const watchInWorkspace = Boolean(webWorkspace);
   const profileCode = state?.profile?.code;
   const activeAccountKey = accountKey(state);
@@ -1456,14 +1456,15 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
           {state.auth?.signedIn && (accountOnly || browser && !webWorkspace) && <button type="button" className="friends-text" disabled={busy}
             onClick={() => void signOut()} data-testid="friends-account-logout">{t("friends.account.signOut")}</button>}
           {!accountOnly && <button type="button" className="friends-button" aria-label={t("friends.list.refreshFriends")}
-            data-testid="friends-refresh" onClick={() => void refresh()}><RefreshCw size={16} /></button>}
+            aria-busy={refreshing || undefined} aria-disabled={refreshing || undefined}
+            data-testid="friends-refresh" onClick={() => void refresh({ manual: true })}><RefreshCw size={16} /></button>}
         </div>
         {editingProfile && <SocialProfileEditor profile={state.socialProfile} origin={origin} busy={busy} allowNameEdit={state.profileNameEditing} onSave={saveProfile}
           onCancel={() => setEditingProfile(false)} />}
       </> : signedInAccount ? <header className="friends-row">
         <div><small>{t("profile.home.accountTitle")}</small><strong>{state.profile.name}</strong></div>
         <button type="button" className="friends-button" disabled={busy} onClick={() => void signOut()} data-testid="friends-account-logout">{t("friends.account.signOut")}</button>
-      </header> : <header className="friends-row"><strong>{state.profile.name}</strong><button type="button" className="friends-button" aria-label={t("friends.list.refreshFriends")} data-testid="friends-refresh" onClick={() => void refresh()}><RefreshCw size={16} /></button></header>}
+      </header> : <header className="friends-row"><strong>{state.profile.name}</strong><button type="button" className="friends-button" aria-label={t("friends.list.refreshFriends")} aria-busy={refreshing || undefined} aria-disabled={refreshing || undefined} data-testid="friends-refresh" onClick={() => void refresh({ manual: true })}><RefreshCw size={16} /></button></header>}
       <ShareField label={t("profile.share.myCode")} value={state.profile.code} testId="friends-my-code" onCopied={setNotice} copyOnClick />
       {signedInAccount && <small>{t("friends.profile.findByCode")}</small>}
       {accountOnly && (!shareProfile || webWorkspace) && accountPrivacy}
@@ -1534,7 +1535,8 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
           <input id="shared-agent-link" type="url" autoComplete="off" spellCheck={false} value={query} data-testid="shared-agent-link"
             placeholder={t("messenger.newChat.inviteHint")} onChange={event => setQuery(event.target.value)} />
           {!browser && state?.auth?.signedIn && <button type="button" className="friends-button" data-testid="friends-refresh"
-            title={t("sharing.links.refresh")} aria-label={t("sharing.links.refresh")} onClick={() => void refresh({ fresh: true })}><RefreshCw size={16} /></button>}
+            title={t("sharing.links.refresh")} aria-label={t("sharing.links.refresh")} aria-busy={refreshing || undefined} aria-disabled={refreshing || undefined}
+            onClick={() => void refresh({ manual: true, fresh: true })}><RefreshCw size={16} /></button>}
         </div>
       </div>
       {link?.kind === "card" ? <a className="friends-button primary" href={friendShareUrl(origin, link)}

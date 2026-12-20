@@ -1,3 +1,4 @@
+import { ConversationMore } from "./ConversationMore";
 import { useConversationPages, useWarmInbox } from "./FriendsAccount";
 import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
 import "./pinned-conversations.css";
@@ -893,10 +894,12 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         {dialogs.length > 0 && <section data-testid="web-chat-dialogs">
           <ul>{dialogs.map(({ kind, row }) => renderRow(kind, row))}</ul>
         </section>}
-        {shared.hasMore && <button className="web-button" type="button" data-testid="web-shared-conversations-more"
-          onClick={shared.loadMore}>{t("webworkspace.more.shared")}</button>}
-        {owned.hasMore && <button className="web-button" type="button" data-testid="web-owned-conversations-more"
-          onClick={owned.loadMore}>{owned.error ? t("webworkspace.more.workspaceRetry") : t("webworkspace.more.workspace")}</button>}
+        <ConversationMore className="web-button" testId="web-shared-conversations-more" hasMore={shared.hasMore}
+          loading={shared.loading} fallback={searchRef} rowSelector='[data-testid="web-shared-conversation"]'
+          onMore={shared.loadMore}>{t("webworkspace.more.shared")}</ConversationMore>
+        <ConversationMore className="web-button" testId="web-owned-conversations-more" hasMore={owned.hasMore}
+          loading={owned.loading} fallback={searchRef} rowSelector='[data-testid="web-workspace-conversation"]'
+          onMore={owned.loadMore}>{owned.error ? t("webworkspace.more.workspaceRetry") : t("webworkspace.more.workspace")}</ConversationMore>
       </div>
     </aside>
     <div className="web-conversation-detail" ref={detailRef} tabIndex={-1} role="region" aria-label={t("webworkspace.detail.label")}>
