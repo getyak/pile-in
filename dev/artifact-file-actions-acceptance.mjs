@@ -110,6 +110,8 @@ try {
   await expect(reveal).toHaveAttribute('aria-disabled', 'true');
   await expect(status).toBeVisible();
   await expect(status).toContainText('正在导出');
+  // A busy container may suppress announcements inside it, so the progress text must stay outside every busy control.
+  expect(await status.evaluate(element => Boolean(element.closest('[aria-busy="true"]')))).toBe(false);
   expect(await callCount()).toBe(1);
   await page.screenshot({ path: join(output, 'export-pending.png') });
   // The running item keeps its own ink instead of the unavailable dimming, and the unavailable one shows no hover wash.
@@ -119,9 +121,9 @@ try {
   });
   expect(menuStyles.running.opacity).toBe('1');
   expect(Number(menuStyles.other.opacity)).toBeLessThan(1);
+  // The wash arrives through a 140ms transition, so the settled value has to be polled rather than read once.
   await reveal.hover({ force: true });
-  const hoverBackground = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="artifact-reveal"]')).backgroundColor);
-  expect(hoverBackground).toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="artifact-reveal"]')).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   check('the running item stays legible and the unavailable one does not look clickable');
   // A second activation while the export runs starts nothing, and the menu cannot be dismissed mid-run.
   await exportItem.click({ force: true });
@@ -130,7 +132,7 @@ try {
   await page.keyboard.press('Escape');
   // The other item and a press outside the menu are the same question: nothing else may run or close it.
   await reveal.click({ force: true });
-  await page.locator('.library-view-identity h1').click();
+  await page.getByTestId('artifact-workspace-title').click();
   await expect(exportItem).toBeVisible();
   await expect(status).toContainText('正在导出');
   expect(await callCount()).toBe(1);
@@ -139,16 +141,18 @@ try {
   await settle({ cancelled: false, path: '/tmp/Pile-In-aw_file-actions-1234abcd' });
   await expect(exportItem).toBeHidden();
   await expect(page.getByTestId('artifact-share-notice')).toContainText('已导出到 /tmp/Pile-In-aw_file-actions-1234abcd');
-  // The press outside was the person's own choice of where to be: settling must not take the focus back.
+  // The press outside landed on a heading that cannot hold focus, so the document keeps it: settling must not take the focus back to the trigger.
   report.focusAfterOutsidePress = await page.evaluate(() => document.activeElement?.tagName ?? null);
+  expect(report.focusAfterOutsidePress).toBe('BODY');
   await expect(trigger).not.toBeFocused();
-  check('a finished export closes the menu, names the destination and keeps the focus the person chose');
+  check('a finished export closes the menu, names the destination and leaves the focus where the press outside put it');
 
   // Reveal: the desktop answers without a path, so the click still has to end in a result.
   await openMenu();
   await reveal.click();
   await expect(reveal).toHaveAttribute('aria-busy', 'true');
   await expect(status).toContainText('正在打开 Finder');
+  expect(await status.evaluate(element => Boolean(element.closest('[aria-busy="true"]')))).toBe(false);
   const history = page.getByTestId('artifact-tab-history');
   await history.click();
   await expect(reveal).toBeVisible();
