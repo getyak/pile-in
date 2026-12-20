@@ -708,7 +708,7 @@ Joined Friends groups expose only their joined member codes in `avatarMembers`. 
 
 Agent contacts accept optional `avatar`: null selects original provider presentation; otherwise `{ version: 1, style: "bottts", seed, palette, eyes, mouth, top, motion }`. Seed is 1–128 characters. Palette: blue/violet/orange/teal/rose. Eyes: round/happy/eva/robocop. Mouth: smile01/smile02/grill01/diagram. Top: antenna/radar/pyramid/glowingBulb01. Motion is boolean (defaults true). Unknown fields, invalid values and non-Agent descriptors are rejected. Existing contact version/idempotency checks apply; omission preserves the descriptor. Creation supplies a deterministic default. Accepted run identities snapshot the config; discovery does not replace it.
 
-Read-only `avatarActivity` contains state plus optional runId/completedAt, derived from actual contact runs and pending decisions. Uncertain stops precede input, active work, queues and the latest terminal outcome. An online remote device may supply aggregate running/waiting counts. No model can set runtime activity through an avatar descriptor. Rendering is local using pinned DiceBear 9.4.2; no avatar request or CSP expansion is required.
+Read-only `avatarActivity` contains state plus optional runId/completedAt, derived from actual contact runs and pending decisions. Uncertain stops precede input, active work, queues and the latest terminal outcome. An online remote device may supply aggregate running/waiting counts. No model can set runtime activity through an avatar descriptor. The renderer uses DiceBear Core 9.4.3 and Bottts 9.4.2 locally. It requires no avatar request or CSP expansion.
 
 
 ### CC Switch configuration inventory

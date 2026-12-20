@@ -31,4 +31,4 @@ Pile In's UI glyphs come from [Lucide](https://lucide.dev) (ISC) on desktop and 
 
 ## Generated role portraits
 
-The personal renderer uses `@dicebear/core` and `@dicebear/bottts`, pinned to 9.4.2. Core is MIT; Bottts by Pablo Stanley is free for personal and commercial use. Sources: https://www.dicebear.com/styles/bottts/ and https://github.com/dicebear/dicebear/tree/9.4.2. The selected descriptor is saved, with no external image request. Existing product marks and real native Bot pictures remain available.
+The personal renderer uses [`@dicebear/core` 9.4.3](https://github.com/dicebear/dicebear/tree/9.4.3) and [`@dicebear/bottts` 9.4.2](https://github.com/dicebear/dicebear/tree/9.4.2). Core is MIT. [Bottts by Pablo Stanley](https://www.dicebear.com/styles/bottts/) is free for personal and commercial use. The selected descriptor is saved, with no external image request. Existing product marks and real native Bot pictures remain available.
