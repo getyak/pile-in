@@ -8,14 +8,15 @@ import { join, relative, resolve } from 'node:path';
 
 const { parseSync, Visitor } = createRequire(new URL('../apps/personal/package.json', import.meta.url))('vite');
 const roots = ['apps/personal/src', 'apps/desktop/src/renderer'].map(path => resolve(path));
+const KINDS = ['missing-type', 'check-accessible-name', 'inline-style'];
 const args = process.argv.slice(2);
 const strict = args.includes('--strict');
-const rules = ['missing-type', 'check-accessible-name', 'inline-style'];
 const selectors = args.filter(argument => argument !== '--strict');
-const failOn = selectors.length ? selectors[0].slice('--fail-on='.length).split(',').map(kind => kind.trim()) : [];
-if (selectors.length > 1 || selectors.some(arg => !arg.startsWith('--fail-on=')) ||
-    failOn.some(kind => !rules.includes(kind))) {
-  console.error('Use --strict or one --fail-on=<kind[,kind]> with: ' + rules.join(', '));
+// Preserve empty entries so a second valid selector cannot mask a typo.
+const failOn = [...new Set(selectors.flatMap(arg => arg.slice('--fail-on='.length).split(','))
+  .map(kind => kind.trim()))];
+if (selectors.some(arg => !arg.startsWith('--fail-on=')) || failOn.some(kind => !KINDS.includes(kind))) {
+  console.error('Use --strict or --fail-on=<kind[,kind]> with: ' + KINDS.join(', '));
   process.exit(2);
 }
 const KIND_CLASSES = ['im-primary', 'im-secondary', 'im-text-button', 'im-icon', 'im-nav-item', 'im-chat-row', 'im-owner', 'im-tab', 'im-chip', 'im-menu-item'];
@@ -83,9 +84,11 @@ await mkdir(output, { recursive: true });
 await writeFile(join(output, 'button-contract.json'), JSON.stringify(report, null, 2));
 console.log(JSON.stringify({ buttons, unclassified, findings: findings.length, counts }, null, 2));
 for (const finding of findings.slice(0, 60)) console.log(finding.kind + '\t' + finding.where + '\t' + finding.snippet);
-if (strict && findings.length) process.exit(1);
+const blocking = findings.filter(finding => failOn.includes(finding.kind));
 if (failOn.length) {
-  const blocking = findings.filter(finding => failOn.includes(finding.kind));
   console.log('fail-on ' + failOn.join(',') + ': ' + blocking.length + ' blocking finding(s)');
-  if (blocking.length) process.exit(1);
+  // Name what blocks the gate; a count alone does not say which file to fix.
+  for (const finding of blocking.slice(0, 60)) console.log(finding.kind + '\t' + finding.where + '\t' + finding.snippet);
 }
+if (strict && findings.length) process.exit(1);
+if (blocking.length) process.exit(1);

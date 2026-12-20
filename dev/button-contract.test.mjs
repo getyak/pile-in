@@ -29,6 +29,7 @@ test('selective button enforcement keeps unselected findings advisory', t => {
   run(0, '--fail-on=inline-style');
   run(1, '--fail-on=missing-type');
   run(1, '--fail-on=inline-style,missing-type');
+  run(1, '--fail-on=inline-style', '--fail-on=missing-type');
   run(1, '--strict');
 });
 
@@ -37,5 +38,8 @@ test('a malformed button rule cannot silently disable enforcement', t => {
   for (const value of ['--fail-on', '--fail-on=', '--fail-on=missing-typo', '--fail-on=inline-style,']) {
     run(2, value);
   }
-  run(2, '--fail-on=inline-style', '--fail-on=missing-type');
+  run(2, '--fail-on=inline-style', '--fail-on');
+  run(2, '--fail-on', 'missing-type');
+  run(2, '--fail-on=inline-style', '--fail-on=');
+  run(2, '--failon=missing-type');
 });
