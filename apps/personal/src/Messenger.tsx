@@ -241,6 +241,7 @@ function Messenger() {
   const refreshLibrary = useCallback(() => setLibraryRefreshKey(key => key + 1), []);
   const refreshFeedback = useActionFeedback();
   const accountRetry = useActionFeedback();
+  const groupRetry = useActionFeedback();
   const libraryVisible = useRef(false);
   libraryVisible.current = screen === "library";
   const [materialId, setMaterialId] = useState<string | null>(() => new URL(location.href).searchParams.get("material"));
@@ -2442,16 +2443,29 @@ function Messenger() {
           <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={() => { setMatrixRoomId(null); setMobileDetail(false); }}><ArrowLeft size={21} /></IconButton>
           {focusControl}<Avatar group size="small" /><div className="im-header-copy"><strong>{translate("timeline.officialGroupName")}</strong></div>
         </header>
-        <div className="friends-row" role="status" data-testid="im-group-connection">
+        <div className="friends-row" role="status" data-testid="im-group-connection"
+          data-state={managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting" ? "connecting" : groupRetry.state}>
           {managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting"
             ? <Loader2 size={16} className="working" aria-label={translate("messenger.modal.matrixConnecting")} />
             : <>
-              {translate("messenger.modal.matrixNotConnected")}
-              <button type="button" className="friends-button" data-testid="im-group-retry" onClick={() => {
-                if (matrixAccount && !matchesCommunityAccount) { setPreferences("account"); return; }
-                if (!matrixAccount && managedMatrixProfile) void managedMatrix.connect().catch(() => {});
-                else { void refreshFriends(); void matrix.act({ action: "status" }).catch(() => {}); }
-              }}>{translate("common.retry")}</button>
+              {translate(groupRetry.state === "failed" ? "messenger.modal.matrixFailed" : "messenger.modal.matrixNotConnected")}
+              <button type="button" className="friends-button" data-testid="im-group-retry"
+                aria-busy={groupRetry.state === "busy" || undefined} aria-disabled={groupRetry.state === "busy" || undefined}
+                onClick={() => {
+                  if (matrixAccount && !matchesCommunityAccount) { setPreferences("account"); return; }
+                  if (!matrixAccount && managedMatrixProfile) { void managedMatrix.connect().catch(() => {}); return; }
+                  // The account read and the room status both have to land before this row
+                  // can say anything new, so the press reports its progress and its failure
+                  // instead of disappearing into two swallowed rejections.
+                  void groupRetry.run(async () => {
+                    // The account read reports a failure in its snapshot instead of rejecting.
+                    await refreshFriends({ fresh: true });
+                    if (getFriendsSnapshot().error) return "failed";
+                    await matrix.act({ action: "status" });
+                    return "done";
+                  }).catch(() => {});
+                }}>{translate("common.retry")}</button>
+              {groupRetry.state === "busy" && <Loader2 size={16} className="working" aria-label={translate("messenger.modal.matrixConnecting")} />}
             </>}
         </div>
       </> : screen === "chats" && matrixRoomId ? <MatrixChat key={JSON.stringify([matrix.snapshot?.account?.mxid, matrix.snapshot?.account?.deviceId, matrixRoomId])} roomId={matrixRoomId}
