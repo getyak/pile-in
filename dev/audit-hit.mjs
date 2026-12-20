@@ -5,7 +5,11 @@
 // container. Sample only the part of a control that is actually visible, report a
 // control with no visible part as offscreen, and keep real occlusion for the rest.
 export const installAuditHit = () => {
-  const targetOf = element => (['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) ? (element.closest('label') || element) : element);
+  const targetOf = element => {
+    if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName)) return element;
+    const label = element.closest('label');
+    return label?.control === element ? label : element;
+  };
 
   // The area a control can be painted in: the viewport, narrowed by every ancestor
   // that clips or scrolls its content.
@@ -51,14 +55,18 @@ export const installAuditHit = () => {
 
   window.__auditName = element => {
     const clean = value => (value || '').replace(/\s+/g, ' ').trim();
-    const labelledBy = element.getAttribute('aria-labelledby');
-    const aria = clean(element.getAttribute('aria-label') || (labelledBy && document.getElementById(labelledBy)?.textContent));
-    const text = clean(element.innerText).slice(0, 80);
+    const labelledBy = clean(element.getAttribute('aria-labelledby')).split(' ').filter(Boolean)
+      .map(id => document.getElementById(id)?.textContent).join(' ');
+    const aria = clean(labelledBy) || clean(element.getAttribute('aria-label'));
+    const field = ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName);
+    const text = field ? '' : clean(element.innerText).slice(0, 80);
     const title = clean(element.getAttribute('title'));
     const placeholder = clean(element.getAttribute('placeholder'));
     const alt = clean(element.querySelector('img[alt]')?.getAttribute('alt'));
-    const value = typeof element.value === 'string' ? clean(element.value).slice(0, 40) : '';
-    const labelText = element.labels && element.labels.length ? clean([...element.labels].map(label => label.innerText).join(' ')) : (element.closest('label') ? clean(element.closest('label').innerText) : '');
+    // Typed data, a selected option and a checkbox's default "on" are not names.
+    const value = element.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(element.type)
+      ? clean(element.value).slice(0, 40) : '';
+    const labelText = clean(Array.from(element.labels || [], label => label.innerText).join(' '));
     const sources = [['aria', aria], ['label', labelText], ['text', text], ['alt', alt], ['title', title], ['placeholder', placeholder], ['value', value]];
     const [nameSource, accessibleName] = sources.find(([, candidate]) => candidate) || ['', ''];
     return { nameSource, accessibleName, text, title, placeholder };
