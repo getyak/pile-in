@@ -9,11 +9,10 @@ import { APIError, digest, id, matrixOwnAgentPurpose, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
 import { t } from './i18n.mjs';
 import { isLiveRunStatus } from './run-phase.mjs';
+import { CLI_AGENT_NAMES, isCliAgentId } from './local-agent-ids.mjs';
 
 const jobs = 'matrix_dm_agent_job';
 const groupConsents = 'matrix_group_agent_consent';
-const runtimes = ['codex', 'claude', 'pi'];
-const runtimeLabels = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi' };
 const failed = ['blocked', 'failed', 'unknown'];
 const invalid = () => new APIError(400, 'matrix_dm_agent_invalid', t('serverconnect.ownagent.invalid'));
 const unavailable = () => new APIError(409, 'matrix_dm_agent_unavailable', t('serverconnect.ownagent.unavailable'));
@@ -73,7 +72,7 @@ ${message}
 
 function matrixName(input, runtime) {
   const name = typeof input === 'string' ? input.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, '').trim().slice(0, 80).toWellFormed() : '';
-  return name && !/^@[^:\s]+:/u.test(name) ? name : runtimeLabels[runtime];
+  return name && !/^@[^:\s]+:/u.test(name) ? name : (isCliAgentId(runtime) ? CLI_AGENT_NAMES[runtime] : undefined);
 }
 
 function readScope(value) {
@@ -182,7 +181,7 @@ export class MatrixOwnAgentRuns {
     const base = this.store.get('contact', `agent_${runtime}`);
     const profile = base?.profile;
     if (contact?.kind !== 'agent' || contact.added === false || contact.systemRole || contact.externalGuest || contact.groupLegacy ||
-        contact.binding?.type !== 'local' || !runtimes.includes(runtime) || base?.availability !== 'ready' ||
+        contact.binding?.type !== 'local' || !isCliAgentId(runtime) || base?.availability !== 'ready' ||
         profile?.agentId !== runtime || profile.runtime && profile.runtime.protocol !== 'cli' ||
         (expected && (runtime !== expected.runtime || (contact.addedAt || null) !== expected.addedAt))) throw unavailable();
     return { contact, runtime, profile };

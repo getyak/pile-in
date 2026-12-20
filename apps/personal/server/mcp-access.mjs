@@ -6,9 +6,10 @@ import { isWebTool, WEB_TOOLS, deepseekProfile, webAction, webTarget, webCatalog
 import { ToolSessions } from './tool-sessions.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
 import { isProcessingRunStatus } from './run-phase.mjs';
+import { isBuiltInAgentId } from './local-agent-ids.mjs';
 
 const fail = (code, message, status = 409) => { throw new APIError(status, code, message); };
-const local = contact => contact?.kind === 'agent' && !contact.externalGuest && !contact.groupLegacy && contact.binding?.type === 'local' && (['codex', 'claude', 'pi', 'dsh'].includes(contact.binding.localAgentId) || isACPAgent(contact.binding.localAgentId) && contact.added !== false);
+const local = contact => contact?.kind === 'agent' && !contact.externalGuest && !contact.groupLegacy && contact.binding?.type === 'local' && (isBuiltInAgentId(contact.binding.localAgentId) || isACPAgent(contact.binding.localAgentId) && contact.added !== false);
 const federated = contact => local(contact) && !contact.systemRole && contact.added !== false && isSharedAgentHarness(contact.binding.localAgentId);
 const chatKind = thread => ['group', 'direct'].includes(thread?.kind);
 const openPlayRoom = room => room.state === 'published' && !room.closedAt;

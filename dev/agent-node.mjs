@@ -4,6 +4,7 @@ import { resolve, join } from 'node:path';
 import { homedir, hostname } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { createAgentNode, nodePublicURL } from '../apps/personal/server/agent-node.mjs';
+import { isCliAgentId } from '../apps/personal/server/local-agent-ids.mjs';
 
 const [command, ...args] = process.argv.slice(2);
 const flags = {};
@@ -17,7 +18,7 @@ if (command === 'init') {
   const publicUrl = nodePublicURL(flags['public-url']);
   const agents = (flags.agents || 'codex').split(',');
   const port = Number(flags.port || 18749);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535 || agents.some(a => !['codex', 'claude', 'pi'].includes(a)) || new Set(agents).size !== agents.length) throw new Error('Invalid port or agents');
+  if (!Number.isInteger(port) || port < 1024 || port > 65535 || agents.some(a => !isCliAgentId(a)) || new Set(agents).size !== agents.length) throw new Error('Invalid port or agents');
   mkdirSync(state, { recursive: true, mode: 0o700 }); chmodSync(state, 0o700);
   // Exclusive creation: never replace a live node's identity or credential.
   writeFileSync(configPath, JSON.stringify({ name: flags.name || hostname(), agents, publicUrl, port }, null, 2) + '\n', { mode: 0o600, flag: 'wx' });

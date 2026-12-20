@@ -9,6 +9,7 @@ import { bindChatAttachments, captureChatAttachment, chatAttachmentLimit, chatAt
 import { messagesForRun } from './runtime.mjs';
 import { t } from './i18n.mjs';
 import { isProcessingRunStatus } from './run-phase.mjs';
+import { isBuiltInAgentId } from './local-agent-ids.mjs';
 
 const fail = (code, message, status = 403) => { throw new APIError(status, code, message); };
 const str = maxLength => ({ type: 'string', minLength: 1, maxLength });
@@ -96,7 +97,7 @@ export class ChatTools {
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     const binding = contact.chatBackend || contact.binding;
     if (run.mode === 'codex') {
-      if (binding?.type !== 'local' || binding.localAgentId !== run.localAgentId || !(['codex', 'claude', 'pi', 'dsh'].includes(run.localAgentId) || acpChat(thread, run) && this.adopted(contact) || publishOnly && run.executionSnapshot?.runtime?.protocol === 'acp')) fail('chat_scope_changed', t('serverchat.chattools.bindingChanged'));
+      if (binding?.type !== 'local' || binding.localAgentId !== run.localAgentId || !(isBuiltInAgentId(run.localAgentId) || acpChat(thread, run) && this.adopted(contact) || publishOnly && run.executionSnapshot?.runtime?.protocol === 'acp')) fail('chat_scope_changed', t('serverchat.chattools.bindingChanged'));
     } else if (run.mode === 'connection') {
       const connection = this.store.get('connection', run.connectionId), accepted = this.store.get('message_identity', run.id);
       const { id: _id, ...identity } = accepted || {};

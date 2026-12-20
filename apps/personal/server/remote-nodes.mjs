@@ -3,11 +3,11 @@ import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { t } from './i18n.mjs';
 import { isActiveRunStatus } from './run-phase.mjs';
+import { CLI_AGENT_IDS, CLI_AGENT_NAMES, isCliAgentId } from './local-agent-ids.mjs';
 
 import { deviceOrigin } from './device-network.mjs';
 import { fetchPeerPhoto, peerAvatarId, readSharedAppearance } from './peer-avatars.mjs';
 const originURL = deviceOrigin;
-const builtInNames = new Map([['codex', 'Codex'], ['claude', 'Claude Code'], ['pi', 'Pi']]);
 
 export function nodePresence(node, clock = Date.now()) {
   const lastSeenAt = node.lastSeenAt || (node.status === 'reachable' ? node.checkedAt : null);
@@ -51,9 +51,9 @@ async function inspect(origin, headers) {
   let manifest;
   try { manifest = JSON.parse(Buffer.concat(chunks)); } catch { throw new APIError(502, 'invalid_node_manifest', t('serverconnect.nodes.manifestInvalidJSON')); }
   if (manifest?.protocol !== 'agentroom-node/1' || !/^node_[A-Za-z0-9_-]{1,100}$/.test(manifest.id) || !safeName(manifest.name) ||
-    !Array.isArray(manifest.agents) || (manifest.kind !== 'desktop' && !manifest.agents.length) || manifest.agents.length > (manifest.kind === 'desktop' ? 100 : 3) || new Set(manifest.agents.map(a => a?.id)).size !== manifest.agents.length) throw new APIError(400, 'invalid_node_manifest', t('serverconnect.nodes.identityInvalid'));
+    !Array.isArray(manifest.agents) || (manifest.kind !== 'desktop' && !manifest.agents.length) || manifest.agents.length > (manifest.kind === 'desktop' ? 100 : CLI_AGENT_IDS.length) || new Set(manifest.agents.map(a => a?.id)).size !== manifest.agents.length) throw new APIError(400, 'invalid_node_manifest', t('serverconnect.nodes.identityInvalid'));
   const agents = manifest.agents.map(agent => {
-    if (!(manifest.kind === 'desktop' ? typeof agent?.id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(agent.id) : ['codex', 'claude', 'pi'].includes(agent?.id)) || !safeName(agent.name) || agent.taskIdScheme !== 'messageId' ||
+    if (!(manifest.kind === 'desktop' ? typeof agent?.id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(agent.id) : isCliAgentId(agent?.id)) || !safeName(agent.name) || agent.taskIdScheme !== 'messageId' ||
       agent.url !== `${origin}/agents/${agent.id}`) throw new APIError(400, 'invalid_node_manifest', t('serverconnect.nodes.agentAddressMismatch'));
     const deviceAccess = manifest.kind === 'desktop' && ['tools', 'chat', 'source'].includes(agent.deviceAccess) ? agent.deviceAccess : undefined;
     return { id: agent.id, name: agent.name, url: agent.url, agentInfo: publicAgentInfo(agent.agentInfo, { source: '来源设备' }), availability: ['configured', 'not_installed', 'login_required', 'unsupported', 'configuration_required'].includes(agent.availability) ? agent.availability : 'unknown', description: typeof agent.description === 'string' ? agent.description.slice(0, 300) : '',
@@ -77,7 +77,7 @@ export class RemoteNodes {
       return [{ ...value, presence: nodePresence(node), agents: connections.map(connection => {
         const observed = node.agents.find(a => a.id === connection.node.agentId);
         // A desktop can stop advertising a custom agent while its saved connection remains removable.
-        const name = observed?.name || builtInNames.get(connection.node.agentId) || connection.name || connection.node.agentId;
+        const name = observed?.name || (isCliAgentId(connection.node.agentId) ? CLI_AGENT_NAMES[connection.node.agentId] : undefined) || connection.name || connection.node.agentId;
         return { id: connection.node.agentId, name,
           url: connection.url, availability: observed?.availability || 'withdrawn', description: observed?.description || '', agentInfo: observed?.agentInfo, deviceAccess: observed?.deviceAccess, activity: observed?.activity, connectionId: connection.id };
       }) }];

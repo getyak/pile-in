@@ -1,0 +1,12 @@
+export declare const CLI_AGENT_IDS: readonly ['codex', 'claude', 'pi'];
+export declare const CLI_AGENT_NAMES: Readonly<{ codex: 'Codex'; claude: 'Claude Code'; pi: 'Pi' }>;
+export declare const BUILT_IN_AGENT_IDS: readonly ['codex', 'claude', 'pi', 'dsh'];
+export declare const KNOWN_CLI_AGENT_IDS: readonly ['codex', 'claude', 'pi', 'gemini', 'opencode'];
+export declare const KNOWN_CLI_AGENT_NAMES: Readonly<{ codex: 'Codex'; claude: 'Claude Code'; pi: 'Pi'; gemini: 'Gemini CLI'; opencode: 'OpenCode' }>;
+export declare const CLI_AGENT_ID_PATTERN: string;
+export type CliAgentId = 'codex' | 'claude' | 'pi';
+export type BuiltInAgentId = CliAgentId | 'dsh';
+export type KnownCliAgentId = CliAgentId | 'gemini' | 'opencode';
+export declare function isCliAgentId(value: unknown): value is CliAgentId;
+export declare function isBuiltInAgentId(value: unknown): value is BuiltInAgentId;
+export declare function isKnownCliAgentId(value: unknown): value is KnownCliAgentId;

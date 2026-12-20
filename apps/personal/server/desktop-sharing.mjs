@@ -9,10 +9,10 @@ import { nativeSource } from './native-services.mjs';
 import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
 import { isLiveRunStatus, isOpenRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { isCliAgentId } from './local-agent-ids.mjs';
 
 const opaque = /^[A-Za-z0-9_-]{1,160}$/;
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
-const chatCLIs = new Set(['codex', 'claude', 'pi']);
 const matchesToken = (hash, expected) => timingSafeEqual(Buffer.from(hash), Buffer.from(expected || digest('')));
 
 function dispatchContext(parts) {
@@ -69,7 +69,7 @@ export class DesktopSharing {
     const binding = contact.binding;
     if (binding.type === 'local') {
       if (trusted) return 'tools';
-      return chatCLIs.has(binding.localAgentId) && contact.execution?.runtime?.protocol !== 'acp' ? 'chat' : 'source';
+      return isCliAgentId(binding.localAgentId) && contact.execution?.runtime?.protocol !== 'acp' ? 'chat' : 'source';
     }
     const connection = this.store.get('connection', binding.connectionId);
     return trusted && connection && (connection.type === 'a2a' || connection.type === 'mcp' && contact.chatBackend) ? 'tools' : 'source';
@@ -117,7 +117,7 @@ export class DesktopSharing {
       fail(403, 'device_tools_required', t('serverconnect.sharing.toolsRequired'));
     }
     if (!run.deviceToolGrant) {
-      if (run.mode === 'codex' && chatCLIs.has(run.localAgentId) && run.executionSnapshot?.runtime?.protocol !== 'acp') return 'chat';
+      if (run.mode === 'codex' && isCliAgentId(run.localAgentId) && run.executionSnapshot?.runtime?.protocol !== 'acp') return 'chat';
       fail(403, 'device_tools_required', t('serverconnect.sharing.toolsRequired'));
     }
     const config = this.config(), grant = run.deviceToolGrant;

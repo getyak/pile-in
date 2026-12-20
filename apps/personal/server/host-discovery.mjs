@@ -1,8 +1,7 @@
 import * as nativeHost from 'node:os';
 import { t } from './i18n.mjs';
+import { isCliAgentId, isKnownCliAgentId } from './local-agent-ids.mjs';
 
-const localIds = new Set(['codex', 'claude', 'pi', 'gemini', 'opencode']);
-const executableIds = new Set(['codex', 'claude', 'pi']);
 const platforms = new Set(['darwin', 'linux', 'win32']);
 const architectures = new Set(['arm64', 'x64', 'ia32', 'arm']);
 const authStates = new Set(['configured', 'required', 'unknown', 'unsupported']);
@@ -28,7 +27,7 @@ function hostFacts(host) {
 
 function agentFacts(agent, sampled) {
   const configured = sampled && agent.auth?.status === 'configured';
-  const supported = executableIds.has(agent.id) && agent.execution?.supported === true;
+  const supported = isCliAgentId(agent.id) && agent.execution?.supported === true;
   return { id: agent.id, name: clean(agent.name) || agent.id,
     version: /^\d{1,3}\.\d{1,3}\.\d{1,4}$/.test(agent.version || '') ? agent.version : null,
     authStatus: sampled && authStates.has(agent.auth?.status) ? agent.auth.status : 'unknown',
@@ -39,7 +38,7 @@ function agentFacts(agent, sampled) {
 }
 
 function localReady(agent, sampled) {
-  return Boolean(sampled && agent?.installed === true && executableIds.has(agent.id)
+  return Boolean(sampled && agent?.installed === true && isCliAgentId(agent.id)
     && agent.execution?.supported === true && agent.auth?.status === 'configured');
 }
 
@@ -92,7 +91,7 @@ function projectContact(contact, { agents, connections, sampled, seenConnections
 export function collectHostDiscovery({ contacts = [], integrations = [], localAgents = null, host = nativeHost, now = Date.now } = {}) {
   const sampledAt = new Date(now()).toISOString();
   const localAgentsCheckedAt = timestamp(localAgents?.checkedAt);
-  const agents = (Array.isArray(localAgents?.agents) ? localAgents.agents : []).filter(agent => localIds.has(agent?.id));
+  const agents = (Array.isArray(localAgents?.agents) ? localAgents.agents : []).filter(agent => isKnownCliAgentId(agent?.id));
   const connections = Array.isArray(integrations) ? integrations : [];
   const context = { agents, connections, sampled: Boolean(localAgentsCheckedAt), seenConnections: new Set() };
   const existingContacts = Array.isArray(contacts) ? contacts.filter(contact => contact.systemRole !== 'guide') : [];

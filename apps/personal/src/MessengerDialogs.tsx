@@ -12,6 +12,7 @@ import { Avatar, friendPersonPortrait, groupAvatarMembers, avatarIcons, avatarLa
 import { AgentOptions } from "./AgentOptions";
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName } from "./contact-directory.mjs";
 import { suggestContactName } from "../server/contact-names.mjs";
+import { KNOWN_CLI_AGENT_NAMES } from "../server/local-agent-ids.mjs";
 import { canInvite, chatRoute, friendKey, friendSearchText, type DirectoryFriend } from "./friend-directory";
 export { Avatar } from "./ContactAvatar";
 import type { AgentAvatar, AgentConfiguration, Contact, ResponsePolicy, Thread } from "./types";
@@ -127,7 +128,7 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
 const contactSource = (contact: Contact) => {
   if (contact.kind === "human") return contact.externalGuest ? t("contacts.source.guest") : t("contacts.source.local");
   if (contact.providerName && contact.providerName !== contact.name) return contact.providerName;
-  if (contact.binding?.type === "local") return ({ codex: "Codex", claude: "Claude Code", pi: "Pi", opencode: "OpenCode", gemini: "Gemini CLI", "acp_gemini": "Gemini CLI", "acp_antigravity-acp": "Google Antigravity", hermes: "Hermes" } as Record<string, string>)[contact.binding.localAgentId] || t("contacts.source.acp");
+  if (contact.binding?.type === "local") return ({ ...KNOWN_CLI_AGENT_NAMES, "acp_gemini": "Gemini CLI", "acp_antigravity-acp": "Google Antigravity", hermes: "Hermes" } as Record<string, string>)[contact.binding.localAgentId] || t("contacts.source.acp");
   return contact.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue", openclaw: "OpenClaw", hermes: "Hermes Agent" }[contact.avatarService] : contact.connectionType === "mcp" ? t("contacts.source.tool") : t("contacts.source.connected");
 };
 

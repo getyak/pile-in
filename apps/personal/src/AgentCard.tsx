@@ -5,6 +5,7 @@ import { t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api } from "./api";
 import { AgentUsageDetails } from "./AgentUsageHistory";
+import { isBuiltInAgentId } from "../server/local-agent-ids.mjs";
 import "./profile-cards.css";
 import "./agent-card.css";
 
@@ -24,7 +25,7 @@ export function AgentCard({ contact }: { contact: Contact }) {
   const binding = contact.connectionType === "mcp" ? contact.chatBackend : contact.binding;
   const local = binding?.type === "local";
   const backend = binding?.type === "local" ? binding.localAgentId : null;
-  const supported = backend !== null && ["codex", "claude", "pi", "dsh"].includes(backend);
+  const supported = backend !== null && isBuiltInAgentId(backend);
   const configuration = contact.execution;
   const info = fresh?.agentInfo || contact.agentInfo, quota = info?.quota;
   const profile = (fresh || contact).a2aCard;

@@ -4,11 +4,11 @@ import { basename, join, relative, sep, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { APIError, digest, id, now, terminal } from './store.mjs';
 import { ExecutionDirectoryHost, directoryError } from './execution-directory-host.mjs';
+import { isCliAgentId } from './local-agent-ids.mjs';
 
 const locations = 'execution_location';
 const ownerId = 'self';
 const inherit = 'inherit';
-const cliAgents = new Set(['codex', 'claude', 'pi']);
 const unavailable = (message = t('servererrors.directoryUnavailable')) => new APIError(409, 'working_directory_unavailable', message);
 const bindingOf = contact => JSON.stringify(contact?.binding || null);
 const registry = 'agent_execution_project';
@@ -46,7 +46,7 @@ export class AgentExecutionProjects {
         contact.added === false || contact.systemRole || contact.externalGuest || contact.groupLegacy) throw unavailable();
     const backendId = contact.binding.localAgentId;
     const backend = this.store.get('contact', `agent_${backendId}`);
-    if (!cliAgents.has(backendId) && backend?.profile?.runtime?.protocol !== 'acp') throw unavailable();
+    if (!isCliAgentId(backendId) && backend?.profile?.runtime?.protocol !== 'acp') throw unavailable();
     return contact;
   }
 

@@ -5,6 +5,7 @@ import { previewFork, forkAgent } from './agent-forks.mjs';
 import { LocalAgentRegistration } from './local-agent-registration.mjs';
 import { requestedTurn } from './agent-turn-control.mjs';
 import { isOpenRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { CLI_AGENT_ID_PATTERN, KNOWN_CLI_AGENT_IDS, isBuiltInAgentId } from './local-agent-ids.mjs';
 import { A2ADirectory } from './agent-directory-a2a.mjs';
 import { A2APresence, probeA2APresence } from './a2a-presence.mjs';
 import { notificationItems, UnreadMessages } from './unread.mjs';
@@ -82,6 +83,7 @@ function textValue(value, name, maximum, optional = false) {
   return value.trim();
 }
 
+const localIntegrationRoute = new RegExp('^/api/integrations/local/(' + CLI_AGENT_ID_PATTERN + ')$');
 function validateInput(store, body, threadId) {
   // Refused before the trim, so a draft made only of a vertical tab or a form feed cannot arrive as an empty
   // string, and every personal, federated, group and mobile send shares one rule with the other composers.
@@ -90,7 +92,7 @@ function validateInput(store, body, threadId) {
   const mode = body.mode || 'codex';
   if (!['codex', 'local', 'connection'].includes(mode)) invalid(t('servercore.validation.mode'));
   const localAgentId = body.localAgentId || store.get('setting', 'local-agent')?.agentId || 'codex';
-  if (!['codex', 'claude', 'pi', 'dsh'].includes(localAgentId) && store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp') invalid(t('servercore.validation.localAgentReady'));
+  if (!isBuiltInAgentId(localAgentId) && store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp') invalid(t('servercore.validation.localAgentReady'));
   if (mode === 'codex') store.assertExecutorReady(localAgentId);
   if (!Array.isArray(body.attachments ?? []) || (body.attachments?.length || 0) > 20) invalid(t('servercore.validation.attachmentCount'));
   const mediaIds = new Set();
@@ -279,7 +281,7 @@ export async function createPersonalServer(options = {}) {
     options.onChange?.(event);
     for (const response of clients) response.write(`event: invalidation\ndata: ${JSON.stringify(event)}\n\n`);
   };
-  const commands = Object.fromEntries(['codex', 'claude', 'pi', 'gemini', 'opencode'].map(agent => [agent, process.env[`AGENTSTUDIO_${agent.toUpperCase()}_BIN`] || agent]));
+  const commands = Object.fromEntries(KNOWN_CLI_AGENT_IDS.map(agent => [agent, process.env[`AGENTSTUDIO_${agent.toUpperCase()}_BIN`] || agent]));
   commands.codex = options.codexCommand || commands.codex;
   const localAgentDeps = {
     ...options.localAgentDeps,
@@ -1423,7 +1425,7 @@ export async function createPersonalServer(options = {}) {
         try { return json(response, 200, await remoteNodes.check(match[1])); }
         finally { notify(); }
       }
-      if (method === 'POST' && (match = path.match(/^\/api\/integrations\/local\/(codex|claude|pi)$/))) {
+      if (method === 'POST' && (match = path.match(localIntegrationRoute))) {
         await readJSON(request);
         const detected = await localAgents(true, false, [match[1]]), agent = detected.agents.find(item => item.id === match[1]);
         if (!agent?.installed || !agent.execution.supported) throw new APIError(409, 'local_agent_unavailable', t('servercore.agent.localUnavailable'));

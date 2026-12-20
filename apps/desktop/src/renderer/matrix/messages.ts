@@ -6,6 +6,7 @@ import { MATRIX_CONTACT_AGENT_PREVIEW, isMatrixMessageId, type MatrixOwnAgentRec
 import { MATRIX_DISPLAY_MENTIONS, readMatrixDisplayMentions, type MatrixDisplayMention } from "../../../../personal/src/matrix-mentions";
 import { MATRIX_GROUP_TURN, readMatrixGroupTurn, type MatrixGroupTurn } from "../../../../personal/src/matrix-group-contract";
 import { communityHost } from "../../../../personal/src/community-host";
+import { isCliAgentId } from "../../../../personal/server/local-agent-ids.mjs";
 import { readEncryptedMatrixFile, readMatrixMedia } from "./media-crypto";
 
 export const MATRIX_FRIEND_AGENT_ASK = "com.agentstudio.friend_agent_ask.v1";
@@ -25,7 +26,7 @@ function agentPresentation(value: unknown): MatrixOwnAgentPresentation | undefin
   if (!value || typeof value !== "object") return;
   const { name: input, runtime, publicationId } = value as { name?: unknown; runtime?: unknown; publicationId?: unknown };
   if (typeof input !== "string" || input.length > 80 ||
-      (runtime !== undefined && runtime !== "codex" && runtime !== "claude" && runtime !== "pi")) return;
+      (runtime !== undefined && !isCliAgentId(runtime))) return;
   const name = cleanName(input);
   if (name && !/^@[^:\s]+:/u.test(name)) return { name, ...(runtime ? { runtime } : {}),
     ...(typeof publicationId === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(publicationId) && { publicationId }) };
