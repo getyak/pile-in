@@ -117,6 +117,33 @@ export class AccountIM {
     this.db.prepare(`INSERT INTO account_im_events
       (owner,source,thread,executor,local_thread,client_id,message_id,payload) VALUES (?,?,?,?,?,?,?,?)`)
       .run(owner, source, thread, executor, localThread, clientId, id, payload);
+    this.touch(route, now);
+  }
+
+  // The index row carries the ordering and pagination key for every activity
+  // source, so a conversation cannot rank by one clock and page by another.
+  touch(route, at) {
+    if (!Number.isFinite(at) || at <= 0) return;
+    this.db.prepare(`UPDATE mobile_source_threads SET updated_at=?
+      WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND generation=? AND updated_at<?`)
+      .run(at, route.owner, route.source_id, route.thread_id, route.agent_id, route.generation, at);
+  }
+
+  // A canceled queued send removes its queued event, so restore the ordering
+  // key to the later of the remaining activity and the value before acceptance.
+  restoreActivity(route, agent, prior) {
+    const { owner, source_id: executor, thread_id: localThread } = route;
+    const [source, thread] = conversation(executor, localThread, agent);
+    const remaining = this.summary(owner, source, thread).updatedAt;
+    // Rows written before prior_activity existed have no baseline to restore.
+    // Keeping the acceptance time is consistent with the detail view; writing
+    // zero would move the conversation to 1970.
+    if (!Number.isFinite(prior) && remaining === 0) return;
+    const at = Math.max(remaining, Number.isFinite(prior) ? prior : 0);
+    if (at <= 0) return;
+    this.db.prepare(`UPDATE mobile_source_threads SET updated_at=?
+      WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND generation=? AND updated_at>?`)
+      .run(at, route.owner, route.source_id, route.thread_id, route.agent_id, route.generation, at);
   }
 
   // Only committed earlier messages from other executors belong here. The
@@ -163,7 +190,10 @@ export class AccountIM {
     const key = [owner, sourceId, threadId];
     const state = this.summary(...key);
     const version = state.historyVersion;
-    const base = { id: threadId, agentId, title: route?.title ?? 'Scout', updatedAt: new Date(state.updatedAt).toISOString() };
+    // The conversation list uses max(event activity, indexed activity); the
+    // detail must expose the same ordering clock.
+    const updatedAt = Math.max(state.updatedAt, route?.updated_at ?? 0);
+    const base = { id: threadId, agentId, title: route?.title ?? 'Scout', updatedAt: new Date(updatedAt).toISOString() };
     const scope = 'owner=? AND source=? AND thread=?';
     let end = Number.MAX_SAFE_INTEGER;
     if (beforeMessageId !== undefined) {

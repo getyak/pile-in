@@ -1837,3 +1837,292 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   assert.deepEqual(remaining.conversationPreferenceSources, []);
   assert.ok(!remaining.conversationPreferences.some(item => item.key === scoutKey), 'removing the last Scout executor hides its preference');
 });
+
+test('owned thread index orders a just-sent conversation before older rows across pages', async t => {
+  const { call, login, now, addTime } = await fixture(t);
+  const mac = await login('order-owner');
+  addTime(61_000);
+  const web = await login('order-owner', true);
+  const agentId = 'agent_pi', actorCode = mac.code, generation = randomUUID();
+  const base = now() - 200_000;
+  const threads = Array.from({ length: 53 }, (_, i) => ({
+    id: 'thread-' + String(i + 1).padStart(3, '0'), agentId, title: 'Original chat ' + i,
+    updatedAt: base - i * 1_000, readSequence: 0, readBaseline: 0,
+    accountKind: 'agent', historyVersion: digest('initial-' + i),
+  }));
+  const oldest = threads.at(-1);
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceOrigin, sourceName: 'Mac',
+    agents: [{ id: agentId, name: 'Pi', description: '', status: 'ready' }] })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 0, threads: threads.slice(0, 50), complete: false })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 1, threads: threads.slice(50), complete: true })).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  const clientId = randomUUID();
+  const sent = await call('owned-workspace-send-enqueue', null, { actorCode, sourceId, clientId,
+    agentId, threadId: oldest.id, text: 'New question' }, web);
+  assert.equal(sent.state, 'queued');
+  const firstAcceptedAt = now();
+  addTime(1_000);
+  const retry = await call('owned-workspace-send-enqueue', null, { actorCode, sourceId, clientId,
+    agentId, threadId: oldest.id, text: 'New question' }, web);
+  assert.equal(retry.state, 'queued');
+  const nextOldest = threads.at(-2), thirdOldest = threads.at(-3);
+  const concurrent = await Promise.all([nextOldest, thirdOldest].map(thread =>
+    call('owned-workspace-send-enqueue', null, { actorCode, sourceId, clientId: randomUUID(),
+      agentId, threadId: thread.id, text: 'Another question' }, web)));
+  assert.deepEqual(concurrent.map(result => result.state), ['queued', 'queued']);
+  const concurrentAt = now();
+  const first = await call('owned-agent-thread-index', null, { actorCode }, web);
+  const second = await call('owned-agent-thread-index', null, { actorCode, before: first.nextCursor }, web);
+  assert.deepEqual(first.threads.slice(0, 3).map(thread => thread.id), [nextOldest.id, thirdOldest.id, oldest.id]);
+  assert.deepEqual(first.threads.slice(0, 3).map(thread => thread.updatedAt), [concurrentAt, concurrentAt, firstAcceptedAt]);
+  assert.equal(first.nextCursor.updatedAt, first.threads.at(-1).updatedAt);
+  assert.equal(second.threads.length, 3);
+  assert.equal(second.nextCursor, undefined);
+  const combined = [...first.threads, ...second.threads];
+  assert.equal(combined.length, 53);
+  assert.equal(new Set(combined.map(thread => thread.id)).size, 53);
+  for (const promoted of [oldest.id, nextOldest.id, thirdOldest.id]) {
+    assert.ok(!second.threads.some(thread => thread.id === promoted));
+  }
+});
+
+test('owned thread index refreshes activity when committed history grows', async t => {
+  const { call, login, now, addTime, restart } = await fixture(t);
+  const mac = await login('history-order-owner');
+  addTime(61_000);
+  const web = await login('history-order-owner', true);
+  const agentId = 'agent_pi', actorCode = mac.code, generation = randomUUID();
+  const base = now() - 200_000;
+  const message = { id: 'm1', role: 'assistant', text: 'Fresh reply', createdAt: new Date(now()).toISOString() };
+  const empty = digest('');
+  const version = digest(empty + JSON.stringify(message));
+  const threads = Array.from({ length: 53 }, (_, i) => ({
+    id: 'thread-' + String(i + 1).padStart(3, '0'), agentId, title: 'Original chat ' + i,
+    updatedAt: base - i * 1_000, readSequence: i === 52 ? 1 : 0, readBaseline: 0,
+    ...(i === 52 && { historyVersion: version }),
+  }));
+  const oldest = threads.at(-1);
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceOrigin, sourceName: 'Mac',
+    agents: [{ id: agentId, name: 'Pi', description: '', status: 'ready' }] })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 0, threads: threads.slice(0, 50), complete: false })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 1, threads: threads.slice(50), complete: true })).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  assert.equal((await call('owned-history-append', mac.token, { actorCode, sourceId, agentId, threadId: oldest.id,
+    generation, previousHash: empty, messages: [message], complete: true })).status, 200);
+  const first = await call('owned-agent-thread-index', null, { actorCode }, web);
+  assert.equal(first.threads[0].id, oldest.id);
+  assert.equal(first.threads[0].updatedAt, now());
+  const second = await call('owned-agent-thread-index', null, { actorCode, before: first.nextCursor }, web);
+  assert.equal(second.threads.length, 3);
+  assert.equal(second.nextCursor, undefined);
+  assert.equal([...first.threads, ...second.threads].length, 53);
+  assert.equal((await call('owned-history-append', mac.token, { actorCode, sourceId, agentId, threadId: oldest.id,
+    generation, previousHash: empty, messages: [message], complete: true })).status, 200);
+  await restart();
+  const persisted = await call('owned-agent-thread-index', null, { actorCode }, web);
+  assert.equal(persisted.threads[0].id, oldest.id);
+  assert.equal(persisted.threads[0].updatedAt, now());
+  assert.equal(persisted.nextCursor.updatedAt, persisted.threads.at(-1).updatedAt);
+});
+
+test('owned thread index reconciles legacy activity keys once on startup', async t => {
+  const { call, login, now, addTime, restart, databasePath } = await fixture(t);
+  const mac = await login('legacy-order-owner');
+  addTime(61_000);
+  const web = await login('legacy-order-owner', true);
+  const agentId = 'agent_pi', actorCode = mac.code, generation = randomUUID();
+  const base = now() - 200_000;
+  const message = { id: 'm1', role: 'assistant', text: 'Fresh reply', createdAt: new Date(now()).toISOString() };
+  const empty = digest('');
+  const version = digest(empty + JSON.stringify(message));
+  const threads = Array.from({ length: 53 }, (_, i) => ({
+    id: 'thread-' + String(i + 1).padStart(3, '0'), agentId, title: 'Original chat ' + i,
+    updatedAt: base - i * 1_000, readSequence: i === 52 ? 1 : 0, readBaseline: 0,
+    ...(i === 52 && { historyVersion: version }),
+  }));
+  const oldest = threads.at(-1);
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceOrigin, sourceName: 'Mac',
+    agents: [{ id: agentId, name: 'Pi', description: '', status: 'ready' }] })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 0, threads: threads.slice(0, 50), complete: false })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 1, threads: threads.slice(50), complete: true })).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  assert.equal((await call('owned-history-append', mac.token, { actorCode, sourceId, agentId, threadId: oldest.id,
+    generation, previousHash: empty, messages: [message], complete: true })).status, 200);
+  // Reproduce a database written before activity updates existed.
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.prepare('UPDATE mobile_source_threads SET updated_at=? WHERE thread_id=?').run(oldest.updatedAt, oldest.id);
+    db.prepare('DELETE FROM mobile_source_migrations').run();
+  } finally { db.close(); }
+  const stale = await call('owned-agent-thread-index', null, { actorCode }, web);
+  assert.equal(stale.threads[0].id, 'thread-001');
+  await restart();
+  const repaired = await call('owned-agent-thread-index', null, { actorCode }, web);
+  assert.equal(repaired.threads[0].id, oldest.id);
+  assert.equal(repaired.threads[0].updatedAt, Date.parse(message.createdAt));
+  assert.equal(repaired.nextCursor.updatedAt, repaired.threads.at(-1).updatedAt);
+  assert.equal((await call('owned-history-read', null, { actorCode, sourceId, agentId, threadId: oldest.id }, web)).thread.updatedAt,
+    message.createdAt);
+  await restart();
+  const stable = await call('owned-agent-thread-index', null, { actorCode }, web);
+  assert.equal(stable.threads[0].id, oldest.id);
+  assert.equal(stable.threads[0].updatedAt, Date.parse(message.createdAt));
+});
+
+test('canceling an accepted account send restores conversation activity and ordering', async t => {
+  const { call, login, now, addTime } = await fixture(t);
+  const mac = await login('cancel-order-owner');
+  addTime(61_000);
+  const web = await login('cancel-order-owner', true);
+  const agentId = 'agent_pi', actorCode = mac.code, generation = randomUUID();
+  const base = now() - 200_000;
+  const empty = digest('');
+  const message = { id: 'm1', role: 'assistant', text: 'Earlier reply', createdAt: new Date(base).toISOString() };
+  const version = digest(empty + JSON.stringify(message));
+  const threads = [
+    { id: 'thread-filled', agentId, title: 'Filled', updatedAt: base, readSequence: 1, readBaseline: 0,
+      accountKind: 'agent', historyVersion: version },
+    { id: 'thread-empty', agentId, title: 'Empty', updatedAt: base - 5_000, readSequence: 0, readBaseline: 0,
+      accountKind: 'agent', historyVersion: empty },
+  ];
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceOrigin, sourceName: 'Mac',
+    agents: [{ id: agentId, name: 'Pi', description: '', status: 'ready' }] })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 0, threads, complete: true })).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  assert.equal((await call('owned-history-append', mac.token, { actorCode, sourceId, agentId, threadId: 'thread-filled',
+    generation, previousHash: empty, messages: [message], complete: true })).status, 200);
+  const list = () => call('owned-agent-thread-index', null, { actorCode }, web);
+  const read = threadId => call('owned-history-read', null, { actorCode, sourceId, agentId, threadId }, web);
+  const send = (threadId, clientId) => call('owned-workspace-send-enqueue', null,
+    { actorCode, sourceId, clientId, agentId, threadId, text: 'Queued then canceled' }, web);
+  const cancel = (threadId, clientId) => call('owned-workspace-send-cancel', null,
+    { actorCode, sourceId, clientId, agentId, threadId }, web);
+  let listed = await list();
+  assert.deepEqual(listed.threads.map(thread => [thread.id, thread.updatedAt]),
+    [['thread-filled', base], ['thread-empty', base - 5_000]]);
+  assert.equal((await read('thread-empty')).thread.updatedAt, new Date(base - 5_000).toISOString());
+
+  addTime(10_000);
+  const emptyClient = randomUUID();
+  assert.equal((await send('thread-empty', emptyClient)).state, 'queued');
+  const emptyAcceptedAt = now();
+  listed = await list();
+  assert.equal(listed.threads[0].id, 'thread-empty');
+  assert.equal(listed.threads[0].updatedAt, emptyAcceptedAt);
+  assert.equal((await read('thread-empty')).thread.updatedAt, new Date(emptyAcceptedAt).toISOString());
+  assert.equal((await cancel('thread-empty', emptyClient)).state, 'canceled');
+  listed = await list();
+  assert.deepEqual(listed.threads.map(thread => [thread.id, thread.updatedAt]),
+    [['thread-filled', base], ['thread-empty', base - 5_000]]);
+  assert.equal((await read('thread-empty')).thread.updatedAt, new Date(base - 5_000).toISOString());
+
+  addTime(10_000);
+  const filledClient = randomUUID();
+  assert.equal((await send('thread-filled', filledClient)).state, 'queued');
+  const filledAcceptedAt = now();
+  listed = await list();
+  assert.equal(listed.threads[0].id, 'thread-filled');
+  assert.equal(listed.threads[0].updatedAt, filledAcceptedAt);
+  assert.equal((await read('thread-filled')).thread.updatedAt, new Date(filledAcceptedAt).toISOString());
+  assert.equal((await cancel('thread-filled', filledClient)).state, 'canceled');
+  listed = await list();
+  assert.deepEqual(listed.threads.map(thread => [thread.id, thread.updatedAt]),
+    [['thread-filled', base], ['thread-empty', base - 5_000]]);
+  assert.equal((await read('thread-filled')).thread.updatedAt, message.createdAt);
+});
+
+test('canceling queued sends in either order restores the pre-send activity', async t => {
+  const { call, login, now, addTime } = await fixture(t);
+  const mac = await login('chain-order-owner');
+  addTime(61_000);
+  const web = await login('chain-order-owner', true);
+  const agentId = 'agent_pi', actorCode = mac.code, generation = randomUUID();
+  const base = now() - 200_000;
+  const empty = digest('');
+  const threads = [{ id: 'thread-chain', agentId, title: 'Chain', updatedAt: base, readSequence: 0, readBaseline: 0,
+    accountKind: 'agent', historyVersion: empty }];
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceOrigin, sourceName: 'Mac',
+    agents: [{ id: agentId, name: 'Pi', description: '', status: 'ready' }] })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 0, threads, complete: true })).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  const list = () => call('owned-agent-thread-index', null, { actorCode }, web);
+  const read = () => call('owned-history-read', null, { actorCode, sourceId, agentId, threadId: 'thread-chain' }, web);
+  const send = (clientId, text) => call('owned-workspace-send-enqueue', null,
+    { actorCode, sourceId, clientId, agentId, threadId: 'thread-chain', text }, web);
+  const cancel = clientId => call('owned-workspace-send-cancel', null,
+    { actorCode, sourceId, clientId, agentId, threadId: 'thread-chain' }, web);
+  assert.equal((await list()).threads[0].updatedAt, base);
+
+  addTime(10_000);
+  const first = randomUUID();
+  assert.equal((await send(first, 'First queued')).state, 'queued');
+  const firstAt = now();
+  addTime(10_000);
+  const second = randomUUID();
+  assert.equal((await send(second, 'Second queued')).state, 'queued');
+  const secondAt = now();
+  assert.equal((await list()).threads[0].updatedAt, secondAt);
+  assert.equal((await cancel(first)).state, 'canceled');
+  assert.equal((await list()).threads[0].updatedAt, secondAt);
+  assert.equal((await read()).thread.updatedAt, new Date(secondAt).toISOString());
+  assert.equal((await cancel(second)).state, 'canceled');
+  assert.equal((await list()).threads[0].updatedAt, base);
+  assert.equal((await read()).thread.updatedAt, new Date(base).toISOString());
+
+  addTime(10_000);
+  const third = randomUUID();
+  assert.equal((await send(third, 'Third queued')).state, 'queued');
+  const thirdAt = now();
+  addTime(10_000);
+  const fourth = randomUUID();
+  assert.equal((await send(fourth, 'Fourth queued')).state, 'queued');
+  assert.equal((await cancel(fourth)).state, 'canceled');
+  assert.equal((await list()).threads[0].updatedAt, thirdAt);
+  assert.equal((await read()).thread.updatedAt, new Date(thirdAt).toISOString());
+  assert.equal((await cancel(third)).state, 'canceled');
+  assert.equal((await list()).threads[0].updatedAt, base);
+  assert.equal((await read()).thread.updatedAt, new Date(base).toISOString());
+  assert.ok(firstAt > base && thirdAt > secondAt);
+});
+
+test('legacy queued sends without a recorded baseline keep a consistent activity clock', async t => {
+  const { call, login, now, addTime, restart, databasePath } = await fixture(t);
+  const mac = await login('legacy-cancel-owner');
+  addTime(61_000);
+  const web = await login('legacy-cancel-owner', true);
+  const agentId = 'agent_pi', actorCode = mac.code, generation = randomUUID();
+  const base = now() - 200_000;
+  const empty = digest('');
+  assert.equal((await call('mobile-source-publish', mac.token, { sourceId, sourceOrigin, sourceName: 'Mac',
+    agents: [{ id: agentId, name: 'Pi', description: '', status: 'ready' }] })).status, 200);
+  assert.equal((await call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation, previous: null,
+    batch: 0, threads: [{ id: 'thread-legacy', agentId, title: 'Legacy', updatedAt: base, readSequence: 0, readBaseline: 0,
+      accountKind: 'agent', historyVersion: empty }], complete: true })).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  addTime(10_000);
+  const clientId = randomUUID();
+  assert.equal((await call('owned-workspace-send-enqueue', null,
+    { actorCode, sourceId, clientId, agentId, threadId: 'thread-legacy', text: 'Legacy queued' }, web)).state, 'queued');
+  const acceptedAt = now();
+  // Reproduce a row written before prior_activity existed.
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.prepare('UPDATE owned_workspace_sends SET prior_activity=NULL WHERE client_id=?').run(clientId);
+  } finally { db.close(); }
+  await restart();
+  assert.equal((await call('owned-workspace-send-cancel', null,
+    { actorCode, sourceId, clientId, agentId, threadId: 'thread-legacy' }, web)).state, 'canceled');
+  const listed = await call('owned-agent-thread-index', null, { actorCode }, web);
+  assert.equal(listed.threads[0].updatedAt, acceptedAt);
+  const detail = await call('owned-history-read', null, { actorCode, sourceId, agentId, threadId: 'thread-legacy' }, web);
+  assert.equal(detail.thread.updatedAt, new Date(acceptedAt).toISOString());
+  assert.ok(listed.threads[0].updatedAt > 0);
+});
