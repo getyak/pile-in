@@ -53,9 +53,6 @@
 .im-app .plan-filters button { color: var(--im-muted); font-size: 12px; padding: 7px 10px; border-radius: 8px; }
 .im-app .plan-filters button[aria-pressed=true] { color: var(--im-blue); background: var(--plan-wash); }
 .plan-center .im-field-hint { margin: 14px 0 0; }
-.im-rail .im-rail-pages { min-height: 0; overflow-y: auto; scrollbar-width: none; padding-inline: 5px; }
-.im-rail-pages .im-nav-item { flex-shrink: 0; }
-@media (max-height: 690px) { .im-rail .im-rail-pages { gap: 3px; } }
 @media (max-width: 540px) {
   .im-app .im-plan-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 10px; }
   .im-plan-row .plan-state { grid-area: 1 / 2; }
