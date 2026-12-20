@@ -1,9 +1,9 @@
 import { t } from './i18n.mjs';
 import { APIError, terminal } from './store.mjs';
 import { currentTaskTeam } from './task-identity.mjs';
+import { isProcessingRunStatus } from './run-phase.mjs';
 
 const SELF = 'self';
-const ACTIVE = ['running', 'verifying'];
 
 // A queued run that still owns its own input: nothing has been prepared, sent or acknowledged for it.
 export function undispatchedRun(store, run) {
@@ -20,7 +20,7 @@ export function amendCapability() {
 
 function currentRound(team) {
   const runs = team.runs.filter(run => run.groupTask);
-  return runs.find(run => ACTIVE.includes(run.status)) || runs.find(run => run.status === 'needs_input')
+  return runs.find(run => isProcessingRunStatus(run.status)) || runs.find(run => run.status === 'needs_input')
     || runs.find(run => run.status === 'queued') || runs.at(-1) || null;
 }
 
@@ -74,7 +74,7 @@ export function appendOptions(store, thread) {
       : { available: false, reason: run ? '当前轮的负责人已不在通讯录里，这句补充无人接收' : '这个任务还没有可以接收补充的负责人' },
     amend: amendCapability(),
     stopRedo: stopping ? { available: false, runId: run.id, waiting: 'stop_receipt' }
-      : run && [...ACTIVE, 'needs_input'].includes(run.status) ? { available: true, runId: run.id } : { available: false },
+      : run && (isProcessingRunStatus(run.status) || run.status === 'needs_input') ? { available: true, runId: run.id } : { available: false },
     original: unknown ? { available: true, runId: unknown.id } : { available: false },
     withdraw: withdrawableSupplements(store, team),
   };

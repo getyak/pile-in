@@ -3,6 +3,7 @@ import { digest, id, now } from './store.mjs';
 import { groupError as fail, groupFields as fields, groupText as text } from './group-sharing.mjs';
 import { validateArtifactInput } from './artifact-tools.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
+import { isProcessingRunStatus } from './run-phase.mjs';
 
 const str = { type: 'string' }, ids = { type: 'array', items: str, minItems: 1, maxItems: 10 };
 const tool = (name, description, properties, required = []) => ({ name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } });
@@ -24,7 +25,7 @@ export class GroupTools {
   }
   run(context) {
     const thread = this.store.require('thread', context.threadId), run = thread.runs.find(r => r.id === context.runId);
-    if (!run || !['running', 'verifying'].includes(run.status) || !thread.memberIds.includes(context.contactId)) fail(403, 'run_stopped', t('serveractions.runEnded'));
+    if (!run || !isProcessingRunStatus(run.status) || !thread.memberIds.includes(context.contactId)) fail(403, 'run_stopped', t('serveractions.runEnded'));
     return { thread, run, message: thread.messages.find(m => m.id === run.messageId) };
   }
   ownerRequest(context) { const { run, message } = this.run(context); return !run.sharedGroup && !run.groupOrigin && !run.collaboration && !run.agentSchedule && (!message.contactId || message.contactId === 'self'); }

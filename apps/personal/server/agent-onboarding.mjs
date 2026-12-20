@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { APIError, id, now } from './store.mjs';
 import { configurationFromTestedExecution, resolveExecution } from './agent-profiles.mjs';
 import { executeLocalAgent } from './local-agents.mjs';
-import { isLiveRunStatus } from './run-phase.mjs';
+import { isLiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 const active = ['queued', 'probing', 'analyzing'];
 const invalid = message => { throw new APIError(400, 'invalid_onboarding', message); };
@@ -156,7 +156,7 @@ export class AgentOnboarding {
     // The HTTP caller already owns the idempotent transaction. Do not nest BEGIN.
     const thread = this.store.require('thread', job.threadId);
     for (const run of thread.runs) if (isLiveRunStatus(run.status)) {
-      run.cancelPending = ['running', 'verifying'].includes(run.status); run.status = 'cancelled'; run.finishedAt = now();
+      run.cancelPending = isProcessingRunStatus(run.status); run.status = 'cancelled'; run.finishedAt = now();
     }
     this.store.refreshThread(thread); thread.updatedAt = now(); this.store.put('thread', thread);
     return this.get(jobId);

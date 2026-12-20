@@ -4,7 +4,7 @@ import { webApprovalPlugin } from './web-approval.mjs';
 import { previewFork, forkAgent } from './agent-forks.mjs';
 import { LocalAgentRegistration } from './local-agent-registration.mjs';
 import { requestedTurn } from './agent-turn-control.mjs';
-import { isOpenRunStatus } from './run-phase.mjs';
+import { isOpenRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 import { A2ADirectory } from './agent-directory-a2a.mjs';
 import { A2APresence, probeA2APresence } from './a2a-presence.mjs';
 import { notificationItems, UnreadMessages } from './unread.mjs';
@@ -637,7 +637,7 @@ export async function createPersonalServer(options = {}) {
     if (federatedAgentHost) { federatedAgentHost.suspended = false; federatedAgentHost.authorityChanged(); }
   };
   function requestTurnStop(thread, run, dismissNote = false) {
-    const localStopping = run.mode === 'codex' && ['running', 'verifying'].includes(run.status);
+    const localStopping = run.mode === 'codex' && isProcessingRunStatus(run.status);
     const conversation = run.mode === 'codex' && store.get('conversation_input', run.id);
     const uncertain = run.mode === 'connection' && ['sending', 'delivered', 'unknown'].includes(run.deliveryState);
     const conversationUncertain = !localStopping && Boolean(conversation && ['sending', 'result_received', 'unknown'].includes(conversation.state));
@@ -1679,7 +1679,7 @@ export async function createPersonalServer(options = {}) {
         const record = store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           const run = body.runId ? thread.runs.find((item) => item.id === body.runId) : action === 'cancel'
-            ? thread.runs.find((item) => ['running', 'verifying'].includes(item.status)) || thread.runs.find((item) => item.status === 'needs_input') || thread.runs.find((item) => item.status === 'queued') || thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1)
+            ? thread.runs.find((item) => isProcessingRunStatus(item.status)) || thread.runs.find((item) => item.status === 'needs_input') || thread.runs.find((item) => item.status === 'queued') || thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1)
             : thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1);
           if (!run) invalid(t('servercore.run.noRunRecord'));
           if (action === 'retry' && !redirect && run !== thread.runs.at(-1) && executionProjects.directoryFailure(run)) {

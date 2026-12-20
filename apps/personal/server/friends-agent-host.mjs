@@ -9,7 +9,7 @@ import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { agentCardAvatar } from './agent-card-profile.mjs';
 import { nativeSource } from './native-services.mjs';
 import { t } from './i18n.mjs';
-import { isActiveRunStatus } from './run-phase.mjs';
+import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 const bindings = 'friend_group_binding';
 const sourceWork = 'friend_source_work';
@@ -142,7 +142,7 @@ export class FriendsAgentHost {
     const grant = thread?.friendAgentGrant;
     const active = this.sourceJobs.get(grant?.jobId);
     const run = thread?.runs?.find(candidate => candidate.id === runId);
-    if (!run || !['running', 'verifying'].includes(run.status) || !active?.verify || active.friendMediaVersion !== 1 || active.messageReceiptVersion !== 1 ||
+    if (!run || !isProcessingRunStatus(run.status) || !active?.verify || active.friendMediaVersion !== 1 || active.messageReceiptVersion !== 1 ||
         this.store.get(sourceWork, grant.jobId)?.replyFilesRunId !== runId) return [];
     this.assertRun(thread, run);
     return [groupReplyFileTool];

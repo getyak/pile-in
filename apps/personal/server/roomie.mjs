@@ -7,6 +7,7 @@ import { GUIDE_NAME } from './guide-name.mjs';
 import { RoomieContext, roomieFingerprint } from './roomie-context.mjs';
 import { t } from './i18n.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
+import { isProcessingRunStatus } from './run-phase.mjs';
 const CONTACT='agentroom_guide',active=['queued','probing','analyzing'];
 const fail=(message,code='invalid_roomie',status=400)=>{throw new APIError(status,code,message);};
 const text=(value,max=1500)=>{if(typeof value!=='string'||value.length>max||!value.trim())fail(t('serverchat.roomie.textLength', { max }));return value.trim();};
@@ -228,6 +229,6 @@ export class Roomie {
   fail(t('serverchat.roomie.unsupportedAction'));
  }
  cancel(jobId) {const job=this.store.require('roomie_job',jobId);if(active.includes(job.status)){this.update(job.id,{status:'cancelled'});const thread=this.store.require('thread',job.threadId);for(const run of thread.runs)if(run.status==='queued'){run.status='cancelled';run.finishedAt=now();}this.store.put('thread',thread);}return {id:jobId,status:this.store.require('roomie_job',jobId).status};}
- recover() {for(const job of this.store.list('roomie_job').filter(j=>active.includes(j.status))){this.update(job.id,{status:'interrupted',error:'上次准备已中断，记录仍保留。请先核查执行状态，再明确重试。'});const thread=this.store.require('thread',job.threadId);for(const r of thread.runs){if(['probing','analyzing'].includes(job.status)||['running','verifying','unknown'].includes(r.status)){r.status='unknown';r.stopUnconfirmed=true;r.requiresReconciliation=true;}else if(r.status==='queued')r.status='blocked';}this.store.put('thread',thread);}}
+ recover() {for(const job of this.store.list('roomie_job').filter(j=>active.includes(j.status))){this.update(job.id,{status:'interrupted',error:'上次准备已中断，记录仍保留。请先核查执行状态，再明确重试。'});const thread=this.store.require('thread',job.threadId);for(const r of thread.runs){if(['probing','analyzing'].includes(job.status)||r.status === 'unknown' || isProcessingRunStatus(r.status)){r.status='unknown';r.stopUnconfirmed=true;r.requiresReconciliation=true;}else if(r.status==='queued')r.status='blocked';}this.store.put('thread',thread);}}
  close(){return this.executor.close();}
 }

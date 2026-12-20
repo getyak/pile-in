@@ -8,7 +8,7 @@ import { isTailnetIP, tailnetAddresses } from './device-network.mjs';
 import { nativeSource } from './native-services.mjs';
 import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
-import { isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
+import { isLiveRunStatus, isOpenRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 const opaque = /^[A-Za-z0-9_-]{1,160}$/;
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
@@ -364,7 +364,7 @@ export class DesktopSharing {
               url: `${origin}/agents/${c.id}`, taskIdScheme: 'messageId',
               ...(deviceAccess === 'tools' && !grant && this.nativeDirect(c) ? { nativeDirectText: true } : {}),
               deviceAccess, availability: deviceAccess === 'source' ? 'unsupported' : c.availability === 'ready' ? 'configured' : c.availability,
-              activity: { running: runs.filter(r => ['running', 'verifying'].includes(r.status)).length, waiting: runs.filter(r => r.status === 'needs_input').length } };
+              activity: { running: runs.filter(r => isProcessingRunStatus(r.status)).length, waiting: runs.filter(r => r.status === 'needs_input').length } };
           }) });
       }
       const avatarMatch = request.method === 'GET' && request.url?.match(/^\/agents\/([A-Za-z0-9_-]{1,160})\/avatar$/);
