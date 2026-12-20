@@ -31,6 +31,11 @@ for (const id of ['im-chat-thr_direct', 'im-chat-thr_group', 'im-chat-thr_friend
   if (!observedChats.has(id)) throw new Error('missing fixture row: ' + id);
 }
 
+for (const issue of report.issues.filter(issue => issue.kind === 'offscreen')) {
+  const control = report.states.find(state => state.index === issue.state)?.controls.find(entry => entry.index === issue.control);
+  if (!control?.present) throw new Error('a control that could not be located uniquely was reported as retested');
+}
+
 const replies = report.states.flatMap(state => state.controls.filter(control => control.testid === 'im-reply-message'));
 if (replies.length < 2 || replies.some(control => control.clicked || !['clear', 'hover-revealed'].includes(control.hit))) {
   throw new Error('repeated reply controls must be measurable without activation');
