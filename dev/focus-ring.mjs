@@ -14,8 +14,8 @@ export const FOCUS_CHAIN = id => {
   for (let depth = 0; node && depth < 8; depth += 1, node = node.parentElement) {
     const style = getComputedStyle(node);
     rows.push({ outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, outlineColor: style.outlineColor,
-      boxShadow: style.boxShadow, borderTopColor: style.borderTopColor, backgroundColor: style.backgroundColor,
-      textDecorationLine: style.textDecorationLine, opacity: style.opacity, visibility: style.visibility });
+      outlineOffset: style.outlineOffset, boxShadow: style.boxShadow, borderTopColor: style.borderTopColor,
+      backgroundColor: style.backgroundColor, textDecorationLine: style.textDecorationLine, opacity: style.opacity, visibility: style.visibility });
   }
   return rows;
 };
@@ -31,7 +31,8 @@ export const RINGED = (base, focused) => Boolean(base && focused) && base.some((
   const next = focused[index];
   if (!next) return false;
   if (visibleOutline(next) && (!visibleOutline(row) || next.outlineStyle !== row.outlineStyle
-    || next.outlineWidth !== row.outlineWidth || next.outlineColor !== row.outlineColor)) return true;
+    || next.outlineWidth !== row.outlineWidth || next.outlineColor !== row.outlineColor
+    || next.outlineOffset !== row.outlineOffset)) return true;
   if (next.boxShadow !== 'none' && row.boxShadow === 'none') return true;
   return ['borderTopColor', 'backgroundColor', 'textDecorationLine', 'opacity', 'visibility'].some(name => next[name] !== row[name]);
 });
@@ -45,6 +46,15 @@ export const measureFocusRings = async (page, controls) => {
   const cdp = await page.context().newCDPSession(page);
   // A transition would hand back a mid-flight value that never settles into the final style.
   const freeze = await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' }).catch(() => null);
+  // A page that focuses a field on mount would otherwise measure a control that already
+  // shows its ring, which reads as no change at all. The baseline has to be unfocused.
+  const previous = await page.evaluate(() => {
+    const active = document.activeElement;
+    if (!active || active === document.body) return null;
+    const id = active.getAttribute('data-audit-id');
+    active.blur?.();
+    return id;
+  }).catch(() => null);
   try {
     await cdp.send('DOM.enable');
     await cdp.send('CSS.enable');
@@ -65,6 +75,7 @@ export const measureFocusRings = async (page, controls) => {
   } catch (error) {
     console.log('focus ring measurement unavailable: ' + error.message.split('\n')[0]);
   } finally {
+    if (previous) await page.evaluate(id => document.querySelector('[data-audit-id="' + id + '"]')?.focus?.({ preventScroll: true }), previous).catch(() => {});
     if (freeze) await freeze.evaluate(element => element.remove()).catch(() => {});
     await cdp.detach().catch(() => {});
   }
