@@ -1,3 +1,4 @@
+import { MessageTools } from "./MessageTools";
 import { standaloneEmoji } from "./MessageMedia";
 import { ChatHistory } from "./ChatHistory";
 import { MessageActions, ForwardDraft } from "./MessageActions";
@@ -100,6 +101,7 @@ export type FriendsState = {
   matrixWelcome?: true;
   officialFeedback?: true;
   feedbackAt?: number;
+  feedbackPreview?: import("./inbox-preview").InboxPreview | null;
   communityRoomId?: string;
   communityUserId?: string;
   sessionExpired?: boolean;
@@ -555,10 +557,10 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
           {quote}
           <div className="im-peer-message-line">
             <div className="im-peer-bubble">{body}</div>
-            <div className="im-peer-message-controls">
+            <MessageTools>
               {reply}{picker}
               {Number.isFinite(sentAt.getTime()) && <time className="im-peer-message-time" dateTime={message.createdAt}>{peerMessageTime.format(sentAt)}</time>}
-            </div>
+            </MessageTools>
           </div>
           {details}
         </div>;
@@ -570,8 +572,11 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
           sentAt={message.createdAt} messageId={message.id} mine={mine} connected={connected}
           continues={index + 1 !== welcomeBefore && Boolean(next && webMessagesInSequence(next, message))}
           controls={reply || picker ? <>{reply}{picker}</> : undefined} details={details} />;
+        const compactLayout = (picker?: ReactNode, details?: ReactNode) => <>
+          <MessageTools>{reply}{picker}</MessageTools>{details}
+        </>;
         const reactions = messageReactions && <FriendMessageReactions message={message} profile={profile} name={() => friend.name}
-          layout={webThread ? webLayout : workspace ? layout : undefined}
+          layout={webThread ? webLayout : workspace ? layout : compactLayout}
           submit={async (emoji, clientId) => {
             await act("react", { code: friend.code, actorCode: profile.code, messageId: message.id, emoji, clientId });
             history.react(message.id, emoji);
@@ -590,7 +595,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
             </> : <>
               {quote}{body}
               <time dateTime={message.createdAt}>{timestamp(message.createdAt)}</time>
-              <div className="friends-message-tools">{reply}{reactions}</div>
+              {reactions || compactLayout()}
             </>}
           </article>}
         </Fragment>;

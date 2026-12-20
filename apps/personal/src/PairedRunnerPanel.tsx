@@ -2,7 +2,7 @@ import { ChatHistory } from "./ChatHistory";
 import { quotedText, resolveQuotes } from "./agent-quote";
 import { jumpToQuote, ReplyAction, ReplyPreview, ReplyQuote, type ReplyTarget } from "./MessageReply";
 import { useConversationPages } from "./FriendsAccount";
-import { TurnReaction, type TurnReactionCommand, type TurnReactions } from "./MessageReactions";
+import { TurnTools, type TurnReactionCommand, type TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -133,7 +133,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
     const quote = quotes.get(turn.id + "/question");
     return <>
       {quote && <ReplyQuote target={target(quote.id, quote.text)} jump={jumpToQuote} />}
-      <span>{quote?.body ?? turn.text}</span>{replyAction(turn.id + "/question", quote?.body ?? turn.text)}
+      <span>{quote?.body ?? turn.text}</span>
     </>;
   }
   const [draft, setDraft] = useState(initialDraft.text);
@@ -493,8 +493,18 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
         {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>{t("runner.loadOlder")}</button>}
         <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages" ref={messages}>
           {chat.turns.map(turn => <div key={turn.id} className="friends-chat runner-turn">
-            <div className="friends-message mine" data-message-id={turn.id + "/question"} tabIndex={-1}>{question(turn)}{accountScope && !chat.runner.revoked && <TurnReaction turn={turn} part="question" save={saveReaction} />}<CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setError} /></div>
-            {turn.reply && <div className="friends-message" data-message-id={turn.id + "/reply"} tabIndex={-1} data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} />{replyAction(turn.id + "/reply", turn.reply)}{accountScope && !chat.runner.revoked && <TurnReaction turn={turn} part="reply" save={saveReaction} />}<CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply} onError={setError} /></div>}
+            <div className="friends-message mine" data-message-id={turn.id + "/question"} tabIndex={-1}>{question(turn)}
+              <TurnTools turn={turn} part="question" save={accountScope && !chat.runner.revoked ? saveReaction : undefined}
+                reply={replyAction(turn.id + "/question", quotes.get(turn.id + "/question")?.body ?? turn.text)}>
+                <CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setError} />
+              </TurnTools>
+            </div>
+            {turn.reply && <div className="friends-message" data-message-id={turn.id + "/reply"} tabIndex={-1} data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} />
+              <TurnTools turn={turn} part="reply" save={accountScope && !chat.runner.revoked ? saveReaction : undefined}
+                reply={replyAction(turn.id + "/reply", turn.reply)}>
+                <CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply} onError={setError} />
+              </TurnTools>
+            </div>}
             {turn.status === "failed" && <small>{t(failureIds[turn.reason || ""] ?? "runner.failure.fallback")}</small>}
             {turn.status !== "failed" && turn.status !== "completed" && <small>{t(turnStatusIds[turn.status])}</small>}
           </div>)}

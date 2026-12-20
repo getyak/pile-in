@@ -603,6 +603,19 @@ class FriendDirectory {
     return { following: Boolean(edge.get(code, peer)), followsYou: Boolean(edge.get(peer, code)) };
   }
 
+  // A snapshot authorizes many direct conversations at once. Load the same
+  // accepted-relationship and mutual-follow rules in three queries instead of
+  // re-preparing the per-conversation checks for every read and preference row.
+  directAccess(owner) {
+    const accepted = this.db.prepare("SELECT CASE WHEN low=? THEN high ELSE low END AS peer FROM relationships WHERE state='accepted' AND (low=? OR high=?)")
+      .all(owner, owner, owner);
+    const following = new Set(this.db.prepare('SELECT followed FROM friend_follows WHERE follower=?').all(owner).map(row => row.followed));
+    const followsYou = new Set(this.db.prepare('SELECT follower FROM friend_follows WHERE followed=?').all(owner).map(row => row.follower));
+    const peers = new Set(accepted.map(row => row.peer));
+    for (const peer of following) if (followsYou.has(peer)) peers.add(peer);
+    return peers;
+  }
+
   socialContacts(code) {
     return this.db.prepare(`
       WITH edges AS (
@@ -1265,12 +1278,12 @@ class FriendDirectory {
     return target;
   }
 
-  requireConversationReadAccess(owner, key) {
+  requireConversationReadAccess(owner, key, direct) {
     if (typeof key === 'string' && /^agent\/[A-Za-z0-9_-]{1,128}$/.test(key)) {
       if (!this.webAgents.agentFor(owner, key.slice('agent/'.length))) throw forbidden();
       return;
     }
-    this.requireConversationAccess(owner, key, true);
+    this.requireConversationAccess(owner, key, true, direct);
   }
 
   workspaceReadSequence(owner, sourceId, threadId) {
@@ -1313,9 +1326,10 @@ class FriendDirectory {
 
   conversationReads(owner) {
     const rows = this.db.prepare('SELECT key,version,manual_unread,sequence FROM friend_conversation_reads WHERE owner=? ORDER BY key').all(owner);
+    const direct = rows.length ? this.directAccess(owner) : null;
     return rows.flatMap(row => {
       try {
-        this.requireConversationReadAccess(owner, row.key);
+        this.requireConversationReadAccess(owner, row.key, direct);
       } catch (error) {
         if (error instanceof APIError && [403, 404].includes(error.status)) return [];
         throw error;
@@ -1414,12 +1428,16 @@ class FriendDirectory {
     });
   }
 
-  requireConversationAccess(owner, key, includeDesktop = false) {
+  requireConversationAccess(owner, key, includeDesktop = false, direct = null) {
     if (typeof key !== 'string' || !/^(?:(?:direct|group|shared)\/[A-Za-z0-9_-]{1,128}|workspace\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128})$/.test(key)) throw invalid();
     const [scope, id, threadId] = key.split('/');
     switch (scope) {
       case 'direct':
         if (peerCode(id) !== id) throw invalid();
+        if (direct) {
+          if (direct.has(id)) return;
+          throw forbidden();
+        }
         this.messagePair(owner, id);
         return;
       case 'group': this.groups.joined(owner, id); return;
@@ -1458,7 +1476,7 @@ class FriendDirectory {
     return [...pins, ...[...keys].map(key => ({ key, version: 0, pinned: false }))];
   }
 
-  requirePreferenceAccess(owner, key, deviceKeys) {
+  requirePreferenceAccess(owner, key, deviceKeys, direct = null) {
     if (key === 'service/pip' || key === 'service/community') {
       if (!this.serviceDialogs?.has(key)) throw forbidden();
       return;
@@ -1467,7 +1485,7 @@ class FriendDirectory {
       if (!deviceKeys.has(key)) throw forbidden();
       return;
     }
-    this.requireConversationAccess(owner, key, true);
+    this.requireConversationAccess(owner, key, true, direct);
   }
 
   preferenceDevices(owner, current, ...keys) {
@@ -1477,9 +1495,10 @@ class FriendDirectory {
 
   conversationPreferences(owner, deviceKeys, positions) {
     const rows = this.db.prepare('SELECT key,version,pinned,archived,muted,pin_order FROM inbox_preferences WHERE owner=? AND key NOT GLOB \'directory*\' ORDER BY key').all(owner);
+    const direct = rows.length ? this.directAccess(owner) : null;
     return rows.flatMap(({ key, version, pinned, archived, muted, pin_order }) => {
       try {
-        this.requirePreferenceAccess(owner, key, deviceKeys);
+        this.requirePreferenceAccess(owner, key, deviceKeys, direct);
         if (pinned) positions.set(key, pin_order);
       } catch (error) {
         if (error instanceof APIError && [403, 404].includes(error.status)) return [];
@@ -1490,8 +1509,9 @@ class FriendDirectory {
   }
 
   conversationPreferenceSources(owner) {
-    return this.db.prepare('SELECT source_id FROM mobile_source_thread_indexes WHERE owner=? AND active IS NOT NULL UNION SELECT source FROM desktop_indexes WHERE owner=? AND active IS NOT NULL ORDER BY source_id')
-      .all(owner, owner).map(row => row.source_id);
+    const sources = new Set(this.mobileSources.preferenceSources(owner));
+    for (const row of this.db.prepare('SELECT source FROM desktop_indexes WHERE owner=? AND active IS NOT NULL ORDER BY source').all(owner)) sources.add(row.source);
+    return [...sources].sort();
   }
 
   swapConversationPins(owner, { key, version, other, otherVersion }, current) {
@@ -2280,7 +2300,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         ...((matrix || (nativeWelcome && currentSession && !accountIdentity.browser)) && { managedMatrix: true }),
         ...(accounts.required && { auth: accounts.state(currentSession) }),
         ...(currentSession && person && {
-          ...(feedback && { officialFeedback: true, feedbackAt: feedback.activity(person.code) }),
+          ...(feedback && { officialFeedback: true, ...feedback.activity(person.code) }),
           ...(welcome && { communityRoomId: welcome.config.roomId }),
           ...(nativeWelcome && !accountIdentity.browser && { communityUserId: welcome.userId(person.code) }),
           profileAgents: directory.profileAgents(person.code),

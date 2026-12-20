@@ -27,8 +27,7 @@
 .web-approval-card p { margin: 0; }
 .web-approval-card bdi { font-size: 14px; font-weight: 550; white-space: pre-wrap; }
 .web-approval-card details { min-width: 0; font-size: 12px; color: var(--im-muted); }
-.web-approval-card summary, .web-approval-history > summary { cursor: pointer; }
+.web-approval-card summary { cursor: pointer; }
 .web-approval-card pre { white-space: pre-wrap; max-height: 220px; overflow: auto; }
 .web-approval-card footer button { padding: 7px 12px; border-radius: 9px; background: var(--im-well); }
 .web-approval-card footer button:first-child { color: white; background: var(--im-outgoing); }
-.web-approval-history { color: var(--im-muted); font-size: 12px; margin-block: 10px; }

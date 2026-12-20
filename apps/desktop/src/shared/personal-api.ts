@@ -45,6 +45,7 @@ const chatAttachmentItem = new RegExp(`^/api/threads/${opaqueId}/attachments/[A-
 const executionProjectPreference = new RegExp(`^/api/(contacts|threads)/${opaqueId}/working-directory$`);
 const routes: Record<PersonalRequest["method"], RegExp[]> = {
   GET: [
+    /^\/api\/web-settings$/,
     /^\/api\/model-profiles$/,
     chatAttachmentItem,
     executionProjectPreference,
@@ -87,6 +88,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     new RegExp(`^/api/connections/${opaqueId}/tools$`),
   ],
   POST: [
+    /^\/api\/web-settings$/,
     /^\/api\/model-profiles(\/discover)?$/,
     chatAttachmentUpload,
     executionProjectPreference,

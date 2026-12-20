@@ -34,6 +34,7 @@ export class OwnedWorkspaceSendQueue {
         claim_epoch INTEGER,
         claim_expires_at INTEGER,
         expires_at INTEGER NOT NULL,
+        prior_activity INTEGER,
         PRIMARY KEY(owner,source_id,client_id),
         FOREIGN KEY(owner,source_id) REFERENCES mobile_sources(owner,source_id) ON DELETE CASCADE
       );
@@ -48,6 +49,10 @@ export class OwnedWorkspaceSendQueue {
             AND agent_id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(NEW.agents));
       END;
     `);
+    const columns = db.prepare('PRAGMA table_info(owned_workspace_sends)').all();
+    if (!columns.some(column => column.name === 'prior_activity')) {
+      db.exec('ALTER TABLE owned_workspace_sends ADD COLUMN prior_activity INTEGER');
+    }
   }
 
   key() {
@@ -131,6 +136,21 @@ export class OwnedWorkspaceSendQueue {
       VALUES (?,?,?,?,?,?,?,?,'queued',?)`).run(source.owner, source.source_id, target.clientId, target.agentId,
       target.threadId, sessionHash, fingerprint, payload, now + queuedLifetime);
     return { state: 'queued', sourceOnline };
+  }
+
+  rememberActivity(source, target, at) {
+    if (!Number.isFinite(at) || at < 0) return;
+    this.db.prepare('UPDATE owned_workspace_sends SET prior_activity=? WHERE owner=? AND source_id=? AND client_id=?')
+      .run(at, source.owner, source.source_id, target.clientId);
+  }
+
+  // A queued send returns to the activity the thread had before the earliest
+  // still-pending send accepted, so canceling a chain restores one baseline.
+  baselineActivity(source, target) {
+    const row = this.db.prepare(`SELECT min(prior_activity) AS prior FROM owned_workspace_sends
+      WHERE owner=? AND source_id=? AND agent_id=? AND thread_id=? AND state='queued' AND prior_activity IS NOT NULL`)
+      .get(source.owner, source.source_id, target.agentId, target.threadId);
+    return Number.isFinite(row?.prior) ? row.prior : null;
   }
 
   cancel(source, target, row, sourceOnline, now) {

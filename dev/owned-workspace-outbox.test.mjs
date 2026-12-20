@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel } from '../apps/personal/src/owned-workspace-outbox.ts';
+import { clearOwnedWorkspaceRow, flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel } from '../apps/personal/src/owned-workspace-outbox.ts';
 
 function storageFixture() {
   const data = new Map();
@@ -104,6 +104,57 @@ test('an unknown outcome after handoff never becomes a second enqueue', async ()
   assert.equal(requestOwnedWorkspaceCancel(row, storage), false);
   await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
   assert.equal(submits, 1);
+});
+
+test('an unknown outcome is removable without making it editable or re-enqueued', async () => {
+  const storage = storageFixture();
+  let submits = 0;
+  const transport = {
+    async enqueue() {
+      submits++;
+      return { state: 'delivering', sourceOnline: true };
+    },
+    async status() {
+      return { state: 'unknown' };
+    },
+  };
+  assert.equal(queueOwnedWorkspaceSend(send, storage), true);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  const [row] = listOwnedWorkspaceSends('owner', storage);
+  assert.equal(row.state, 'unknown');
+  assert.equal(requestOwnedWorkspaceCancel(row, storage), false);
+  assert.equal(clearOwnedWorkspaceRow(row, storage), true);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage), []);
+  assert.equal(submits, 1);
+  assert.equal(queueOwnedWorkspaceSend({ ...send, clientId: 'pending-one' }, storage), true);
+  assert.equal(clearOwnedWorkspaceRow(send, storage), false);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage).map(entry => entry.clientId), ['pending-one']);
+});
+
+test('only a settled row can be discarded, never a local, queued or delivering one', async () => {
+  const storage = storageFixture();
+  const local = { ...send, clientId: 'local-row' };
+  assert.equal(queueOwnedWorkspaceSend(local, storage), true);
+  assert.equal(clearOwnedWorkspaceRow(local, storage), false);
+  const queued = { ...send, clientId: 'queued-row' };
+  assert.equal(queueOwnedWorkspaceSend(queued, storage), true);
+  await flushOwnedWorkspaceSends('owner', {
+    async enqueue() { return { state: 'queued', sourceOnline: true }; },
+    async status() { return { state: 'queued', sourceOnline: true }; },
+  }, signal(), storage);
+  const queuedRow = listOwnedWorkspaceSends('owner', storage).find(row => row.clientId === 'queued-row');
+  assert.equal(queuedRow.state, 'queued');
+  assert.equal(clearOwnedWorkspaceRow(queuedRow, storage), false);
+  const delivering = { ...send, clientId: 'delivering-row' };
+  assert.equal(queueOwnedWorkspaceSend(delivering, storage), true);
+  await flushOwnedWorkspaceSends('owner', {
+    async enqueue() { return { state: 'delivering', sourceOnline: true }; },
+    async status() { return { state: 'delivering', sourceOnline: true }; },
+  }, signal(), storage);
+  const deliveringRow = listOwnedWorkspaceSends('owner', storage).find(row => row.clientId === 'delivering-row');
+  assert.equal(deliveringRow.state, 'delivering');
+  assert.equal(clearOwnedWorkspaceRow(deliveringRow, storage), false);
 });
 
 test('a rejection after a lost submit response does not make a previously attempted message editable', async () => {

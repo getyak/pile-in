@@ -1,3 +1,4 @@
+import { MessageTools } from "./MessageTools";
 import { DshActivity } from "./NativeAgent";
 import { MessageMedia, standaloneEmoji } from "./MessageMedia";
 import { readChatMedia } from "./ChatAttachmentContent";
@@ -321,8 +322,10 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">
         <Avatar contact={contacts.find(person => person.id === viewerId) ?? sender ?? { id: viewerId, kind: "human", name: t("nav.me"), color: "teal" }} size="small" />
       </span> : <button className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
-      actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
+      actions={!preview && <MessageTools>
         <ReplyAction onReply={() => onReply(message)} />
+        <MessageReactionPicker scope="im" messageId={message.id} disabled={busy === message.id}
+          selected={selected} onSelect={emoji => chooseReaction(emoji, !selected(emoji))} />
         <CopyMessageButton messageId={message.id} text={message.text} onError={onError} />
         {onPin && <ChatPinButton pinned={thread.pinnedMessageIds?.includes(message.id) ?? false}
           disabled={pinBusy} onClick={() => onPin(message.id, !thread.pinnedMessageIds?.includes(message.id))} />}
@@ -332,9 +335,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
         {onTormieDraft && message.text.trim() && message.text.length <= 30_000 - tormieNoteDraftPrefix.length && !/^\/tormie(?=\s|$)/.test(message.text) && !message.tormieNoteSaved &&
           <button type="button" className="im-icon" aria-label={t("timeline.action.saveToTormie")} title={t("timeline.action.saveToTormie")}
             data-testid="im-draft-tormie-note" onClick={() => onTormieDraft(tormieNoteDraftPrefix + message.text)}><NotebookPen size={15} /></button>}
-        <MessageReactionPicker scope="im" messageId={message.id} disabled={busy === message.id}
-          selected={selected} onSelect={emoji => chooseReaction(emoji, !selected(emoji))} />
-      </div>}
+      </MessageTools>}
       reactions={!preview && <MessageReactionChips scope="im" messageId={message.id} disabled={busy === message.id}
         actors={reactions.map(reaction => ({ emoji: reaction.emoji, own: reaction.contactId === viewerId,
           name: reaction.contactSnapshot?.name || contacts.find(contact => contact.id === reaction.contactId)?.name || t("timeline.run.assistant") }))}

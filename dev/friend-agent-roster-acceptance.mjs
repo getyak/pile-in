@@ -380,7 +380,7 @@ try {
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.emulateMedia({ colorScheme: 'light' });
   const older = page.getByTestId('matrix-message').first();
-  await older.hover();
+  await older.click({ button: 'right' });
   await older.getByTestId('im-message-pin').click();
   await page.getByTestId('im-chat-pins').click();
   await expect(page.getByTestId('im-chat-pins-item')).toContainText('上次的集合地点');

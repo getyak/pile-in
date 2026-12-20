@@ -257,7 +257,7 @@
 .web-inbox { display: flex; flex-direction: column; background: var(--web-sidebar); }
 .web-inbox-header { padding: 16px 12px 10px; }
 .web-inbox h1, .web-page-header h1 { margin: 0; font-size: 21px; line-height: 1.28; font-weight: 690; }
-.web-inbox-heading { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin: -4px 0 7px 3px; }
+.web-inbox-heading { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: space-between; min-height: 32px; margin: -4px 0 7px 3px; }
 .web-inbox h1 { font-size: 18px; }
 .web-inbox-heading .web-unread-filter {
   display: inline-flex;
@@ -845,6 +845,7 @@ a.web-roo-action:hover { background: var(--web-hover); }
 .web-scope-options .web-button { justify-content: start; border: none; }
 .web-scope-options .web-button[aria-pressed=true] { background: var(--web-selection); color: var(--web-accent); }
 .web-inbox-more > .web-scope-options {
+  max-height: max(88px, 100dvh - 236px); overflow-y: auto;
   display: grid; gap: 2px;
   position: absolute;
   top: calc(100% + 6px);

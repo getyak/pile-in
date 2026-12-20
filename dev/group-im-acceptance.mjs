@@ -1,5 +1,6 @@
 // Synthetic browser/native IM acceptance. Never calls a real model or account.
 import { createRequire } from 'node:module';
+import { seedLegacyAgentContacts } from './legacy-agent-fixture.mjs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
@@ -43,6 +44,7 @@ const request = async (path, body) => {
 };
 try {
   if (native) {
+    seedLegacyAgentContacts(join(output, 'profile', 'personal'));
     const env = { ...process.env, CODEX_HOME: home, AGENTSTUDIO_MOCK_KEYCHAIN: '1', AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_USER_DATA_DIR: join(output, 'profile'), AGENTSTUDIO_CODEX_BIN: cli, AGENTSTUDIO_PI_BIN: '/synthetic-missing-pi', AGENTSTUDIO_CLAUDE_BIN: '/synthetic-missing-claude' };
     cleanDesktopTestEnv(env);
     for (const key of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_RENDERER_URL', 'AGENTSTUDIO_PERSONAL_DATA_DIR', 'PERSONAL_DATA_DIR']) delete env[key];
@@ -99,9 +101,27 @@ try {
   await page.getByTestId(`im-reaction-${messageId}-👍`).click();
   await expect(page.getByTestId(`im-reaction-${messageId}-👍`)).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId(`im-reaction-${messageId}-👍`)).toHaveText('');
+  const tools = page.getByTestId('im-message-actions').filter({ has: page.getByTestId(`im-react-${messageId}`) });
+  const content = page.getByTestId('im-message').filter({ has: tools }).getByTestId('im-message-content');
+  await content.hover();
+  await expect(tools).toHaveCSS('opacity', '1');
+  await expect(tools.getByTestId('im-message-copy')).toBeHidden();
+  await page.screenshot({ path: join(output, 'group-tools.png') });
   await page.getByTestId(`im-react-${messageId}`).click();
   await page.getByTestId(`im-react-choice-${messageId}-🎉`).click();
   await expect(page.getByTestId(`im-reaction-${messageId}-🎉`)).toBeVisible();
+  await content.click({ button: 'right' });
+  await expect(tools.getByTestId('message-select')).toBeVisible();
+  await page.screenshot({ path: join(output, 'group-context.png') });
+  await tools.getByTestId(`im-react-${messageId}`).click();
+  await expect(page.getByTestId(`im-react-picker-${messageId}`)).toBeVisible();
+  await expect(tools.getByTestId('message-select')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await content.click({ button: 'right' });
+  await tools.getByTestId('message-select').click();
+  await expect(page.getByTestId('message-selection')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('message-selection')).toHaveCount(0);
   check('owner can add and remove reactions without replacing the agent reaction');
   await page.getByTestId('im-settings').click(); await page.getByTestId('personal-tab-im').click();
   await expect(page.getByTestId('im-allow-silence')).toBeChecked();

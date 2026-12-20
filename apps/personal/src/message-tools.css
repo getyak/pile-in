@@ -1,0 +1,120 @@
+/* One slot, with a second circle only when the chat supports both actions. */
+.im-message-actions {
+  --tools-size: 26px;
+  --tools-ink: var(--im-muted, var(--web-muted, #697080));
+  flex: none;
+  align-self: center;
+  display: flex;
+  width: var(--tools-size);
+  height: var(--tools-size);
+  box-sizing: content-box;
+  opacity: 0;
+  pointer-events: none;
+}
+.im-message-actions:not(:has(.message-tools-panel > button)) { display: none; }
+.im-message-actions:has([data-reply]):has(.im-reaction-trigger) { width: calc(2 * var(--tools-size) + 2px); }
+@media (pointer: coarse) {
+  .im-message-actions { --tools-size: 36px; }
+}
+
+/* An open menu or picker owns the row, then touch/keyboard, then hover. */
+body:not(:has(.message-tools-panel:popover-open, .im-reaction-trigger[data-state="open"], .im-message-actions:is([data-keyboard], [data-tapped])))
+  :is(.im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message):hover .im-message-actions,
+body:not(:has(.message-tools-panel:popover-open, .im-reaction-trigger[data-state="open"], .im-message-actions[data-tapped])) .im-message-actions[data-keyboard],
+body:not(:has(.message-tools-panel:popover-open, .im-reaction-trigger[data-state="open"])) .im-message-actions[data-tapped],
+.im-message-actions:has(> .message-tools-panel:popover-open),
+body:not(:has(.message-tools-panel:popover-open)) .im-message-actions:has(.im-reaction-trigger[data-state="open"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.im-message-actions > .message-tools-panel {
+  display: flex;
+  position: static;
+  inset: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  gap: 2px;
+  overflow: visible;
+  background: transparent;
+  color: var(--tools-ink);
+}
+.im-message-actions .message-tools-panel:not(:popover-open) > :not([data-reply], .im-reaction-trigger, [data-copy]),
+.im-message-actions .message-tools-panel:not(:popover-open):has([data-reply], .im-reaction-trigger) > [data-copy] { display: none; }
+.im-message-actions .message-tools-panel:not(:popover-open) > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tools-size);
+  height: var(--tools-size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  cursor: pointer;
+}
+.im-message-actions .message-tools-panel > button:enabled:is(:hover, :focus-visible, [data-state="open"]) {
+  color: var(--im-blue, var(--web-accent, Highlight));
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.im-message-actions > .message-tools-panel:popover-open {
+  position: fixed;
+  flex-direction: column;
+  padding: 5px;
+  width: max-content;
+  min-width: min(158px, 90vw);
+  max-width: calc(100vw - 14px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  border-radius: 14px;
+  border: 1px solid var(--im-line, var(--web-line, #8883));
+  box-shadow: 0 4px 22px #17243e21;
+  background: var(--im-paper, var(--web-panel, Canvas));
+  color: var(--im-ink, var(--web-ink, CanvasText));
+}
+.im-message-actions .message-tools-panel:popover-open > button {
+  transition: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  width: 100%;
+  height: auto;
+  min-height: max(32px, var(--tools-size));
+  padding: 5px 10px;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 450;
+  border-radius: 9px;
+  background: transparent;
+  flex: none;
+}
+.message-tools-panel:popover-open > button::after { content: attr(aria-label); }
+.message-tools-panel:popover-open > time { margin: 4px 10px; }
+
+/* The gap to a docked control also belongs to the message. */
+.im-message.outgoing > .im-message-actions { order: -1; }
+:is(.web-message, .friends-message, .web-peer-stack) > .im-message-actions {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 100%;
+  padding-inline-start: 3px;
+}
+:is(.web-user-message, .friends-message.mine, .web-peer-message.mine > .web-peer-stack) > .im-message-actions {
+  left: auto;
+  right: 100%;
+  padding-inline: 0 3px;
+}
+.friends-message:has(> .im-message-actions) { position: relative; max-width: min(85%, calc(100% - 80px)); }
+.agent-conversation .web-message:has(> .im-message-actions) { max-width: min(680px, calc(100% - 80px)); }
+.agent-conversation .web-owned-outgoing:has(.im-message-actions) { max-width: min(86%, calc(100% - 40px)); }
+.agent-conversation .web-owned-outgoing > .web-user-message:has(> .im-message-actions) { max-width: 100%; }
+.web-owned-chat-timeline .web-message.web-agent-reply:has(> .im-message-actions) { max-width: min(680px, calc(100% - 40px)); }

@@ -160,7 +160,6 @@
 .friends-workspace-timeline { display: flex; flex-direction: column; }
 .friends-workspace-timeline > * { flex: none; }
 .friends-workspace-timeline .im-peer-message-body > .friends-reply-context { margin: 0; }
-.friends-workspace-timeline .im-peer-message-controls .friends-reply-action { color: var(--im-muted); }
 .friends-workspace-chat > :is(.friends-muted, .friends-error) { margin-inline: clamp(18px, 4vw, 64px); }
 .friends-friendship-notice { display: grid; justify-items: center; gap: 8px; align-self: center; text-align: center; margin-block: 10px 16px; }
 .friends-friendship-notice time { font-size: .75rem; color: var(--im-muted, var(--pile-muted, #59645e)); }
@@ -179,8 +178,6 @@
 .friends-image-message { display: grid; justify-items: start; gap: 6px; margin-block: 5px; }
 .friends-image-preview { display: block; max-width: min(100%, 280px); max-height: 240px; object-fit: contain; border-radius: 6px; }
 .friends-reactions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.friends-message-tools:not(:empty) { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.friends-message-tools .friends-reactions { margin-top: 0; }
 .friends-reply-action, .friends-reply-jump {
   font: inherit; color: inherit; cursor: pointer; background: transparent; border: 0;
 }
@@ -270,13 +267,6 @@
 .friends-share-entry { gap: 14px; }
 .friends-share-entry h2 { font-size: 1.15rem; margin: 0; overflow-wrap: anywhere; }
 .friends-share-entry a.friends-button { text-decoration: none; }
-
-@media (hover: hover) and (pointer: fine) {
-  .friends-message:not(:hover):not(:focus-within) .im-reaction-trigger:not([data-state="open"]) {
-    opacity: 0;
-    pointer-events: none;
-  }
-}
 
 .friends-card.friends-sign-in {
   --sign-in-muted: var(--im-muted, var(--pile-muted, #526358));

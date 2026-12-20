@@ -433,6 +433,9 @@ export class OwnedWorkspaceRelay {
         this.db.prepare(`DELETE FROM workspace_history WHERE ${scope} AND position>=?`).run(...key, start);
         this.db.prepare(`UPDATE workspace_history SET staged=0 WHERE ${all} AND staged=1`).run(...key);
         if (route) this.im.ingest(route, start);
+        const committed = this.db.prepare(`SELECT payload FROM workspace_history WHERE ${scope}
+          ORDER BY position DESC LIMIT 1`).get(...key);
+        if (committed) this.im.touch(indexed, Date.parse(JSON.parse(committed.payload).createdAt));
         this.db.prepare(`UPDATE mobile_source_thread_indexes SET history_revision=history_revision+1
           WHERE owner=? AND source_id=?`).run(source.owner, source.source_id);
         const keys = [`workspace/${source.source_id}/${threadId}`];
@@ -495,7 +498,11 @@ export class OwnedWorkspaceRelay {
     }
     if (input.action === 'owned-workspace-send-cancel') {
       const result = this.sendQueue.cancel(source, target, row, sourceOnline, now);
-      if (row?.state === 'queued' && result.state === 'canceled') this.directory.bump(source.owner);
+      if (row?.state === 'queued' && result.state === 'canceled') {
+        const route = this.im.route(source.owner, source.source_id, target.threadId);
+        if (route && route.agent_id === target.agentId) this.im.restoreActivity(route, target.agentId, row.prior_activity);
+        this.directory.bump(source.owner);
+      }
       return result;
     }
     if (!row && ((!presence?.enabled && (presence || !this.im.route(source.owner, source.source_id, target.threadId))) ||
@@ -512,7 +519,9 @@ export class OwnedWorkspaceRelay {
     if (route && route.agent_id !== target.agentId) throw unavailable();
     const result = this.sendQueue.enqueue(source, target, payload, row, sessionHash, sourceOnline, now);
     if (!row && route && result.state === 'queued') {
+      const prior = this.sendQueue.baselineActivity(source, target) ?? route.updated_at;
       this.im.accept(route, target.clientId, input.text.trim(), now);
+      this.sendQueue.rememberActivity(source, target, prior);
       this.directory.bump(source.owner);
     }
     return result;

@@ -62,6 +62,31 @@ export function turnRows(turns: { id: string; text: string; reply?: string | nul
 
 export function MessageActions({ scope, rows, children }: { scope: string; rows: readonly Row[]; children: ReactNode }) {
   const forward = useContext(Forward);
+  // Touch has no persistent hover. Keep the tapped message active across the
+  // second tap, including browsers that clear :hover before hit testing it.
+  useEffect(() => {
+    let tapped: HTMLElement | undefined;
+    const clear = () => {
+      if (tapped) delete tapped.dataset.tapped;
+      tapped = undefined;
+    };
+    function tap(event: PointerEvent) {
+      clear();
+      if (event.pointerType !== "touch" || !(event.target instanceof Element)) return;
+      const row = event.target.closest(".im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message");
+      tapped = row?.querySelector<HTMLElement>(".im-message-actions") ?? undefined;
+      if (tapped) tapped.dataset.tapped = "";
+    }
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    document.addEventListener("pointerup", tap, options);
+    document.addEventListener("keydown", clear, options);
+    document.addEventListener("pointermove", event => {
+      if (tapped && event.pointerType === "mouse") clear();
+    }, options);
+    return () => { controller.abort(); clear(); };
+  }, [scope]);
+
   const [selection, setSelection] = useState<{ scope: string; initial: string; rows: Row[] }>();
   const available = rows.filter(row => row.text?.trim() && row.text !== "[附件]");
   const ids = new Set(available.map(row => row.id));
