@@ -114,30 +114,28 @@ function RunFact({ run }: { run?: Run }) {
   return <small className="integration-run-fact" data-testid="personal-connection-run-fact">{t("connections.run.recent")}{t(RUN_STATES[run.status])}{Number.isFinite(timestamp) && <>{t("connections.run.separator")}<time dateTime={at}>{runTime().format(timestamp)}</time></>}</small>;
 }
 
-const jumpHighlights = new WeakMap<HTMLElement, { target: HTMLElement; timer: number }>();
-
-function jumpTo(source: HTMLElement, headingId: string) {
-  const panel = source.closest<HTMLElement>(".preferences-content");
-  const heading = panel?.querySelector<HTMLElement>(`#${headingId}`);
-  if (!panel || !heading) return;
-  const navHeight = panel.querySelector(".integration-jumps")?.getBoundingClientRect().height ?? 0;
-  const offset = navHeight + parseFloat(getComputedStyle(panel).paddingTop) + 12;
-  panel.scrollTop += heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - offset;
-  heading.focus({ preventScroll: true });
-  // The target is often already in view, which makes the jump read as a dead click.
-  const target = heading.closest<HTMLElement>(".integration-section") ?? heading;
-  const previous = jumpHighlights.get(panel);
-  if (previous) {
-    window.clearTimeout(previous.timer);
-    previous.target.classList.remove("integration-jump-target");
-  }
-  target.classList.add("integration-jump-target");
-  const timer = window.setTimeout(() => {
-    target.classList.remove("integration-jump-target");
-    jumpHighlights.delete(panel);
-  }, 1200);
-  jumpHighlights.set(panel, { target, timer });
+function jumpOffset(panel: HTMLElement, navigation: HTMLElement | null) {
+  return (navigation?.getBoundingClientRect().height ?? 0) + parseFloat(getComputedStyle(panel).paddingTop) + 12;
 }
+
+// Keep keyboard and programmatic scrolling clear of the sticky rows as labels wrap.
+function observeJumps(nav: HTMLElement | null) {
+  const panel = nav?.closest<HTMLElement>(".preferences-content");
+  if (!nav || !panel) return;
+  const measure = () => panel.style.setProperty("--jump-offset", `${jumpOffset(panel, nav)}px`);
+  const observer = new ResizeObserver(measure);
+  observer.observe(nav);
+  observer.observe(panel);
+  measure();
+  return () => {
+    observer.disconnect();
+    panel.style.removeProperty("--jump-offset");
+  };
+}
+
+// The section a jump lands on keeps an arrival flash for a moment. One panel only
+// ever has one flash, so a second jump replaces the first.
+const jumpHighlights = new WeakMap<HTMLElement, { target: HTMLElement; timer: number }>();
 const message = (error: unknown) => error instanceof Error ? error.message : t("connections.error.generic");
 function restoreFlow(): Flow | null {
   try {
@@ -214,6 +212,32 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
   const oauthPanel = useRef<HTMLDivElement>(null);
   const usedAddress = useRef("");
   const [review, setReview] = useState<ToolPreview>();
+  // The section the jump navigation last took the owner to. It stays current until
+  // another jump, so pressing the same jump again reads as "already there" instead
+  // of a click that changes nothing.
+  const [currentJump, setCurrentJump] = useState<string | null>(null);
+  const jumpTo = (source: HTMLElement, headingId: string) => {
+    const panel = source.closest<HTMLElement>(".preferences-content");
+    const heading = panel?.querySelector<HTMLElement>(`#${headingId}`);
+    if (!panel || !heading) return;
+    const offset = jumpOffset(panel, panel.querySelector(".integration-jumps"));
+    panel.scrollTop += heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - offset;
+    heading.focus({ preventScroll: true });
+    setCurrentJump(headingId);
+    // The target is often already in view, which makes the jump read as a dead click.
+    const target = heading.closest<HTMLElement>(".integration-section") ?? heading;
+    const previous = jumpHighlights.get(panel);
+    if (previous) {
+      window.clearTimeout(previous.timer);
+      previous.target.classList.remove("integration-jump-target");
+    }
+    target.classList.add("integration-jump-target");
+    const timer = window.setTimeout(() => {
+      target.classList.remove("integration-jump-target");
+      jumpHighlights.delete(panel);
+    }, 1200);
+    jumpHighlights.set(panel, { target, timer });
+  };
   // The address form is hidden while a grant is in flight. A refused, expired or
   // cancelled attempt must not cost the user the address they pasted.
   const restoreSource = (flowId: string) => {
@@ -695,19 +719,19 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
 
   return <div className="connections" data-testid="personal-connections">
     {accountConnections}
-    <nav className="integration-jumps" aria-label={t("connections.nav.label")}>
-      <button type="button" data-testid="personal-jump-agents" onClick={event => jumpTo(event.currentTarget, "connections-add-agent-title")}><Bot size={16} aria-hidden="true" />{t("connections.form.addAgent")}</button>
-      <button type="button" data-testid="personal-jump-tools" onClick={event => jumpTo(event.currentTarget, "connections-tools-title")}><Unplug size={16} aria-hidden="true" />{t("connections.nav.addTools")}</button>
+    <nav ref={observeJumps} className="integration-jumps" data-testid="personal-connections-jumps" aria-label={t("connections.nav.label")}>
+      <button type="button" data-testid="personal-jump-agents" aria-current={currentJump === "connections-add-agent-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-add-agent-title")}><Bot size={16} aria-hidden="true" />{t("connections.form.addAgent")}</button>
+      <button type="button" data-testid="personal-jump-tools" aria-current={currentJump === "connections-tools-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-tools-title")}><Unplug size={16} aria-hidden="true" />{t("connections.nav.addTools")}</button>
     </nav>
     <section className="integration-section" data-testid="personal-connections-section-add-agent" aria-labelledby="connections-add-agent-title">
       <div className="integration-section-heading"><h3 id="connections-add-agent-title" tabIndex={-1} data-testid="personal-connections-heading-add-agent">{t("connections.section.sources")}</h3></div>
       <div className="integration-entry-options">
         <button type="button" data-testid="personal-add-agent-local" onClick={() => onOpenAgentPicker("local")}><Laptop size={17} aria-hidden="true" />{t("connections.entry.local")}<ChevronRight size={14} aria-hidden="true" /></button>
         <button type="button" data-testid="personal-add-agent-directory" onClick={() => onOpenAgentPicker("discover")}><LibraryBig size={17} aria-hidden="true" />{t("connections.entry.directory")}<ChevronRight size={14} aria-hidden="true" /></button>
-        <button type="button" data-testid="personal-jump-servers" onClick={event => jumpTo(event.currentTarget, "connections-servers-title")}><Link2 size={17} aria-hidden="true" />{t("connections.entry.address")}<ChevronRight size={14} aria-hidden="true" /></button>
+        <button type="button" data-testid="personal-jump-servers" aria-current={currentJump === "connections-servers-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-servers-title")}><Link2 size={17} aria-hidden="true" />{t("connections.entry.address")}<ChevronRight size={14} aria-hidden="true" /></button>
       </div>
-      <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-mac" onClick={event => jumpTo(event.currentTarget, "connections-mac-title")}>{t("connections.entry.manageLocal")}</button>
-      {showNativeProviders && <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-services" onClick={event => jumpTo(event.currentTarget, "connections-agents-title")}>{t("connections.entry.connectServices")}</button>}
+      <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-mac" aria-current={currentJump === "connections-mac-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-mac-title")}>{t("connections.entry.manageLocal")}</button>
+      {showNativeProviders && <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-services" aria-current={currentJump === "connections-agents-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-agents-title")}>{t("connections.entry.connectServices")}</button>}
     </section>
     <section className="integration-section" aria-labelledby="connections-mac-title">
       <div className="integration-section-heading"><h3 id="connections-mac-title" tabIndex={-1} data-testid="personal-local-runtime-heading">{t("runs.details.assistantName")}</h3><button type="button" className="text-button" data-testid="personal-integrations-refresh" disabled={Boolean(busy)} onClick={() => void perform("refresh", () => reload(true), false)}><RefreshCw size={14} className={busy === "refresh" ? "working" : ""} />{t("sharing.connection.retry")}</button></div>
@@ -723,7 +747,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     </section>
 
     {showNativeProviders && <section className="integration-section" aria-labelledby="connections-agents-title">
-      <div className="integration-section-heading"><h3 id="connections-agents-title" tabIndex={-1}>{t("connections.section.personalAgents")}</h3></div>
+      <div className="integration-section-heading"><h3 id="connections-agents-title" tabIndex={-1} data-testid="personal-connections-heading-services">{t("connections.section.personalAgents")}</h3></div>
       <p className="integration-intro">{t("connections.services.intro")}</p>
       {!nativeAvailable && <p className="integration-note">{t("connections.services.macNote")}</p>}
       {providers.filter(item => !item.selfHosted).map(item => item.row)}
