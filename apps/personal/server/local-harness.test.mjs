@@ -3,7 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { SHARED_AGENT_HARNESSES, isSharedAgentHarness } from './local-harness.mjs';
+import { SHARED_AGENT_HARNESSES, SCOPED_TOOL_AGENT_IDS, isSharedAgentHarness, isScopedToolAgent } from './local-harness.mjs';
 
 const personalRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const canonicalHarnessModule = join(personalRoot, 'server', 'local-harness.mjs');
@@ -18,6 +18,16 @@ test('shared agent harnesses have one canonical set and reject non-harnesses', (
   for (const id of [null, undefined, 1, true, {}, [], ['codex'], new String('codex')]) {
     assert.equal(isSharedAgentHarness(id), false, String(id));
   }
+  assert.deepEqual(SCOPED_TOOL_AGENT_IDS, ['codex', 'pi', 'dsh']);
+  assert.deepEqual(SCOPED_TOOL_AGENT_IDS, [...SHARED_AGENT_HARNESSES, 'dsh']);
+  assert.equal(Object.isFrozen(SCOPED_TOOL_AGENT_IDS), true);
+  for (const id of ['codex', 'pi', 'dsh']) assert.equal(isScopedToolAgent(id), true);
+  for (const id of ['claude', 'gemini', 'opencode', 'dsh ', 'acp_codex', 'Codex', '', ' ', '__proto__', 'constructor', 'toString']) {
+    assert.equal(isScopedToolAgent(id), false, String(id));
+  }
+  for (const id of [null, undefined, 1, true, {}, [], ['codex'], new String('codex')]) {
+    assert.equal(isScopedToolAgent(id), false, String(id));
+  }
 });
 
 async function productionFiles(dir) {
@@ -30,14 +40,30 @@ async function productionFiles(dir) {
   return files;
 }
 
-test('production code does not hand-maintain the codex/pi harness set outside local-harness.mjs', async () => {
-  const listPattern = /\[\s*(['"])codex\1\s*,\s*(['"])pi\2\s*\]|\[\s*(['"])pi\3\s*,\s*(['"])codex\4\s*\]/;
+const canonicalSets = [SHARED_AGENT_HARNESSES, SCOPED_TOOL_AGENT_IDS];
+const sameSet = (values, target) => values.length === target.length && new Set(values).size === target.length && target.every(value => values.includes(value));
+const literalValues = inner => {
+  const values = [];
+  for (const piece of inner.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').split(',')) {
+    const item = piece.trim();
+    if (!item) continue;
+    if (!/^(['"])[^'"\\]+\1$/.test(item)) return null;
+    values.push(item.slice(1, -1));
+  }
+  return values;
+};
+
+test('production code does not hand-maintain the shared harness or scoped tool sets outside local-harness.mjs', async () => {
   const offenders = [];
   for (const dir of ['server', 'src']) {
     for (const path of await productionFiles(join(personalRoot, dir))) {
-      const rel = relative(personalRoot, path);
       if (path === canonicalHarnessModule) continue;
-      if (listPattern.test(await readFile(path, 'utf8'))) offenders.push(rel);
+      const rel = relative(personalRoot, path);
+      const source = await readFile(path, 'utf8');
+      for (const match of source.matchAll(/\[([^\[\]]*)\]/g)) {
+        const values = literalValues(match[1]);
+        if (values && canonicalSets.some(target => sameSet(values, target))) offenders.push(rel + ': ' + values.join(', '));
+      }
     }
   }
   assert.deepEqual(offenders, []);

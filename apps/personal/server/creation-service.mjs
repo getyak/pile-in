@@ -10,6 +10,7 @@ import { materialPromotionVisible, ownerMaterialThread } from './library-materia
 import { libraryVisibleAfterFederatedReview } from './federated-agent-artifacts.mjs';
 import { t } from './i18n.mjs';
 import { isLiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { isScopedToolAgent } from './local-harness.mjs';
 
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
 const matches = (paths, path) => path === undefined || paths.some(pattern => pattern === '**' || pattern === path || (pattern.endsWith('/**') && path.startsWith(`${pattern.slice(0, -3)}/`)));
@@ -40,7 +41,7 @@ export class CreationService {
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     if (this.options.groupSharing && !this.options.groupSharing.canUseTools(thread, run)) fail(403, 'group_changed', t('serverrun.creation.group.changed'));
     const contact = this.store.require('contact', run.contactId);
-    if (!matchesParticipant(contact, run) || !['codex', 'pi', 'dsh'].includes(run.localAgentId)) fail(403, 'binding_changed', t('serverrun.creation.binding.changed'));
+    if (!matchesParticipant(contact, run) || !isScopedToolAgent(run.localAgentId)) fail(403, 'binding_changed', t('serverrun.creation.binding.changed'));
     const message = thread.messages.find(item => item.id === run.messageId);
     if (run.artifactHandoff) this.assertArtifactHandoffRun(thread, run);
     const context = { threadId, runId, messageId: run.messageId, contactId: run.contactId, localAgentId: run.localAgentId,
@@ -254,7 +255,7 @@ export class CreationService {
     return { artifactId: args.artifactId, revisionId, files: read.files };
   }
   sourceParticipants(thread, messageId) {
-    return thread.runs.filter(run => !run.collaboration && run.mode !== 'connection' && run.messageId === messageId && run.contactId && ['codex', 'pi', 'dsh'].includes(run.localAgentId)).map(run => ({ contactId: run.contactId, localAgentId: run.localAgentId, contactSnapshot: run.contactSnapshot, executionSnapshot: run.executionSnapshot }));
+    return thread.runs.filter(run => !run.collaboration && run.mode !== 'connection' && run.messageId === messageId && run.contactId && isScopedToolAgent(run.localAgentId)).map(run => ({ contactId: run.contactId, localAgentId: run.localAgentId, contactSnapshot: run.contactSnapshot, executionSnapshot: run.executionSnapshot }));
   }
   propose(context, input) {
     const thread = this.store.require('thread', context.threadId), proposalId = `creation_${digest(`${thread.id}:${context.messageId}`).slice(0, 32)}`;
@@ -358,7 +359,7 @@ export class CreationService {
     const contact = this.store.get('contact', expected.id), binding = contact?.binding;
     if (!thread.memberIds.includes(expected.id) || contact?.kind !== 'agent' || contact.version !== expected.version ||
         contact.externalGuest || contact.systemRole || contact.groupLegacy || contact.added === false ||
-        binding?.type !== 'local' || !['codex', 'pi', 'dsh'].includes(binding.localAgentId)) {
+        binding?.type !== 'local' || !isScopedToolAgent(binding.localAgentId)) {
       fail(409, 'handoff_agent_changed', t('serverrun.creation.agent.identityChanged'));
     }
     const base = binding.localAgentId === 'dsh' ? contact : this.store.get('contact', `agent_${binding.localAgentId}`);
@@ -531,7 +532,7 @@ export class CreationService {
           if (grant.extraReads.length || work.inputs?.sources?.length) fail(409, 'source_review_required', t('serverrun.creation.permission.extraSourcesUsed'));
           const contact = this.store.require('contact', request.contactId), thread = this.store.require('thread', work.threadId);
           this.assertParticipantScope(thread, contact.id);
-          if (contact.kind !== 'agent' || !['codex', 'pi', 'dsh'].includes(contact.binding?.localAgentId) || contact.version !== request.targetBinding?.version || contact.binding.localAgentId !== request.targetBinding?.localAgentId) fail(409, 'binding_changed', t('serverrun.creation.permission.bindingChanged'));
+          if (contact.kind !== 'agent' || !isScopedToolAgent(contact.binding?.localAgentId) || contact.version !== request.targetBinding?.version || contact.binding.localAgentId !== request.targetBinding?.localAgentId) fail(409, 'binding_changed', t('serverrun.creation.permission.bindingChanged'));
           const base = contact.binding.localAgentId === 'dsh' ? contact : this.store.require('contact', `agent_${contact.binding.localAgentId}`);
           const participant = { contactId: contact.id, localAgentId: contact.binding.localAgentId, contactSnapshot: { id: contact.id, name: contact.name, handle: contact.handle, description: contact.description, instructions: contact.instructions, version: contact.version, modelProfileId: contact.binding.modelProfileId },
             executionSnapshot: contact.binding.localAgentId === 'dsh' ? undefined : resolveExecution(base.profile, contact.configuration || {}), writePaths: request.paths };

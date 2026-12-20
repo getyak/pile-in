@@ -1,5 +1,5 @@
 import { agentPair } from './agent-direct.mjs';
-import { isSharedAgentHarness } from './local-harness.mjs';
+import { isSharedAgentHarness, isScopedToolAgent } from './local-harness.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { defaultAgentAvatar, normalizeAgentAvatar, agentAvatarActivity, avatarChoices } from './agent-avatar.mjs';
 import { agentCardAvatar, agentCardDetails } from './agent-card-profile.mjs';
@@ -664,7 +664,7 @@ export class Messenger {
       const prepared = { ...input, resourceLinksSnapshot: deviceRequest ? [] : (thread.resourceLinkIds || (thread.kind === 'direct' ? contact.resourceLinkIds : []) || []).slice(0,20).map(id => this.store.get('workspace_link', id)).filter(Boolean).map(({ id, label, url }) => ({ id, label, url })), ...(contact.execution ? { executionSnapshot: structuredClone(contact.execution) } : {}), contactId: contact.id, contactSnapshot,
         ...(workingProject ? { workingProject } : {}),
         ...(managedOnce && { managedOnce: true }),
-        ...((!managedOnce && !workingProject && ['codex', 'pi', 'dsh'].includes(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && !goalSchedule && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
+        ...((!managedOnce && !workingProject && isScopedToolAgent(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && !goalSchedule && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
         imPolicy: { allowSilence: !artifactHandoff && !plan && (thread.responsePolicies[contact.id] !== 'always') && (thread.allowSilence ?? imSettings(this.store).allowSilence), allowReactions: !artifactHandoff && !plan },
         ...(plan ? { groupStage: stage, groupTask: { instruction, step: index + 1, total: plan.total,
           ...(taskPlan ? { sharePrevious, shareAttachments } : {}) }, preservePending: true } : {}),
