@@ -628,6 +628,16 @@
 .workspace-mode-indicator { position: fixed; z-index: 20; top: 9px; right: 18px; padding: 3px 10px; border: 1px solid var(--im-line); border-radius: 7px; background: var(--im-paper); color: var(--im-blue); font-size: 11px; font-weight: 600; pointer-events: none; }
 .workspace-mode-indicator[hidden] { display: none; }
 
+.im-app .im-approval-history-dialog { margin: auto; height: fit-content; max-height: calc(100dvh - 28px); }
+.im-approval-history-dialog .modal-inner { height: auto; max-height: calc(100dvh - 30px); }
+.im-chat-approval-history { overflow: auto; padding: 4px 20px; }
+.im-chat-approval-history .im-inline-decision-source { flex-wrap: wrap; overflow-wrap: anywhere; }
+.im-chat-approval-history .web-approval-card { max-width: none; }
+.im-chat-approval-history time { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.im-owned-workspace-pane .web-conversation-option-actions .web-button {
+  width: 100%; justify-content: flex-start; border-color: transparent; background: transparent;
+}
+.im-owned-workspace-pane .web-conversation-option-actions .web-button:is(:hover, :focus-visible) { background: var(--im-hover); }
 .im-inline-decision { width: min(660px, 100%); margin: 16px 0; }
 .im-inline-decision-source { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--im-muted); font-size: 12px; }
 .im-inline-decision .decision { padding: 18px; border: 1px solid var(--im-line); border-radius: 12px; background: var(--im-paper); overflow-wrap: anywhere; }

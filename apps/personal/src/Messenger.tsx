@@ -102,7 +102,7 @@ import { Connections } from "./Connections";
 import { DesktopUpdateControl } from "./DesktopUpdateControl";
 import { emptyDraft, localPendingText, rejectWorkingDirectory, createDraftStore, retryWorkingDirectory, settleCreatedDraft, type ArtifactHandoffDraft, type ConversationDraft as Draft } from "./conversation-state";
 import { RichText } from "./Markdown";
-import { t } from "@agentstudio/i18n";
+import { dateTimeFormat, t } from "@agentstudio/i18n";
 import { Avatar, availabilityLabel, ContactEditor, GroupEditor } from "./MessengerDialogs";
 import type { TaskCardDelivery } from "./task-card";
 import type { Approval, Artifact, ArtifactDetail, Attachment, Bootstrap, Contact, Message, Run, Thread, ThreadSummary } from "./types";
@@ -1937,12 +1937,22 @@ function Messenger() {
   const chatDecisions = executionThread ? approvals.filter(item => item.threadId === executionThread) : [];
   const waiting = chatDecisions.filter(item => item.state === "pending");
   const approvalHistory = chatDecisions.filter(item => item.state !== "pending");
-  const inlineApproval = (item: Approval) => <div className="im-inline-decision" key={item.id}
-    data-testid="im-inline-decision" data-decision-id={item.id}>
-    {item.contact && <div className="im-inline-decision-source"><Avatar contact={item.contact} size="small" />{item.contact.name}</div>}
-    <DecisionView decision={item} busy={busy === item.id} onDecide={choice => void decide(item, choice)}
-      onOpenOriginal={originalAction(item)} onOpenChat={openThread} />
-  </div>;
+  const chatApproval = (item: Approval) => {
+    const inHistory = item.state !== "pending";
+    const time = inHistory && (item.decision?.decidedAt ?? item.createdAt);
+    const date = time && new Date(time);
+    return <div className="im-inline-decision" key={item.id}
+      data-testid={inHistory ? "im-chat-approval-record" : "im-inline-decision"} data-decision-id={item.id}>
+      {(item.contact || date) && <div className="im-inline-decision-source">
+        {item.contact && <><Avatar contact={item.contact} size="small" />{item.contact.name}</>}
+        {date && Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>
+          {dateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(date)}
+        </time>}
+      </div>}
+      <DecisionView decision={item} inHistory={inHistory} busy={busy === item.id} onDecide={choice => void decide(item, choice)}
+        onOpenOriginal={originalAction(item)} onOpenChat={openThread} />
+    </div>;
+  };
   const scopedInbox = approvalAgentId ? inbox.filter(item => item.agentId === approvalAgentId) : inbox;
   const approvalView = JSON.stringify([screen, friendsState?.profile?.code, matrix.snapshot?.account?.mxid]);
   const currentApprovalView = useRef(approvalView);
@@ -2371,13 +2381,15 @@ function Messenger() {
           actions: modelSwitcher(executionContact),
           permissions: permissions(executionThread, executionContact),
           pendingKey: waiting.map(item => item.id).join(","),
-          approvals: <>
-            {approvalHistory.length > 0 && <details className="web-approval-history" data-testid="im-chat-approval-history">
-              <summary>{translate("approvals.web.history")} · {approvalHistory.length}</summary>
-              {approvalHistory.map(inlineApproval)}
-            </details>}
-            {waiting.map(inlineApproval)}
-          </>,
+          pendingApprovals: waiting.map(chatApproval),
+          approvalHistory: approvalHistory.length ? {
+            count: approvalHistory.length,
+            renderDialog: close => <Modal className="im-details-dialog im-approval-history-dialog" title={translate("approvals.web.history")} onClose={close}>
+              <div className="im-chat-approval-history" data-testid="im-chat-approval-history">
+                {approvalHistory.map(chatApproval)}
+              </div>
+            </Modal>,
+          } : undefined,
         } : undefined} onConversationReady={conversationReady}
         indexedVersion={ownedWorkspaceEntry?.historyVersion} appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
