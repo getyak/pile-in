@@ -300,7 +300,9 @@ const scoreControl = (control, clicked) => {
     name: !control.accessibleName ? 1 : control.accessibleName.length < 2 ? 2 : control.iconOnly && control.nameSource === 'text' ? 3 : control.nameSource === 'aria' || control.nameSource === 'text' ? 5 : 4,
     ...(!control.focusable || control.focusRing != null ? { keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3 } : {}),
   };
-  if (clicked) dims.feedback = control.outcome === 'none' ? 1 : control.latency === null ? 3 : control.latency <= 120 ? 5 : control.latency <= 400 ? 4 : control.latency <= 1000 ? 3 : 2;
+  // A control that already declares itself current must not change anything when it is pressed again, so that click has no feedback to score.
+  const expectedNoop = clicked && control.outcome === 'none' && control.noopExpected;
+  if (clicked && !expectedNoop) dims.feedback = control.outcome === 'none' ? 1 : control.latency === null ? 3 : control.latency <= 120 ? 5 : control.latency <= 400 ? 4 : control.latency <= 1000 ? 3 : 2;
   const weights = { size: 0.2, hit: 0.2, name: 0.2, keyboard: 0.15, feedback: 0.25 };
   const total = Object.keys(dims).reduce((sum, key) => sum + dims[key] * weights[key], 0);
   const weight = Object.keys(dims).reduce((sum, key) => sum + weights[key], 0);
@@ -455,13 +457,14 @@ const averageScore = items => {
 const summary = {
   output, feedbackWindow, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, duplicates: duplicates.length, controls: all.length, clicked: clicked.length,
   deadClicks: clicked.filter(control => control.outcome === 'none' && !control.noopExpected).length,
+  expectedNoops: clicked.filter(control => control.outcome === 'none' && control.noopExpected).length,
   averageScore: averageScore(all),
   pageErrors, consoleErrors: [...new Set(consoleErrors)].slice(0, 20), apiErrors: [...new Set(apiErrors.map(item => item.status + ' ' + item.url))].slice(0, 20),
 };
 await writeFile(join(output, 'report.json'), JSON.stringify({ summary, states, duplicates, issues }, null, 2));
 
 const markdown = [];
-markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOString(), '', '视口：' + summary.viewport + ' · 界面 ' + summary.states + ' 个 · 控件 ' + summary.controls + ' 个 · 实际点击 ' + summary.clicked + ' 个 · 无反馈点击 ' + summary.deadClicks + ' 个 · 平均分 ' + summary.averageScore + '/100', '');
+markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOString(), '', '视口：' + summary.viewport + ' · 界面 ' + summary.states + ' 个 · 控件 ' + summary.controls + ' 个 · 实际点击 ' + summary.clicked + ' 个 · 无反馈点击 ' + summary.deadClicks + ' 个 · 已是当前项的重复点击 ' + summary.expectedNoops + ' 个（不计入反馈评分） · 平均分 ' + summary.averageScore + '/100', '');
 markdown.push('| 界面 | 控件 | 点击 | 无反馈 | 平均分 |', '|---|---|---|---|---|');
 for (const state of states) {
   const items = state.controls; const clickedItems = items.filter(control => control.clicked);
@@ -485,7 +488,7 @@ for (const state of states) {
   html.push('<img src="' + escapeHtml(state.file) + '" alt="' + escapeHtml(state.label) + '">');
   html.push('<table><tr><th>#</th><th>截图</th><th>名称</th><th>类型</th><th>尺寸</th><th>命中</th><th>键盘</th><th>反馈</th><th>分数</th></tr>');
   for (const control of state.controls) {
-    const feedback = control.clicked ? (control.outcome === 'none' ? '<span class="bad">无变化</span>' : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · 首次 DOM 变化 ' + control.latency + 'ms') + (control.preClick > 100 ? ' <small>（点击前等待 ' + control.preClick + 'ms）</small>' : '')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
+    const feedback = control.clicked ? (control.outcome === 'none' ? (control.noopExpected ? '已是当前项' : '<span class="bad">无变化</span>') : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · 首次 DOM 变化 ' + control.latency + 'ms') + (control.preClick > 100 ? ' <small>（点击前等待 ' + control.preClick + 'ms）</small>' : '')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
     html.push('<tr><td>' + control.index + '</td><td>' + (control.crop ? '<img class="crop" src="' + escapeHtml(control.crop) + '">' : '') + '</td><td>' + escapeHtml(control.accessibleName || control.testid || '(无名称)') + '<br><small>' + escapeHtml(control.testid) + '</small></td><td>' + escapeHtml(control.kind) + '</td><td>' + Math.round(control.rect.width) + '×' + Math.round(control.rect.height) + '</td><td>' + escapeHtml(control.hit) + '</td><td>' + (control.focusable ? (control.focusRing === false ? '<span class="bad">可聚焦·无焦点环</span>' : control.focusRing ? '可聚焦·有焦点环' : '可聚焦·未测量') : '<span class="bad">不可聚焦</span>') + '</td><td>' + feedback + '</td><td>' + (control.score ?? '') + '</td></tr>');
   }
   html.push('</table>');

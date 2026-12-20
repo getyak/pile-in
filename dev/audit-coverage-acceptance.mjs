@@ -26,9 +26,16 @@ if (missing.length) throw new Error('the audit never reached: ' + missing.join('
 
 const dead = clicked.filter(control => control.outcome === 'none' && !control.noopExpected);
 if (dead.length) throw new Error('dead clicks: ' + dead.map(control => control.testid || control.accessibleName).join(', '));
+
+// Pressing a control that already declares itself current must change nothing, so that click has no feedback to score.
+const expectedNoops = clicked.filter(control => control.outcome === 'none' && control.noopExpected);
+if (!expectedNoops.length) throw new Error('the audit never pressed a control that declares itself current');
+if (report.summary.expectedNoops !== expectedNoops.length) throw new Error('expected no-ops are counted as ' + report.summary.expectedNoops + ' instead of ' + expectedNoops.length);
+const scoredNoops = expectedNoops.filter(control => control.dims && control.dims.feedback !== undefined);
+if (scoredNoops.length) throw new Error('an expected no-op is still scored for feedback: ' + scoredNoops.map(control => control.testid || control.accessibleName).join(', '));
 if (report.summary.pageErrors.length || report.summary.consoleErrors.length || report.summary.apiErrors.length) {
   throw new Error('errors: ' + JSON.stringify({ page: report.summary.pageErrors, console: report.summary.consoleErrors, api: report.summary.apiErrors }));
 }
 
-console.log('PASS audit reached ' + report.summary.states + ' states, clicked ' + report.summary.clicked + ' controls, no dead clicks or errors');
+console.log('PASS audit reached ' + report.summary.states + ' states, clicked ' + report.summary.clicked + ' controls, ' + expectedNoops.length + ' expected no-ops left unscored, no dead clicks or errors');
 console.log('PASS audit coverage acceptance: ' + join(dir, run));
