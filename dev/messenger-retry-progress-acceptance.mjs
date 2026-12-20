@@ -172,18 +172,31 @@ try {
   await withdraw.click();
   await expect(withdraw).toHaveAttribute('aria-busy', 'true');
   await expect(withdraw).toHaveAttribute('aria-disabled', 'true');
+  // The progress is visible in words, not only in attributes, and every other entry stops looking clickable.
+  await expect(withdraw).toContainText('正在取回');
+  const entries = await page.evaluate(() => [...document.querySelectorAll('[data-testid="im-append-withdraw"] button')].map(button => ({
+    busy: button.getAttribute('aria-busy'), disabled: button.getAttribute('aria-disabled'),
+    opacity: getComputedStyle(button).opacity, cursor: getComputedStyle(button).cursor })));
+  const running = entries.find(entry => entry.busy === 'true'), waiting = entries.filter(entry => entry.busy !== 'true');
+  expect(running.opacity).toBe('1');
+  expect(running.cursor).toBe('default');
+  expect(waiting.length).toBeGreaterThan(0);
+  for (const entry of waiting) { expect(entry.disabled).toBe('true'); expect(Number(entry.opacity)).toBeLessThan(1); }
   await expect.poll(() => page.evaluate(() => window.retryFixture.withdraws)).toBe(1);
   await page.screenshot({ path: join(output, 'withdraw-pending.png') });
   await withdraw.click({ force: true });
+  await page.locator('[data-testid="im-append-withdraw"] button[aria-disabled="true"]:not([aria-busy="true"])').first().click({ force: true });
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
   expect(await page.evaluate(() => window.retryFixture.withdraws)).toBe(1);
-  check('a supplement withdrawal reports progress and ignores a second activation');
+  check('a supplement withdrawal reports progress in words and ignores any other activation');
 
   await page.evaluate(() => { const fixture = window.retryFixture; fixture.holdWithdraw = false; fixture.releaseWithdraw(); });
   await expect(page.getByTestId('im-message-input')).toHaveValue('改成三天');
   await expect(withdraw).toHaveCount(0);
-  check('a finished withdrawal restores the draft and drops its own control');
+  // Its own control is gone, so the focus belongs where its text went.
+  await expect(page.getByTestId('im-message-input')).toBeFocused();
+  check('a finished withdrawal restores the draft, drops its own control and moves the focus to the composer');
 
   const input = page.getByTestId('im-message-input');
   const other = page.getByTestId('im-chat-thr_other_chat');

@@ -1376,6 +1376,8 @@ function Messenger() {
           }
         }
         await refresh();
+        // The entry the person activated is gone with its own control, so the focus belongs where its text went.
+        if (sameView()) input.current?.focus();
         return "done";
       } catch (cause) {
         const rejected = cause instanceof RequestError && ([400, 404, 409, 422].includes(cause.status) ||
@@ -2598,12 +2600,12 @@ function Messenger() {
               {appendOptions.withdraw.map(item => <button key={item.messageId} type="button" className="im-text-button"
                 data-testid={`im-append-withdraw-${item.messageId}`} title={item.text}
                 aria-busy={withdrawingId === item.messageId || undefined} aria-disabled={!withdrawalKey || withdrawingId || recovery ? true : undefined}
-                onClick={() => withdrawSupplement(item.messageId)}>{translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
+                onClick={() => withdrawSupplement(item.messageId)}>{withdrawingId === item.messageId ? translate("messenger.composer.withdrawing") : translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
             </div>}
           </div>}
           {recovery && <button type="button" className="im-text-button" data-testid="im-append-restore"
             disabled={!canRestore || Boolean(withdrawingId) || !connected} aria-busy={withdrawingId === recovery.messageId || undefined}
-            onClick={() => withdrawSupplement()}>{translate(canRestore ? "messenger.composer.restoreSupplement" : "messenger.composer.finishDraft")}</button>}
+            onClick={() => withdrawSupplement()}>{withdrawingId === recovery.messageId ? translate("messenger.composer.withdrawing") : translate(canRestore ? "messenger.composer.restoreSupplement" : "messenger.composer.finishDraft")}</button>}
           {replyMessage && <ReplyPreview text={replyMessage.text} cancel={() => editDraft({ replyTo: undefined })}
             name={replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant")} />}
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
