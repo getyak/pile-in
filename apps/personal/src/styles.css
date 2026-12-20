@@ -1009,6 +1009,11 @@ kbd {
 summary {
   cursor: pointer;
 }
+.decision-preview-toggle {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
 .decision-preview {
   max-height: 260px;
   overflow: auto;

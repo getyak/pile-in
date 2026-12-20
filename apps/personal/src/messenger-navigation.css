@@ -63,7 +63,7 @@
 .im-chat-item .im-row-title time { font-size: 11px; }
 .im-chat-item:has(.im-unread-badge, .friends-unread-dot) .im-row-title strong { font-weight: 700; }
 .im-chat-item:has(.im-unread-badge, .friends-unread-dot) .im-row-title time { color: var(--im-blue); }
-.im-row-pin { position: absolute; right: 5px; bottom: 9px; display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; opacity: 0; color: var(--im-muted); }
+.im-row-pin { position: absolute; right: 5px; bottom: 9px; display: grid; place-items: center; width: 25px; height: 25px; min-width: 24px; min-height: 24px; border-radius: 7px; opacity: 0; color: var(--im-muted); }
 .im-row-pin.is-pinned { opacity: .8; }
 .im-row-pin.is-pinned svg { fill: currentColor; }
 .im-chat-item:hover .im-row-pin, .im-chat-item:focus-within .im-row-pin { opacity: 1; }
