@@ -208,13 +208,26 @@ const SNAPSHOT = () => {
   const joined = parts.join('|');
   let stateHash = 5381;
   for (let index = 0; index < joined.length; index += 1) stateHash = ((stateHash * 33) ^ joined.charCodeAt(index)) >>> 0;
+  // The same dialog over a different page behind it is the same screen: scope a second
+  // signature to the top-most layer so an already audited screen is not audited again.
+  const layer = [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], .im-menu, .im-popover')].filter(visible).pop() || document;
+  const layerParts = [];
+  for (const element of layer.querySelectorAll('[data-testid], [role], button, a, input, select, textarea, details, summary')) {
+    if (!visible(element)) continue;
+    layerParts.push([element.tagName, element.className, element.getAttribute('aria-expanded'), element.getAttribute('aria-pressed'), element.getAttribute('aria-selected'), element.getAttribute('aria-checked'), element.getAttribute('aria-current'), element.open === true ? 'open' : '', element.disabled ? 'disabled' : '', element.value || ''].join('~'));
+  }
+  const layerJoined = layerParts.join('|');
+  let layerHash = 5381;
+  for (let index = 0; index < layerJoined.length; index += 1) layerHash = ((layerHash * 33) ^ layerJoined.charCodeAt(index)) >>> 0;
+  const layerTestids = [...layer.querySelectorAll('[data-testid]')].filter(visible).map(element => element.dataset.testid).sort();
   const scrolls = ['window:' + Math.round(window.scrollY) + ',' + Math.round(window.scrollX)];
   for (const element of document.querySelectorAll('*')) {
     if (element.scrollTop || element.scrollLeft) scrolls.push((element.dataset?.testid || element.className || element.tagName) + ':' + Math.round(element.scrollTop) + ',' + Math.round(element.scrollLeft));
   }
-  return { url: location.href, dialogs, testids, status, scrollKey: scrolls.join('|'), stateHash: stateHash + ':' + parts.length, active: document.activeElement?.dataset?.testid || document.activeElement?.tagName || '', text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 600) };
+  return { url: location.href, dialogs, testids, status, scrollKey: scrolls.join('|'), stateHash: stateHash + ':' + parts.length, layerTestids, layerHash: layerHash + ':' + layerParts.length, active: document.activeElement?.dataset?.testid || document.activeElement?.tagName || '', text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 600) };
 };
 const signature = snap => hash([snap.url, snap.testids.join(','), snap.dialogs.join(','), snap.stateHash].join('|'));
+const screenSignature = snap => hash([snap.url, snap.layerTestids.join(','), snap.dialogs.join(','), snap.layerHash].join('|'));
 
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
 const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: viewportWidth, height: viewportHeight }, locale: 'zh-CN' });
@@ -275,7 +288,7 @@ const annotate = async (controls, stateFile) => {
   await page.evaluate(() => document.getElementById('__audit_layer')?.remove());
 };
 
-const states = [], visited = new Set(), issues = [];
+const states = [], visited = new Set(), issues = [], duplicates = [], screens = new Map();
 const queue = [{ id: 'root', label: '会话列表', steps: [], depth: 0 }];
 let controlCount = 0;
 
@@ -304,7 +317,14 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   state.sig = signature(snap);
   if (visited.has(state.sig)) continue;
   visited.add(state.sig);
+  const screenSig = screenSignature(snap);
+  if (screens.has(screenSig)) {
+    // Reached again over another page: the audited screen already covers these controls.
+    duplicates.push({ label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, duplicateOf: screens.get(screenSig) });
+    continue;
+  }
   const stateIndex = states.length + 1;
+  screens.set(screenSig, stateIndex);
   const stateFile = pad(stateIndex) + '-' + slug(state.label);
   const record = { index: stateIndex, label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, snapshot: snap, controls: [], file: 'state-' + stateFile + '.png' };
   states.push(record);
@@ -391,7 +411,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
           entry.escapeClosed = closed.dialogs.length <= before.dialogs.length;
         }
         const nextSig = signature(after);
-        if (entry.clicked && entry.outcome !== 'none' && entry.outcome !== 'error' && state.depth < maxDepth && !visited.has(nextSig)) {
+        if (entry.clicked && entry.outcome !== 'none' && entry.outcome !== 'error' && state.depth < maxDepth && !visited.has(nextSig) && !screens.has(screenSignature(after))) {
           queue.push({ id: state.id + '>' + (control.testid || control.accessibleName || control.index), label: (control.accessibleName || control.testid || '控件') + ' → ' + state.label,
             steps: [...state.steps, { testid: control.testid, name: control.accessibleName || control.testid }], depth: state.depth + 1, parent: stateIndex });
         }
@@ -433,12 +453,12 @@ const averageScore = items => {
   return scored.length ? Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length) : 0;
 };
 const summary = {
-  output, feedbackWindow, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, controls: all.length, clicked: clicked.length,
+  output, feedbackWindow, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, duplicates: duplicates.length, controls: all.length, clicked: clicked.length,
   deadClicks: clicked.filter(control => control.outcome === 'none' && !control.noopExpected).length,
   averageScore: averageScore(all),
   pageErrors, consoleErrors: [...new Set(consoleErrors)].slice(0, 20), apiErrors: [...new Set(apiErrors.map(item => item.status + ' ' + item.url))].slice(0, 20),
 };
-await writeFile(join(output, 'report.json'), JSON.stringify({ summary, states, issues }, null, 2));
+await writeFile(join(output, 'report.json'), JSON.stringify({ summary, states, duplicates, issues }, null, 2));
 
 const markdown = [];
 markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOString(), '', '视口：' + summary.viewport + ' · 界面 ' + summary.states + ' 个 · 控件 ' + summary.controls + ' 个 · 实际点击 ' + summary.clicked + ' 个 · 无反馈点击 ' + summary.deadClicks + ' 个 · 平均分 ' + summary.averageScore + '/100', '');
@@ -447,6 +467,10 @@ for (const state of states) {
   const items = state.controls; const clickedItems = items.filter(control => control.clicked);
   const average = averageScore(items);
   markdown.push('| ' + state.index + ' ' + state.label + ' | ' + items.length + ' | ' + clickedItems.length + ' | ' + clickedItems.filter(control => control.outcome === 'none' && !control.noopExpected).length + ' | ' + average + ' |');
+}
+if (duplicates.length) {
+  markdown.push('', '## 同一界面再次到达（未重复审计）', '', '| 界面 | 与哪一页相同 |', '|---|---|');
+  for (const duplicate of duplicates) markdown.push('| ' + duplicate.label + ' | ' + duplicate.duplicateOf + ' |');
 }
 markdown.push('', '## 问题清单（按严重度）', '', '| 级别 | 类型 | 界面 | 控件 | 详情 |', '|---|---|---|---|---|');
 for (const issue of issues.sort((a, b) => b.severity - a.severity)) markdown.push('| ' + issue.severity + ' | ' + issue.kind + ' | ' + issue.state + ' | ' + issue.name + ' | ' + issue.detail + ' |');
