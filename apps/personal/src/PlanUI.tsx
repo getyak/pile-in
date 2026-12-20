@@ -64,8 +64,11 @@ export function useChatPlans(thread: Thread, owner: boolean) {
   if (owner && thread.kind === "direct") for (const message of thread.messages) {
     if (message.role === "assistant" && message.runId && !message.agentUpdate) replies.set(message.runId, message.id);
   }
+  // A preview can finish between two polls. Refresh its card with the timeline.
+  const executions: [string, string][] = [];
   let contactId: string | undefined;
   if (owner && thread.kind === "direct") for (const run of thread.runs) {
+    if (run.agentSchedule) executions.push([run.id, run.status]);
     const source = replies.get(run.id) ?? run.messageId;
     if (!run.contactId || !source || run.status !== "completed") continue;
     for (const id of run.scheduleDraftIds ?? (run.scheduleDraftId ? [run.scheduleDraftId] : [])) {
@@ -75,7 +78,7 @@ export function useChatPlans(thread: Thread, owner: boolean) {
   }
   const [catalog, setCatalog] = useState<AgentControl>();
   const [revision, refresh] = useState(0);
-  const signature = JSON.stringify([...proposals]);
+  const signature = JSON.stringify([[...proposals], executions]);
   useEffect(() => {
     if (!contactId) return;
     let disposed = false, loading = false;
