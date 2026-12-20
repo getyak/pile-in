@@ -96,10 +96,8 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
       setVerified(true);
       setHistory(result);
       setError(false);
-      // The retry control leaves with its error, so remember that the keyboard user was still
-      // standing on it. The commit below can then hand the refreshed conversation over, and
-      // someone who already moved on keeps their own focus.
-      if (action === "feedback-view" && !quiet && refreshButton.current && document.activeElement === refreshButton.current) handover.current = true;
+      // Both manual and background recovery remove the focused retry button.
+      handover.current = action === "feedback-view" && Boolean(refreshButton.current && document.activeElement === refreshButton.current);
       if (action === "feedback-send") { follow.current = true; setInput(""); setReply(undefined); pending.current = null; }
     } catch (cause) {
       if (turn !== epoch.current) return;
@@ -144,12 +142,10 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, [last?.id, last?.state, history?.items.at(-1)?.id]);
-  // The retry control leaves with its error, so a keyboard user needs a place to stand. Hand the
-  // refreshed conversation over once the result is on screen, and only when the user is still
-  // standing on the control that left. An empty conversation lands on the composer instead.
   useEffect(() => {
     if (!handover.current || error) return;
     handover.current = false;
+    if (document.activeElement !== document.body) return;
     const rows = timeline.current?.querySelectorAll<HTMLElement>("[data-message-id]");
     const newest = rows && rows.length ? rows[rows.length - 1] : undefined;
     if (newest) newest.focus();

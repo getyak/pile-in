@@ -54,6 +54,7 @@ try {
   const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1120, height: 780 }, serviceWorkers: 'block' });
   let reads = 0;
   let mode = 'serve';
+  let newRevision = false;
   let gate = null;
   const hold = () => { gate = new Promise(done => { releaseRead = done; }); };
   const release = () => { const open = releaseRead; gate = null; mode = 'serve'; if (open) open(); };
@@ -69,6 +70,7 @@ try {
         const body = request.postDataJSON();
         if (body.action === 'feedback-view') {
           reads++;
+          if (mode === 'empty') return route.fulfill({ json: { items: [], canPublish: false } });
           if (mode === 'fail') return route.fulfill({ status: 409, contentType: 'application/json',
             body: JSON.stringify({ error: { code: 'feedback_changed', message: 'acceptance: conversation changed' } }) });
           if (mode === 'hold' && gate) await gate;
@@ -76,6 +78,10 @@ try {
       }
       const result = await fetch(local + url.pathname + url.search, { method: request.method(), headers,
         body: request.postDataBuffer() ?? undefined, redirect: 'manual' });
+      if (newRevision && url.pathname === '/api/friends' && request.method() === 'GET' && result.ok) {
+        const state = await result.json();
+        return route.fulfill({ json: { ...state, revision: state.revision + 1 } });
+      }
       const reply = Object.fromEntries(result.headers);
       delete reply['content-encoding'];
       delete reply['content-length'];
@@ -162,6 +168,28 @@ try {
   await expect(again).toBeFocused();
   await page.screenshot({ path: join(output, 'feedback-retry-kept.png') });
   console.log('PASS a failed retry keeps its control and the focus on it');
+
+  mode = 'empty';
+  await again.focus();
+  await page.keyboard.press('Enter');
+  await expect(again).toHaveCount(0);
+  await expect(page.getByTestId('web-agent-input')).toBeFocused();
+  console.log('PASS empty conversation returns keyboard focus to the composer');
+  // Background reconciliation can also remove the focused retry button.
+  mode = 'fail';
+  await page.reload();
+  await expect(retry).toBeVisible();
+  await expect(retry).not.toHaveAttribute('aria-busy', 'true');
+  await retry.focus();
+  await expect(retry).toBeFocused();
+  mode = 'serve';
+  newRevision = true;
+  const beforeRecovery = reads;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => reads).toBeGreaterThan(beforeRecovery);
+  await expect(retry).toHaveCount(0);
+  await expect(newest).toBeFocused();
+  console.log('PASS account refresh also preserves keyboard focus');
 
   expect(errors).toEqual([]);
   console.log('PASS feedback retry acceptance: ' + output);
