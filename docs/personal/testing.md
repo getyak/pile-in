@@ -79,7 +79,7 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/hit-area-followup-acceptance.mjs` 检查计划中心搜索框 `im-plan-search`、审批来源的原会话链接 `im-approval-source-chat` 和复用授权的折叠标题 `personal-decision-reuse-summary`。三者的可点击区域宽高都应至少为 24 CSS 像素。折叠标题保留列表标记，展开只显示复用选项，不触发批准。
 
-`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/settings-hit-area-acceptance.mjs` 检查设置里的语言选择框 `personal-language-select` 与允许静音开关 `im-allow-silence`：按审计的口径（输入控件连同它的标签）量到的可点击高度都至少 24 CSS 像素，复选框本身至少 16 像素。
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/settings-hit-area-acceptance.mjs` 检查设置里的语言选择框 `personal-language-select` 与允许静音开关 `im-allow-silence`：按审计的口径（输入控件连同它的标签）量到的可点击高度都至少 24 CSS 像素，复选框本身至少 16 像素。开关的尺寸规则写在共用的 `im-silence-toggle` 类上，所以通知设置里的 `personal-notification-enabled`、`personal-notification-show-name`、`personal-notification-device-preview` 三个复选框随之得到同样的 16 像素与 24 像素行高；那个面板只在桌面应用里出现，本脚本不覆盖它。
 
 ## 发现、连接和聊天工具
 
