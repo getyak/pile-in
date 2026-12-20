@@ -71,6 +71,8 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
 
+`AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/contact-shared-retry-acceptance.mjs` 用两个合成账号建立好友关系并共享 Agent。挂起档案中的共享列表读取，快进 3 秒后验证 `friends-profile-shared-retry` 仍有忙碌提示，重复点击和按键均不重发请求。只有重试按钮仍有焦点时，成功后才转交到标题。移到其他控件或主动取消焦点时不转交。再模拟不可取消的旧读取，核对新请求可重试，旧读取不能继续翻页。
+
 `AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/web-retry-progress-acceptance.mjs` 在本地好友服务用合成账号挂起目录和邀请读取。测试时钟推进 3 秒后，`web-agent-catalog-refresh` 和 `received-agent-retry` 仍应报告 `aria-busy` 和 `aria-disabled`。重复点击、回车或空格不会重发请求。聊天页等待远程和本机运行端两个目录均返回才结束重试。邀请成功后，仅在焦点仍停留于重试按钮时交给标题 `received-agent-heading`。
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/contact-label-retry-acceptance.mjs` 打开联系人页的标签筛选面板并让 `/api/contact-labels` 读取失败，只挂起重试后的读取。它检查 `contact-label-retry` 在请求期间的 `aria-busy` 与 `aria-disabled`（挂起期间把测试时钟推进 900 毫秒后仍须忙碌，固定计时器会因此失败）、重复点击、Enter 或空格均不发起第二个读取、读取期间收到窗口聚焦与联网事件只追加一次读取、切出联系人页再返回时仍保留重试状态。旧读取成功、补读失败时应保留焦点，最终读取成功后提示消失。重命名成功后，先前读取的失败回执不能再显示错误。
@@ -78,6 +80,8 @@ node dev/agentroom-acceptance.mjs --native
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/messenger-retry-progress-acceptance.mjs` 用本地好友服务登录合成身份，并让浏览器桥替身转发请求、挂起账号读取与补充撤回。它检查账号重试期间的 `aria-busy`、`aria-disabled` 与「正在同步」提示、再次激活不发起第二个请求、失败后恢复可重试、成功后提示消失；以及撤回期间同样的进度与去重、运行条目改用「正在取回」文案而其余条目全部不可用、成功恢复草稿且控件消失时将焦点移到 `im-message-input`。等待期间主动转到 `im-search` 时保留搜索焦点。还会延迟发送和撤回回执，切换会话并编辑两份草稿，确认回执不会覆盖新内容。模拟撤回已提交但响应丢失时，通过原会话的 `im-append-restore` 复用请求编号恢复消息。群聊连接重试（`im-group-retry`）只在桌面端的社区房间里出现，另由 `dev/group-connection-retry-acceptance.mjs` 覆盖。
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/group-connection-retry-acceptance.mjs` 在渲染端放置桌面桥替身，答复好友账号与房间状态，并挂起房间状态读取。它检查官方群那一行 `im-group-connection` 的 `data-state`：空闲时为 `idle`，按下 `im-group-retry` 后变为 `busy`，按钮同时声明 `aria-busy` 与 `aria-disabled` 并出现 `im-group-retry-progress`；等待期间再按一次既不发起第二次房间状态请求也不发起第二次账号读取；请求结束后回到 `idle`。房间状态读取失败时该行变为 `failed` 并显示失败提示，而且失败一直保持到下一次按下，不会被共用的待完成动作在片刻后自动清除。同时核对切换会话后返回时的去重、账号切换、单侧读取失败、服务端返回离线、托管连接跨账号隔离、连接失败与再次重试。
+
+`AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/feedback-retry-acceptance.mjs` 在本地好友服务用合成账号打开官方反馈小助手，并把 `feedback-view` 读取换成 409，让 `feedback-refresh` 出现。它只挂起重试后的读取，检查按钮在读取期间声明 `aria-busy` 与 `aria-disabled`、重复点击、Enter 或空格都不发起第二次读取；读取成功后控件随错误一起离开，焦点交给刷新后会话里最新的一条消息；等待期间焦点已移到 `web-agent-search-toggle` 的用户保留自己的焦点；读取再次失败时控件、错误与焦点都留在原处。同时检查空会话恢复时焦点落在输入框，账号更新触发后台恢复时焦点交给最新消息。脚本只用本地模拟服务，不调用模型或写入 GitHub。
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/group-collab-progress-acceptance.mjs` 打开群协作面板，并挂起 `group-publish` 与 `group-rules-save` 的请求。测试时钟前进 13 秒后按钮仍报告 `aria-busy` 与 `aria-disabled`；同一任务内重复激活、再次点击、Enter 或空格都不会发起第二个请求。释放后进度清除并保留键盘焦点。发布失败后错误与按钮保留，重试可成功发布；保存规则成功后同一按钮仍保持焦点，失败后可再次重试。
 

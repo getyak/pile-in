@@ -7,6 +7,7 @@ import { ChatSendButton, CopyMessageButton } from "./ChatMessage";
 import { MessageActions, turnRows } from "./MessageActions";
 import type { ReactNode } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePendingAction } from "./use-pending-action";
 import { useConversationPages, useFriendsAccount } from "./FriendsAccount";
 import { RequestError } from "./api";
 import { friendAction } from "./friend-api";
@@ -71,6 +72,9 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [readRetry, setReadRetry] = useState(0);
+  const [refreshing, startRefresh] = usePendingAction();
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const handover = useRef(false);
   const pending = useRef<{ text: string; clientId: string } | null>(null);
   const epoch = useRef(0);
   const writing = useRef(false);
@@ -92,6 +96,8 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
       setVerified(true);
       setHistory(result);
       setError(false);
+      // Both manual and background recovery remove the focused retry button.
+      handover.current = action === "feedback-view" && Boolean(refreshButton.current && document.activeElement === refreshButton.current);
       if (action === "feedback-send") { follow.current = true; setInput(""); setReply(undefined); pending.current = null; }
     } catch (cause) {
       if (turn !== epoch.current) return;
@@ -136,6 +142,15 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     window.addEventListener("resize", resize);
     return () => window.removeEventListener("resize", resize);
   }, [last?.id, last?.state, history?.items.at(-1)?.id]);
+  useEffect(() => {
+    if (!handover.current || error) return;
+    handover.current = false;
+    if (document.activeElement !== document.body) return;
+    const rows = timeline.current?.querySelectorAll<HTMLElement>("[data-message-id]");
+    const newest = rows && rows.length ? rows[rows.length - 1] : undefined;
+    if (newest) newest.focus();
+    else editor.current?.focus();
+  }, [error, history]);
   const send = () => {
     const text = quotedText(input, reply);
     if (text.length > 4000) { setCopyError(t("message.selection.tooLong")); return; }
@@ -203,7 +218,9 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
             {stateLabel[item.state] && <small role="status">{stateLabel[item.state]}</small>}
           </div>)}
           {copyError && <p role="alert">{copyError}</p>}
-          {error && <button type="button" className={desktop ? "im-secondary" : "web-button"} onClick={() => void update()} data-testid="feedback-refresh">{l("Refresh conversation", "刷新对话，核对结果", "重新整理對話", "再読み込み")}</button>}
+          {error && <button type="button" ref={refreshButton} className={desktop ? "im-secondary" : "web-button"}
+            aria-busy={refreshing || busy || undefined} aria-disabled={refreshing || busy || undefined}
+            onClick={() => { if (!busy) startRefresh(() => update()); }} data-testid="feedback-refresh">{l("Refresh conversation", "刷新对话，核对结果", "重新整理對話", "再読み込み")}</button>}
       </AgentMessageList>
       <form className={desktop ? "im-composer-area" : "web-composer"} data-testid={desktop ? "im-composer" : undefined}
         onSubmit={event => { event.preventDefault(); send(); }}>

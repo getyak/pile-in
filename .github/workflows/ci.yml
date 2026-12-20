@@ -86,6 +86,7 @@ jobs:
           node dev/messenger-recovery-acceptance.mjs
           node dev/contact-names-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-requests" node dev/web-friends-requests-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/contact-shared-retry" node dev/contact-shared-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-retry" node dev/web-retry-progress-acceptance.mjs
           node dev/agentroom-acceptance.mjs
           node dev/agent-onboarding-acceptance.mjs
@@ -136,6 +137,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-view-resilience" node dev/web-view-resilience-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-session-expiry" node dev/web-session-expiry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-shared-pagination" node dev/web-shared-conversations-pagination-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/feedback-retry" node dev/feedback-retry-acceptance.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -174,6 +176,7 @@ jobs:
             ${{ runner.temp }}/web-view-resilience/
             ${{ runner.temp }}/web-session-expiry/
             ${{ runner.temp }}/web-shared-pagination/
+            ${{ runner.temp }}/feedback-retry/
           if-no-files-found: ignore
 
   dependencies:
