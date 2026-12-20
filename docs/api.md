@@ -920,7 +920,7 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 有消息的设备对从 `devicePeers[].preferenceKey` 得到 `device/<不透明标识>`，仅两个有效登录可置顶和归档。不得将其用作收发路由、草稿、静音或会话已读键。目录的 `agentDirectoryPins: [{key,version,pinned}]` 按已置顶优先、新置顶在前排列。已发布 Agent 使用 `directory/<来源ID>/<Agent ID>`，接收的 Agent 使用 `directory-shared/<接收会话ID>`。目录只接受下述操作中的 `pinned`，不影响原线程。详见[同步边界与回退](personal/dialog-sync.md)。
 
-签入后的 Friends 状态包含 `conversationPreferences` 和当前账号可用的 `conversationPreferenceSources`。`conversation-preferences-set` 接收 `{actorCode,key,version,field,value}`，`value` 为布尔值。新会话的版本为 0。返回 `{preference,revision}`，`preference` 含会话键、版本、`pinned`、`archived` 和 `muted`。同一个值的重复请求可读回当前回执。旧版本提交不同的值时返回 409。
+签入后的 Friends 状态包含 `conversationPreferences` 和当前账号可用的 `conversationPreferenceSources`。来源列表包含仍在使用的本机来源与桌面来源；只要账号的 Scout 会话存在，也包含 `pile-in-account`，最后一个执行来源退出后收起。客户端只用其中的来源开放 `workspace/<来源>/<线程>` 的置顶、归档、静音、草稿和已读同步。`conversation-preferences-set` 接收 `{actorCode,key,version,field,value}`，`value` 为布尔值。新会话的版本为 0。返回 `{preference,revision}`，`preference` 含会话键、版本、`pinned`、`archived` 和 `muted`。同一个值的重复请求可读回当前回执。旧版本提交不同的值时返回 409。
 
 服务通过 `conversationMute: true` 声明 `muted` 写入能力。当前可静音范围是好友私信和已加入的好友群。设置按账号保存并仅修订本账号的快照。静音阻止该会话的后续通知入队，并移除等候投递的通知。已交给推送服务的通知继续由推送服务处理。消息与未读位置仍正常同步。取消静音后由新的消息触发通知。
 
