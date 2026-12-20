@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel } from '../apps/personal/src/owned-workspace-outbox.ts';
+import { clearOwnedWorkspaceRow, flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel } from '../apps/personal/src/owned-workspace-outbox.ts';
 
 function storageFixture() {
   const data = new Map();
@@ -104,6 +104,32 @@ test('an unknown outcome after handoff never becomes a second enqueue', async ()
   assert.equal(requestOwnedWorkspaceCancel(row, storage), false);
   await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
   assert.equal(submits, 1);
+});
+
+test('an unknown outcome is removable without making it editable or re-enqueued', async () => {
+  const storage = storageFixture();
+  let submits = 0;
+  const transport = {
+    async enqueue() {
+      submits++;
+      return { state: 'delivering', sourceOnline: true };
+    },
+    async status() {
+      return { state: 'unknown' };
+    },
+  };
+  assert.equal(queueOwnedWorkspaceSend(send, storage), true);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  const [row] = listOwnedWorkspaceSends('owner', storage);
+  assert.equal(row.state, 'unknown');
+  assert.equal(requestOwnedWorkspaceCancel(row, storage), false);
+  assert.equal(clearOwnedWorkspaceRow(row, storage), true);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage), []);
+  assert.equal(submits, 1);
+  assert.equal(queueOwnedWorkspaceSend({ ...send, clientId: 'pending-one' }, storage), true);
+  assert.equal(clearOwnedWorkspaceRow(send, storage), false);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage).map(entry => entry.clientId), ['pending-one']);
 });
 
 test('a rejection after a lost submit response does not make a previously attempted message editable', async () => {
