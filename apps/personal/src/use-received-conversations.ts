@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "./use-i18n";
 import { friendError } from "./friend-api";
 import { receivedAgents, type ReceivedAgentCursor, type ReceivedAgentInvitation, type ReceivedAgentPage } from "./received-agent-api";
@@ -9,6 +9,8 @@ type Index = { actor: string; revision: number; chats: ReceivedAgentInvitation[]
 export function useReceivedConversations(actorCode: string | undefined, initial?: ReceivedAgentPage) {
   const { t } = useI18n();
   const [index, setIndex] = useState<Index>();
+  const [loading, setLoading] = useState(false);
+  const reading = useRef(false);
   const [window, setWindow] = useState({ actor: "", pages: 1 });
   const limit = window.actor === actorCode ? window.pages : 1;
   const revision = initial?.revision;
@@ -21,8 +23,12 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
   const current = loaded && (loaded.revision === revision || cursor !== undefined) ? loaded : undefined;
   const fresh = current?.revision === revision ? current : undefined;
   useEffect(() => {
-    if (!actorCode || revision === undefined || !cursor || limit < 2) return;
+    if (!actorCode || revision === undefined || !cursor || limit < 2) { reading.current = false; setLoading(false); return; }
     const controller = new AbortController();
+    // Progress belongs to the read itself: it starts when the reader asks for a page and ends when that read settles.
+    reading.current = true;
+    setLoading(true);
+    const settle = () => { if (controller.signal.aborted) return; reading.current = false; setLoading(false); };
     // A read that cannot be used keeps the pages the reader already has and says why, instead of emptying the list.
     const keep = (error: string) => {
       if (controller.signal.aborted) return;
@@ -44,12 +50,15 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
       }
       if (!controller.signal.aborted) setIndex({ actor: actorCode, revision, chats, next });
     };
-    const timer = globalThis.setTimeout(() => void load().catch(error => keep(friendError(error))), 250);
+    const timer = globalThis.setTimeout(() => void load().catch(error => keep(friendError(error))).finally(settle), 250);
     return () => { globalThis.clearTimeout(timer); controller.abort(); };
   }, [actorCode, cursor, limit, revision]);
   const next = fresh ? fresh.next : cursor;
   const loadMore = () => {
-    if (actorCode && next) setWindow({ actor: actorCode, pages: limit + 1 });
+    // A second activation while a page read is open must not restart it.
+    if (!actorCode || !next || reading.current) return;
+    reading.current = true;
+    setWindow({ actor: actorCode, pages: limit + 1 });
   };
   const chats = actorCode ? [...(initial?.invitations ?? []), ...(current?.chats ?? [])] : [];
   const byId = new Map<string, Conversation>();
@@ -58,5 +67,5 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
     // The first page the account read just returned wins over a page that was read earlier.
     if (!byId.has(row.conversationId)) byId.set(row.conversationId, { ...row, conversationId: row.conversationId, url: row.url });
   }
-  return { chats: [...byId.values()], hasMore: Boolean(actorCode && next), loadMore, error: fresh?.error };
+  return { chats: [...byId.values()], hasMore: Boolean(actorCode && next), loadMore, loading, error: fresh?.error };
 }

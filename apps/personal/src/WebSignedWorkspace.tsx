@@ -894,8 +894,10 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
           <ul>{dialogs.map(({ kind, row }) => renderRow(kind, row))}</ul>
         </section>}
         {shared.hasMore && <button className="web-button" type="button" data-testid="web-shared-conversations-more"
+          aria-busy={shared.loading || undefined} aria-disabled={shared.loading || undefined}
           onClick={shared.loadMore}>{t("webworkspace.more.shared")}</button>}
         {owned.hasMore && <button className="web-button" type="button" data-testid="web-owned-conversations-more"
+          aria-busy={owned.loading || undefined} aria-disabled={owned.loading || undefined}
           onClick={owned.loadMore}>{owned.error ? t("webworkspace.more.workspaceRetry") : t("webworkspace.more.workspace")}</button>}
       </div>
     </aside>

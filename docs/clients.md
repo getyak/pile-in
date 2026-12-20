@@ -19,7 +19,7 @@ Even with registered devices, an empty Chats directory offers `room-welcome-agen
 
 Signed-in users can open and continue their own Mac Agent conversations from Agents and Chats. The source workspace shows whether it is online. Manual private pairing remains available in Settings → Workspaces for a configured direct source.
 
-On the Mac, Scout's conversation → My Workspaces (我的工作区) opens `im-owned-workspace-catalog` from `im-owned-workspaces-open`. It lists other sources by workspace ID. In Chats, rows use `im-owned-chat-<sourceId>-<threadId>` with `im-owned-conversations-more` for pagination. Opening a row shows the original remote thread in `im-main`, using `im-owned-workspace-chat` for the chat pane and `web-owned-chat-input` for its composer. The Web workspace opens the same original chat from its Agents workspace directory.
+On the Mac, Scout's conversation → My Workspaces (我的工作区) opens `im-owned-workspace-catalog` from `im-owned-workspaces-open`. It lists other sources by workspace ID. In Chats, rows use `im-owned-chat-<sourceId>-<threadId>` with `im-owned-conversations-more` for pagination. That control stays mounted while its page read runs and declares `aria-busy` and `aria-disabled`; a second activation while the read is open does not start another page read. Opening a row shows the original remote thread in `im-main`, using `im-owned-workspace-chat` for the chat pane and `web-owned-chat-input` for its composer. The Web workspace opens the same original chat from its Agents workspace directory.
 
 Native acceptance uses SwiftUI accessibility identifiers and the actual target simulator. The Friends service is the account authority. The paired Mac workspaces use the [companion API](api.md#iphone-companion).
 
@@ -911,7 +911,7 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 同一登录会话内再次打开已读取的跨设备会话时，Mac 和 Web 先显示内存中的最近消息，再向来源 Mac 同步。后台读取确认权限丢失或会话不可用后清除该会话的预览。在工作区目录撤回访问后清除该来源的全部预览。缓存随账号或服务切换清空，刷新页面或重启应用后需要重新读取。
 
-浏览器支持转交摘录时，已完整读取的自有 Agent 回复提供 `web-owned-excerpt-open`。用户在 `web-owned-excerpt-source` 选取原文，在 `web-owned-excerpt-target` 选择已获准的好友 Agent 原会话，使用 `web-owned-excerpt-review` 预览，并使用 `web-owned-excerpt-send` 确认。`web-owned-excerpt-result` 表示是否已加入原会话。提交结果未知时可以使用 `web-owned-excerpt-receipt` 查询，或从 `web-owned-excerpt-open-target` 打开原会话。关闭弹窗、导航回原会话或刷新后，从 `web-owned-excerpt-pending` 找回该请求的核对入口。同一标签页只保留核对所需的原请求和会话标识。
+浏览器支持转交摘录时，已完整读取的自有 Agent 回复提供 `web-owned-excerpt-open`。用户在 `web-owned-excerpt-source` 选取原文，在 `web-owned-excerpt-target` 选择已获准的好友 Agent 原会话，使用 `web-owned-excerpt-review` 预览，并使用 `web-owned-excerpt-send` 确认。已获准的会话还有更多页时使用 `web-owned-excerpt-more` 续页，它在分页读取期间声明 `aria-busy` 与 `aria-disabled`，读取期间再次激活不会重发读取。`web-owned-excerpt-result` 表示是否已加入原会话。提交结果未知时可以使用 `web-owned-excerpt-receipt` 查询，或从 `web-owned-excerpt-open-target` 打开原会话。关闭弹窗、导航回原会话或刷新后，从 `web-owned-excerpt-pending` 找回该请求的核对入口。同一标签页只保留核对所需的原请求和会话标识。
 
 桌面与 Web 即时显示 `web-owned-chat-outbox-message`。待发、已排队、送达和送达待核对使用发送方气泡旁的 `message-delivery-receipt`。送达详情显示保存的设备与时间。原会话的 Mac 离线时，账号的待发消息最多自动投递七天。来源设备领取前可用 `web-owned-chat-cancel-send` 撤销。等待登录、正在回复、失败与结果待核对显示在 Agent 一侧的 `web-owned-chat-execution`。来源 Mac 的原会话在同一侧用 `im-workspace-agent-activity` 显示同一条原消息对应的执行状态。升级前保存的旧发送回执仍可通过 `web-owned-chat-send-recovery` 核对。来源明确拒收（`unavailable`）时可取回草稿；结果未知（`unknown`）且无法核对时可用 `web-owned-chat-discard-unknown` 移除本地副本，不会再自动入队。
 
@@ -957,9 +957,9 @@ Web 会话列表行使用 `web-conversation-row`。默认列表的置顶区 `web
 
 好友私聊和群聊使用 `web-chat-organization-muted`、`im-menu-mute` 或 `room-chat-mute` 切换静音。在 Web 和 Mac 上，静音图标分别使用 `web-chat-muted` 和 `im-chat-muted`。会话仍保留未读圆点，可访问名称包含静音状态。
 
-已接收的 Agent 对话在会话列表使用 `web-shared-conversation`、`im-received-chat-<conversationId>` 或 `room-chat-shared/<conversationId>`。各端通过 `web-shared-conversations-more`、`im-shared-conversations-more` 或 `room-shared-chats-more` 续页。已加载的分页在账号 revision 变化时留在列表里并重读一次；重读无法使用时列表保留已有行并显示 `web-shared-conversations-error`。归档中的链接继续打开原授权会话。
+已接收的 Agent 对话在会话列表使用 `web-shared-conversation`、`im-received-chat-<conversationId>` 或 `room-chat-shared/<conversationId>`。各端通过 `web-shared-conversations-more`、`im-shared-conversations-more` 或 `room-shared-chats-more` 续页。Web 与 Mac 的续页按钮在分页读取期间保持挂载并声明 `aria-busy` 与 `aria-disabled`，读取期间再次激活（点击、Enter 或空格）不会重发分页读取；读取失败后按钮恢复可用并保留已加载的行。已加载的分页在账号 revision 变化时留在列表里并重读一次；重读无法使用时列表保留已有行并显示 `web-shared-conversations-error`。归档中的链接继续打开原授权会话。
 
-自有工作区的 Web 会话行使用 `web-workspace-conversation` 和 `data-thread-id`，以 `web-owned-conversations-more` 续页。归档行链接包含来源、Agent 和原线程。恢复后回到会话列表并保留原置顶状态。
+自有工作区的 Web 会话行使用 `web-workspace-conversation` 和 `data-thread-id`，以 `web-owned-conversations-more` 续页。该按钮在分页读取期间保持挂载并声明 `aria-busy` 与 `aria-disabled`，读取期间再次激活不会重发分页读取。归档行链接包含来源、Agent 和原线程。恢复后回到会话列表并保留原置顶状态。
 
 Mac 和 Web 的好友私信和群聊在还有更早消息时显示 `friends-older-messages`。加载会保留当前可见消息的位置，加载到历史开头时，按钮的键盘焦点移到原先可见的消息。翻看历史时收到新消息会保留阅读位置。通过 `friends-group-leave` 和 `friends-group-leave-confirm` 退出成功后立即关闭群聊并清除当前历史。
 

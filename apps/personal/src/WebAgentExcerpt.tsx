@@ -51,10 +51,10 @@ function excerptTargets(conversations: readonly ReceivedAgentInvitation[], now: 
   });
 }
 
-export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery, conversations, hasMore, onMore,
+export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery, conversations, hasMore, loading, onMore,
   onBegin, onFinished, onClose, onSessionChanged }: {
   actorCode: string; sourceId: string; agentId: string;
-  conversations: readonly ReceivedAgentInvitation[]; hasMore: boolean; onMore: () => void;
+  conversations: readonly ReceivedAgentInvitation[]; hasMore: boolean; loading?: boolean; onMore: () => void;
   onBegin: (threadId: string, conversationId: string, clientId: string) => boolean;
   onFinished: (clientId: string) => void;
   onClose: () => void; onSessionChanged: () => void;
@@ -231,7 +231,9 @@ export function WebAgentExcerpt({ actorCode, sourceId, agentId, source, recovery
         </label>
         {!targets.length && <p>{t("webworkspace.excerpt.empty.targets")}</p>}
         <div className="web-excerpt-actions">
-          {hasMore && <button type="button" className="web-button" onClick={onMore}>{t("webworkspace.excerpt.action.loadMore")}</button>}
+          {hasMore && <button type="button" className="web-button" data-testid="web-owned-excerpt-more"
+            aria-busy={loading || undefined} aria-disabled={loading || undefined}
+            onClick={onMore}>{t("webworkspace.excerpt.action.loadMore")}</button>}
           <button type="submit" className="web-button web-primary" disabled={!target || !selectionValid}
             data-testid="web-owned-excerpt-review">{t("webworkspace.excerpt.action.preview")}</button>
         </div>
