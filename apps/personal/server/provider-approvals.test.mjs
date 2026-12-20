@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { PersonalStore } from './store.mjs';
 import { Messenger } from './messenger.mjs';
 import { ProviderApprovals } from './provider-approvals.mjs';
+import { decisionView } from './decision-views.mjs';
+import { originalOnly } from './owned-workspace-approval.mjs';
 
 async function approvalFixture(t, options = {}) {
  const directory=await mkdtemp(join(tmpdir(),'agentroom-decision-regression-'));
@@ -77,7 +79,31 @@ test('resolved elsewhere does not acknowledge an uncertain local answer',async t
  f.sync.choose(thread,thread.decisions[0],{choice:'yes'});f.store.put('thread',thread);await f.sync.tick();
  f.setCards([{...f.cards()[0],revision:'external_revision',state:'resolved',source:'original',choiceLabel:'No'}]);await f.sync.tick();
  assert.equal(f.store.list('provider_answer')[0].state,'unknown');assert.equal(f.thread().decisions[0].deliveryState,'unknown');assert.equal(f.calls.length,1);
- assert.equal(f.thread().decisions[0].choiceLabel,'No');
+ assert.equal(f.thread().decisions[0].choiceLabel,'No');assert.equal(f.thread().decisions[0].decision,null);
+});
+
+test('a locally cancelled provider approval is not revived by later polls',async t=>{
+ const f=await approvalFixture(t);const thread=f.thread();const decision=thread.decisions[0];
+ // The owner stopping the bound turn marks pending decisions cancelled without telling the provider.
+ decision.state='cancelled';decision.version+=1;f.store.put('thread',thread);
+ const cancelledVersion=decision.version;
+ await f.sync.tick();await f.sync.tick();
+ const current=f.thread().decisions[0];
+ assert.equal(current.state,'cancelled');assert.equal(current.version,cancelledVersion);assert.equal(current.decision,null);
+ assert.equal(f.thread().decisions.length,1);
+ // A different request generation is a genuinely new request rather than the cancelled card.
+ f.setCards([{...f.cards()[0],requestGeneration:'generation_2'}]);await f.sync.tick();
+ const pending=f.thread().decisions.find(d=>d.state==='pending');
+ assert.ok(pending);assert.notEqual(pending.id,decision.id);
+});
+
+test('original-app-only classification follows authority rather than an answered card provenance',async t=>{
+ const provenance=await approvalFixture(t,{card:{source:'original'}}),pending=provenance.thread().decisions[0];
+ assert.equal(pending.authority,'provider');assert.equal(originalOnly(pending),false);
+ assert.equal(decisionView(provenance.store,pending).capabilities.response,'agentroom');
+ const required=await approvalFixture(t,{card:{originalAppOnly:true}}),blocked=required.thread().decisions[0];
+ assert.equal(blocked.authority,'original_app_only');assert.equal(originalOnly(blocked),true);
+ assert.equal(decisionView(required.store,blocked).capabilities.response,'original_app');
 });
 
 test('a queued answer is not dispatched after a fresh card changes its generation',async t=>{

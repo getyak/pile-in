@@ -741,7 +741,7 @@ export async function createPersonalServer(options = {}) {
     const { ownerCode } = config ?? accountWorkspace;
     const captureSession = () => captureCompanionSession(ownerCode);
     return createMobileCompanion({
-      config, accountWorkspace, store, messenger, decisions, prepareContactPortrait,
+      config, accountWorkspace, store, messenger, decisions, chatTools, prepareContactPortrait,
       mcp: config && {
         catalog: readToolPresets,
         oauth: mcpOAuth,

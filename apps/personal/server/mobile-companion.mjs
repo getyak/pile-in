@@ -255,7 +255,7 @@ function projectCardRequest(request) {
 }
 
 export function createMobileCompanion({
-  config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, executionProjects, sharing, groupSharing,
+  config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, executionProjects, sharing, groupSharing, chatTools,
   refreshAgents = async () => {}, onThreadChanged = () => {}, afterDecision = () => {},
   guardRequest = () => {}, beginMutation = () => () => {}, canPublishCatalog = () => true, publishCatalog, publishNotice, ownedWorkspaceRelay, activityRelay,
   publishDesktop, publishThreadIndex, publishHistory, onThreadIndexChanged = () => {}, onPairingPrompt = () => {},
@@ -311,7 +311,7 @@ export function createMobileCompanion({
     durableSendScope: config.allowWebChats ? () => ({ ownerCode: config.ownerCode, sourceId: source().sourceId }) : undefined });
   const { availableAgent, requireAgent, threadAgent, requireThread, threadDetail } = chats;
   const roomApprovals = config.allowWebApprovalDecisions
-    ? createOwnedRoomApprovals({ store, decisions, availableAgent, threadAgent, afterDecision }) : undefined;
+    ? createOwnedRoomApprovals({ store, decisions, availableAgent, threadAgent, afterDecision, chatTools }) : undefined;
   const nextWebEpoch = () => store.transaction(() => {
     const epoch = Math.max(Date.now(), (store.get('setting', webEpochKey)?.epoch ?? 0) + 1);
     store.put('setting', { id: webEpochKey, epoch });
