@@ -185,9 +185,12 @@ jobs:
             ${{ runner.temp }}/web-session-expiry/
             ${{ runner.temp }}/web-shared-pagination/
             ${{ runner.temp }}/feedback-retry/
-            ${{ runner.temp }}/audit-hit/
-            ${{ runner.temp }}/focus-ring/
-            ${{ runner.temp }}/audit-focus-reveal/
+            ${{ runner.temp }}/focus-ring/run-*/focus-ring-negative.png
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/*.png
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/controls/*.png
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/index.html
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/report.json
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/report.md
           if-no-files-found: ignore
 
   dependencies:

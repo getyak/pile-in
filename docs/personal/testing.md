@@ -141,6 +141,8 @@ node dev/agentroom-acceptance.mjs --native
 
 审计自身的验收在 CI（`typescript` 作业）的独立步骤里运行，本地可逐个执行 `node dev/<脚本名>.mjs`：`audit-hit-acceptance`、`feedback-probe-acceptance`、`audit-scroll-recheck-acceptance`、`focus-ring-acceptance` 和 `audit-focus-reveal-acceptance`。`audit-coverage-acceptance` 与 `audit-screen-dedupe-acceptance` 会各跑一遍受限预算的完整审计，耗时以分钟计且依赖点击反馈时序，仍按需手动运行。
 
+CI 只收集焦点检查的截图和焦点揭示审计的报告、截图，排除这两个检查的工作区数据库。命中、点击反馈和滚动复测的结果见任务日志。
+
 `node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。
 
 ## 键盘焦点
