@@ -10,6 +10,8 @@ import { CHAT_TOOLS, readMessageAttachmentTool, replyWithFilesTool } from './cha
 import { MCP_AGENT_TOOLS } from './mcp-access.mjs';
 
 const fail = (code, message) => { throw new APIError(409, code, message); };
+const ownerStopReason = '所有者停止本轮创作';
+const reconciledAbandonSummary = '所有者已确认停止，未确认步骤已放弃，工作已取消';
 const finished = step => step.status === 'completed';
 const allowedPath = (paths, path) => paths.some(pattern => pattern === '**' || pattern === path || (pattern.endsWith('/**') && path.startsWith(`${pattern.slice(0, -3)}/`)));
 const normalizeTask = value => value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
@@ -373,7 +375,7 @@ export class CollaborationRuntime {
       const work = this.store.require('collaboration', workId), thread = this.store.require('thread', work.threadId);
       if (body.action === 'stop') {
         if (work.status === 'completed') return work;
-        return this.revokeWork(workId, '所有者停止本轮创作');
+        return this.revokeWork(workId, ownerStopReason);
       } else if (body.action === 'retry') {
         const step = work.steps.find(item => item.id === body.stepId);
         if (!step || step.status !== 'blocked' || work.status === 'unknown' || work.steps.some(item => item.activeRunId) || thread.runs.some(run => run.collaboration?.workId === workId && (run.status === 'unknown' || run.stopUnconfirmed || run.requiresReconciliation))) fail('reconciliation_required', t('serveractions.rerun'));
@@ -385,9 +387,32 @@ export class CollaborationRuntime {
         if (body.confirmedStopped !== true) fail('process_stop_confirmation_required', t('serveractions.verifyStop'));
         if (!step || !run || step.runIds.at(-1) !== run.id || step.status !== 'unknown' || !['abandon', 'adopt_saved'].includes(body.choice)) fail('version_conflict', t('serveractions.stepChanged'));
         run.status = body.choice === 'adopt_saved' ? 'completed' : 'cancelled'; run.stopUnconfirmed = false; run.requiresReconciliation = false; run.cancelPending = false; run.reconciliation = { source: 'owner_confirmed_stopped', choice: body.choice, checkedAt: now() };
-        if (body.choice === 'adopt_saved') { const contribution = this.store.get('artifact_contribution', step.contributionId); if (!contribution || contribution.state !== 'integrated' || contribution.runId !== run.id || contribution.revisionId !== step.submittedRevisionId) fail('contribution_required', t('serveractions.mergedContribution')); this.service.artifacts.revision(work.artifactId, contribution.revisionId); step.status = 'completed'; work.status = 'queued'; delete work.haltReason; }
-        else { step.status = 'cancelled'; work.status = 'cancelled'; thread.summary = '所有者已确认停止，未确认步骤已放弃，工作已取消'; const grant = this.store.require('capability_grant', work.grantId); grant.state = 'revoked'; this.store.put('capability_grant', grant); }
-        delete step.activeRunId; if (body.choice === 'abandon') { this.store.refreshThread(thread); this.store.event(thread, 'cancelled', thread.summary, { runId: run.id }); } this.store.put('thread', thread);
+        delete run.error; delete step.activeRunId;
+        if (body.choice === 'adopt_saved') {
+          const contribution = this.store.get('artifact_contribution', step.contributionId);
+          if (!contribution || contribution.state !== 'integrated' || contribution.runId !== run.id || contribution.revisionId !== step.submittedRevisionId) fail('contribution_required', t('serveractions.mergedContribution'));
+          this.service.artifacts.revision(work.artifactId, contribution.revisionId);
+          step.status = 'completed'; delete step.error;
+          const grant = this.store.require('capability_grant', work.grantId);
+          if (grant.state === 'revoked') { grant.state = 'active'; this.store.put('capability_grant', grant); }
+          // A stop request cancelled the rest of the approved plan while this step waited
+          // for owner review; adopting its saved contribution resumes that same plan.
+          for (const other of work.steps) if (other.id !== step.id && other.status === 'cancelled' && other.error === ownerStopReason && !other.submittedRevisionId) {
+            other.status = 'queued'; delete other.error;
+          }
+          work.status = 'queued'; delete work.haltReason; delete work.error;
+          thread.summary = '已采用已保存的贡献，继续本轮创作';
+          this.store.refreshThread(thread);
+          this.store.event(thread, 'recovery', '所有者已确认停止并采用已保存的贡献', { runId: run.id, workId: work.id, stepId: step.id });
+        } else {
+          step.status = 'cancelled'; step.error = '所有者已确认停止';
+          work.status = 'cancelled'; delete work.error;
+          thread.summary = reconciledAbandonSummary;
+          const grant = this.store.require('capability_grant', work.grantId); grant.state = 'revoked'; this.store.put('capability_grant', grant);
+          this.store.refreshThread(thread);
+          this.store.event(thread, 'cancelled', reconciledAbandonSummary, { runId: run.id });
+        }
+        this.store.put('thread', thread);
       } else fail('invalid_control', t('serveractions.failedStep'));
       this.store.put('collaboration', work); return work;
     });
