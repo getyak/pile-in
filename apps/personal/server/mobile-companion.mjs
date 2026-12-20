@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { APIError, digest, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
+import { isRunStatus, isTerminalRunPhase } from './run-phase.mjs';
 import { desktopRows, directoryContactName, publishDesktopRows } from './desktop-directory.mjs';
 import { assistantReadPosition } from './unread.mjs';
 import { audienceVersion, createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
@@ -40,10 +41,8 @@ const pairingAttempts = 5;
 const shortCodePattern = /^\d{6}$/;
 const sourceKey = 'mobile-companion-source';
 const webEpochKey = 'owned-workspace-relay-epoch';
-const terminalRunPhases = new Set(['completed', 'failed', 'blocked', 'cancelled']);
 const textFileLimit = 8 * 1024;
 const textFilesLimit = 16 * 1024;
-const runStatuses = new Set(['queued', 'running', 'verifying', 'needs_input', 'unknown', ...terminalRunPhases]);
 const defaultChoices = [
   { key: 'once', label: '允许本次对话' },
   { key: '1d', label: '允许 1 天' },
@@ -210,7 +209,7 @@ function runTime(value) {
 }
 
 function projectRunStatus(run, decisions = []) {
-  if (!runStatuses.has(run.status)) return null;
+  if (!isRunStatus(run.status)) return null;
   let phase = run.status;
   if (run.stopUnconfirmed || run.requiresReconciliation) phase = 'unknown';
   else if (run.cancelPending) phase = 'stopping';
@@ -218,7 +217,7 @@ function projectRunStatus(run, decisions = []) {
       decisions.some(decision => decision.runId === run.id && decision.state === 'pending'))) phase = 'waiting_for_input';
   return {
     runId: run.id, phase, createdAt: runTime(run.createdAt), startedAt: runTime(run.startedAt),
-    finishedAt: terminalRunPhases.has(phase) ? runTime(run.finishedAt) : undefined,
+    finishedAt: isTerminalRunPhase(phase) ? runTime(run.finishedAt) : undefined,
   };
 }
 
@@ -377,7 +376,7 @@ export function createMobileCompanion({
     return status;
   };
   const activity = activityRelay && createMobileRunActivityRelay({ store, source, ownerCode: config.ownerCode,
-    relay: { ...activityRelay, unavailable: forbidden }, readRun: runStatus, isTerminal: phase => terminalRunPhases.has(phase),
+    relay: { ...activityRelay, unavailable: forbidden }, readRun: runStatus, isTerminal: phase => isTerminalRunPhase(phase),
     enabledDevice: deviceId => sessionScope(store.get(accessKind, deviceId)), guard: guardRequest });
 
   function authorize(stillCurrent) {
@@ -975,7 +974,7 @@ export function createMobileCompanion({
       if (typeof registrationId !== 'string' || !registrationPattern.test(registrationId) ||
           typeof bindSecret !== 'string' || !tokenPattern.test(bindSecret)) throw invalid();
       await access.revalidate();
-      if (terminalRunPhases.has(runStatus(threadId, runId).phase)) throw forbidden();
+      if (isTerminalRunPhase(runStatus(threadId, runId).phase)) throw forbidden();
       return activity.bind({ registrationId, bindSecret, phoneProof: token, threadId, runId, deviceId,
         verifyCurrent: access.revalidate });
     }
