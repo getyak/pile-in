@@ -435,6 +435,9 @@ export class OwnedWorkspaceRelay {
         if (route) this.im.ingest(route, start);
         this.db.prepare(`UPDATE mobile_source_thread_indexes SET history_revision=history_revision+1
           WHERE owner=? AND source_id=?`).run(source.owner, source.source_id);
+        const keys = [`workspace/${source.source_id}/${threadId}`];
+        if (route?.agent_id === scoutAgent) keys.push(`workspace/${accountSource}/${scoutThread}`);
+        this.directory.reconcileWorkspaceReads?.(source.owner, { notify: false, keys });
         this.directory.bump(source.owner);
       }
       return { hash, complete };
@@ -809,18 +812,20 @@ export class OwnedWorkspaceRelay {
     if (existing && epoch < existing.epoch) throw conflicted();
     const remainsAvailable = input.offline === true && existing?.enabled === 1;
     this.db.prepare('DELETE FROM owned_workspace_requests WHERE owner=? AND source_id=?').run(source.owner, source.source_id);
+    let clamped = false;
     if (!remainsAvailable) {
       this.sendQueue.withdraw(source, now);
       this.db.prepare('DELETE FROM workspace_history WHERE owner=? AND source_id=?').run(source.owner, source.source_id);
       this.db.prepare('UPDATE mobile_source_threads SET history_version=NULL,account_kind=NULL WHERE owner=? AND source_id=?')
         .run(source.owner, source.source_id);
       this.im.prune(source.owner, source.source_id);
+      clamped = this.directory.reconcileWorkspaceReads?.(source.owner, { notify: false, source: source.source_id }) ?? false;
     }
     this.db.prepare(`INSERT INTO owned_workspace_presence (owner,source_id,epoch,seen_at,enabled,source_session)
       VALUES (?,?,?,0,?,NULL) ON CONFLICT(owner,source_id) DO UPDATE SET epoch=excluded.epoch,seen_at=0,
         enabled=excluded.enabled,source_session=NULL,approval_preview_seen_at=0,approval_decisions_seen_at=0`)
       .run(source.owner, source.source_id, epoch, Number(remainsAvailable));
-    if (existing?.enabled) this.directory.bump(source.owner);
+    if (existing?.enabled || clamped) this.directory.bump(source.owner);
     return { ok: true };
   }
 }

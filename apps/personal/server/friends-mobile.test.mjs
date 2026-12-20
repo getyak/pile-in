@@ -1815,3 +1815,132 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   assert.equal((await call('owned-workspace-send-enqueue', second.token, { ...send, text: 'Edited' })).status, 409);
   assert.deepEqual((await read()).thread.messages.map(m => m.text), ['mac-b']);
 });
+
+function accountScoutHarness(user, { call, now, origin }) {
+  const actorCode = user.code;
+  const agentId = 'pile-in-scout';
+  const key = 'workspace/pile-in-account/scout';
+  const agent = { id: agentId, name: 'Scout', description: '', status: 'ready' };
+  const state = async user => (await fetch(origin() + '/api/friends', {
+    headers: { Authorization: 'Bearer ' + user.token } })).json();
+  const record = async user => (await state(user)).conversationReads.find(row => row.key === key);
+  const register = async (device, sourceId) => {
+    const threadId = 'local-' + sourceId;
+    const target = { actorCode, sourceId, threadId, agentId };
+    const post = (action, fields) => call(action, device.token, { actorCode, sourceId, ...fields });
+    let generation = randomUUID();
+    let messages = [{ id: 'same-id', role: 'assistant', text: sourceId, createdAt: new Date(now()).toISOString() }];
+    let historyVersion = digest(digest('') + JSON.stringify(messages[0]));
+    const publishIndex = async (previous, replies) => {
+      const next = randomUUID();
+      assert.equal((await post('mobile-source-thread-index', { generation: next, previous, batch: 0, complete: true,
+        threads: [{ id: threadId, agentId, accountKind: 'scout', title: 'Scout', updatedAt: now(),
+          readSequence: replies, historyVersion }] })).status, 200);
+      generation = next;
+    };
+    assert.equal((await call('mobile-source-publish', device.token, { sourceId, sourceName: sourceId, agents: [agent] })).status, 200);
+    await publishIndex(null, 1);
+    assert.equal((await post('owned-history-append', { ...target, generation, previousHash: digest(''),
+      messages, complete: true })).status, 200);
+    const claim = { epoch: 1, claim: randomToken() };
+    assert.equal((await post('owned-workspace-claim', claim)).status, 200);
+    return { post, target, claim,
+      appendReply: async text => {
+        const message = { id: 'reply-' + text, role: 'assistant', text, createdAt: new Date(now()).toISOString() };
+        const previousHash = historyVersion;
+        historyVersion = digest(historyVersion + JSON.stringify(message));
+        messages = [...messages, message];
+        await publishIndex(generation, messages.length);
+        assert.equal((await post('owned-history-append', { ...target, generation, previousHash,
+          messages: [message], complete: true })).status, 200);
+      } };
+  };
+  return { actorCode, key, register, state, record };
+}
+
+async function twoScoutMacs(options) {
+  const first = await options.login('account-im');
+  options.addTime(61_000);
+  const second = await options.login('account-im');
+  options.addTime(61_000);
+  const web = await options.login('account-im', true);
+  const harness = accountScoutHarness(first, options);
+  const a = await harness.register(first, 'mac-a');
+  const b = await harness.register(second, 'mac-b');
+  const index = await options.call('owned-agent-thread-index', null, { actorCode: harness.actorCode }, web);
+  assert.equal(index.threads[0].readSequence, 2);
+  return { first, second, web, harness, a, b, readSequence: () => options.call('owned-agent-thread-index', null,
+    { actorCode: harness.actorCode }, web).then(result => result.threads[0].readSequence) };
+}
+
+test('removing a Mac clamps the shared read sequence so the next Scout reply is unread', async t => {
+  const fixtureState = await fixture(t);
+  const { call } = fixtureState;
+  const { second, harness, a, b, readSequence } = await twoScoutMacs(fixtureState);
+  const { actorCode, key } = harness;
+  assert.equal((await call('conversation-read', second.token, { actorCode, key, operation: 'observe', sequence: 2 })).status, 200);
+  assert.equal((await harness.record(second)).sequence, 2);
+  assert.equal((await a.post('owned-agent-source-remove', {})).status, 200);
+  assert.equal(await readSequence(), 1);
+  assert.equal((await harness.record(second)).sequence, 1);
+  await b.appendReply('after-removal');
+  assert.equal(await readSequence(), 2);
+  const record = await harness.record(second);
+  assert.equal(record.sequence, 1);
+  const thread = (await harness.state(second)).ownedAgentThreads.threads.find(row => row.sourceId === 'pile-in-account');
+  assert.equal(thread.readSequence - Math.max(thread.readBaseline ?? 0, record.sequence ?? 0), 1);
+});
+
+test('withdrawing one Scout Mac lowers the stored read sequence for other devices', async t => {
+  const fixtureState = await fixture(t);
+  const { call } = fixtureState;
+  const { second, harness, a, readSequence } = await twoScoutMacs(fixtureState);
+  const { actorCode, key } = harness;
+  assert.equal((await call('conversation-read', second.token, { actorCode, key, operation: 'observe', sequence: 2 })).status, 200);
+  assert.equal((await a.post('owned-workspace-withdraw', { epoch: 1 })).status, 200);
+  assert.equal(await readSequence(), 1);
+  assert.equal((await harness.record(second)).sequence, 1);
+});
+
+test('stale workspace read sequences are clamped on restart and repaired by observe or mark-read', async t => {
+  const fixtureState = await fixture(t);
+  const { call, databasePath, restart } = fixtureState;
+  const { second, harness, a, b, readSequence } = await twoScoutMacs(fixtureState);
+  const { actorCode, key } = harness;
+  assert.equal((await call('conversation-read', second.token, { actorCode, key, operation: 'observe', sequence: 2 })).status, 200);
+  assert.equal((await a.post('owned-agent-source-remove', {})).status, 200);
+  assert.equal(await readSequence(), 1);
+  const write = (sequence) => {
+    const db = new DatabaseSync(databasePath);
+    try { db.prepare('UPDATE friend_conversation_reads SET sequence=? WHERE key=?').run(sequence, key); }
+    finally { db.close(); }
+  };
+  write(2);
+  await restart();
+  assert.equal((await harness.record(second)).sequence, 1);
+  write(2);
+  const repaired = await call('conversation-read', second.token, { actorCode, key, operation: 'observe', sequence: 1 });
+  assert.equal(repaired.status, 200);
+  assert.equal(repaired.read.sequence, 1);
+  assert.equal((await harness.record(second)).sequence, 1);
+  write(2);
+  const marked = await call('conversation-read', second.token, { actorCode, key, operation: 'mark-read', version: 0, sequence: 1 });
+  assert.equal(marked.status, 200);
+  assert.deepEqual(marked.read, { key, version: 1, manualUnread: false, sequence: 1 });
+  assert.equal((await harness.record(second)).sequence, 1);
+  await b.appendReply('after-repair');
+  assert.equal(await readSequence(), 2);
+  assert.equal((await harness.state(second)).conversationReads.find(row => row.key === key).sequence, 1);
+});
+
+test('republishing a source without its Scout route clamps the account read sequence', async t => {
+  const fixtureState = await fixture(t);
+  const { call } = fixtureState;
+  const { second, harness, b, readSequence } = await twoScoutMacs(fixtureState);
+  const { actorCode, key } = harness;
+  assert.equal((await call('conversation-read', second.token, { actorCode, key, operation: 'observe', sequence: 2 })).status, 200);
+  const agents = [];
+  assert.equal((await call('mobile-source-publish', second.token, { sourceId: b.target.sourceId, sourceName: b.target.sourceId, agents })).status, 200);
+  assert.equal(await readSequence(), 1);
+  assert.equal((await harness.record(second)).sequence, 1);
+});

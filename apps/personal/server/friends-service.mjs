@@ -19,6 +19,7 @@ import { diningActions, loadDiningCatalog } from './friends-dining.mjs';
 import { FriendsAccounts, safetyMailFromEnv, friendsMailFromEnv, sessionSeconds } from './friends-account.mjs';
 import { loginDeviceName, readFriendsLoginDevice } from './friends-login-device.mjs';
 import { FriendsMobileSources } from './friends-mobile-sources.mjs';
+import { accountSource, scoutThread } from './account-im.mjs';
 import { OwnedWorkspaceRelay, ownedWorkspaceRelayActions } from './owned-workspace-relay.mjs';
 import { FriendsMobilePush, liveActivityPushFromEnv, mobilePushFromEnv } from './friends-mobile-push.mjs';
 import { FriendsLiveActivities, liveActivityPath } from './friends-live-activities.mjs';
@@ -1272,6 +1273,44 @@ class FriendDirectory {
     this.requireConversationAccess(owner, key, true);
   }
 
+  workspaceReadSequence(owner, sourceId, threadId) {
+    return this.mobileSources?.threadReadSequence(owner, sourceId, threadId)
+      ?? this.desktops?.thread(owner, sourceId, threadId)?.readSequence;
+  }
+
+  // A thread read position counts visible replies. Removing a source or
+  // replacing its index can shrink that count; keep stored positions clamped
+  // so replies that arrive afterwards still look unread.
+  reconcileWorkspaceReads(owner, { notify = true, keys, source } = {}) {
+    let rows = this.db.prepare(`SELECT key,sequence FROM friend_conversation_reads
+      WHERE owner=? AND key GLOB 'workspace/*' AND sequence IS NOT NULL`).all(owner);
+    if (keys) {
+      const wanted = new Set(keys);
+      rows = rows.filter(row => wanted.has(row.key));
+    } else if (source) {
+      const scoutKey = `workspace/${accountSource}/${scoutThread}`;
+      rows = rows.filter(row => row.key === scoutKey || row.key.split('/')[1] === source);
+    }
+    let changed = false;
+    for (const row of rows) {
+      const [, sourceId, threadId] = row.key.split('/');
+      if (!sourceId || !threadId) continue;
+      const latest = this.workspaceReadSequence(owner, sourceId, threadId);
+      if (latest === undefined || row.sequence <= latest) continue;
+      this.db.prepare('UPDATE friend_conversation_reads SET sequence=? WHERE owner=? AND key=?')
+        .run(latest, owner, row.key);
+      changed = true;
+    }
+    if (changed && notify) this.bump(owner);
+    return changed;
+  }
+
+  reconcileAllWorkspaceReads() {
+    const owners = this.db.prepare(`SELECT DISTINCT owner FROM friend_conversation_reads
+      WHERE key GLOB 'workspace/*' AND sequence IS NOT NULL`).all();
+    for (const { owner } of owners) this.reconcileWorkspaceReads(owner);
+  }
+
   conversationReads(owner) {
     const rows = this.db.prepare('SELECT key,version,manual_unread,sequence FROM friend_conversation_reads WHERE owner=? ORDER BY key').all(owner);
     return rows.flatMap(row => {
@@ -1327,14 +1366,25 @@ class FriendDirectory {
         if (operation === 'open') return result();
         throw conflict();
       }
+      const latestReadSequence = () => {
+        if (positioned) return undefined;
+        if (scope === 'workspace') return this.workspaceReadSequence(owner, conversation, thread);
+        if (scope === 'shared') return this.agentCards?.threadReadSequence(conversation);
+        return this.webAgents?.latestReadSequence(owner, conversation);
+      };
+      let clamped = false;
+      if (!positioned && read.sequence !== undefined) {
+        const latest = latestReadSequence();
+        if (latest !== undefined && read.sequence > latest) {
+          read.sequence = latest;
+          clamped = true;
+        }
+      }
       if (sequence !== undefined && sequence > (read.sequence ?? 0)) {
-        const latest = scope === 'workspace' ? (this.mobileSources.threadReadSequence(owner, conversation, thread)
-          ?? this.desktops.thread(owner, conversation, thread)?.readSequence)
-          : scope === 'shared' ? this.agentCards.threadReadSequence(conversation)
-            : this.webAgents.latestReadSequence(owner, conversation);
+        const latest = latestReadSequence();
         if (latest === undefined || sequence > latest) throw conflict();
         read.sequence = sequence;
-      } else if (observe) {
+      } else if (observe && !clamped) {
         return result();
       }
       if (messageId !== undefined) {
@@ -1343,7 +1393,14 @@ class FriendDirectory {
         this.advanceReadPosition(owner, scope, conversation, findVisible, current, messageId);
       }
       if (scope === 'agent' && sequence !== undefined) this.webAgents.acknowledgeReadThrough(owner, conversation, sequence);
-      if (operation === 'open' && !read.manualUnread) return result();
+      if (operation === 'open' && !read.manualUnread) {
+        if (clamped) {
+          this.db.prepare('UPDATE friend_conversation_reads SET sequence=? WHERE owner=? AND key=?')
+            .run(read.sequence ?? null, owner, key);
+          this.bump(owner);
+        }
+        return result();
+      }
       if (!observe) {
         read.version++;
         read.manualUnread = operation === 'mark-unread';
@@ -1701,10 +1758,16 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
     CREATE INDEX IF NOT EXISTS device_messages_unread ON device_messages(recipient,sender) WHERE seen=0;
     CREATE INDEX IF NOT EXISTS device_messages_recipient ON device_messages(recipient);
   `);
-  const mobileSources = new FriendsMobileSources(directory.db, clock, owner => directory.bump(owner));
+  const mobileSources = new FriendsMobileSources(directory.db, clock, owner => directory.bump(owner),
+    (owner, source) => directory.reconcileWorkspaceReads(owner, { notify: false, source }));
   directory.mobileSources = mobileSources;
-  const desktops = new DesktopDirectory(directory.db, { invalid, conflict, forbidden, changed: owner => directory.bump(owner) });
+  const desktops = new DesktopDirectory(directory.db, { invalid, conflict, forbidden,
+    changed: (owner, source) => {
+      directory.reconcileWorkspaceReads(owner, { notify: false, source });
+      directory.bump(owner);
+    } });
   directory.desktops = desktops;
+  directory.transaction(() => directory.reconcileAllWorkspaceReads());
   const ownedWorkspaceRelay = new OwnedWorkspaceRelay(directory, dataDir);
   ownedWorkspaceRelay.expireSends();
   // Existing native registrations validate the service fingerprint before opening a notification.
