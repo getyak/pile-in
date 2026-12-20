@@ -495,7 +495,11 @@ export class OwnedWorkspaceRelay {
     }
     if (input.action === 'owned-workspace-send-cancel') {
       const result = this.sendQueue.cancel(source, target, row, sourceOnline, now);
-      if (row?.state === 'queued' && result.state === 'canceled') this.directory.bump(source.owner);
+      if (row?.state === 'queued' && result.state === 'canceled') {
+        const route = this.im.route(source.owner, source.source_id, target.threadId);
+        if (route && route.agent_id === target.agentId) this.im.restoreActivity(route, target.agentId, row.prior_activity);
+        this.directory.bump(source.owner);
+      }
       return result;
     }
     if (!row && ((!presence?.enabled && (presence || !this.im.route(source.owner, source.source_id, target.threadId))) ||
@@ -512,7 +516,9 @@ export class OwnedWorkspaceRelay {
     if (route && route.agent_id !== target.agentId) throw unavailable();
     const result = this.sendQueue.enqueue(source, target, payload, row, sessionHash, sourceOnline, now);
     if (!row && route && result.state === 'queued') {
+      const prior = route.updated_at;
       this.im.accept(route, target.clientId, input.text.trim(), now);
+      this.sendQueue.rememberActivity(source, target, prior);
       this.directory.bump(source.owner);
     }
     return result;
