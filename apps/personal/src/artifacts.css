@@ -146,9 +146,15 @@
   box-shadow: 0 6px 24px rgb(25 30 43 / 12%);
 }
 .artifact-file-actions > .library-view-action { justify-content: flex-start; }
-.artifact-file-actions > .library-view-action[aria-disabled="true"]:not(:disabled) { cursor: default; opacity: .6; }
+/* An unavailable item and the running one are different states: the dimming must not win over the running item's own ink. */
+.artifact-file-actions > .library-view-action[aria-disabled="true"]:not(:disabled):not([aria-busy="true"]) { cursor: default; opacity: .6; }
+/* Nothing in the menu runs a second action while one is in flight, so nothing in it may look clickable. */
+.artifact-file-actions > .library-view-action[aria-disabled="true"]:not(:disabled):hover { background: none; }
+.artifact-file-actions > .library-view-action[aria-disabled="true"]:not(:disabled):not([aria-busy="true"]):hover { color: var(--im-muted); }
 .artifact-file-actions > .library-view-action[aria-busy="true"] { color: var(--im-ink); opacity: 1; }
 .artifact-file-action-status { margin: 3px 9px 2px; color: var(--im-muted); font-size: 12px; }
+/* The live region stays mounted so assistive technology announces the progress text when it arrives; an idle region takes no space. */
+.artifact-file-action-status.idle { margin: 0; }
 .artifact-view-bar {
   display: flex;
   flex: none;

@@ -115,7 +115,9 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
             <button type="button" className="library-view-action" disabled={!revisionId} data-testid="artifact-export" aria-busy={fileAction === 'export' || undefined} aria-disabled={fileAction || !revisionId ? true : undefined} onClick={() => void native('export')}>
               {fileAction === 'export' ? <RefreshCw size={16} className="working" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}{t('artifactworkspace.action.export')}
             </button>
-            {fileAction && <p className="artifact-file-action-status" role="status" data-testid="artifact-file-action-status">{fileAction === 'reveal' ? t('artifactworkspace.action.revealing') : t('artifactworkspace.action.exporting')}</p>}
+            <p className={fileAction ? 'artifact-file-action-status' : 'artifact-file-action-status idle'} role="status" data-testid="artifact-file-action-status">
+              {fileAction === 'reveal' ? t('artifactworkspace.action.revealing') : fileAction === 'export' ? t('artifactworkspace.action.exporting') : ''}
+            </p>
           </Popover.Content>
         </Popover.Root>}
       </div>

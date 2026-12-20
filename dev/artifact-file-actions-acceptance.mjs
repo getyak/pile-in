@@ -102,6 +102,8 @@ try {
 
   // Export: the menu stays open, the running item is busy, the other one is unavailable.
   await openMenu();
+  // The progress region is mounted before any action, so its text is announced when it arrives.
+  await expect(status).toHaveText('');
   await exportItem.click();
   await expect(exportItem).toBeVisible();
   await expect(exportItem).toHaveAttribute('aria-busy', 'true');
@@ -110,20 +112,37 @@ try {
   await expect(status).toContainText('正在导出');
   expect(await callCount()).toBe(1);
   await page.screenshot({ path: join(output, 'export-pending.png') });
+  // The running item keeps its own ink instead of the unavailable dimming, and the unavailable one shows no hover wash.
+  const menuStyles = await page.evaluate(() => {
+    const read = id => { const style = getComputedStyle(document.querySelector(`[data-testid="${id}"]`)); return { opacity: style.opacity, background: style.backgroundColor }; };
+    return { running: read('artifact-export'), other: read('artifact-reveal') };
+  });
+  expect(menuStyles.running.opacity).toBe('1');
+  expect(Number(menuStyles.other.opacity)).toBeLessThan(1);
+  await reveal.hover({ force: true });
+  const hoverBackground = await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="artifact-reveal"]')).backgroundColor);
+  expect(hoverBackground).toBe('rgba(0, 0, 0, 0)');
+  check('the running item stays legible and the unavailable one does not look clickable');
   // A second activation while the export runs starts nothing, and the menu cannot be dismissed mid-run.
   await exportItem.click({ force: true });
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
   await page.keyboard.press('Escape');
+  // The other item and a press outside the menu are the same question: nothing else may run or close it.
+  await reveal.click({ force: true });
+  await page.locator('.library-view-identity h1').click();
   await expect(exportItem).toBeVisible();
+  await expect(status).toContainText('正在导出');
   expect(await callCount()).toBe(1);
   check('an export keeps its menu open, reports progress and ignores a second activation');
 
   await settle({ cancelled: false, path: '/tmp/Pile-In-aw_file-actions-1234abcd' });
   await expect(exportItem).toBeHidden();
   await expect(page.getByTestId('artifact-share-notice')).toContainText('已导出到 /tmp/Pile-In-aw_file-actions-1234abcd');
-  await expect(trigger).toBeFocused();
-  check('a finished export closes the menu, names the destination and returns focus');
+  // The press outside was the person's own choice of where to be: settling must not take the focus back.
+  report.focusAfterOutsidePress = await page.evaluate(() => document.activeElement?.tagName ?? null);
+  await expect(trigger).not.toBeFocused();
+  check('a finished export closes the menu, names the destination and keeps the focus the person chose');
 
   // Reveal: the desktop answers without a path, so the click still has to end in a result.
   await openMenu();
@@ -146,8 +165,9 @@ try {
   await expect(status).toBeVisible();
   await settle({ cancelled: true });
   await expect(exportItem).toBeHidden();
+  await expect(trigger).toBeFocused();
   await expect(page.getByTestId('artifact-share-notice')).toBeHidden();
-  check('a cancelled export closes the menu without an invented result');
+  check('a cancelled export closes the menu without an invented result and returns focus');
 
   // A failed export must not leave the menu open over its own alert.
   await openMenu();
@@ -155,8 +175,9 @@ try {
   await expect(status).toBeVisible();
   await settle(null, '验收：导出失败');
   await expect(exportItem).toBeHidden();
+  await expect(trigger).toBeFocused();
   await expect(page.getByTestId('artifact-workspace-error')).toContainText('验收：导出失败');
-  check('a failed export closes the menu and shows the failure');
+  check('a failed export closes the menu, shows the failure and returns focus');
 
   // The menu still works after a failure.
   await openMenu();

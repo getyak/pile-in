@@ -71,7 +71,7 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
 
-`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/artifact-file-actions-acceptance.mjs` 用合成文档作品打开作品工作区，并在渲染端放置桌面桥替身（`request` 转发到本地服务，`artifactAction` 返回可控的 Promise）。它检查导出期间菜单保持打开、运行项 `aria-busy`、另一项 `aria-disabled`、`artifact-file-action-status` 报告进度，以及再次激活和 Esc 既不发起第二个动作也不关闭菜单。动作结束后菜单关闭。如果焦点仍在菜单中，焦点回到触发按钮。如果用户已切换到其他标签，保留用户选择的焦点。导出显示目标路径，取消后不显示成功提示，失败时显示错误。Finder 回执仅确认已发出显示本地文件夹的请求。浏览器检查动作类型、作品和版本参数。`apps/desktop/test/artifact-files.node.test.ts` 单独测试文件操作函数，以上检查均未启动 Electron IPC 或真实 Finder。
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/artifact-file-actions-acceptance.mjs` 用合成文档作品打开作品工作区，并在渲染端放置桌面桥替身（`request` 转发到本地服务，`artifactAction` 返回可控的 Promise）。它检查导出期间菜单保持打开、运行项 `aria-busy`、另一项 `aria-disabled`、`artifact-file-action-status` 报告进度，以及再次激活、激活另一项、Esc 和菜单外点击既不发起第二个动作也不关闭菜单。运行项保持自己的墨色、不可用项不显示悬停底色，进度节点常驻且空闲时没有文字。动作结束后菜单关闭。如果焦点仍在菜单中，焦点回到触发按钮。如果用户已切换到其他标签或在菜单外按过，保留用户选择的焦点。导出显示目标路径，取消后不显示成功提示，失败时显示错误。Finder 回执仅确认已发出显示本地文件夹的请求。浏览器检查动作类型、作品和版本参数。`apps/desktop/test/artifact-files.node.test.ts` 单独测试文件操作函数，以上检查均未启动 Electron IPC 或真实 Finder。
 
 `apps/personal/src/use-pending-action.ts` 让好友重试、计划、Agent 工具、Roomie 和 Web 设置在请求期间保留键盘焦点，并阻止重复触发。计划变更通知会让未完成的旧读取失效，连续通知只追加一次读取。`dev/refresh-progress-acceptance.mjs` 同时检查这个场景。
 
