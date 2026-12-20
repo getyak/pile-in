@@ -336,6 +336,7 @@ try {
   assert.equal(draft.draft, true);
   await expect(page.getByTestId('im-agent-profile')).toHaveCount(0);
   check('a single turn can propose two plans and inline approval activates exactly one');
+  const previousRemote = structuredClone(controls.remote);
   controls.remote.goal = { title: '晚间总结', text: '整理项目进度', status: 'active' };
   controls.remote.scheduler = { ...controls.remote.scheduler, enabled: true, mode: 'daily', time: '21:00' };
   controls.remote.state = 'scheduled';
@@ -363,6 +364,7 @@ try {
   assert.equal(mutations.filter(item => item.path.endsWith('/run')).at(-1).body.preview, true);
   await page.getByTestId('personal-modal-close').last().click();
   await page.getByTestId('personal-modal-close').last().click();
+  controls.remote = previousRemote;
   check('plan center filters, opens the exact plan and previews it without moving the slot');
   await page.getByTestId('im-plan-review').first().click();
   await expect(page.getByTestId('im-agent-runs-open')).toContainText('1 份待确认');
