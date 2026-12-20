@@ -1,5 +1,7 @@
 // Static button contract check: every <button> in the client sources must declare its type,
 // and an icon-only button must carry a readable name. Reports findings; --strict exits non-zero.
+// --fail-on=<kind[,kind]> exits non-zero only when a finding of one of those kinds exists, so a
+// single rule can be enforced in CI while the other kinds stay advisory.
 import { createRequire } from 'node:module';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
@@ -7,6 +9,8 @@ import { join, relative, resolve } from 'node:path';
 const { parseSync, Visitor } = createRequire(new URL('../apps/personal/package.json', import.meta.url))('vite');
 const roots = ['apps/personal/src', 'apps/desktop/src/renderer'].map(path => resolve(path));
 const strict = process.argv.includes('--strict');
+const failOn = (process.argv.find(argument => argument.startsWith('--fail-on=')) || '').slice('--fail-on='.length)
+  .split(',').map(kind => kind.trim()).filter(Boolean);
 const KIND_CLASSES = ['im-primary', 'im-secondary', 'im-text-button', 'im-icon', 'im-nav-item', 'im-chat-row', 'im-owner', 'im-tab', 'im-chip', 'im-menu-item'];
 
 async function* walk(dir) {
@@ -73,3 +77,8 @@ await writeFile(join(output, 'button-contract.json'), JSON.stringify(report, nul
 console.log(JSON.stringify({ buttons, unclassified, findings: findings.length, counts }, null, 2));
 for (const finding of findings.slice(0, 60)) console.log(finding.kind + '\t' + finding.where + '\t' + finding.snippet);
 if (strict && findings.length) process.exit(1);
+if (failOn.length) {
+  const blocking = findings.filter(finding => failOn.includes(finding.kind));
+  console.log('fail-on ' + failOn.join(',') + ': ' + blocking.length + ' blocking finding(s)');
+  if (blocking.length) process.exit(1);
+}
