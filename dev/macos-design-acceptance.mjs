@@ -288,8 +288,27 @@ try {
   await shot('new-chat-dialog');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('personal-modal')).toBeHidden();
-  await page.getByTestId('im-message').first().hover();
+  const messages = page.getByTestId('im-message');
+  const dots = messages.getByTestId('message-tools-trigger');
+  await messages.last().focus();
+  await messages.first().hover();
+  await expect(dots.first()).toHaveCSS('opacity', '1');
+  await expect(dots.last()).toHaveCSS('opacity', '0');
+  await shot('message-actions');
+  await dots.first().click();
+  await messages.last().hover();
+  await expect(dots.last()).toHaveCSS('opacity', '0');
   await expect(page.getByTestId('im-reply-message').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(messages.first().getByTestId('message-tools-panel')).toBeHidden();
+  await expect(dots.first()).toBeFocused();
+  await expect(dots.first()).toHaveCSS('opacity', '1');
+  await messages.last().getByTestId('im-message-content').hover();
+  await expect(dots.first()).toHaveCSS('opacity', '0');
+  await expect(dots.last()).toHaveCSS('opacity', '1');
+  await dots.last().click();
+  await expect(messages.last().getByTestId('message-tools-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
   check('dialog owns shortcuts and contextual reply tools remain reachable');
 
   if (native) await application.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; });
@@ -349,11 +368,24 @@ try {
     for (const message of await touch.getByTestId('im-message').all()) {
       const content = await message.getByTestId('im-message-content').boundingBox();
       const actions = await message.getByTestId('im-message-actions').boundingBox();
-      expect(actions.y).toBeGreaterThanOrEqual(content.y + content.height);
+      expect(actions.y).toBeLessThan(content.y + content.height);
+      expect(actions.y + actions.height).toBeGreaterThan(content.y);
+      expect(actions.x + actions.width <= content.x || actions.x >= content.x + content.width).toBe(true);
+      await message.getByTestId('im-message-content').tap();
+      await expect(message.getByTestId('message-tools-trigger')).toHaveAttribute('data-tapped', '');
+      await expect(message.getByTestId('message-tools-trigger')).toHaveCSS('opacity', '1');
+      await expect(message.getByTestId('message-tools-trigger')).toHaveCSS('pointer-events', 'auto');
+      await message.getByTestId('message-tools-trigger').tap();
+      await expect(message.getByTestId('message-tools-panel')).toBeVisible();
+      await message.getByTestId('im-reply-message').tap();
+      await expect(message.getByTestId('message-tools-panel')).toBeHidden();
+      await expect(touch.getByTestId('im-reply-preview')).toBeVisible();
+      await touch.getByTestId('im-cancel-reply').tap();
+      await expect(touch.getByTestId('im-reply-preview')).toBeHidden();
     }
     await touch.screenshot({ path: join(output, 'touch-tools.png') });
     await touch.close();
-    check('touch reply/copy tools have their own row and cannot cover the message content');
+    check('touch message tools open beside the bubble without covering text');
   }
   expect(errors).toEqual([]);
 } finally {

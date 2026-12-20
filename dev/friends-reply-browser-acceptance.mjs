@@ -84,6 +84,7 @@ try {
     const composer = page.getByTestId(inputId);
     const send = page.getByTestId(sendId);
     const response = 'A structured reply in ' + label;
+    await row(original.text).getByTestId('message-tools-trigger').press('Enter');
     await row(original.text).getByTestId('friends-reply-message').click();
     await expect(preview).toContainText(original.text);
     await composer.fill(response);
@@ -95,6 +96,7 @@ try {
     await expect(preview).toBeHidden();
 
     const plain = 'Plain text after canceling in ' + label;
+    await row(canceled.text).getByTestId('message-tools-trigger').press('Enter');
     await row(canceled.text).getByTestId('friends-reply-message').click();
     await expect(preview).toContainText(canceled.text);
     await composer.fill(plain);
@@ -180,6 +182,7 @@ try {
     request.method() === 'POST' && request.postDataJSON()?.action === 'group-send' &&
     request.postDataJSON()?.content?.parts?.[0]?.text === stale;
 
+  await groupMessage(groupCancel.text).getByTestId('message-tools-trigger').press('Enter');
   await groupMessage(groupCancel.text).getByTestId('friends-reply-message').click();
   await groupComposer.fill(stale);
   await expect(preview).toContainText(groupCancel.text);

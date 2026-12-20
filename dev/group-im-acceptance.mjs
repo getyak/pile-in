@@ -1,5 +1,6 @@
 // Synthetic browser/native IM acceptance. Never calls a real model or account.
 import { createRequire } from 'node:module';
+import { seedLegacyAgentContacts } from './legacy-agent-fixture.mjs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
@@ -43,6 +44,7 @@ const request = async (path, body) => {
 };
 try {
   if (native) {
+    seedLegacyAgentContacts(join(output, 'profile', 'personal'));
     const env = { ...process.env, CODEX_HOME: home, AGENTSTUDIO_MOCK_KEYCHAIN: '1', AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_USER_DATA_DIR: join(output, 'profile'), AGENTSTUDIO_CODEX_BIN: cli, AGENTSTUDIO_PI_BIN: '/synthetic-missing-pi', AGENTSTUDIO_CLAUDE_BIN: '/synthetic-missing-claude' };
     cleanDesktopTestEnv(env);
     for (const key of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_RENDERER_URL', 'AGENTSTUDIO_PERSONAL_DATA_DIR', 'PERSONAL_DATA_DIR']) delete env[key];
@@ -99,6 +101,9 @@ try {
   await page.getByTestId(`im-reaction-${messageId}-👍`).click();
   await expect(page.getByTestId(`im-reaction-${messageId}-👍`)).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId(`im-reaction-${messageId}-👍`)).toHaveText('');
+  const tools = page.getByTestId('im-message-actions').filter({ has: page.getByTestId(`im-react-${messageId}`) });
+  await tools.getByTestId('message-tools-trigger').click();
+  await page.screenshot({ path: join(output, 'group-tools.png') });
   await page.getByTestId(`im-react-${messageId}`).click();
   await page.getByTestId(`im-react-choice-${messageId}-🎉`).click();
   await expect(page.getByTestId(`im-reaction-${messageId}-🎉`)).toBeVisible();
@@ -125,6 +130,7 @@ try {
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     const trigger = page.getByTestId(`im-react-${messageId}`);
     const picker = page.getByTestId(`im-react-picker-${messageId}`);
+    await tools.getByTestId('message-tools-trigger').press('Enter');
     await trigger.focus();
     await trigger.press('Enter');
     await expect(picker).toBeVisible();

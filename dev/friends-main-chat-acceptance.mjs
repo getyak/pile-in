@@ -353,6 +353,7 @@ try {
   await expect(messageContact.getByTestId('im-avatar')).toBeVisible();
   await expect(chat.getByTestId('friends-message-date')).toBeVisible();
   await incoming.hover();
+  await incoming.getByTestId('message-tools-trigger').press('Enter');
   await incoming.getByTestId('message-select').click();
   const selection = page.getByTestId('message-selection');
   await expect(selection.getByTestId('message-select-row').last()).toBeChecked();
@@ -372,11 +373,13 @@ try {
   await expect(profile).toBeHidden();
   await expect(messageContact).toBeFocused();
   await incoming.hover();
+  await incoming.getByTestId('message-tools-trigger').press('Enter');
   await incoming.getByTestId('friends-reply-message').click();
   await expect(chat.getByTestId('friends-reply-preview')).toContainText(incomingText);
   await chat.getByTestId('friends-cancel-reply').click();
   await expect(chat.getByTestId('friends-reply-preview')).toBeHidden();
   await expect(profile).toBeHidden();
+  await incoming.getByTestId('message-tools-trigger').press('Enter');
   await incoming.getByTestId(`friends-react-${received.id}`).press('Enter');
   const choice = page.getByTestId(`friends-react-choice-${received.id}-👍`);
   await expect(choice).toBeVisible();
@@ -387,6 +390,7 @@ try {
   await page.screenshot({ path: join(evidence, 'friends-main-chat.png') });
 
   await incoming.hover();
+  await incoming.getByTestId('message-tools-trigger').press('Enter');
   await incoming.getByTestId('message-select').click();
   await selection.getByTestId('message-select-row').first().check();
   await selection.getByTestId('message-selection-forward').click();

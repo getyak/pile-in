@@ -154,6 +154,7 @@ try {
   await page.emulateMedia({ forcedColors: 'none' });
   await quote.click();
   await expect(row(second)).toBeFocused();
+  await row(second).getByTestId('message-tools-trigger').press('Enter');
   await row(second).getByTestId('friends-reply-message').press('Enter');
   await expect(page.getByTestId('friends-reply-preview')).toContainText('河边那家');
   await expect(dm.composer).toBeFocused();
@@ -198,6 +199,7 @@ try {
   groupOwnerPage.on('pageerror', error => errors.push(error.message));
   await groupOwnerPage.goto(groupRoute);
   const ownerRow = groupOwnerPage.getByTestId('friends-group-message').and(groupOwnerPage.locator(`[data-friend-message-id="${grouped.id}"]`));
+  await ownerRow.getByTestId('message-tools-trigger').press('Enter');
   await ownerRow.getByTestId('im-message-pin').press('Enter');
   await expect(groupOwnerPage.getByTestId('friends-group-pins')).toContainText('置顶消息 · 1');
 

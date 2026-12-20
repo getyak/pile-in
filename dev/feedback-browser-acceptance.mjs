@@ -214,6 +214,7 @@ try {
   }
   console.log('PASS cached group and agent, blocked network, click-to-paint ms', JSON.stringify(times));
   await id('web-agent-message').first().hover();
+  await id('message-tools-trigger').first().press('Enter');
   await id('im-reply-message').first().click();
   await expect(id('im-reply-preview')).toContainText('取消');
   await expect(id('web-agent-input')).toBeFocused();
@@ -222,6 +223,7 @@ try {
   await page.reload();
   await expect(id('web-agent-chat')).toBeVisible();
   await id('web-agent-message').first().hover();
+  await id('message-tools-trigger').first().press('Enter');
   await id('im-reply-message').first().click();
   await id('web-agent-search-toggle').click();
   await id('web-agent-search').fill('不应命中此测试词');

@@ -295,6 +295,23 @@ try {
   await expect(pane.getByTestId('web-owned-chat-message').filter({ hasText: '只回复一次' })).toHaveCount(1, { timeout: 10_000 });
   await expect(delivered).toHaveCount(1);
   await expect(activity).toHaveCount(0);
+  const answer = pane.getByTestId('web-owned-chat-message').filter({ hasText: '只回复一次' });
+  for (const [message, other, mine] of [[delivered, answer, true], [answer, delivered, false]]) {
+    await other.focus();
+    await message.hover();
+    const trigger = message.getByTestId('message-tools-trigger');
+    await expect(trigger).toHaveCSS('opacity', '1');
+    await expect(other.getByTestId('message-tools-trigger')).toHaveCSS('opacity', '0');
+    const bubble = await message.boundingBox();
+    const button = await trigger.boundingBox();
+    assert.ok(mine ? button.x + button.width <= bubble.x : button.x >= bubble.x + bubble.width);
+    assert.ok(Math.abs(button.y + button.height / 2 - bubble.y - bubble.height / 2) <= 1);
+    if (evidenceDir) await pane.screenshot({ path: resolve(evidenceDir, mine ? 'sent-tools.png' : 'reply-tools.png') });
+  }
+  await answer.getByTestId('message-tools-trigger').click();
+  await answer.getByTestId('im-reply-message').click();
+  await expect(composer).toBeFocused();
+  await pane.getByTestId('im-cancel-reply').click();
   await expect.poll(() => page.evaluate(() => window.completedReplySubmissions.length)).toBeGreaterThanOrEqual(2);
   const replySubmissions = await page.evaluate(() => window.completedReplySubmissions.slice(0, 2));
   assert.equal(replySubmissions[1], replySubmissions[0], 'Recover the relay admission with the same client ID');

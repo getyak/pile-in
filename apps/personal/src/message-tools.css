@@ -1,0 +1,100 @@
+/* One quiet entry point per bubble. Keep the whole gap hit-testable on the way to the dots. */
+.im-message-actions {
+  --tools-ink: var(--im-muted, var(--web-muted, #697080));
+  --tools-size: 30px;
+  flex: none;
+  align-self: center;
+  display: flex;
+  color: var(--tools-ink);
+}
+.im-message-actions:not(:has(.message-tools-panel > button)) { display: none; }
+.im-message-actions > .message-tools-trigger {
+  display: grid;
+  place-items: center;
+  width: var(--tools-size);
+  height: var(--tools-size);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: radial-gradient(circle closest-side, color-mix(in srgb, currentColor 8%, transparent) 74%, transparent 80%);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+}
+.im-message-actions > .message-tools-trigger:is(:hover, :focus-visible),
+.im-message-actions:has(:popover-open) > .message-tools-trigger {
+  color: var(--im-blue, var(--web-accent, Highlight));
+  background-color: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+/* A mouse click can leave focus on a previous article. Only keyboard focus on the
+   trigger itself competes with hover, and an open panel takes precedence over both. */
+body:not(:has(.message-tools-panel:popover-open, .message-tools-trigger:is([data-keyboard], [data-tapped])))
+  :is(.im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message):hover .message-tools-trigger,
+body:not(:has(.message-tools-panel:popover-open, .message-tools-trigger[data-tapped])) .im-message-actions > .message-tools-trigger[data-keyboard],
+body:not(:has(.message-tools-panel:popover-open)) .im-message-actions > .message-tools-trigger[data-tapped],
+.im-message-actions:has(> .message-tools-panel:popover-open) > .message-tools-trigger {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.im-message-actions > .message-tools-panel {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 4px;
+  width: max-content;
+  max-width: calc(100vw - 12px);
+  overflow: visible;
+  border-radius: 20px;
+  border: 1px solid var(--im-line, var(--web-line, #8883));
+  box-shadow: 0 3px 15px #17243e17;
+  background: var(--im-paper, var(--web-panel, Canvas));
+  color: var(--tools-ink);
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px;
+}
+.message-tools-panel:popover-open { display: flex; }
+.im-message-actions .message-tools-panel > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tools-size);
+  height: var(--tools-size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.im-message-actions .message-tools-panel > button:is(:hover, :focus-visible, [data-state="open"]) {
+  color: var(--im-blue, var(--web-accent, Highlight));
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+@media (pointer: coarse) {
+  .im-message-actions { --tools-size: 36px; }
+}
+
+/* Flex rows reserve the slot even while hidden. Compact layouts already size the
+   message element to its content, so dock the slot just outside that element. */
+.im-message.outgoing > .im-message-actions { order: -1; }
+:is(.web-message, .friends-message, .web-peer-stack) > .im-message-actions {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 100%;
+  padding-inline-start: 3px;
+}
+:is(.web-user-message, .friends-message.mine, .web-peer-message.mine > .web-peer-stack) > .im-message-actions {
+  left: auto;
+  right: 100%;
+  padding-inline: 0 3px;
+}
+.friends-message:has(> .im-message-actions) { position: relative; max-width: min(85%, calc(100% - 40px)); }
+.agent-conversation .web-message:has(> .im-message-actions) { max-width: min(680px, calc(100% - 40px)); }
+.agent-conversation .web-owned-outgoing:has(.im-message-actions) { max-width: min(86%, calc(100% - 40px)); }
+.agent-conversation .web-owned-outgoing > .web-user-message:has(> .im-message-actions) { max-width: 100%; }

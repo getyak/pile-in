@@ -1,3 +1,4 @@
+import { MessageTools } from "./MessageTools";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowDown, ArrowLeft } from "lucide-react";
 import { t } from "@agentstudio/i18n";
@@ -85,7 +86,7 @@ export function WebFriendMessage({ group, body, quote, author, avatar, sentAt, m
         </div>
         {details}
       </div>
-      {controls && <div className="web-peer-actions">{controls}</div>}
+      {controls && <MessageTools>{controls}</MessageTools>}
     </div>
   </article>;
 }

@@ -190,6 +190,7 @@ try {
       await page.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(action).toHaveCount(3, { timeout: 15000 });
       await page.getByTestId('im-message').last().hover();
+      await page.getByTestId('im-message').last().getByTestId('message-tools-trigger').press('Enter');
       await page.getByTestId('im-message').last().getByTestId('im-draft-to-friend').click();
       await expect(page.getByTestId('friends-draft-recipients').getByRole('button')).toHaveCount(2);
       await expect(page.getByTestId('friends-message-input')).toHaveCount(0);
@@ -208,6 +209,7 @@ try {
 
       await page.keyboard.press('Escape');
       await page.getByTestId('im-message').last().hover();
+      await page.getByTestId('im-message').last().getByTestId('message-tools-trigger').press('Enter');
       await page.getByTestId('im-message').last().getByTestId('im-draft-to-friend').click();
       await page.getByTestId(`friends-draft-select-${sameNamed[0].code}`).click();
       await expect(page.getByTestId('friends-message-input')).toHaveValue(reply.text);
