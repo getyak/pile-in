@@ -4,6 +4,7 @@ import { api } from "./api";
 import { taskCardState, type TaskCardDelivery } from "./task-card";
 import { useI18n } from "./use-i18n";
 import type { Contact, Decision, Message, Thread } from "./types";
+import { isActiveRunStatus } from "../server/run-phase.mjs";
 
 export function useTaskTeamThread(teamId: string | undefined, refreshToken?: unknown) {
   useI18n();
@@ -11,7 +12,7 @@ export function useTaskTeamThread(teamId: string | undefined, refreshToken?: unk
   const [error, setError] = useState("");
   const settled = Boolean(team?.taskTeam?.finishedAt);
   // A card whose steps all stand still only needs a slow re-read; a running step keeps the fast one.
-  const moving = Boolean(team?.runs.some(run => ["running", "verifying", "queued", "needs_input"].includes(run.status)));
+  const moving = Boolean(team?.runs.some(run => isActiveRunStatus(run.status)));
   useEffect(() => {
     if (!teamId) { setTeam(undefined); setError(""); return; }
     let live = true;

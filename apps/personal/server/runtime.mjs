@@ -28,6 +28,7 @@ import { chatStyle, chatBubbles, conversational } from './chat-reply.mjs';
 import { agentWorkspaceContext } from './agent-workspaces.mjs';
 import { hasIMPolicy, strictParticipation, participationDecision, audienceForRun, acknowledgeInput, addReaction, REACTIONS } from './im-participation.mjs';
 import { t } from './i18n.mjs';
+import { isActiveRunStatus } from './run-phase.mjs';
 
 const chatMessageEligible = (thread, run) => (!thread.purpose || thread.sharedAgent) && run.contactSnapshot && !run.collaboration && !run.agentSchedule && run.mode === 'connection';
 const activeStates = ['running', 'verifying'];
@@ -818,7 +819,7 @@ export class PersonalWorker {
         try {
           const thread = this.store.require('thread', threadId);
           const child = thread.runs.find(r => r.id === childId);
-          if (child && ['queued', 'running', 'verifying', 'needs_input'].includes(child.status)) return;
+          if (child && isActiveRunStatus(child.status)) return;
           if (!child || child.status !== 'completed') {
             if (request.web && child?.deliveryState === 'unknown') {
               settle(null, { status: child.status, operationId: childId, deliveryState: 'unknown', message: child.error });

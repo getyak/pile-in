@@ -8,10 +8,10 @@ import { isTailnetIP, tailnetAddresses } from './device-network.mjs';
 import { nativeSource } from './native-services.mjs';
 import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
+import { isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
 
 const opaque = /^[A-Za-z0-9_-]{1,160}$/;
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
-const active = ['queued', 'running', 'verifying', 'needs_input', 'unknown'];
 const chatCLIs = new Set(['codex', 'claude', 'pi']);
 const matchesToken = (hash, expected) => timingSafeEqual(Buffer.from(hash), Buffer.from(expected || digest('')));
 
@@ -296,7 +296,7 @@ export class DesktopSharing {
     if (['ready', 'needs_input'].includes(proposal?.state) || ['waiting_permission', 'waiting_local_changes'].includes(work?.status) ||
         permissions.some(item => item.state === 'pending') || linked.some(({ child }) => child.status === 'needs_input')) return { state: 'input-required', children };
     if (proposal?.state === 'draft' || ['queued', 'running', 'waiting_preview', 'cancelling'].includes(work?.status) ||
-        linked.some(({ child }) => ['queued', 'running', 'verifying'].includes(child.status))) return { state: 'working', children };
+        linked.some(({ child }) => isLiveRunStatus(child.status))) return { state: 'working', children };
     let workReply = '';
     if (work?.status === 'completed') workReply = t('serverconnect.sharing.workCompleted');
     else if (proposal?.state === 'rejected') workReply = t('serverconnect.sharing.workRejected');
@@ -430,7 +430,7 @@ export class DesktopSharing {
           if (existing.fingerprint !== fingerprint) fail(409, 'idempotency_conflict', t('serverconnect.sharing.idempotencyConflict'));
           return existing;
         }
-        if (this.store.list('shared_task').filter(t => active.includes(this.store.get('thread', t.threadId)?.runs[0]?.status)).length >= 100) fail(429, 'queue_full', t('serverconnect.sharing.queueFull'));
+        if (this.store.list('shared_task').filter(t => isOpenRunStatus(this.store.get('thread', t.threadId)?.runs[0]?.status)).length >= 100) fail(429, 'queue_full', t('serverconnect.sharing.queueFull'));
         const stamp = now(), thread = { id: id('thr'), purpose: 'device_request', title: `设备消息 · ${contact.name}`, kind: 'direct', memberIds: ['self', contact.id],
           members: [{ contactId: 'self', membershipId: id('membership'), visibleAfterMessageId: null }, { contactId: contact.id, membershipId: id('membership'), visibleAfterMessageId: null }], responsePolicies: {}, allowSilence: false, version: 1,
           createdAt: stamp, updatedAt: stamp, status: 'queued', summary: '', messages: [], runs: [], artifacts: [], decisions: [], events: [], memoryIds: [], ...(scope ? { sharedAgent: true } : {}) };

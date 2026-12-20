@@ -2,6 +2,7 @@ import { publicAgentInfo } from './agent-info.mjs';
 import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { t } from './i18n.mjs';
+import { isActiveRunStatus } from './run-phase.mjs';
 
 import { deviceOrigin } from './device-network.mjs';
 import { fetchPeerPhoto, peerAvatarId, readSharedAppearance } from './peer-avatars.mjs';
@@ -130,7 +131,7 @@ export class RemoteNodes {
         if (!node.scopedInvitation || known?.kind !== 'desktop' || previousNode.credentialFingerprint !== knownFingerprint) throw credentialChanged();
         const connectionIds = new Set(existing.map(connection => connection.id));
         if (this.store.list('thread').some(thread => thread.runs.some(run => connectionIds.has(run.connectionId) &&
-            (['queued', 'running', 'verifying', 'needs_input'].includes(run.status) || this.store.unresolved(run) || run.requiresReconciliation)))) {
+            (isActiveRunStatus(run.status) || this.store.unresolved(run) || run.requiresReconciliation)))) {
           throw new APIError(409, 'node_previous_tasks_pending', t('serverconnect.nodes.previousTasksPending'));
         }
         for (const connection of existing) {

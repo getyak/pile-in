@@ -4,6 +4,7 @@ import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import type { Connection, Contact, Decision, TaskTeamStep, Thread } from "./types";
+import { isOpenRunStatus } from "../server/run-phase.mjs";
 
 const emptyStep = (contact?: Contact): TaskTeamStep => ({ contactId: contact?.id ?? "", instruction: "", expectedIdentity: contact?.taskTeamIdentity });
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : t("task.dialog.error.saveFailed");
@@ -114,7 +115,7 @@ export function TaskTeamProgress({ thread, onUpdated }: { thread: Thread; onUpda
   const locked = useRef(false);
   const runs = thread.runs.filter(run => team.runIds.includes(run.id));
   const completed = runs.filter(run => run.status === "completed").length;
-  const waiting = thread.runs.some(run => ["queued", "running", "verifying", "needs_input", "unknown"].includes(run.status)
+  const waiting = thread.runs.some(run => isOpenRunStatus(run.status)
     || run.requiresReconciliation || run.cancelPending) || thread.decisions.some(decision => decision.state === "pending");
   const unconfirmedStop = thread.runs.find(run => run.mode === "connection" && (!run.externalTaskId || run.phase === "reconcile") &&
     (run.status === "unknown" || run.requiresReconciliation));

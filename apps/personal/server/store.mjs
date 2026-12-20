@@ -7,6 +7,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { CredentialVault } from './vault.mjs';
 import { LibraryMaterialIndex } from './library-material-index.mjs';
 import { ConversationOrder, orderedConversationKinds } from './conversation-order.mjs';
+import { isActiveRunStatus, isLiveRunStatus } from './run-phase.mjs';
 
 export const now = () => new Date().toISOString();
 export const id = (prefix) => `${prefix}_${randomUUID()}`;
@@ -272,7 +273,7 @@ export class PersonalStore {
   }
 
   unresolved(run) {
-    return run.status === 'unknown' || run.cancelPending || (run.requiresReconciliation && !['queued', 'running', 'verifying'].includes(run.status));
+    return run.status === 'unknown' || run.cancelPending || (run.requiresReconciliation && !isLiveRunStatus(run.status));
   }
 
   groupTaskState(thread, run) {
@@ -283,7 +284,7 @@ export class PersonalStore {
     let waiting = false;
     for (const prerequisiteId of run.groupTask.prerequisiteRunIds) {
       const prior = thread.runs.find(item => item.id === prerequisiteId && item.messageId === run.messageId);
-      if (prior && (['queued', 'running', 'verifying', 'needs_input'].includes(prior.status) || this.unresolved(prior))) waiting = true;
+      if (prior && (isActiveRunStatus(prior.status) || this.unresolved(prior))) waiting = true;
       else if (prior?.status !== 'completed' || !thread.messages.some(message =>
         message.runId === prior.id && message.role === 'assistant' && message.text?.trim() && message.recipientIds?.includes(run.contactId))) return 'missing_result';
     }
@@ -293,7 +294,7 @@ export class PersonalStore {
   nextQueuedRun(thread, eligible = () => true) {
     if (thread.kind === 'group') {
       return thread.runs.find((run, index) => run.status === 'queued' && this.groupTaskState(thread, run) === 'ready' && eligible(run) && !thread.runs.slice(0, index).some(previous =>
-        previous.contactId === run.contactId && (['queued', 'running', 'verifying', 'needs_input'].includes(previous.status) || this.unresolved(previous)))) || null;
+        previous.contactId === run.contactId && (isActiveRunStatus(previous.status) || this.unresolved(previous)))) || null;
     }
     let index = thread.runs.findIndex((run) => run.status === 'queued');
     // A recovered DSH turn must reclaim its continuation before its approved

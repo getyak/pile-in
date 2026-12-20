@@ -16,6 +16,7 @@ import { contactIcons, peerAvatarId } from './peer-avatars.mjs';
 import { hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
 import { directGroupRecipient, explicitGroupPlan, followupGroupReply, mentionedHandles } from './group-routing.mjs';
 import { t } from './i18n.mjs';
+import { isActiveRunStatus } from './run-phase.mjs';
 
 const SELF = 'self';
 const currentDevice = process.platform === 'darwin' ? '这台 Mac' : '本机';
@@ -255,7 +256,7 @@ export class Messenger {
     // Keep its provider identity stable until both sides have settled.
     if (bindingChanged && previous.binding?.localAgentId === 'dsh' &&
         this.store.list('thread').some(thread => thread.runs.some(run => run.contactId === contactId &&
-          (['running', 'queued', 'verifying', 'needs_input'].includes(run.status) || run.cancelPending)))) {
+          (isActiveRunStatus(run.status) || run.cancelPending)))) {
       fail('这个 Agent 还有进行中的任务，请在完成或停止后更换模型。', 409, 'model_busy');
     }
     const toolConnection = binding?.type === 'connection' && this.store.require('connection', binding.connectionId).type === 'mcp';
@@ -481,7 +482,7 @@ export class Messenger {
     const thread = this.store.require('thread', threadId);
     if (!thread.taskTeam) fail(t('serverchat.team.notATeam'), 409, 'task_team_required');
     if (thread.taskTeam.finishedAt) return thread;
-    if (thread.runs.some(run => ['queued', 'running', 'verifying', 'needs_input'].includes(run.status)
+    if (thread.runs.some(run => isActiveRunStatus(run.status)
       || this.store.unresolved(run) || run.requiresReconciliation) || thread.decisions.some(decision => decision.state === 'pending')) {
       fail(t('serverchat.team.pendingSteps'), 409, 'task_team_pending');
     }

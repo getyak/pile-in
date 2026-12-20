@@ -2,6 +2,7 @@ import { APIError, digest, now } from './store.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { canonical } from './decisions.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
+import { isActiveRunStatus } from './run-phase.mjs';
 
 export const STANDING_FILES = ['AGENTS.md', 'SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md'];
 const ROOT_FILES = [...STANDING_FILES, 'BOOTSTRAP.md', 'HEARTBEAT.md', 'TOOLS.md'];
@@ -337,7 +338,7 @@ export class AgentWorkspaces {
           this.checkLifecycleIdentity(due.id, policy.identity);
           if (policy.identity.credential !== identity.credential) workspaceError(409, 'workspace_lifecycle_identity_changed', 'Agent 认证已变化，请重新启用工作区心跳');
           const busy = this.store.list('thread').some(thread => thread.runs.some(run => run.contactId === due.id &&
-            (['queued', 'running', 'verifying', 'needs_input'].includes(run.status) || this.store.unresolved(run))));
+            (isActiveRunStatus(run.status) || this.store.unresolved(run))));
           const nextRunAt = nextHeartbeat(date, policy.intervalMinutes);
           if (busy) { this.store.put('agent_workspace_heartbeat', { ...policy, nextRunAt }); return 0; }
           this.assertLifecycleFile(due.id, 'heartbeat');

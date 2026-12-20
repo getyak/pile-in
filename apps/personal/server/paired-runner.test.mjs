@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { PairedRunnerService } from './paired-runner-service.mjs';
 import { createPairedRunnerClient, pairedRunnerPlatform, runPairedRunner } from './paired-runner-worker.mjs';
-import { pairedRunnerArchive } from './paired-runner-distribution.mjs';
+import { pairedRunnerArchive, pairedRunnerRuntimeFiles } from './paired-runner-distribution.mjs';
 import { openFriendsService } from './friends-service.mjs';
 import { PersonalStore, digest } from './store.mjs';
 
@@ -388,6 +388,19 @@ async function until(check, timeout = 15_000) {
     await wait(100);
   }
 }
+
+test('archived runner modules statically import only files shipped in the download', async () => {
+  const shipped = new Set([...pairedRunnerRuntimeFiles, 'i18n.mjs']);
+  const missing = [];
+  for (const file of pairedRunnerRuntimeFiles) {
+    const source = await readFile(new URL(file, import.meta.url), 'utf8');
+    for (const match of source.matchAll(/^(?:import|export)\s+(?:[^;]*?\s+from\s+)?['"](\.\/[^'"]+)['"]/gm)) {
+      const target = match[1].slice(2);
+      if (!shipped.has(target)) missing.push(`${file} -> ${target}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
 
 // The extracted package needs a runner platform and a POSIX CLI shim; native Windows has neither yet.
 test('extracted download discovers the local CLI and pairs, chats, and revokes against the verified browser API', {

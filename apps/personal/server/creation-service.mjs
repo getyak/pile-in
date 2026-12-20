@@ -9,6 +9,7 @@ import { projectTools } from './project-resources.mjs';
 import { materialPromotionVisible, ownerMaterialThread } from './library-material-index.mjs';
 import { libraryVisibleAfterFederatedReview } from './federated-agent-artifacts.mjs';
 import { t } from './i18n.mjs';
+import { isLiveRunStatus } from './run-phase.mjs';
 
 const fail = (status, code, message) => { throw new APIError(status, code, message); };
 const matches = (paths, path) => path === undefined || paths.some(pattern => pattern === '**' || pattern === path || (pattern.endsWith('/**') && path.startsWith(`${pattern.slice(0, -3)}/`)));
@@ -288,7 +289,7 @@ export class CreationService {
     const proposal = this.store.list('creation_proposal').find(item => item.threadId === threadId && item.messageId === messageId && ['draft', 'needs_input'].includes(item.state));
     if (!proposal) return;
     const thread = this.store.require('thread', threadId), runs = thread.runs.filter(run => run.messageId === messageId && !run.collaboration);
-    if (!force && runs.some(run => ['queued', 'running', 'verifying'].includes(run.status))) return;
+    if (!force && runs.some(run => isLiveRunStatus(run.status))) return;
     const ids = new Set(proposal.contributors.map(item => item.contactId)), visiting = new Set(), visited = new Set();
     const visit = contactId => {
       if (visiting.has(contactId)) fail(400, 'dependency_cycle', t('serverrun.creation.dependency.cycle'));
@@ -446,7 +447,7 @@ export class CreationService {
     const assertChangeAvailable = work => {
       if (expectedThreadVersion === undefined) return;
       const activeHandoff = thread.runs.some(run => run.artifactHandoff?.artifactId === artifactId &&
-        (['queued', 'running', 'verifying'].includes(run.status) || this.store.unresolved(run) || run.requiresReconciliation));
+        (isLiveRunStatus(run.status) || this.store.unresolved(run) || run.requiresReconciliation));
       if (work.length || activeHandoff) fail(409, 'artifact_share_in_use', t('serverrun.creation.share.inUse'));
     };
     if (revoke) {

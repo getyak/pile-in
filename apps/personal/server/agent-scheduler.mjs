@@ -2,9 +2,9 @@ import { Cron } from './integration-sdks.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest, id } from './store.mjs';
 import { controlCharacterCode, hasControlCharacters, stripControlCharacters } from './message-control.mjs';
+import { isActiveRunStatus } from './run-phase.mjs';
 
 const MINUTE = 60_000;
-const active = ['queued', 'running', 'verifying', 'needs_input'];
 const fail = (message, code = 'bad_request', status = 400) => { throw new APIError(status, code, message); };
 const defaults = () => ({ enabled: false, mode: 'interval', intervalMinutes: 60, time: '09:00', timeZone: 'Asia/Shanghai', maxRunsPerDay: 4, allowTools: false });
 const formatters = new Map();
@@ -185,7 +185,7 @@ export class AgentScheduler {
   get(contactId, planId = 'default', runs = this.runs(contactId), capability = this.capability(contactId)) {
     const { supported, autonomousSupported, unsupportedReason } = capability, record = this.record(contactId, planId);
     const recent = runs.filter(run => matches(run, record)).sort((a, b) => b.agentSchedule.acceptedAt.localeCompare(a.agentSchedule.acceptedAt));
-    const pending = recent.find(run => active.includes(run.status) && run.agentSchedule.version === record.version);
+    const pending = recent.find(run => isActiveRunStatus(run.status) && run.agentSchedule.version === record.version);
     return { contactId, planId, draft: Boolean(record.draft), version: record.version, goal: record.goal, scheduler: record.scheduler, supported, autonomousSupported, unsupportedReason,
       state: pending ? pending.status === 'queued' ? 'queued' : 'running' : record.state, nextRunAt: record.nextRunAt,
       ...(record.lastRunAt ? { lastRunAt: record.lastRunAt } : {}), ...(record.lastReason ? { lastReason: record.lastReason } : {}),
@@ -223,7 +223,7 @@ export class AgentScheduler {
     this.bindPolicy(record.id, capability.contact);
     if (previous.scheduler.allowTools) {
       for (const run of this.runs(contactId)) {
-        if (matches(run, previous) && active.includes(run.status) && run.agentSchedule.version === previous.version) {
+        if (matches(run, previous) && isActiveRunStatus(run.status) && run.agentSchedule.version === previous.version) {
           this.options.cancelChildren?.(run.threadId, run.id);
         }
       }
@@ -241,7 +241,7 @@ export class AgentScheduler {
     if (!previous || JSON.stringify(previous.binding) !== JSON.stringify(contact.binding) || JSON.stringify(previous.connection) !== JSON.stringify(connection ? connectionIdentity(connection) : null)) fail(t('serveractions.scheduleBinding'), 'schedule_identity_changed', 409);
   }
   busy(contactId) {
-    return this.runs(contactId).some(run => active.includes(run.status) || this.store.unresolved(run) || run.requiresReconciliation);
+    return this.runs(contactId).some(run => isActiveRunStatus(run.status) || this.store.unresolved(run) || run.requiresReconciliation);
   }
   enqueue(contactId, trigger, planId = 'default') {
     const record = this.record(contactId, planId), { contact, supported } = this.capability(contactId);
@@ -301,7 +301,7 @@ export class AgentScheduler {
   }
   afterRun(threadId, runId) {
     const run = this.store.require('thread', threadId).runs.find(item => item.id === runId);
-    if (!run?.agentSchedule || active.includes(run.status)) return;
+    if (!run?.agentSchedule || isActiveRunStatus(run.status)) return;
     const record = this.record(run.contactId, run.agentSchedule.planId);
     if (record.version !== run.agentSchedule.version || record.lastProcessedRunId === runId) return;
     const updated = { ...record, lastProcessedRunId: runId, state: 'idle', nextRunAt: null, lastReason: '' };
