@@ -486,7 +486,11 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
                       setDraft(row.text);
                       clearOwnedWorkspaceRow(row);
                       composerInput.current?.focus();
-                    } } : undefined} />
+                    } }
+                  : row.state === "unknown"
+                    ? { label: t("webworkspace.chat.action.discardLocal"), testId: "web-owned-chat-discard-unknown",
+                        onClick: () => clearOwnedWorkspaceRow(row) }
+                    : undefined} />
           </div>)}
         {pending && <div className="web-owned-outgoing" data-testid="web-owned-chat-send-recovery">
           {pending.text && <div className="web-message web-user-message" data-testid="web-owned-chat-pending-message"><RichText text={pending.text} /></div>}
