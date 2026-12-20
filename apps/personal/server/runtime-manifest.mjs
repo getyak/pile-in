@@ -36,7 +36,7 @@ export const copiedRuntimeFiles = Object.freeze([
   'owned-workspace-send-queue.mjs', 'owned-workspace-worker.mjs', 'paired-runner-service.mjs', 'peer-avatars.mjs',
   'pi-isolation.mjs', 'play-executor.mjs', 'play-network.mjs', 'playrooms.mjs',
   'project-resources.mjs', 'provider-approvals.mjs', 'remote-nodes.mjs', 'roomie-context.mjs',
-  'roomie-executor.mjs', 'roomie.mjs', 'runtime-manifest.mjs', 'runtime.mjs',
+  'roomie-executor.mjs', 'roomie.mjs', 'run-phase.mjs', 'runtime-manifest.mjs', 'runtime.mjs',
   'store.mjs', 'support-issues.mjs', 'support-skills.mjs', 'task-identity.mjs',
   'tool-sessions.mjs', 'unread.mjs', 'vault.mjs', 'web-approval.mjs',
   'web-settings.mjs', 'web-tools.mjs', 'web-url.mjs', 'workspace-agent-chats.mjs',
