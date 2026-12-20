@@ -130,7 +130,7 @@ try {
   await page.keyboard.press('Escape');
   // The other item and a press outside the menu are the same question: nothing else may run or close it.
   await reveal.click({ force: true });
-  await page.locator('.library-view-identity h1').click();
+  await page.getByTestId('artifact-workspace-title').click();
   await expect(exportItem).toBeVisible();
   await expect(status).toContainText('正在导出');
   expect(await callCount()).toBe(1);

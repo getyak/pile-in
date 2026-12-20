@@ -84,7 +84,7 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
       <button type="button" className="im-icon" aria-label={t('artifactworkspace.action.back')} title={t('artifactworkspace.action.back')} onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
       <div className="library-view-identity">
-        <h1 title={artifact?.title} dir="auto">{artifact?.title || t('artifactworkspace.loading.artifact')}</h1>
+        <h1 data-testid="artifact-workspace-title" title={artifact?.title} dir="auto">{artifact?.title || t('artifactworkspace.loading.artifact')}</h1>
         {artifact && <div className="library-view-meta">
           <span>{artifact.kind === 'website' ? t('creation.kind.website') : t('creation.kind.document')}{status && t('connections.run.separator') + status}</span>
           {origin && <button type="button" className="library-origin" data-testid="artifact-origin"
