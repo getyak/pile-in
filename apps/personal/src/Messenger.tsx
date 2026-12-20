@@ -2596,7 +2596,7 @@ function Messenger() {
             {!appendOptions?.amend.available && <small data-testid="im-append-amend-note">{translate("messenger.composer.amendCurrentRound", { reason: appendOptions?.amend.reason ?? "" })}</small>}
             {appendOptions && !appendOptions.queue.available && <small data-testid="im-append-queue-note">{appendOptions.queue.reason}</small>}
             {appendScopeText && <small data-testid="im-append-scope-note">{appendScopeText}</small>}
-            {appendOptions && appendOptions.withdraw.length > 0 && <div data-testid="im-append-withdraw">
+            {appendOptions && appendOptions.withdraw.length > 0 && <div className="im-append-withdraw" data-testid="im-append-withdraw">
               {appendOptions.withdraw.map(item => <button key={item.messageId} type="button" className="im-text-button"
                 data-testid={`im-append-withdraw-${item.messageId}`} title={item.text}
                 aria-busy={withdrawingId === item.messageId || undefined} aria-disabled={!withdrawalKey || withdrawingId || recovery ? true : undefined}
