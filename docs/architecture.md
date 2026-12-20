@@ -60,7 +60,7 @@ flowchart TB
 
 | 模块 | 当前实现 | 持有的规则 |
 | --- | --- | --- |
-| 工作区存储 | `store.mjs`、`vault.mjs` | SQLite 独占锁、事务、幂等回执、密钥和恢复标记。 |
+| 工作区存储 | `store.mjs`、`vault.mjs` | SQLite 独占锁、事务、幂等回执、密钥和恢复标记。升级时按行压缩旧消息回执，每次只读取一份会话快照。 |
 | 联系人与会话 | `messenger.mjs`、`unread.mjs` | 采用关系、身份、成员可见范围、消息/运行快照、阅读位置。 |
 | 发现与引导 | `local-agents.mjs`、`agent-profiles.mjs`、`host-discovery.mjs`、`workspace-guide.mjs`、`agent-onboarding.mjs` | 配置投影、向导绑定、实际探测后生成角色建议、明确采用。 |
 | 执行与调度 | `runtime.mjs`、`agent-scheduler.mjs` | 接受后的执行身份、并发通道、流式正文、停止、核查和可选定时触发。 |

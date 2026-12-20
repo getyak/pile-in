@@ -663,6 +663,9 @@ test('adopting a saved step updates a waiting_permission sibling message and can
   f.store.put('capability_request', { id: 'req_waiting_sibling', workId: work.id, stepId: codex.stepId, threadId: f.group.id, state: 'pending', version: 1 });
   f.finish(codex);
   assert.equal(f.store.require('collaboration', work.id).steps.find(item => item.id === codex.stepId).status, 'waiting_permission');
+  for (let i = 0; i < 101; i++) f.store.put('capability_request', {
+    id: 'other-' + i, workId: 'other', threadId: f.group.id, state: 'approved', version: 1,
+  });
   const pi = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
   f.service.options.cancelRun = () => controller.abort();
   f.service.options.executeLocalAgent = async input => {
@@ -759,6 +762,14 @@ test('crash recovery completes a reconciled adoption projection that never ran',
   assert.deepEqual(f.store.require('collaboration', work.id).reconcileProjectionPending, { runId: ctx.runId });
   const before = f.store.require('thread', ctx.threadId).events.length;
   f.service.runtime.projectReconciledAdoption = project;
+  const put = f.store.put.bind(f.store);
+  f.store.put = (kind, value) => {
+    if (kind === 'thread') throw new Error('interrupted projection');
+    return put(kind, value);
+  };
+  assert.throws(() => project(work.id, ctx.threadId, ctx.runId), /interrupted projection/);
+  f.store.put = put;
+  assert.deepEqual(f.store.require('collaboration', work.id).reconcileProjectionPending, { runId: ctx.runId });
   f.service.runtime.recover();
   assert.equal(f.store.require('collaboration', work.id).reconcileProjectionPending, undefined);
   const events = f.store.require('thread', ctx.threadId).events.slice(before);
@@ -846,7 +857,7 @@ test('owner adoption of a saved contribution after an unconfirmed stop completes
   assert.equal(thread.events.at(-1).type, 'recovery'); assert.equal(thread.events.at(-1).runId, ctx.runId);
 });
 
-test('owner adoption resumes remaining steps cancelled by the stop request', async t => {
+async function stoppedSavedWork(t) {
   const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
   f.service.options.cancelRun = () => controller.abort();
   f.service.options.executeLocalAgent = async input => {
@@ -864,6 +875,47 @@ test('owner adoption resumes remaining steps cancelled by the stop request', asy
   await execution;
   const cancelled = f.store.require('collaboration', work.id);
   assert.equal(cancelled.steps.find(item => item.id !== ctx.stepId).status, 'cancelled');
+  return { f, work: cancelled, ctx };
+}
+
+for (const reason of ['source', 'permission', 'legacy']) test('adoption respects a revoked grant after ' + reason, async t => {
+  const { f, work, ctx } = await stoppedSavedWork(t);
+  const grant = f.store.require('capability_grant', work.grantId);
+  if (reason === 'source') f.service.revokeSource(ctx.threadId, work.artifactId);
+  if (reason === 'permission') {
+    f.store.put('capability_request', { id: 'extra', workId: work.id, threadId: ctx.threadId, state: 'approved', version: 1 });
+    f.service.revokePermission('extra', { clientId: 'revoke-extra', version: 1 });
+  }
+  if (reason === 'legacy') {
+    delete grant.stoppedByOwner;
+    f.store.put('capability_grant', grant);
+  }
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'repeat-stop' });
+  assert.throws(() => f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId,
+    choice: 'adopt_saved', confirmedStopped: true, clientId: 'try-adoption' }), errorCode('grant_revoked'));
+  assert.equal(f.store.require('capability_grant', work.grantId).state, 'revoked');
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  assert.ok(!f.store.require('thread', ctx.threadId).runs.some(run => run.status === 'queued'));
+});
+
+test('an interrupted enqueue leaves no orphan run before recovery', t => {
+  const f = fixture(t), proposal = f.prepare(), put = f.store.put.bind(f.store);
+  f.store.put = (kind, value) => {
+    if (kind === 'collaboration' && value.status === 'running') throw new Error('interrupted enqueue');
+    return put(kind, value);
+  };
+  assert.throws(() => f.service.decide(proposal.id, { choice: 'approve', version: proposal.version, clientId: 'enqueue-failure' }), /interrupted enqueue/);
+  f.store.put = put;
+  const queued = () => f.store.require('thread', f.group.id).runs.filter(run => run.collaboration && run.status === 'queued');
+  assert.equal(queued().length, 0);
+  f.service.runtime.recover();
+  f.service.runtime.recover();
+  assert.equal(queued().length, 1);
+  assert.equal(f.store.list('collaboration')[0].steps.find(step => step.activeRunId).activeRunId, queued()[0].id);
+});
+
+test('owner adoption resumes remaining steps cancelled by the stop request', async t => {
+  const { f, work, ctx } = await stoppedSavedWork(t);
   f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'adopt_saved', confirmedStopped: true, clientId: 'two-step-adopt-saved' });
   const resumed = f.store.require('collaboration', work.id), adopted = resumed.steps.find(item => item.id === ctx.stepId), sibling = resumed.steps.find(item => item.id !== ctx.stepId);
   assert.equal(adopted.status, 'completed'); assert.equal(adopted.error, undefined);

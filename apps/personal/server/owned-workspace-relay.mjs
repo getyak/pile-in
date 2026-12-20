@@ -435,8 +435,7 @@ export class OwnedWorkspaceRelay {
         const committed = this.db.prepare(`SELECT payload FROM workspace_history WHERE ${scope}
           ORDER BY position DESC LIMIT 1`).get(...key);
         if (committed) this.im.touch(indexed, Date.parse(JSON.parse(committed.payload).createdAt));
-        this.db.prepare(`UPDATE mobile_source_thread_indexes SET history_revision=history_revision+1
-          WHERE owner=? AND source_id=?`).run(source.owner, source.source_id);
+        this.im.bumpHistory(source.owner, source.source_id);
         const keys = [`workspace/${source.source_id}/${threadId}`];
         if (route?.agent_id === scoutAgent) keys.push(`workspace/${accountSource}/${scoutThread}`);
         this.directory.reconcileWorkspaceReads?.(source.owner, { notify: false, keys });

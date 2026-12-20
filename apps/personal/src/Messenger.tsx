@@ -1720,7 +1720,8 @@ function Messenger() {
       },
     });
   }
-  const receivedConversations: ConversationEntry[] = desktop && friendsActorCode && screen === "chats" ? receivedIndex.chats.map(item => ({
+  // The navigation badge still needs remote read state outside the chat list.
+  const receivedConversations: ConversationEntry[] = desktop && friendsActorCode ? receivedIndex.chats.map(item => ({
     id: JSON.stringify(["received-agent", friendsActorCode, item.conversationId]), testId: `im-received-chat-${item.conversationId}`,
     preferenceKey: `shared/${item.conversationId}`, title: item.agent.name, searchTerms: item.owner.name, kind: "agent",
     contact: sharedAgentPortrait(item.agent), preview: previewLabel(item.preview), messageAt: item.preview?.at ?? 0,
@@ -1786,7 +1787,7 @@ function Messenger() {
       conversationReading.unreadCount(item.conversationPreferenceKey, item.readSequence, item.readBaseline, item.unreadCount);
     return sum + (count ?? 0);
   }, 0);
-  const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor && screen === "chats" ? ownedThreadIndex.threads
+  const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor ? ownedThreadIndex.threads
     .filter(item => item.accountKind || item.sourceId !== friendsState?.localOwnedWorkspaceId)
     .map(item => ({
       id: JSON.stringify(["owned-workspace", ownedWorkspaceAccount, item.sourceId, item.id]),
@@ -1806,7 +1807,7 @@ function Messenger() {
       },
     })) : [];
   const routedKeys = new Set(ownedConversations.map(item => item.preferenceKey));
-  const otherDesktopChats: ConversationEntry[] = ownedWorkspaceAccount && screen === "chats" ? remoteSources.flatMap(source =>
+  const otherDesktopChats: ConversationEntry[] = ownedWorkspaceAccount ? remoteSources.flatMap(source =>
     source.chats.flatMap((row): ConversationEntry[] => {
       const key = `workspace/${source.id}/${row.id}`;
       if (routedKeys.has(key)) return [];
@@ -2107,7 +2108,7 @@ function Messenger() {
         .map(item => ({ key: "thread/" + item.id, title: "Agent · " + item.title, open: () => { setFriendsOpen(false); void openThread(item.id); } })),
       ...[...officialFriends.values(), ...friendsState?.devicePeers ?? []].filter(item => !friendPreferences.get(item.code)?.hidden)
         .map(item => ({ key: "direct/" + item.code, title: item.code.startsWith("DV-") ? item.name : item.name + " · " + item.code, open: () => openFriendChat(item) })),
-      ...ownedConversations.map(item => ({ key: item.preferenceKey!, title: "Agent · " + item.title + " · " + item.searchTerms, open: () => { setFriendsOpen(false); item.onOpen?.(); } })),
+      ...(screen === "chats" ? ownedConversations : []).map(item => ({ key: item.preferenceKey!, title: "Agent · " + item.title + " · " + item.searchTerms, open: () => { setFriendsOpen(false); item.onOpen?.(); } })),
       ...friendsGroups.map(item => ({ key: item.preferenceKey!, title: translate("friends.groups.title") + " · " + item.title, open: () => item.onOpen?.() })),
       ...allMatrixRooms.filter(room => room.encrypted && room.membership === "join" && (room.kind !== "contact" || (room.accepted && !room.primaryContactRoomId)))
         .map(room => ({ key: "matrix/" + room.id, title: "Matrix · " + matrixRoomName(room, true, isOfficialMatrixRoom(room.id)), open: () => { setFriendsOpen(false); openMatrixRoom(room.id); } })),

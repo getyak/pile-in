@@ -68,10 +68,31 @@ export class AccountIM {
     return routes.find(r => ready(r) && online(r)) ?? routes.find(ready) ?? routes.find(online) ?? routes[0];
   }
 
-  prune(owner, source) {
-    this.db.prepare(`DELETE FROM account_im_events AS e WHERE owner=? AND executor=? AND NOT EXISTS
+  prune(owner, source, { removingSource = false } = {}) {
+    const orphan = `e.owner=? AND e.executor=? AND (? OR NOT EXISTS
       (SELECT 1 FROM account_im_routes r WHERE r.owner=e.owner AND r.source_id=e.executor AND r.thread_id=e.local_thread
-       AND (r.agent_id=?)=(e.source=?))`).run(owner, source, scoutAgent, accountSource);
+       AND (r.agent_id=?)=(e.source=?)))`;
+    const args = [owner, source, Number(removingSource), scoutAgent, accountSource];
+    // Scout replies from multiple Macs share one read prefix. Count only the
+    // deleted replies inside that prefix, before the source FK can cascade.
+    const key = `workspace/${accountSource}/${scoutThread}`;
+    const read = this.db.prepare('SELECT sequence FROM friend_conversation_reads WHERE owner=? AND key=?').get(owner, key);
+    if (read?.sequence > 0 && this.db.prepare(`SELECT 1 FROM account_im_events e WHERE ${orphan} AND e.source=? LIMIT 1`)
+      .get(...args, accountSource)) {
+      const { removed } = this.db.prepare(`SELECT count(*) AS removed FROM (
+        SELECT owner,source,executor,local_thread FROM account_im_events
+        WHERE owner=? AND source=? AND thread=? AND json_extract(payload,'$.role')='assistant'
+        ORDER BY sequence LIMIT ?
+      ) e WHERE ${orphan}`).get(owner, accountSource, scoutThread, read.sequence, ...args);
+      if (removed) this.db.prepare('UPDATE friend_conversation_reads SET sequence=sequence-? WHERE owner=? AND key=?')
+        .run(removed, owner, key);
+    }
+    this.db.prepare(`DELETE FROM account_im_events AS e WHERE ${orphan}`).run(...args);
+  }
+
+  bumpHistory(owner, source) {
+    this.db.prepare(`UPDATE mobile_source_thread_indexes SET history_revision=history_revision+1
+      WHERE owner=? AND source_id=?`).run(owner, source);
   }
 
   // Imported snapshots may replace a prefix when delivery metadata changes.
@@ -118,6 +139,7 @@ export class AccountIM {
       (owner,source,thread,executor,local_thread,client_id,message_id,payload) VALUES (?,?,?,?,?,?,?,?)`)
       .run(owner, source, thread, executor, localThread, clientId, id, payload);
     this.touch(route, now);
+    this.bumpHistory(owner, executor);
   }
 
   // The index row carries the ordering and pagination key for every activity
@@ -134,6 +156,7 @@ export class AccountIM {
   restoreActivity(route, agent, prior) {
     const { owner, source_id: executor, thread_id: localThread } = route;
     const [source, thread] = conversation(executor, localThread, agent);
+    this.bumpHistory(owner, executor);
     const remaining = this.summary(owner, source, thread).updatedAt;
     // Rows written before prior_activity existed have no baseline to restore.
     // Keeping the acceptance time is consistent with the detail view; writing
