@@ -72,15 +72,20 @@ export function AgentToolAccess({ contact }: { contact: Contact }) {
   const [refreshing, startRefresh] = usePendingAction();
   useI18n();
   const epoch = useRef(0);
-  const refresh = useCallback(async () => {
+  const pending = useRef<{ version: number; request: Promise<void> } | null>(null);
+  const refresh = useCallback(() => {
+    if (pending.current?.version === epoch.current) return pending.current.request;
     const version = ++epoch.current;
     setError("");
-    try {
-      const next = await api<Catalog>("/mcp/access");
+    const request = api<Catalog>("/mcp/access").then(next => {
       if (version === epoch.current) setCatalog(next);
-    } catch (cause) {
+    }).catch(cause => {
       if (version === epoch.current) setError(explain(cause));
-    }
+    }).finally(() => {
+      if (pending.current?.version === version) pending.current = null;
+    });
+    pending.current = { version, request };
+    return request;
   }, []);
   useEffect(() => { void refresh(); return () => { epoch.current++; }; }, [refresh]);
   function update(access: Access) {

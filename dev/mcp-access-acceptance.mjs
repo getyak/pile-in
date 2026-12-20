@@ -135,8 +135,27 @@ try {
   await page.getByTestId('personal-modal-close').click();
   await page.getByTestId('im-profile').click();
   await page.getByTestId(`im-me-agent-${planner.id}`).click();
-  await page.getByTestId('im-agent-tools-open').click();
+  let reads = 0, releaseRead;
+  const held = new Promise(resolve => { releaseRead = resolve; });
+  const holdCatalog = async route => {
+    reads++;
+    await held;
+    await route.continue();
+  };
+  const refresh = page.getByTestId('im-agent-tools-refresh');
+  await page.route('**/api/mcp/access', holdCatalog);
+  try {
+    await page.getByTestId('im-agent-tools-open').click();
+    await expect.poll(() => reads).toBe(1);
+    await refresh.click();
+    await expect(refresh).toHaveAttribute('aria-busy', 'true');
+  } finally { releaseRead(); }
   const agentTool = `im-agent-tool-${connection.id}`;
+  await expect(page.getByTestId(`${agentTool}-toggle`)).toBeVisible();
+  await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await page.unroute('**/api/mcp/access', holdCatalog);
+  assert.equal(reads, 1);
+  check('manual refresh joins the initial tools request');
   await page.getByTestId(`${agentTool}-toggle`).click();
   await expect(page.getByTestId(`${agentTool}-chats`)).toContainText('合成创作群');
   await page.getByTestId(`${agentTool}-default`).click();

@@ -28,6 +28,15 @@ export function WebSettings() {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const [reloading, startReload] = usePendingAction();
+  const reloadButton = useRef<HTMLButtonElement>(null);
+  const searchField = useRef<HTMLSelectElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!reloading && restoreFocus.current) {
+      restoreFocus.current = false;
+      if (document.activeElement === document.body) searchField.current?.focus();
+    }
+  }, [reloading, settings]);
   const mounted = useRef(true);
   const pending = useRef<Promise<void> | null>(null);
   useEffect(() => {
@@ -46,7 +55,10 @@ export function WebSettings() {
   const read = useCallback(() => pending.current ??= (async () => {
     try {
       const next = await api<Settings>("/web-settings");
-      if (mounted.current) apply(next);
+      if (mounted.current) {
+        restoreFocus.current = !!reloadButton.current && document.activeElement === reloadButton.current;
+        apply(next);
+      }
     }
     catch { if (mounted.current) setError(t("common.error.cannotComplete")); }
   })().finally(() => { pending.current = null; }), [t]);
@@ -89,7 +101,7 @@ export function WebSettings() {
       <fieldset disabled={busy || reloading}>
         <label className="web-setting-row">
           <span><Search size={16} />{t("preferences.webSearch")}</span>
-          <select value={search} data-testid="web-settings-search" onChange={event => {
+          <select ref={searchField} value={search} data-testid="web-settings-search" onChange={event => {
             setSearch(event.target.value);
             if (event.target.value === "deepseek" && source === "agent") setSource("key");
             if (event.target.value === "auto" && needsKey) setSource(sourceOf(settings));
@@ -138,7 +150,7 @@ export function WebSettings() {
       </div>
     </form>}
     {error && <p role="alert" className="error-text">{error} <button type="button" className="text-button"
-      data-testid="web-settings-reload" aria-busy={reloading || undefined} aria-disabled={reloading || undefined}
+      ref={reloadButton} data-testid="web-settings-reload" aria-busy={reloading || undefined} aria-disabled={reloading || undefined}
       onClick={() => startReload(read)}>{t("common.reload")}</button></p>}
   </section>;
 }

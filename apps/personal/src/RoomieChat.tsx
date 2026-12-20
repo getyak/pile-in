@@ -16,6 +16,7 @@ const running=(s:RoomieState|null)=>[s?.job,s?.observation].some(job=>job&&['que
 export function RoomieChat({onOpenThread,onConnect,onChanged}:{onOpenThread:(id:string)=>void;onConnect:()=>void;onChanged:()=>Promise<void>}) {
  useI18n();
  const [state,setState]=useState<RoomieState|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState('');
+ const [readError,setReadError]=useState('');
  const [refreshing,startRefresh]=usePendingAction();
  const [agentId,setAgentId]=useState(''),[configuration,setConfiguration]=useState<AgentConfiguration>({modelMode:'follow',thinking:'follow'});
  const [resource,setResource]=useState<'project'|'link'|null>(null),[resourceValue,setResourceValue]=useState('');
@@ -29,19 +30,26 @@ export function RoomieChat({onOpenThread,onConnect,onChanged}:{onOpenThread:(id:
    try{
     const next=await api<RoomieState>('/roomie');
     if(live.current&&epoch===refreshEpoch.current){
-     setState(next);
+     setReadError('');setState(next);
      if(!configurationDirty.current){setAgentId(next.settings.agentId||'');setConfiguration(next.settings.configuration||{modelMode:'follow',thinking:'follow'});}
     }
-   }catch(e){if(live.current)setError(e instanceof Error?e.message:t('roomie.error.read'));}
+   }catch(e){if(live.current&&epoch===refreshEpoch.current)setReadError(e instanceof Error?e.message:t('roomie.error.read'));}
   })();
   loading.current=task;
   try{await task;}finally{if(loading.current===task)loading.current=null;}
  },[]);
  useEffect(()=>{live.current=true;void refresh();const off=desktopBridge()?.onChanged(()=>void refresh());return()=>{live.current=false;off?.();};},[refresh]);
  useEffect(()=>{const timer=window.setInterval(()=>{if(!document.hidden)void refresh();},running(state)?1500:60000);return()=>window.clearInterval(timer);},[refresh,state?.job?.status,state?.observation?.status]);
+ // Discard any read begun before the write, including stale failures.
+ const refreshAfterWrite=async(resetConfiguration=false)=>{
+  refreshEpoch.current++;
+  await loading.current;
+  if(resetConfiguration)configurationDirty.current=false;
+  await refresh();
+ };
  const refreshModels=async()=>{
   setBusy('models');setError('');
-  try{await api('/integrations/refresh',{});await loading.current;await refresh();}
+  try{await api('/integrations/refresh',{});await refreshAfterWrite();}
   catch(e){if(live.current)setError(e instanceof Error?e.message:t('roomie.error.refreshModels'));}
   finally{if(live.current)setBusy('');}
  };
@@ -50,7 +58,7 @@ export function RoomieChat({onOpenThread,onConnect,onChanged}:{onOpenThread:(id:
  const backendOptions=[...(state?.agents||[])].sort((a,b)=>backendRank(a)-backendRank(b)||a.name.localeCompare(b.name,'zh-CN')||a.id.localeCompare(b.id));
  const perform=async(name:string,path:string,body:Record<string,unknown>)=>{
   if(busy)return;setBusy(name);setError('');const signature=JSON.stringify([path,body]);const clientId=requests.current.get(signature)||key();requests.current.set(signature,clientId);
-  try{const result=await api<{threadId?:string;contactId?:string}>(path,{...body,clientId});requests.current.delete(signature);if(name==='select_backend'){refreshEpoch.current++;await loading.current;configurationDirty.current=false;}await refresh();await onChanged();return result;}
+  try{const result=await api<{threadId?:string;contactId?:string}>(path,{...body,clientId});requests.current.delete(signature);await refreshAfterWrite(name==='select_backend');await onChanged();return result;}
   catch(e){if(live.current)setError(e instanceof Error?e.message:t('roomie.error.action'));}
   finally{if(live.current)setBusy('');}
  };
@@ -83,6 +91,6 @@ export function RoomieChat({onOpenThread,onConnect,onChanged}:{onOpenThread:(id:
     {state.settings.proactiveError&&<p className="im-error" role="status">{t('roomie.proactive.error',{message:state.settings.proactiveError})}</p>}
     {state.observation&&<div className="roomie-progress" data-testid="roomie-observation-status" role="status"><div><strong>{['queued','probing','analyzing'].includes(state.observation.status)?t('roomie.observation.running'):state.observation.status==='completed'?t('roomie.observation.completed'):state.observation.status==='cancelled'?t('roomie.observation.cancelled'):t('roomie.observation.failed')}</strong>{state.observation.error&&<p>{state.observation.error}</p>}{state.observation.sampledAt&&<small>{t('roomie.observation.sampledAt',{date:sampledFormat.format(new Date(state.observation.sampledAt))})}</small>}</div>{['queued','probing','analyzing'].includes(state.observation.status)&&<button type="button" className="im-text-button" data-testid="roomie-observation-cancel" disabled={Boolean(busy)} onClick={()=>void action('cancel',{jobId:state.observation!.id})}>{t('creation.work.stop')}</button>}{state.observation.stopUnconfirmed&&<button type="button" className="im-text-button" data-testid="roomie-observation-reconcile" disabled={Boolean(busy)} onClick={()=>void action('reconcile',{jobId:state.observation!.id})}>{t('roomie.action.reconcile')}</button>}</div>}
    </details>}
-  {error&&<p className="im-error" data-testid="roomie-error" role="alert">{error}</p>}
+  {(error||readError)&&<p className="im-error" data-testid="roomie-error" role="alert">{error||readError}</p>}
  </section>;
 }

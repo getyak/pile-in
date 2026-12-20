@@ -47,7 +47,9 @@ try {
   const before = reads;
 
   hold = true;
-  await reload.click();
+  await reload.focus();
+  await page.keyboard.press('Enter');
+  await expect(reload).toBeFocused();
   await expect.poll(() => reads).toBeGreaterThan(before);
   const during = reads;
   await expect(reload).toHaveAttribute('aria-busy', 'true');
@@ -55,8 +57,8 @@ try {
   await page.screenshot({ path: join(output, 'reload-pending.png') });
 
   // A second activation while the read is open must not start another one.
+  await expect(reload).toBeFocused();
   await reload.click({ force: true });
-  await reload.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
   expect(reads).toBe(during);
@@ -104,6 +106,7 @@ try {
   } finally { finishRead(); }
   await expect(search).toBeEnabled();
   await expect(search).toHaveValue('off');
+  await expect(search).toBeFocused();
   await expect(reload).toHaveCount(0);
   console.log('PASS settings reload after conflict excludes concurrent edits and saves');
   expect(errors).toEqual([]);
