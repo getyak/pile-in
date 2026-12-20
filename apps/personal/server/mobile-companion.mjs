@@ -22,6 +22,7 @@ import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { nativeAgentCardPortrait, nativeContactPhoto } from './native-agent-card-portrait.mjs';
 import { robotPortrait } from './agent-card-portrait.mjs';
 import { mobileOAuthCallbackPath } from './mcp-oauth.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 import { friendGroupID } from './friends-groups.mjs';
 
 const prefix = '/api/mobile/v1';
@@ -67,7 +68,7 @@ const invalidConfig = () => new APIError(500, 'mobile_config_invalid', t('server
 function sourceOrigin(value) {
   try {
     const url = new URL(value);
-    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    const loopback = isLoopbackHost(url.hostname);
     if (value === url.origin && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback))) return url.origin;
   } catch { /* Invalid origin. */ }
   throw invalidConfig();
