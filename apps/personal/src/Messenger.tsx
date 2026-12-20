@@ -1330,7 +1330,10 @@ function Messenger() {
   const submitComposer = () => (appendTarget && appendMode !== "reply" ? sendAppend() : send());
   const withdrawFeedback = useActionFeedback();
   const [withdrawingId, setWithdrawingId] = useState("");
-  const withdrawalKey = appendThreadId && "withdraw." + JSON.stringify([friendDraftScope(friendsState), appendThreadId]);
+  // Wait for the signed-in identity rather than orphaning a receipt under the local-only key.
+  const withdrawalOwner = friendDraftScope(friendsState);
+  const withdrawalKey = appendThreadId && (withdrawalOwner || (data?.friendsAccountReady === false && !friendsState?.auth?.signedIn && !loading))
+    ? "withdraw." + JSON.stringify([withdrawalOwner, appendThreadId]) : undefined;
   const recovery = useMemo(() => withdrawalKey ? pendingWithdrawal(withdrawalKey) : undefined, [withdrawalKey, withdrawalEpoch]);
   const canRestore = !composerText && !draft.text && !draft.attachments.length && !draft.replyTo && !draft.pending &&
     !draft.recoveryError && !draft.artifactHandoff && !draft.workspaceFiles?.length && !accountDraft.changedOnAnotherDevice &&
@@ -1375,7 +1378,9 @@ function Messenger() {
         await refresh();
         return "done";
       } catch (cause) {
-        if (cause instanceof RequestError && [400, 404, 409, 422].includes(cause.status) && ownsReceipt()) write(storageKey, null);
+        const rejected = cause instanceof RequestError && ([400, 404, 409, 422].includes(cause.status) ||
+          (cause.status === 403 && cause.code === "not_a_member"));
+        if (rejected && ownsReceipt()) write(storageKey, null);
         if (sameView()) setError(errorText(cause));
         return "failed";
       } finally {
@@ -2592,7 +2597,7 @@ function Messenger() {
             {appendOptions && appendOptions.withdraw.length > 0 && <div data-testid="im-append-withdraw">
               {appendOptions.withdraw.map(item => <button key={item.messageId} type="button" className="im-text-button"
                 data-testid={`im-append-withdraw-${item.messageId}`} title={item.text}
-                aria-busy={withdrawingId === item.messageId || undefined} aria-disabled={withdrawingId || recovery ? true : undefined}
+                aria-busy={withdrawingId === item.messageId || undefined} aria-disabled={!withdrawalKey || withdrawingId || recovery ? true : undefined}
                 onClick={() => withdrawSupplement(item.messageId)}>{translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
             </div>}
           </div>}

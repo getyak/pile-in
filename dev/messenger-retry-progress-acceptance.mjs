@@ -67,11 +67,13 @@ try {
   page.on('console', message => { if (message.type() === 'error') console.log('CONSOLE', message.text()); });
   await page.addInitScript(() => {
     window.retryFixture = { friendsReads: 0, armed: false, hold: null, withdraws: 0, holdWithdraw: false };
+    const initialRead = new Promise(resolve => { window.retryFixture.identify = resolve; });
     window.agentStudioPersonal = {
       onChanged: () => () => {}, onCommand: () => () => {},
       request: async ({ path, method, body }) => {
         const fixture = window.retryFixture;
         if (path === '/api/friends' && method === 'GET') {
+          await initialRead;
           if (fixture.armed) {
             fixture.friendsReads++;
             if (fixture.hold) await fixture.hold;
@@ -80,6 +82,10 @@ try {
         }
         if (path === '/api/threads/thr_append_team/withdraw') {
           fixture.withdraws++;
+          if (fixture.revoke) {
+            fixture.revoke = false;
+            return { status: 403, body: { error: { code: 'not_a_member', message: 'not a member' } } };
+          }
           if (body.messageId === 'msg_lost') (fixture.keys ??= []).push(body.clientId);
           if (fixture.holdWithdraw) await new Promise(resolve => { fixture.releaseWithdraw = resolve; });
         }
@@ -101,6 +107,17 @@ try {
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
   await page.getByTestId('im-nav-chats').click();
+
+  // Bootstrap knows this workspace has a signed-in owner. A slow account read cannot fall back to an anonymous receipt.
+  await page.getByTestId('im-chat-thr_append_team').click();
+  const unscoped = page.getByTestId('im-append-withdraw-msg_supplement');
+  await expect(unscoped).toHaveAttribute('aria-disabled', 'true');
+  await unscoped.click({ force: true });
+  expect(await page.evaluate(() => window.retryFixture.withdraws)).toBe(0);
+  await page.evaluate(() => window.retryFixture.identify());
+  await expect(unscoped).toBeEnabled();
+  await expect(unscoped).not.toHaveAttribute('aria-disabled', 'true');
+  check('withdrawal waits for the identity of an authenticated workspace');
 
   // The account read fails, so the list offers a retry.
   await page.evaluate(() => { window.offlineFixture = true; });
@@ -144,6 +161,13 @@ try {
   await expect(page.getByTestId('im-append')).toBeVisible();
   const withdraw = page.getByTestId('im-append-withdraw-msg_supplement');
   await expect(withdraw).toBeVisible();
+  await page.evaluate(() => { window.retryFixture.revoke = true; });
+  await withdraw.click();
+  await expect.poll(() => page.evaluate(() => window.retryFixture.withdraws)).toBe(1);
+  await expect(withdraw).not.toHaveAttribute('aria-busy', 'true');
+  await expect(withdraw).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('im-append-restore')).toHaveCount(0);
+  check('a definite membership refusal does not block later withdrawals');
   await page.evaluate(() => { const fixture = window.retryFixture; fixture.withdraws = 0; fixture.holdWithdraw = true; });
   await withdraw.click();
   await expect(withdraw).toHaveAttribute('aria-busy', 'true');
