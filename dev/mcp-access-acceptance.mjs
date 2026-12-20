@@ -31,7 +31,7 @@ const provider = http.createServer(async (request, response) => {
   send({ jsonrpc: '2.0', id: rpc.id, result });
 });
 await new Promise(resolve => provider.listen(0, '127.0.0.1', resolve));
-const app = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, staticDir: resolve('apps/personal/dist'),
+const app = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, staticDir: resolve(process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist'),
   discoverLocalAgents: async () => ({ agents: ['codex', 'claude'].map(id => ({ id, name: id, installed: true, auth: { status: 'configured' }, execution: { supported: true } })) }) });
 let browser; const checks = [], errors = [];
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
@@ -231,9 +231,43 @@ try {
     const retire = page.getByTestId(`personal-nango-recovery-retire-${record.id}`);
     const route = `/api/integrations/nango/recovery/${encodeURIComponent(record.id)}/retire`;
     await expect(retire).toBeEnabled();
+    const retireClick = async () => {
+      if (record !== recoveries[0]) return retire.click({ timeout: 10000 });
+      // A workspace refresh can arrive between pointerdown and pointerup.
+      // Hold the list read, but leave the retirement POST unobstructed.
+      await retire.hover();
+      await page.evaluate(path => {
+        const fetch = window.fetch;
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        window.recoveryProbe = {
+          reading: false,
+          restore() { window.fetch = fetch; release(); },
+        };
+        window.fetch = async (...args) => {
+          const response = await fetch(...args);
+          if (new URL(response.url).pathname === path) {
+            window.recoveryProbe.reading = true;
+            await gate;
+          }
+          return response;
+        };
+      }, recoveryPath);
+      try {
+        await page.mouse.down();
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await page.waitForFunction(() => window.recoveryProbe.reading);
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        const enabled = await retire.isEnabled();
+        await page.mouse.up();
+        assert.ok(enabled, 'a background read interrupted a retirement click');
+      } finally {
+        await page.evaluate(() => window.recoveryProbe.restore());
+      }
+    };
     const [receipt] = await Promise.all([
       page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === route),
-      retire.click({ timeout: 10000 }),
+      retireClick(),
     ]);
     assert.equal(receipt.status(), 200, `Retirement response for ${record.id}`);
     const { id, retired } = await receipt.json();
@@ -243,7 +277,7 @@ try {
   }
   await expect.poll(async () => (await api('/integrations/nango/recovery')).records.length).toBe(0);
   assert.equal(revocations.length, revocationsBeforeRetire);
-  check('owner retirement clears recovery records locally without replaying remote calls');
+  check('background refresh preserves the owner retirement click without replaying remote calls');
   assert.equal(toolCalls, 0); assert.deepEqual(errors, []);
   check('narrow controls remain usable without overflow or accidental tool execution');
   await writeFile(join(output, 'result.json'), JSON.stringify({ synthetic: true, checks, errors }, null, 2));

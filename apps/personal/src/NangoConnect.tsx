@@ -52,9 +52,12 @@ export function NangoConnect({ onConnected, refreshToken, showAdd = true }: { sh
   // Explicit reads and connection-change notifications can overlap. Only the
   // most recent snapshot may replace receipts or re-enable their actions.
   const recoveryVersion = useRef(0);
-  const refreshRecovery = async () => {
+  const refreshRecovery = async (manual = false) => {
     const version = ++recoveryVersion.current;
-    setRecoveryLoading(true); setRecoveryError("");
+    // Background invalidations can arrive between pointerdown and click.
+    // Keep existing actions available until an explicit refresh or mutation.
+    if (manual) setRecoveryLoading(true);
+    setRecoveryError("");
     try {
       const result = await api<{ records: RecoveryRecord[] }>("/integrations/nango/recovery");
       if (version !== recoveryVersion.current) return;
@@ -114,7 +117,7 @@ export function NangoConnect({ onConnected, refreshToken, showAdd = true }: { sh
           {retiringId === record.id ? t("integrations.nango.recovery.retiring") : t("integrations.nango.recovery.retire")}
         </button>}
       </div>)}
-      <button type="button" className="text-button" data-testid="personal-nango-recovery-refresh" disabled={busy || recoveryLoading} onClick={() => void refreshRecovery()}><RefreshCw size={13} />{t("integrations.nango.recovery.refresh")}</button>
+      <button type="button" className="text-button" data-testid="personal-nango-recovery-refresh" disabled={busy || recoveryLoading} onClick={() => void refreshRecovery(true)}><RefreshCw size={13} />{t("integrations.nango.recovery.refresh")}</button>
       {recoveryError && <p className="error-text" role="alert" data-testid="personal-nango-recovery-error">{recoveryError}</p>}
       {recoveryNotice && <p role="status" data-testid="personal-nango-recovery-notice">{recoveryNotice}</p>}
       {recoveryCleanupPending && <p role="status" data-testid="personal-nango-recovery-cleanup-pending">{t("integrations.nango.recovery.cleanupPending")}</p>}
