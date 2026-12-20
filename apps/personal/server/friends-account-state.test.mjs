@@ -278,3 +278,51 @@ test('host session invalidation discards the old directory even if the replaceme
   assert.equal(account.getSnapshot().state, null);
   assert.equal(account.getSnapshot().error, '502');
 });
+
+test('manual progress follows the active account read in either response order', async () => {
+  for (const oldFirst of [true, false]) {
+    const old = deferred(), next = deferred();
+    const reads = [old, next];
+    const account = createFriendsAccountState(() => reads.shift().promise);
+    account.setState(signedIn('Alice'));
+    const background = account.refresh({ background: true });
+    assert.equal(account.refresh({ manual: true }), background);
+    assert.equal(account.getSnapshot().manualRefreshing, true);
+    assert.equal(account.refresh({ manual: true, fresh: true }), background);
+    const replacement = account.refresh({ fresh: true });
+    if (oldFirst) {
+      old.resolve(signedOut);
+      assert.equal(await background, null);
+      assert.equal(account.getSnapshot().manualRefreshing, true);
+    }
+    next.resolve(signedIn('Alice'));
+    await replacement;
+    assert.equal(account.getSnapshot().manualRefreshing, false);
+    if (!oldFirst) {
+      old.resolve(signedOut);
+      assert.equal(await background, null);
+    }
+    assert.equal(account.getSnapshot().state.profile.code, 'Alice');
+  }
+});
+
+test('auth transitions and failed reads release manual progress for the current account only', async () => {
+  const old = deferred(), next = deferred();
+  const reads = [old, next];
+  const account = createFriendsAccountState(() => reads.shift().promise);
+  account.setState(signedIn('Alice'));
+  const former = account.refresh({ manual: true, fresh: true });
+  account.setBrowserAuthPending(true);
+  assert.equal(account.getSnapshot().manualRefreshing, false);
+  account.setBrowserAuthPending(false);
+  account.setState(signedIn('Bob'));
+  const current = account.refresh({ manual: true });
+  old.resolve(signedIn('Alice'));
+  await former;
+  assert.equal(account.getSnapshot().manualRefreshing, true);
+  next.reject(new Error('offline'));
+  await current;
+  assert.equal(account.getSnapshot().manualRefreshing, false);
+  assert.equal(account.getSnapshot().state.profile.code, 'Bob');
+  assert.equal(account.getSnapshot().error, 'offline');
+});

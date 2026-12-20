@@ -104,6 +104,59 @@ try {
   await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
   await expect(refresh).toBeFocused();
 
+  // A visible tab supersedes an outstanding manual read. The effective request
+  // controls progress even when the older response has not arrived yet.
+  await page.goto(service.origin + '/friends');
+  const code = page.getByTestId('friends-my-code');
+  await expect(code).toHaveValue(verified.profile.code);
+  const pending = [];
+  await page.route('**/api/friends', route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    pending.push(route);
+  });
+  const finish = async (index, state) => {
+    const route = pending[index];
+    const delivered = page.waitForResponse(response => response.request() === route.request());
+    await route.fulfill({ json: state });
+    await (await delivered).finished();
+  };
+  await refresh.click();
+  await expect.poll(() => pending.length).toBe(1);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => pending.length).toBe(2);
+  await finish(1, verified);
+  await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await refresh.click();
+  await expect.poll(() => pending.length).toBe(3);
+  await finish(0, verified);
+  await expect(refresh).toHaveAttribute('aria-busy', 'true');
+
+  // Use the second synthetic profile to model the next authenticated read.
+  const other = await browser.newContext();
+  const otherEmail = 'second-refresh@example.test';
+  const { challengeId: secondId } = await actIn(other, 'auth-start', { email: otherEmail });
+  const second = await actIn(other, 'auth-verify', { challengeId: secondId, code: codes.get(otherEmail), name: '另一账号' });
+  assert.notEqual(second.profile.code, verified.profile.code);
+  await other.close();
+  await page.evaluate(() => {
+    const channel = new BroadcastChannel('agentroom-friends-browser-auth-v2');
+    const id = crypto.randomUUID();
+    channel.postMessage({ phase: 'changing', id });
+    channel.postMessage({ phase: 'settled', id });
+    channel.close();
+  });
+  await expect.poll(() => pending.length).toBe(4);
+  await finish(3, second);
+  await expect(code).toHaveValue(second.profile.code);
+  await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await refresh.click();
+  await expect.poll(() => pending.length).toBe(5);
+  await finish(2, verified);
+  await expect(refresh).toHaveAttribute('aria-busy', 'true');
+  await finish(4, second);
+  await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await expect(code).toHaveValue(second.profile.code);
+  console.log('PASS superseded reads and an auth transition on /friends');
   expect(errors).toEqual([]);
   console.log('PASS the friends refresh button follows its account read: ' + output);
 } finally {

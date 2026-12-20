@@ -390,7 +390,7 @@ The personal Contacts screen opens Friends through `im-friends-open` or opens pe
 
 Every `friends-retry` reports `aria-busy` and `aria-disabled` for exactly as long as its own request runs, keeps keyboard focus while it is busy, and ignores further activations until that request settles. A retry that starts no request of its own, such as the share retry that re-runs an effect, clears the panel immediately instead of reporting progress.
 
-The manual refresh `friends-refresh` on the profile card and in the shared Agent panel reports `aria-busy` and `aria-disabled` for exactly as long as its account read runs, keeps keyboard focus, and ignores further activations (click, Enter or Space) until that read settles, so a repeat never starts a second account read.
+The manual refresh `friends-refresh` on the profile card and in the shared Agent panel reports `aria-busy` and `aria-disabled` for exactly as long as its account read runs, keeps keyboard focus, and ignores further activations (click, Enter or Space) until the current read settles. A newer read on visibility change takes over progress. Changing accounts clears it.
 
 Confirming a named recipient for an Agent draft saves their exact Friends code for that reply in the local profile. Reopening or reloading restores the confirmed recipient and waits for an explicit retry with the original request ID. If that recipient is unavailable, the draft stays with the original recipient and still requires an explicit retry when the relationship is restored. A new Agent draft requires its own recipient confirmation.
 
@@ -854,7 +854,7 @@ GET-572: `roomie-proactive` controls consented model observation separately from
 
 桌面设置的 `personal-tab-account`、「我」和好友面板共用启动时预取的 Pile In 账号状态。登录表单使用 `friends-account-login`、`friends-account-email`、`friends-account-start`、`friends-account-code` 和 `friends-account-verify`。「我」和设置页的已登录名片使用 `friends-account-signed-in`。点击好友码 `friends-my-code` 或旁边的 `friends-my-code-copy` 即可复制，退出按钮使用 `friends-account-logout`。
 
-好友资料卡和共享 Agent 面板的手动刷新按钮使用 `friends-refresh`。读取期间该按钮声明 `aria-busy` 与 `aria-disabled`，再次激活（点击、Enter 或空格）不发起第二次账号读取，读取结束后清除进度并保留键盘焦点。
+好友资料卡和共享 Agent 面板的手动刷新按钮使用 `friends-refresh`。读取期间该按钮声明 `aria-busy` 与 `aria-disabled`，再次激活（点击、Enter 或空格）不发起第二次账号读取，当前有效读取结束后清除进度并保留键盘焦点。切回页面发起的新读取接管进度，切换账号时旧进度随即清除。
 
 首次引导的 `workspace-welcome-account` 显示账号状态，`workspace-welcome-sign-in` 打开邮箱验证码登录。用户可直接进入本机工作区。「我」的 `im-me-account` 通过 `data-status` 区分检查中、已登录、未登录、会话失效、好友服务不可用、暂时无法发送验证码和未配置。用 `im-me-sign-in` 登录，`im-me-account-retry` 重试服务，`im-me-account-settings` 管理当前账号，`im-me-confirm-sign-out` 确认退出这台设备。
 
