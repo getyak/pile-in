@@ -381,6 +381,7 @@ try {
   await page.emulateMedia({ colorScheme: 'light' });
   const older = page.getByTestId('matrix-message').first();
   await older.hover();
+  await older.getByTestId('message-tools-trigger').press('Enter');
   await older.getByTestId('im-message-pin').click();
   await page.getByTestId('im-chat-pins').click();
   await expect(page.getByTestId('im-chat-pins-item')).toContainText('上次的集合地点');
@@ -453,6 +454,7 @@ try {
   assert.equal(composerCommands[8].publicationId, publication.publicationId);
   const roomReply = page.getByTestId('matrix-message').filter({ hasText: '研究助手的原会话回复 9' });
   await roomReply.hover();
+  await roomReply.getByTestId('message-tools-trigger').press('Enter');
   await roomReply.getByTestId('matrix-reply').click();
   await expect(page.getByTestId('matrix-room-agent-question')).toContainText('继续问 研究助手');
   await composer.fill('问'.repeat(2001));

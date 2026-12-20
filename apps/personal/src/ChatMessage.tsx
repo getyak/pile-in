@@ -12,8 +12,10 @@ export function ChatBubble({ className = "", author, incoming, label, testId, co
   return <article className={`im-message ${className} ${incoming ? "incoming" : "outgoing"} ${group ? "im-group-message" : ""} ${streaming ? "im-streaming" : ""}`}
     aria-label={label} data-author={author} data-testid={testId} data-contact-id={contactId} data-message-id={messageId} tabIndex={-1}>
     {avatar}
-    {reactions ? <div className="im-bubble-stack">{bubble}{reactions}</div> : bubble}
-    {actions}
+    {reactions ? <div className="im-bubble-stack">
+      <div className="im-bubble-line">{bubble}{actions}</div>
+      {reactions}
+    </div> : <>{bubble}{actions}</>}
   </article>;
 }
 

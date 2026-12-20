@@ -93,6 +93,8 @@ try {
     const chip = emoji => page.getByTestId(`im-reaction-${replyId}-${emoji}`);
     await reply.hover();
     for (const emoji of ['👍', '❤️']) {
+      const tools = page.getByTestId('im-message-actions').filter({ has: toggle });
+      if (!await tools.getByTestId('message-tools-panel').isVisible()) await tools.getByTestId('message-tools-trigger').press('Enter');
       await toggle.click();
       await page.getByTestId(`im-react-choice-${replyId}-${emoji}`).click();
       await expect(chip(emoji)).toHaveAttribute('aria-pressed', 'true');
@@ -116,6 +118,7 @@ try {
     const row = page.getByTestId('im-message').last();
     assert.equal(await row.getAttribute('data-message-id'), originalMessage.id);
     await row.hover();
+    await row.getByTestId('message-tools-trigger').press('Enter');
     await row.getByTestId('im-reply-message').click();
     const followup = '只复述引用的那条回复中的记号，不需要解释。';
     await input.fill(followup);

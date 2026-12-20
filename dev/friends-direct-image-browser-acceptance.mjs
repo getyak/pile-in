@@ -108,6 +108,7 @@ try {
   assert.equal(sending.imageRequests.length, 0, 'Selection and removal must never contact the image endpoint');
 
   const caption = 'A caption sent with the direct image';
+  await row(page, original.id).getByTestId('message-tools-trigger').press('Enter');
   await row(page, original.id).getByTestId('friends-reply-message').click();
   await expect(page.getByTestId('friends-reply-preview')).toContainText(original.text);
   await input.setInputFiles(file);

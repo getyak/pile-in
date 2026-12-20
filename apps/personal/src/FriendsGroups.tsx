@@ -1,3 +1,4 @@
+import { MessageTools } from "./MessageTools";
 import { FriendsSyncStatus } from "./FriendsFailure";
 import { standaloneEmoji } from "./MessageMedia";
 import { GroupPeople } from "./GroupPeople";
@@ -522,8 +523,11 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
             avatar={!connected ? sender : undefined} group testId="friends-group-message" messageId={message.id} agentId={message.agentId}
             controls={reply || picker || pin ? <>{reply}{picker}{pin}</> : undefined} details={details} />;
+          const compactLayout = (picker?: ReactNode, details?: ReactNode) => <>
+            <MessageTools>{reply}{picker}{pin}</MessageTools>{details}
+          </>;
           const reactions = !activeContext && messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || t("friends.chat.groupMember")}
-            layout={webThread ? webLayout : undefined} submit={async (emoji, clientId) => {
+            layout={webThread ? webLayout : compactLayout} submit={async (emoji, clientId) => {
               await friendAction("group-react", { groupId, actorCode: profile.code, messageId: message.id, emoji, clientId });
               history.react(message.id, emoji);
               await refresh();
@@ -533,7 +537,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           if (!webThread) return <Fragment key={message.id}><div className={`friends-message ${mine ? "mine" : ""}`} key={message.id}
             data-testid="friends-group-message" data-agent-id={message.agentId} data-friend-message-id={message.id} tabIndex={-1}>
             <small className="friends-portrait-label">{sender}{!mine && author}</small>{quote}{body}
-            <div className="friends-message-tools">{reply}{reactions}{pin}</div>
+            {reactions || compactLayout()}
           </div>{notices}</Fragment>;
           const day = new Date(message.createdAt);
           return <Fragment key={message.id}>

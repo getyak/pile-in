@@ -1,7 +1,7 @@
 import { ReplyPreview, type ReplyTarget } from "./MessageReply";
 import { quotedText, resolveQuotes } from "./agent-quote";
 import { useConversationPages } from "./FriendsAccount";
-import { TurnReaction, type TurnReactionCommand, type TurnReactions } from "./MessageReactions";
+import type { TurnReactionCommand, TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
@@ -801,9 +801,10 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
     <AgentTurn turn={turn} name={agent.name} quote={interactive ? quotes.get(turn.id + "/question") : undefined}
       onReply={target => { setReply(target); composerInput.current?.focus(); }} interactive={interactive} disableLinks={Boolean(hosted)}
-      questionActions={<>{interactive && <TurnReaction turn={turn} part="question" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}</>} attachments={<>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}</>}
+      saveReaction={saveReaction} questionActions={<CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}
+      attachments={<>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}</>}
       time={<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)} aria-label={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time>}
-      replyActions={<>{interactive && turn.reply && <TurnReaction turn={turn} part="reply" save={saveReaction} />}{interactive && <CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply || turn.partial || ""} onError={setActionError} />}
+      replyActions={<><CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply || turn.partial || ""} onError={setActionError} />
         {interactive && turn.status === "completed" && turn.reply && <button type="button" className="web-icon-button" aria-label={t("webchat.turn.download")}
           title={t("webchat.turn.download")} data-testid="web-agent-download-reply"
           onClick={() => downloadText(`agentroom-${turn.id}.md`, turn.reply!, "text/markdown;charset=utf-8")}><Download size={15} aria-hidden="true" /></button>}</>}

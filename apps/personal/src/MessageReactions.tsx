@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { MessageTools } from "./MessageTools";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { SmilePlus } from "lucide-react";
 import thumbsUp from "./assets/reactions/thumbs-up.svg";
@@ -43,10 +44,17 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
   const [portal, setPortal] = useState<HTMLElement>();
   const [open, setOpen] = useState(false);
 
+  useEffect(() => {
+    if (!open || !portal?.matches(".message-tools-panel")) return;
+    const close = () => setOpen(false);
+    portal.addEventListener("beforetoggle", close);
+    return () => portal.removeEventListener("beforetoggle", close);
+  }, [open, portal]);
+
   function changeOpen(next: boolean) {
     if (next) {
       const button = trigger.current;
-      setPortal(button?.closest<HTMLElement>("dialog[open]") ?? button?.closest<HTMLElement>(".im-app") ?? undefined);
+      setPortal(button?.closest<HTMLElement>(".message-tools-panel") ?? button?.closest<HTMLElement>("dialog[open]") ?? button?.closest<HTMLElement>(".im-app") ?? undefined);
     }
     setOpen(next);
   }
@@ -74,7 +82,11 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
           return <button type="button" key={emoji}
             aria-label={t("chatmedia.reaction.aria.label", { name })} title={nameId ? name : undefined}
             aria-pressed={selected(emoji)} data-testid={`${scope}-react-choice-${messageId}-${emoji}`} disabled={disabled}
-            onClick={async () => { if (await onSelect(emoji) !== false) setOpen(false); }}>
+            onClick={async () => {
+              if (await onSelect(emoji) === false) return;
+              setOpen(false);
+              if (portal?.matches(".message-tools-panel:popover-open")) portal.hidePopover();
+            }}>
             <ReactionIcon emoji={emoji} />
           </button>; })}
       </Popover.Content>
@@ -111,21 +123,26 @@ export function MessageReactionChips({ scope, messageId, disabled, actors, onSel
 export type TurnReactions = { questionReaction?: string; replyReaction?: string };
 export type TurnReactionCommand = { jobId: string; part: "question" | "reply"; emoji: string | null };
 
-export function TurnReaction({ turn, part, save }: {
-  turn: TurnReactions & { id: string }; part: TurnReactionCommand["part"]; save(command: TurnReactionCommand): Promise<boolean>;
+export function TurnTools({ turn, part, save, reply, children }: {
+  turn: TurnReactions & { id: string }; part: TurnReactionCommand["part"]; save?(command: TurnReactionCommand): Promise<boolean>;
+  reply: ReactNode; children: ReactNode;
 }) {
   const [pending, setPending] = useState(false);
   const value = part === "question" ? turn.questionReaction : turn.replyReaction;
   const messageId = turn.id + "/" + part;
   const choose = async (emoji: string) => {
-    if (pending) return false;
+    if (!save || pending) return false;
     setPending(true);
     try { return await save({ jobId: turn.id, part, emoji: value === emoji ? null : emoji }); }
     finally { setPending(false); }
   };
   return <>
-    <MessageReactionPicker scope="im" messageId={messageId} disabled={pending} selected={emoji => emoji === value} onSelect={choose} />
-    <MessageReactionChips scope="im" messageId={messageId} disabled={pending}
-      actors={value ? [{ emoji: value, name: t("nav.me"), own: true }] : []} onSelect={emoji => void choose(emoji)} />
+    <MessageTools>
+      {reply}
+      {save && <MessageReactionPicker scope="im" messageId={messageId} disabled={pending} selected={emoji => emoji === value} onSelect={choose} />}
+      {children}
+    </MessageTools>
+    {save && value && <MessageReactionChips scope="im" messageId={messageId} disabled={pending}
+      actors={[{ emoji: value, name: t("nav.me"), own: true }]} onSelect={emoji => void choose(emoji)} />}
   </>;
 }

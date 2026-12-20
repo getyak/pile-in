@@ -1,3 +1,4 @@
+import { MessageTools } from "./MessageTools";
 import { ChatHistory } from "./ChatHistory";
 import { quotedText, resolveMessages } from "./agent-quote";
 import { jumpToQuote, ReplyAction, ReplyPreview, ReplyQuote, type ReplyTarget } from "./MessageReply";
@@ -384,13 +385,13 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const draftBlocked = !threadId;
   function actions(message: { id: string; text: string; role: string }) {
     const text = quotes.get(message.id)?.body ?? message.text;
-    return <div className="im-message-actions" data-testid="im-message-actions">
+    return <MessageTools>
       {text && <ReplyAction onReply={() => {
         setReplyTarget({ id: message.id, text, name: message.role === "user" ? t("timeline.sender.you") : title });
         composerInput.current?.focus();
       }} />}
       <CopyMessageButton messageId={message.id} text={text} onError={setError} />
-    </div>;
+    </MessageTools>;
   }
   function question(message: { id: string; text: string }) {
     const quote = quotes.get(message.id);

@@ -1,3 +1,4 @@
+import { MessageTools } from "./MessageTools";
 import { MessageActions } from "./MessageActions";
 import { activeLocale, intlTag, t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -30,7 +31,7 @@ export function AgentShareMessages({ card, messages, onProfile, onError, onCopie
       <ChatBubble incoming={incoming} label={incoming ? t("card.message.agentReply", { name: card.name }) : t("card.message.yours")}
         messageId={message.id} testId={`agent-share-message-${message.role}`}
         avatar={incoming && <button type="button" className="im-message-avatar" aria-label={t("card.message.viewCard")} onClick={onProfile}><Avatar contact={portrait} size="small" /></button>}
-        actions={<div className="im-message-actions"><CopyMessageButton messageId={message.id} text={message.text} onError={onError} onCopied={onCopied} /></div>}>
+        actions={<MessageTools><CopyMessageButton messageId={message.id} text={message.text} onError={onError} onCopied={onCopied} /></MessageTools>}>
         <ChatWebLink text={message.text} addressOnly={addressOnly}>{incoming ? <RichText text={message.text} /> : <span className="agent-share-plain-message">{message.text}</span>}</ChatWebLink>
         {message.status === "withdrawn" && <small className="agent-share-message-receipt" data-testid="agent-share-message-withdrawn">{t("card.message.withdrawn")}</small>}
       </ChatBubble>

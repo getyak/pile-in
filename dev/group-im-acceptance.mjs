@@ -99,6 +99,9 @@ try {
   await page.getByTestId(`im-reaction-${messageId}-👍`).click();
   await expect(page.getByTestId(`im-reaction-${messageId}-👍`)).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId(`im-reaction-${messageId}-👍`)).toHaveText('');
+  const tools = page.getByTestId('im-message-actions').filter({ has: page.getByTestId(`im-react-${messageId}`) });
+  await tools.getByTestId('message-tools-trigger').click();
+  await page.screenshot({ path: join(output, 'group-tools.png') });
   await page.getByTestId(`im-react-${messageId}`).click();
   await page.getByTestId(`im-react-choice-${messageId}-🎉`).click();
   await expect(page.getByTestId(`im-reaction-${messageId}-🎉`)).toBeVisible();
@@ -125,6 +128,7 @@ try {
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     const trigger = page.getByTestId(`im-react-${messageId}`);
     const picker = page.getByTestId(`im-react-picker-${messageId}`);
+    await tools.getByTestId('message-tools-trigger').press('Enter');
     await trigger.focus();
     await trigger.press('Enter');
     await expect(picker).toBeVisible();
