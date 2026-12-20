@@ -1452,8 +1452,9 @@ class FriendDirectory {
   }
 
   conversationPreferenceSources(owner) {
-    return this.db.prepare('SELECT source_id FROM mobile_source_thread_indexes WHERE owner=? AND active IS NOT NULL UNION SELECT source FROM desktop_indexes WHERE owner=? AND active IS NOT NULL ORDER BY source_id')
-      .all(owner, owner).map(row => row.source_id);
+    const sources = new Set(this.mobileSources.preferenceSources(owner));
+    for (const row of this.db.prepare('SELECT source FROM desktop_indexes WHERE owner=? AND active IS NOT NULL ORDER BY source').all(owner)) sources.add(row.source);
+    return [...sources].sort();
   }
 
   swapConversationPins(owner, { key, version, other, otherVersion }, current) {

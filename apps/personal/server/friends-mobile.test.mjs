@@ -1747,7 +1747,7 @@ test('offline device first message creates a private inbox row and one encrypted
 });
 
 test('one account Scout survives two imports, offline enqueue, retry, restart and source removal', async t => {
-  const { call, login, now, addTime, restart } = await fixture(t);
+  const { call, login, now, addTime, restart, origin } = await fixture(t);
   const first = await login('account-im');
   addTime(61_000);
   const second = await login('account-im');
@@ -1777,7 +1777,16 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
     return { target, post, claim, generation, message, historyVersion };
   };
   const a = await register(first, 'mac-a');
-  await register(second, 'mac-b');
+  const b = await register(second, 'mac-b');
+  const snapshot = async () => {
+    const response = await fetch(origin() + '/api/friends', { headers: { Origin: origin(), Cookie: web.cookie } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const scoutKey = 'workspace/pile-in-account/scout';
+  assert.ok((await snapshot()).conversationPreferenceSources.includes('pile-in-account'));
+  assert.equal((await call('conversation-preferences-set', null, { actorCode, key: scoutKey, version: 0, field: 'pinned', value: true }, web)).status, 200);
+  assert.ok((await snapshot()).conversationPreferences.some(item => item.key === scoutKey && item.pinned));
   const index = await call('owned-agent-thread-index', null, { actorCode }, web);
   assert.deepEqual(index.threads.map(row => [row.sourceId, row.id, row.readSequence]), [['pile-in-account', 'scout', 2]]);
   assert.equal(index.threads[0].preview.text, 'mac-b');
@@ -1822,4 +1831,9 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   assert.equal((await call('owned-workspace-send-enqueue', second.token, send)).state, 'unknown');
   assert.equal((await call('owned-workspace-send-enqueue', second.token, { ...send, text: 'Edited' })).status, 409);
   assert.deepEqual((await read()).thread.messages.map(m => m.text), ['mac-b']);
+  assert.ok((await snapshot()).conversationPreferenceSources.includes('pile-in-account'));
+  assert.equal((await b.post('owned-agent-source-remove', {})).status, 200);
+  const remaining = await snapshot();
+  assert.deepEqual(remaining.conversationPreferenceSources, []);
+  assert.ok(!remaining.conversationPreferences.some(item => item.key === scoutKey), 'removing the last Scout executor hides its preference');
 });

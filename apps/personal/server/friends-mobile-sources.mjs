@@ -359,6 +359,16 @@ export class FriendsMobileSources {
     return Boolean(this.indexedThread(owner, sourceId, threadId));
   }
 
+  // Sources that own at least one addressable workspace conversation. The
+  // account-wide Scout thread belongs to the synthetic account source and
+  // becomes addressable as soon as one executor publishes it.
+  preferenceSources(owner) {
+    const sources = this.db.prepare('SELECT source_id FROM mobile_source_thread_indexes WHERE owner=? AND active IS NOT NULL ORDER BY source_id')
+      .all(owner).map(row => row.source_id);
+    if (this.hasThread(owner, accountSource, scoutThread)) sources.push(accountSource);
+    return sources;
+  }
+
   threadReadSequence(owner, sourceId, threadId) {
     if (sourceId === accountSource || this.im.route(owner, sourceId, threadId)) return this.im.summary(owner, sourceId, threadId).readSequence;
     return this.indexedThread(owner, sourceId, threadId)?.read_sequence ?? undefined;
