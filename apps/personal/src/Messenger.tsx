@@ -1340,7 +1340,7 @@ function Messenger() {
     !sending && !appendInFlight && !uploadingAttachments.includes(appendThreadId || "");
   const editor = useRef({ withdrawalKey, canRestore, accountDraft });
   editor.current = { withdrawalKey, canRestore, accountDraft };
-  const withdrawSupplement = (messageId?: string) => {
+  const withdrawSupplement = (trigger: HTMLButtonElement, messageId?: string) => {
     const source = appendThreadId, storageKey = withdrawalKey;
     if (!source || !storageKey || withdrawingId || (recovery && (messageId || !canRestore))) return;
     const request = recovery ?? (appendTarget && messageId ? { threadId: appendTarget.threadId, messageId, clientId: key() } : undefined);
@@ -1373,11 +1373,11 @@ function Messenger() {
           if (saved) {
             if (current.accountDraft.enabled) current.accountDraft.edit(text);
             write(storageKey, null);
+            // Removing or disabling the trigger can leave focus on the document. Respect a move to another control.
+            if (document.activeElement === trigger || document.activeElement === document.body) input.current?.focus();
           }
         }
         await refresh();
-        // The entry the person activated is gone with its own control, so the focus belongs where its text went.
-        if (sameView()) input.current?.focus();
         return "done";
       } catch (cause) {
         const rejected = cause instanceof RequestError && ([400, 404, 409, 422].includes(cause.status) ||
@@ -2600,12 +2600,12 @@ function Messenger() {
               {appendOptions.withdraw.map(item => <button key={item.messageId} type="button" className="im-text-button"
                 data-testid={`im-append-withdraw-${item.messageId}`} title={item.text}
                 aria-busy={withdrawingId === item.messageId || undefined} aria-disabled={!withdrawalKey || withdrawingId || recovery ? true : undefined}
-                onClick={() => withdrawSupplement(item.messageId)}>{withdrawingId === item.messageId ? translate("messenger.composer.withdrawing") : translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
+                onClick={event => withdrawSupplement(event.currentTarget, item.messageId)}>{withdrawingId === item.messageId ? translate("messenger.composer.withdrawing") : translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
             </div>}
           </div>}
           {recovery && <button type="button" className="im-text-button" data-testid="im-append-restore"
             disabled={!canRestore || Boolean(withdrawingId) || !connected} aria-busy={withdrawingId === recovery.messageId || undefined}
-            onClick={() => withdrawSupplement()}>{withdrawingId === recovery.messageId ? translate("messenger.composer.withdrawing") : translate(canRestore ? "messenger.composer.restoreSupplement" : "messenger.composer.finishDraft")}</button>}
+            onClick={event => withdrawSupplement(event.currentTarget)}>{withdrawingId === recovery.messageId ? translate("messenger.composer.withdrawing") : translate(canRestore ? "messenger.composer.restoreSupplement" : "messenger.composer.finishDraft")}</button>}
           {replyMessage && <ReplyPreview text={replyMessage.text} cancel={() => editDraft({ replyTo: undefined })}
             name={replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant")} />}
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}

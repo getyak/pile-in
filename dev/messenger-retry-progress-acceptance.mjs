@@ -174,7 +174,7 @@ try {
   await expect(withdraw).toHaveAttribute('aria-disabled', 'true');
   // The progress is visible in words, not only in attributes, and every other entry stops looking clickable.
   await expect(withdraw).toContainText('正在取回');
-  const entries = await page.evaluate(() => [...document.querySelectorAll('[data-testid="im-append-withdraw"] button')].map(button => ({
+  const entries = await page.getByTestId(/^im-append-withdraw-msg_/).evaluateAll(buttons => buttons.map(button => ({
     busy: button.getAttribute('aria-busy'), disabled: button.getAttribute('aria-disabled'),
     opacity: getComputedStyle(button).opacity, cursor: getComputedStyle(button).cursor })));
   const running = entries.find(entry => entry.busy === 'true'), waiting = entries.filter(entry => entry.busy !== 'true');
@@ -185,12 +185,13 @@ try {
   await expect.poll(() => page.evaluate(() => window.retryFixture.withdraws)).toBe(1);
   await page.screenshot({ path: join(output, 'withdraw-pending.png') });
   await withdraw.click({ force: true });
-  await page.locator('[data-testid="im-append-withdraw"] button[aria-disabled="true"]:not([aria-busy="true"])').first().click({ force: true });
+  await page.getByTestId('im-append-withdraw-msg_later').click({ force: true });
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
   expect(await page.evaluate(() => window.retryFixture.withdraws)).toBe(1);
   check('a supplement withdrawal reports progress in words and ignores any other activation');
 
+  await withdraw.focus();
   await page.evaluate(() => { const fixture = window.retryFixture; fixture.holdWithdraw = false; fixture.releaseWithdraw(); });
   await expect(page.getByTestId('im-message-input')).toHaveValue('改成三天');
   await expect(withdraw).toHaveCount(0);
@@ -230,8 +231,21 @@ try {
   const lost = page.getByTestId('im-append-withdraw-msg_lost');
   await lost.click();
   await expect(restore).toBeEnabled();
+  await page.evaluate(() => {
+    const f = window.retryFixture; f.holdWithdraw = true; f.releaseWithdraw = null;
+  });
   await restore.click();
+  await expect(restore).toHaveAttribute('aria-busy', 'true');
+  await expect.poll(() => page.evaluate(() => Boolean(window.retryFixture.releaseWithdraw))).toBe(true);
+  const search = page.getByTestId('im-search');
+  await search.click();
+  await page.evaluate(() => {
+    const f = window.retryFixture; f.holdWithdraw = false; f.releaseWithdraw();
+  });
   await expect(input).toHaveValue('补充 lost');
+  await expect(restore).toHaveCount(0);
+  await expect(search).toBeFocused();
+  check('restoration preserves the new focus when the user moves to search');
   await expect(lost).toHaveCount(0);
   const keys = await page.evaluate(() => window.retryFixture.keys);
   expect(keys).toHaveLength(2);
