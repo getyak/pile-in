@@ -56,7 +56,7 @@ export function AccountConnections({ sources, actor }: { sources: DesktopSource[
         <small>{item.kind.toUpperCase()} · {source.name}</small></span>
       {pin && <button type="button" className="icon-button" aria-pressed={pin.pinned}
         data-testid={`im-connection-pin-${source.id}-${item.id}`} disabled={organization.pending.has(key)}
-        aria-label={t(pin.pinned ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: item.name })}
+        aria-label={t(pin.pinned ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: item.name })} title={t(pin.pinned ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: item.name })}
         onClick={() => void organization.update(key, "pinned", !pin.pinned)}>
         <Pin size={16} fill={pin.pinned ? "currentColor" : "none"} />
       </button>}

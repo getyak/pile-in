@@ -63,7 +63,7 @@ export function PlanCenter({ contacts, onOpen, onClose }: {
       <div className="plan-search"><Search size={17} />
         <input type="search" data-testid="im-plan-search" value={query} onChange={event => setQuery(event.target.value)}
           aria-label={t("agentprofile.plan.search")} placeholder={t("agentprofile.plan.search")} />
-        <button type="button" className="im-icon" data-testid="im-plan-refresh" aria-label={t("nav.refresh")}
+        <button type="button" className="im-icon" data-testid="im-plan-refresh" aria-label={t("agentprofile.plan.refresh")} title={t("agentprofile.plan.refresh")}
           aria-busy={refreshing || undefined} aria-disabled={refreshing || undefined}
           onClick={() => startRefresh(read)}><RefreshCw size={16} className={refreshing ? "working" : undefined} /></button>
       </div>

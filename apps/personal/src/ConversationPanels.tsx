@@ -106,6 +106,7 @@ export function Modal({
             type="button"
             data-testid="personal-modal-close"
             aria-label={translate("common.close")}
+            title={translate("common.close")}
             onClick={onClose}
           >
             <X size={20} />
@@ -395,6 +396,7 @@ export function Preferences({
                 <button type="button"
                   className="icon-button"
                   aria-label={t("preferences.memoryRemove")}
+                  title={t("preferences.memoryRemove")}
                   disabled={busy}
                   onClick={() =>
                     void mutate(() =>

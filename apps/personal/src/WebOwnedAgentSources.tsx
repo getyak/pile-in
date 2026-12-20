@@ -157,7 +157,7 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
             <span><strong>{agent.name}</strong>{agent.description && <small>{agent.description}</small>}</span>
           </span>
           {pin && <button type="button" className="web-icon-button" data-testid="web-owned-agent-pin"
-            aria-label={t(pin.pinned ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: agent.name })}
+            aria-label={t(pin.pinned ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: agent.name })} title={t(pin.pinned ? "chatlist.pin.unpinRow" : "chatlist.pin.pinRow", { title: agent.name })}
             aria-pressed={pin.pinned} disabled={organization.pending.has(pin.key)}
             onClick={() => void organization.update(pin.key, "pinned", !pin.pinned)}>
             {pin.pinned ? <PinOff size={16} /> : <Pin size={16} />}</button>}

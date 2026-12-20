@@ -318,7 +318,7 @@ export function Discovery({ data, onTools, contacts, threads, query, onQuery, in
           <div><h2>{previewName || (notice ? t("discovery.page.preview.resultTitle") : t("discovery.page.preview.label"))}</h2>
             {preview?.kind === "url" ? <small>{preview.item.url}</small> :
               target && previewName !== new URL(target.url).host && <small>{new URL(target.url).host}</small>}</div>
-          <button type="button" className="im-icon" disabled={saving.current} aria-label={t("discovery.page.preview.close")} data-testid="discovery-preview-close"
+          <button type="button" className="im-icon" disabled={saving.current} aria-label={t("discovery.page.preview.close")} title={t("discovery.page.preview.close")} data-testid="discovery-preview-close"
             onClick={() => close()}><X size={17} /></button>
         </div>
         {busy === "preview" && <p role="status">{t("discovery.page.preview.loading")}</p>}

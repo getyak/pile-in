@@ -134,7 +134,7 @@ export function LibraryMaterialView({ id, refreshKey, toolbar, onBack, onOpenSou
 
   return <section className="artifact-workspace" data-testid="library-material-preview">
     <header className="im-header library-view-header">
-      <button type="button" className="im-icon" aria-label={t("library.aria.back")} onClick={onBack}><ArrowLeft size={20} /></button>
+      <button type="button" className="im-icon" aria-label={t("library.aria.back")} title={t("library.aria.back")} onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
       <div className="library-view-identity">
         <h1 title={item?.title} dir="auto">{item?.title || t("library.title.preview")}</h1>

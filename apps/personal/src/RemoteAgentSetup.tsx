@@ -87,7 +87,7 @@ export function RemoteAgentSetup({ entry, onClose, onOpen }: {
   return <form className="im-directory-connect" data-testid="im-directory-connect" onSubmit={event => { event.preventDefault(); void submit(); }}>
     <div className="im-directory-connect-heading">
       <strong>{preview?.name || entry?.name || t("nodes.connect.title")}</strong>
-      <button type="button" className="im-icon" onClick={onClose} disabled={busy} aria-label={t("nodes.connect.close")} data-testid="im-directory-connect-close"><X size={16} /></button>
+      <button type="button" className="im-icon" onClick={onClose} disabled={busy} aria-label={t("nodes.connect.close")} title={t("nodes.connect.close")} data-testid="im-directory-connect-close"><X size={16} /></button>
     </div>
     {preview ? <div className="im-directory-preview" data-testid="im-directory-preview">
       <small>{new URL(preview.url).host}{(preview.requiresAuth || token) && t("nodes.connect.usesToken")}{preview.paymentDeclared && t("nodes.connect.mayCharge")}</small>

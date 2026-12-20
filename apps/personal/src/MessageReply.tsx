@@ -13,7 +13,7 @@ export function ReplyPreview({ name, text, cancel }: { name: string; text: strin
   const { t } = useI18n();
   return <div className="im-composer-reply is-quote" data-testid="im-reply-preview">
     <span><strong>{t("matrixchat.reply.label", { name })}</strong><small>{text.slice(0, 90)}</small></span>
-    <button type="button" className="im-icon" data-testid="im-cancel-reply" aria-label={t("matrixchat.reply.cancel")}
+    <button type="button" className="im-icon" data-testid="im-cancel-reply" aria-label={t("matrixchat.reply.cancel")} title={t("matrixchat.reply.cancel")}
       onClick={cancel}><X size={16} /></button>
   </div>;
 }
