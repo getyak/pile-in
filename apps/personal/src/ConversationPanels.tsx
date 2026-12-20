@@ -683,7 +683,7 @@ export function DecisionView({
         </div>
         {decision.taskTeamDraft && onEditTaskTeam && <button type="button" className="im-text-button" disabled={busy}
           data-testid="im-task-team-edit" onClick={onEditTaskTeam}>{translate("approvals.decision.editTaskTeam")}</button>}
-        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary>{translate("approvals.decision.reuseTitle")}</summary><p>{translate("approvals.decision.reuseBody")}</p><button type="button" className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>{translate("approvals.decision.reuseAction")}</button></details>}
+        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary data-testid="personal-decision-reuse-summary">{translate("approvals.decision.reuseTitle")}</summary><p>{translate("approvals.decision.reuseBody")}</p><button type="button" className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>{translate("approvals.decision.reuseAction")}</button></details>}
         </>
       ) : (
         <div className="decision-receipt">

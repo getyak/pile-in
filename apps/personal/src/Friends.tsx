@@ -1356,7 +1356,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const failureMessage = visibleError || (friendsUnavailable ? friendsUnconfigured().message : "");
   const retryShare = failure?.step === "friends.step.findContactCard" || failure?.step === "friends.step.previewInvite" ||
     Boolean((sharedContactCode || inviteToken) && failure?.error instanceof RequestError && failure.error.code === "friends_request_changed");
-  const retrySearch = failure?.retryQuery === query.trim() && !busy;
+  const retrySearch = failure?.retryQuery === query.trim();
   // The failure panel reports progress until this settles, so every branch
   // returns the work it starts. The share retry re-runs an effect and owns no
   // promise; it clears the panel immediately instead of faking progress.

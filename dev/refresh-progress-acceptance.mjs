@@ -66,6 +66,33 @@ try {
   await page.getByTestId('im-settings').click();
   await checkProgress('personal-mcp-access-refresh', '**/api/mcp/access');
 
+  // A change during an older read needs one fresh read. A click joins both.
+  await page.goto(base);
+  let planReads = 0, releaseFirst, releaseSecond;
+  const first = new Promise(resolve => { releaseFirst = resolve; });
+  const second = new Promise(resolve => { releaseSecond = resolve; });
+  await page.route('**/api/agent-plans', async route => {
+    const request = ++planReads;
+    await (request === 1 ? first : second);
+    return route.fulfill({ json: { plans: [] } });
+  });
+  const planRefresh = page.getByTestId('im-plan-refresh');
+  try {
+    await page.getByTestId('im-nav-plans').click();
+    await expect.poll(() => planReads).toBe(1);
+    await planRefresh.click();
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('pile-plan-change'));
+      window.dispatchEvent(new Event('pile-plan-change'));
+    });
+    releaseFirst();
+    await expect.poll(() => planReads).toBe(2);
+    await expect(planRefresh).toHaveAttribute('aria-busy', 'true');
+  } finally { releaseFirst(); releaseSecond(); }
+  await expect(planRefresh).toBeEnabled();
+  expect(planReads).toBe(2);
+  console.log('PASS pending plan change gets one fresh read');
+
   await page.clock.install();
   await page.goto(base + '/web.html');
   await expect(page.getByTestId('web-sign-in')).toBeVisible();

@@ -48,7 +48,7 @@
 .plan-center section { padding: 6px clamp(14px, 3vw, 24px) 20px; }
 .plan-search { color: var(--im-muted); padding: 6px 10px; background: var(--im-hover); border-radius: 10px; }
 .plan-search:focus-within { outline: 2px solid var(--im-blue); }
-.im-app .plan-search input { flex: 1; min-width: 0; background: transparent; font-size: 14px; color: var(--im-ink); border: 0; outline: 0; }
+.im-app .plan-search input { flex: 1; min-width: 0; min-height: 24px; background: transparent; font-size: 14px; color: var(--im-ink); border: 0; outline: 0; }
 .plan-filters { margin: 14px 0; flex-wrap: wrap; gap: 5px; }
 .im-app .plan-filters button { color: var(--im-muted); font-size: 12px; padding: 7px 10px; border-radius: 8px; }
 .im-app .plan-filters button[aria-pressed=true] { color: var(--im-blue); background: var(--plan-wash); }
