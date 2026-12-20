@@ -106,6 +106,27 @@ struct RoomOwnedWorkspaceDeliveryTest {
         let echoState = RoomOwnedWorkspaceState(queued: threadEcho.messages?.first?.queued,
                                                  executionState: threadEcho.messages?.first?.executionState)
         precondition(echoState == .waitingAgent)
+
+        // Terminal delivery states decide whether Retry can create a fresh request
+        // or must give way to checking the source and removing the local copy.
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "delivered") == .delivered)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "queued") == .accepted)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "delivering") == .accepted)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "unavailable") == .retryWithNewRequest)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "canceled") == .retryWithNewRequest)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "unknown") == .checkOnSource)
+        precondition(RoomOwnedDeliveryDisposition(deliveryState: "future-state") == .checkOnSource)
+
+        var sendState = RoomOwnedSendState()
+        sendState.apply(RoomOwnedDeliveryDisposition(deliveryState: "queued"))
+        precondition(sendState.accepted && !sendState.terminal)
+        sendState.apply(RoomOwnedDeliveryDisposition(deliveryState: "unknown"))
+        precondition(!sendState.accepted && sendState.terminal)
+        sendState.apply(RoomOwnedDeliveryDisposition(deliveryState: "queued"))
+        precondition(sendState.accepted && !sendState.terminal)
+        sendState.apply(RoomOwnedDeliveryDisposition(deliveryState: "unavailable"))
+        precondition(!sendState.accepted && !sendState.terminal)
+
         print("RoomOwnedWorkspaceDeliveryTest passed")
     }
 }
