@@ -364,12 +364,13 @@ try {
   assert.ok(count > 0);
   for (let index = count - 1; index >= 0; index--) {
     await page.keyboard.press('Shift+Tab');
-    await expect(copies.nth(index)).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(chat.getByTestId("message-select").nth(index)).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
     await expect(chat.getByTestId(/^im-react-/).nth(index)).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press('Shift+Tab');
+    await expect(replies.nth(index)).toBeFocused();
+    await replies.nth(index).press('Shift+F10');
+    await expect(chat.getByTestId("message-select").nth(index)).toBeVisible();
+    await expect(copies.nth(index)).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(replies.nth(index)).toBeFocused();
   }
   await page.keyboard.press('Shift+Tab');

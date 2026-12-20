@@ -559,6 +559,9 @@ test('unknown work has an explicit reviewed abandon path without replay or fake 
   f.service.runtime.control(collaboration.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'owner-reviewed-abandon' });
   assert.equal(f.store.require('collaboration', collaboration.id).status, 'cancelled');
   const run = f.store.require('thread', f.group.id).runs.find(run => run.id === ctx.runId); assert.equal(run.status, 'cancelled'); assert.ok(!run.requiresReconciliation && !run.stopUnconfirmed);
+  const abandoned = f.store.require('thread', f.group.id);
+  assert.equal(abandoned.status, 'cancelled'); assert.match(abandoned.summary, /已确认停止/);
+  assert.equal(abandoned.events.at(-1).type, 'cancelled'); assert.equal(abandoned.events.at(-1).runId, ctx.runId);
 });
 
 test('an approved work receives exact fingerprinted inputs and later groups cannot inherit raw original attachments', t => {
@@ -594,6 +597,467 @@ test('a confirmed normal stop remains cancelled after the executor rejection is 
   const execution = f.service.runtime.execute(f.store.require('thread', ctx.threadId), f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId), controller.signal);
   await ready; f.service.runtime.control(work.id, { action: 'stop', clientId: 'confirmed-normal-stop' }); await execution;
   assert.equal(f.store.require('collaboration', work.id).status, 'cancelled');
+  assert.ok(f.store.require('collaboration', work.id).steps.every(step => step.stoppedStatus === undefined));
+  const stopped = f.store.require('thread', ctx.threadId), run = stopped.runs.find(item => item.id === ctx.runId);
+  assert.equal(run.status, 'cancelled'); assert.notEqual(run.cancelPending, true); assert.ok(!run.requiresReconciliation && !run.stopUnconfirmed);
+  assert.match(stopped.summary, /本机助手已停止/); assert.equal(stopped.events.at(-1).type, 'cancelled');
+});
+
+test('a stop requested just before a normal executor finish clears cancelPending and stopped markers', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), started = Promise.withResolvers();
+  // Production wiring aborts the executor signal; this executor resolves normally after the abort.
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    started.resolve();
+    await new Promise(resolve => input.signal.addEventListener('abort', resolve, { once: true }));
+    return { markdown: 'Finished after stop requested', identity: { id: ctx.localAgentId } };
+  };
+  const thread = f.store.require('thread', ctx.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
+  await started.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'finish-race-stop' });
+  const stopping = f.store.require('collaboration', work.id);
+  assert.equal(stopping.status, 'cancelling');
+  assert.ok(stopping.steps.some(step => step.stoppedStatus === 'running'));
+  assert.equal(f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId).cancelPending, true);
+  await execution;
+  const finished = f.store.require('collaboration', work.id);
+  assert.equal(finished.status, 'cancelled');
+  assert.ok(finished.steps.every(step => step.stoppedStatus === undefined));
+  const stoppedThread = f.store.require('thread', ctx.threadId);
+  const stoppedRun = stoppedThread.runs.find(run => run.id === ctx.runId);
+  assert.equal(stoppedRun.status, 'cancelled'); assert.equal(stoppedRun.cancelPending, false);
+  assert.ok(!stoppedRun.requiresReconciliation && !stoppedRun.stopUnconfirmed);
+  assert.equal(stoppedThread.summary, '本机助手已停止，本次执行已取消');
+  assert.equal(stoppedThread.events.at(-1).type, 'cancelled');
+});
+
+test('a confirmed stop settles a halted step race as cancelled instead of blocked', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    ready.resolve();
+    await new Promise(resolve => input.signal.addEventListener('abort', resolve, { once: true }));
+    return { markdown: 'Finished after halt and stop', identity: { id: ctx.localAgentId } };
+  };
+  const thread = f.store.require('thread', ctx.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise;
+  const halt = f.service.runtime.recordToolOutcome({ mode: 'work', workId: ctx.workId, stepId: ctx.stepId, runId: ctx.runId }, 'halt-signature', { code: 'delegation_cycle' });
+  assert.equal(halt, true);
+  f.service.runtime.stopExecution(ctx.runId);
+  assert.equal(f.store.require('collaboration', work.id).status, 'blocked');
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'halted-step-stop' });
+  await execution;
+  const finished = f.store.require('collaboration', work.id), stopped = f.store.require('thread', ctx.threadId), stoppedRun = stopped.runs.find(run => run.id === ctx.runId);
+  assert.equal(finished.status, 'cancelled');
+  assert.equal(finished.steps.find(step => step.id === ctx.stepId).status, 'blocked');
+  assert.equal(stoppedRun.status, 'cancelled'); assert.equal(stoppedRun.cancelPending, false);
+  assert.equal(stopped.summary, '本机助手已停止，本次执行已取消');
+  assert.equal(stopped.events.at(-1).type, 'cancelled');
+});
+
+test('adopting a saved step updates a waiting_permission sibling message and cancels its pending request', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), codex = f.begin(work.id);
+  f.call(codex, 'artifact_write', { path: 'codex.md', text: 'codex partial', expectedHash: null });
+  f.call(codex, 'artifact_submit', { summary: 'codex saved' });
+  f.store.put('capability_request', { id: 'req_waiting_sibling', workId: work.id, stepId: codex.stepId, threadId: f.group.id, state: 'pending', version: 1 });
+  f.finish(codex);
+  assert.equal(f.store.require('collaboration', work.id).steps.find(item => item.id === codex.stepId).status, 'waiting_permission');
+  for (let i = 0; i < 101; i++) f.store.put('capability_request', {
+    id: 'other-' + i, workId: 'other', threadId: f.group.id, state: 'approved', version: 1,
+  });
+  const pi = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    const active = f.service.context(pi.threadId, pi.runId);
+    f.call(active, 'artifact_write', { path: 'design.md', text: 'Kept pi step', expectedHash: null });
+    f.call(active, 'artifact_submit', { summary: 'pi saved' });
+    f.call(active, 'task_complete', { summary: 'pi done' });
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const thread = f.store.require('thread', pi.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === pi.runId), controller.signal);
+  await ready.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'waiting-sibling-stop' }); await execution;
+  const waitingSibling = f.store.require('collaboration', work.id).steps.find(item => item.id === codex.stepId);
+  assert.equal(waitingSibling.status, 'cancelled');
+  assert.equal(f.store.require('capability_request', 'req_waiting_sibling').state, 'cancelled');
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: pi.stepId, runId: pi.runId, choice: 'adopt_saved', confirmedStopped: true, clientId: 'waiting-sibling-adopt' });
+  const adopted = f.store.require('collaboration', work.id).steps.find(item => item.id === codex.stepId);
+  assert.equal(adopted.status, 'cancelled');
+  assert.equal(adopted.error, '所有者已确认停止，等待的权限请求已取消');
+});
+
+test('abandoning an unknown step cancels a queued sibling run and normalizes stopped sibling wording', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const thread = f.store.require('thread', ctx.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'queued-sibling-stop' }); await execution;
+  const stopped = f.store.require('collaboration', work.id), sibling = stopped.steps.find(item => item.id !== ctx.stepId);
+  assert.equal(sibling.status, 'cancelled'); assert.equal(sibling.error, '所有者停止本轮创作');
+  const stoppedThread = f.store.require('thread', ctx.threadId);
+  const queuedSibling = { id: 'run_sibling_queued', status: 'queued', mode: 'codex', contactId: 'agent_pi', localAgentId: 'pi', collaboration: { workId: work.id, stepId: sibling.id }, createdAt: 1 };
+  stoppedThread.runs.push(queuedSibling); f.store.put('thread', stoppedThread);
+  sibling.runIds.push(queuedSibling.id); sibling.activeRunId = queuedSibling.id; f.store.put('collaboration', stopped);
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'queued-sibling-abandon' });
+  const abandoned = f.store.require('collaboration', work.id), reconciled = f.store.require('thread', ctx.threadId);
+  const cleaned = abandoned.steps.find(item => item.id === sibling.id);
+  assert.equal(cleaned.status, 'cancelled'); assert.equal(cleaned.error, '所有者已确认停止'); assert.equal(cleaned.activeRunId, undefined); assert.equal(cleaned.stoppedStatus, undefined);
+  const queuedRun = reconciled.runs.find(item => item.id === queuedSibling.id);
+  assert.equal(queuedRun.status, 'cancelled'); assert.equal(queuedRun.error, '所有者已确认停止'); assert.ok(queuedRun.finishedAt);
+  const cancelled = reconciled.events.filter(event => event.type === 'cancelled' && event.runId === queuedSibling.id);
+  assert.equal(cancelled.length, 1); assert.equal(cancelled[0].text, '所有者已确认停止');
+  const eventCount = reconciled.events.length;
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'queued-sibling-abandon' });
+  assert.equal(f.store.require('thread', ctx.threadId).events.length, eventCount);
+});
+
+test('crash abandon cancels pending permission requests on a waiting sibling', t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), codex = f.begin(work.id);
+  f.call(codex, 'artifact_write', { path: 'codex.md', text: 'codex partial', expectedHash: null });
+  f.call(codex, 'artifact_submit', { summary: 'codex saved' });
+  f.store.put('capability_request', { id: 'req_crash_abandon', workId: work.id, stepId: codex.stepId, threadId: f.group.id, state: 'pending', version: 1 });
+  f.finish(codex);
+  const pi = f.begin(work.id);
+  f.store.recover(); f.service.runtime.recover();
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: pi.stepId, runId: pi.runId, choice: 'abandon', confirmedStopped: true, clientId: 'crash-abandon-pending-request' });
+  const request = f.store.require('capability_request', 'req_crash_abandon');
+  assert.equal(request.state, 'cancelled'); assert.equal(request.version, 2);
+  const abandoned = f.store.require('collaboration', work.id);
+  assert.equal(abandoned.status, 'cancelled');
+  const sibling = abandoned.steps.find(item => item.id === codex.stepId);
+  assert.equal(sibling.status, 'cancelled'); assert.equal(sibling.error, '所有者已确认停止');
+  assert.equal(f.store.require('capability_grant', work.grantId).state, 'revoked');
+});
+
+test('crash recovery completes a reconciled adoption projection that never ran', async t => {
+  const f = fixture(t), ctx0 = f.context('agent_codex');
+  const proposal = f.call(ctx0, 'creation_propose', { title: 'Solo work', kind: 'document', goal: 'Finish the essay', task: 'Write the essay', writePaths: ['**'] });
+  f.store.updateThread(f.group.id, thread => { for (const run of thread.runs) run.status = 'completed'; });
+  const sealed = f.service.seal(f.group.id, ctx0.messageId);
+  const { collaboration: work } = f.service.decide(sealed.id, { choice: 'approve', version: sealed.version, clientId: 'solo-projection-plan' });
+  f.service.runtime.enqueueNext(work.id);
+  let thread = f.store.require('thread', f.group.id), run = thread.runs.find(item => item.collaboration?.workId === work.id && item.status === 'queued');
+  f.store.updateThread(thread.id, item => { item.runs.find(r => r.id === run.id).status = 'running'; });
+  const ctx = f.service.runtime.prepare(thread.id, run.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    const active = f.service.context(ctx.threadId, ctx.runId);
+    f.call(active, 'artifact_write', { path: 'essay.md', text: 'Kept essay body', expectedHash: null });
+    f.call(active, 'artifact_submit', { summary: 'essay saved', entryPath: 'essay.md' });
+    f.call(active, 'task_complete', { summary: 'essay done' });
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const execution = f.service.runtime.execute(f.store.require('thread', ctx.threadId), f.store.require('thread', ctx.threadId).runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'solo-projection-stop' }); await execution;
+  const project = f.service.runtime.projectReconciledAdoption.bind(f.service.runtime);
+  f.service.runtime.projectReconciledAdoption = () => {};
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'adopt_saved', confirmedStopped: true, clientId: 'solo-projection-adopt' });
+  assert.deepEqual(f.store.require('collaboration', work.id).reconcileProjectionPending, { runId: ctx.runId });
+  const before = f.store.require('thread', ctx.threadId).events.length;
+  f.service.runtime.projectReconciledAdoption = project;
+  const put = f.store.put.bind(f.store);
+  f.store.put = (kind, value) => {
+    if (kind === 'thread') throw new Error('interrupted projection');
+    return put(kind, value);
+  };
+  assert.throws(() => project(work.id, ctx.threadId, ctx.runId), /interrupted projection/);
+  f.store.put = put;
+  assert.deepEqual(f.store.require('collaboration', work.id).reconcileProjectionPending, { runId: ctx.runId });
+  f.service.runtime.recover();
+  assert.equal(f.store.require('collaboration', work.id).reconcileProjectionPending, undefined);
+  const events = f.store.require('thread', ctx.threadId).events.slice(before);
+  const recovery = events.filter(event => event.type === 'recovery');
+  assert.equal(recovery.length, 1); assert.equal(recovery[0].runId, ctx.runId); assert.equal(recovery[0].text, '所有者已确认停止并采用已保存的贡献，本轮创作已完成');
+  // A work persisted by the previous build carries the boolean marker instead of {runId}.
+  f.store.put('collaboration', { ...f.store.require('collaboration', work.id), reconcileProjectionPending: true });
+  const beforeLegacy = f.store.require('thread', ctx.threadId).events.length;
+  f.service.runtime.recover();
+  assert.equal(f.store.require('collaboration', work.id).reconcileProjectionPending, undefined);
+  const legacyRecovery = f.store.require('thread', ctx.threadId).events.slice(beforeLegacy).filter(event => event.type === 'recovery');
+  assert.equal(legacyRecovery.length, 1); assert.equal(legacyRecovery[0].runId, ctx.runId); assert.equal(legacyRecovery[0].text, '所有者已确认停止并采用已保存的贡献，本轮创作已完成');
+  // A crash before the legacy build's post-transaction enqueueNext persisted queued + true.
+  const queued = { ...f.store.require('collaboration', work.id), status: 'queued', reconcileProjectionPending: true };
+  delete queued.finishedAt; delete queued.finalRevisionId; delete queued.finalChecks;
+  f.store.put('collaboration', queued);
+  const beforeQueued = f.store.require('thread', ctx.threadId).events.length;
+  f.service.runtime.recover();
+  const recoveredQueued = f.store.require('collaboration', work.id);
+  assert.equal(recoveredQueued.status, 'completed');
+  assert.equal(recoveredQueued.reconcileProjectionPending, undefined);
+  const queuedRecovery = f.store.require('thread', ctx.threadId).events.slice(beforeQueued).filter(event => event.type === 'recovery');
+  assert.equal(queuedRecovery.length, 1); assert.equal(queuedRecovery[0].runId, ctx.runId); assert.equal(queuedRecovery[0].text, '所有者已确认停止并采用已保存的贡献，本轮创作已完成');
+});
+
+test('an unconfirmed collaboration stop clears cancelPending and surfaces the unknown state', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(); let entered;
+  const ready = new Promise(resolve => { entered = resolve; });
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => { entered(); return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true })); };
+  const execution = f.service.runtime.execute(f.store.require('thread', ctx.threadId), f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId), controller.signal);
+  await ready; f.service.runtime.control(work.id, { action: 'stop', clientId: 'unconfirmed-stop' }); await execution;
+  const run = f.store.require('thread', ctx.threadId).runs.find(item => item.id === ctx.runId), thread = f.store.require('thread', ctx.threadId);
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  assert.equal(run.status, 'unknown'); assert.equal(run.stopUnconfirmed, true); assert.equal(run.requiresReconciliation, true);
+  assert.notEqual(run.cancelPending, true);
+  assert.equal(thread.status, 'unknown'); assert.match(thread.summary, /停止尚未确认/);
+  assert.equal(thread.events.at(-1).type, 'unknown'); assert.equal(thread.events.at(-1).runId, ctx.runId);
+  const unknownStep = f.store.require('collaboration', work.id).steps.find(item => item.id === ctx.stepId);
+  assert.equal(unknownStep.status, 'unknown'); assert.equal(unknownStep.error, '停止尚未确认');
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'unconfirmed-stop-again' });
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  assert.equal(f.store.require('collaboration', work.id).steps.find(item => item.id === ctx.stepId).error, '停止尚未确认');
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'abandon-unconfirmed-stop' });
+  const reconciled = f.store.require('thread', ctx.threadId), finalRun = reconciled.runs.find(item => item.id === ctx.runId), finalWork = f.store.require('collaboration', work.id);
+  assert.equal(finalWork.status, 'cancelled'); assert.equal(finalWork.steps.find(item => item.id === ctx.stepId).status, 'cancelled');
+  assert.equal(finalRun.status, 'cancelled'); assert.ok(!finalRun.stopUnconfirmed && !finalRun.requiresReconciliation);
+  assert.equal(reconciled.status, 'cancelled'); assert.match(reconciled.summary, /已确认停止/);
+  assert.equal(reconciled.events.at(-1).type, 'cancelled'); assert.equal(reconciled.events.at(-1).runId, ctx.runId);
+});
+
+test('owner adoption of a saved contribution after an unconfirmed stop completes the work', async t => {
+  const f = fixture(t), ctx0 = f.context('agent_codex');
+  const proposal = f.call(ctx0, 'creation_propose', { title: 'Solo work', kind: 'document', goal: 'Finish the essay', task: 'Write the essay', writePaths: ['**'] });
+  f.store.updateThread(f.group.id, thread => { for (const run of thread.runs) run.status = 'completed'; });
+  const sealed = f.service.seal(f.group.id, ctx0.messageId);
+  const { collaboration: work } = f.service.decide(sealed.id, { choice: 'approve', version: sealed.version, clientId: 'solo-adopt-plan' });
+  f.service.runtime.enqueueNext(work.id);
+  let thread = f.store.require('thread', f.group.id), run = thread.runs.find(item => item.collaboration?.workId === work.id && item.status === 'queued');
+  f.store.updateThread(thread.id, item => { item.runs.find(r => r.id === run.id).status = 'running'; });
+  const ctx = f.service.runtime.prepare(thread.id, run.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    const active = f.service.context(ctx.threadId, ctx.runId);
+    f.call(active, 'artifact_write', { path: 'essay.md', text: 'Kept essay body', expectedHash: null });
+    f.call(active, 'artifact_submit', { summary: 'essay saved', entryPath: 'essay.md' });
+    f.call(active, 'task_complete', { summary: 'essay done' });
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const execution = f.service.runtime.execute(f.store.require('thread', ctx.threadId), f.store.require('thread', ctx.threadId).runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise;
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'solo-unconfirmed-stop' });
+  await execution;
+  assert.equal(f.store.require('capability_grant', work.grantId).state, 'revoked');
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'adopt_saved', confirmedStopped: true, clientId: 'solo-adopt-saved' });
+  const finalWork = f.store.require('collaboration', work.id), finalStep = finalWork.steps.find(item => item.id === ctx.stepId);
+  thread = f.store.require('thread', ctx.threadId); run = thread.runs.find(item => item.id === ctx.runId);
+  assert.equal(finalWork.status, 'completed'); assert.equal(finalStep.status, 'completed'); assert.equal(finalStep.error, undefined);
+  assert.equal(run.status, 'completed'); assert.equal(run.error, undefined); assert.ok(!run.stopUnconfirmed && !run.requiresReconciliation);
+  assert.equal(f.store.require('capability_grant', work.grantId).state, 'active');
+  assert.equal(f.store.require('workspace_artifact', finalWork.artifactId).headRevisionId, finalWork.finalRevisionId);
+  assert.equal(f.store.require('workspace_artifact', finalWork.artifactId).currentRevisionId, finalWork.finalRevisionId);
+  assert.equal(thread.status, 'completed'); assert.doesNotMatch(thread.summary, /停止尚未确认/);
+  assert.equal(thread.events.at(-1).type, 'recovery'); assert.equal(thread.events.at(-1).runId, ctx.runId);
+});
+
+async function stoppedSavedWork(t) {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    const active = f.service.context(ctx.threadId, ctx.runId);
+    f.call(active, 'artifact_write', { path: 'design.md', text: 'Kept first step', expectedHash: null });
+    f.call(active, 'artifact_submit', { summary: 'saved' });
+    f.call(active, 'task_complete', { summary: 'first done' });
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const thread = f.store.require('thread', ctx.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise;
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'two-step-unconfirmed-stop' });
+  await execution;
+  const cancelled = f.store.require('collaboration', work.id);
+  assert.equal(cancelled.steps.find(item => item.id !== ctx.stepId).status, 'cancelled');
+  return { f, work: cancelled, ctx };
+}
+
+for (const reason of ['source', 'permission', 'legacy']) test('adoption respects a revoked grant after ' + reason, async t => {
+  const { f, work, ctx } = await stoppedSavedWork(t);
+  const grant = f.store.require('capability_grant', work.grantId);
+  if (reason === 'source') f.service.revokeSource(ctx.threadId, work.artifactId);
+  if (reason === 'permission') {
+    f.store.put('capability_request', { id: 'extra', workId: work.id, threadId: ctx.threadId, state: 'approved', version: 1 });
+    f.service.revokePermission('extra', { clientId: 'revoke-extra', version: 1 });
+  }
+  if (reason === 'legacy') {
+    delete grant.stoppedByOwner;
+    f.store.put('capability_grant', grant);
+  }
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'repeat-stop' });
+  assert.throws(() => f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId,
+    choice: 'adopt_saved', confirmedStopped: true, clientId: 'try-adoption' }), errorCode('grant_revoked'));
+  assert.equal(f.store.require('capability_grant', work.grantId).state, 'revoked');
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  assert.ok(!f.store.require('thread', ctx.threadId).runs.some(run => run.status === 'queued'));
+});
+
+test('an interrupted enqueue leaves no orphan run before recovery', t => {
+  const f = fixture(t), proposal = f.prepare(), put = f.store.put.bind(f.store);
+  f.store.put = (kind, value) => {
+    if (kind === 'collaboration' && value.status === 'running') throw new Error('interrupted enqueue');
+    return put(kind, value);
+  };
+  assert.throws(() => f.service.decide(proposal.id, { choice: 'approve', version: proposal.version, clientId: 'enqueue-failure' }), /interrupted enqueue/);
+  f.store.put = put;
+  const queued = () => f.store.require('thread', f.group.id).runs.filter(run => run.collaboration && run.status === 'queued');
+  assert.equal(queued().length, 0);
+  f.service.runtime.recover();
+  f.service.runtime.recover();
+  assert.equal(queued().length, 1);
+  assert.equal(f.store.list('collaboration')[0].steps.find(step => step.activeRunId).activeRunId, queued()[0].id);
+});
+
+test('owner adoption resumes remaining steps cancelled by the stop request', async t => {
+  const { f, work, ctx } = await stoppedSavedWork(t);
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'adopt_saved', confirmedStopped: true, clientId: 'two-step-adopt-saved' });
+  const resumed = f.store.require('collaboration', work.id), adopted = resumed.steps.find(item => item.id === ctx.stepId), sibling = resumed.steps.find(item => item.id !== ctx.stepId);
+  assert.equal(adopted.status, 'completed'); assert.equal(adopted.error, undefined);
+  assert.equal(sibling.status, 'queued'); assert.equal(sibling.error, undefined);
+  assert.notEqual(resumed.status, 'blocked'); assert.notEqual(resumed.status, 'cancelled');
+  assert.equal(f.store.require('capability_grant', work.grantId).state, 'active');
+  const waiting = f.store.require('thread', ctx.threadId).runs.find(item => item.collaboration?.workId === work.id && item.status === 'queued');
+  assert.ok(waiting, 'remaining step should queue a fresh run');
+});
+
+test('abandoning an unknown collaboration step keeps its event wording when another run exists', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const thread = f.store.require('thread', ctx.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise;
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'abandon-with-other-run' });
+  await execution;
+  f.store.updateThread(ctx.threadId, item => { item.runs.push({ id: 'other_unknown', mode: 'codex', status: 'unknown', error: '另一个未确认任务', requiresReconciliation: true, createdAt: 1 }); });
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'abandon-beside-other-run' });
+  const reconciled = f.store.require('thread', ctx.threadId), abandoned = f.store.require('collaboration', work.id);
+  assert.equal(abandoned.status, 'cancelled');
+  assert.equal(abandoned.steps.find(item => item.id === ctx.stepId).error, '所有者已确认停止');
+  assert.equal(reconciled.status, 'unknown'); assert.equal(reconciled.summary, '另一个未确认任务');
+  const event = reconciled.events.at(-1);
+  assert.equal(event.type, 'cancelled'); assert.equal(event.runId, ctx.runId);
+  assert.equal(event.text, '所有者已确认停止，未确认步骤已放弃，工作已取消');
+});
+
+test('abandoning an unknown step keeps work unknown while another step stays unknown', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const thread = f.store.require('thread', ctx.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'two-unknown-stop' }); await execution;
+  const stored = f.store.require('collaboration', work.id), sibling = stored.steps.find(item => item.id !== ctx.stepId);
+  f.store.updateThread(ctx.threadId, item => { item.runs.push({ id: 'sibling_unknown', mode: 'codex', localAgentId: 'pi', contactId: sibling.contactId, status: 'unknown', stopUnconfirmed: true, requiresReconciliation: true, error: '另一个步骤尚未确认' }); });
+  sibling.status = 'unknown'; sibling.error = '另一个步骤尚未确认'; sibling.runIds.push('sibling_unknown'); f.store.put('collaboration', stored);
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'two-unknown-abandon' });
+  const abandoned = f.store.require('collaboration', work.id);
+  assert.equal(abandoned.status, 'unknown');
+  assert.equal(abandoned.steps.find(item => item.id === ctx.stepId).status, 'cancelled');
+  assert.equal(abandoned.steps.find(item => item.id === sibling.id).status, 'unknown');
+});
+
+test('owner adoption refuses an expired or revoked grant before changing the unknown work', async t => {
+  const f = fixture(t), ctx0 = f.context('agent_codex');
+  f.call(ctx0, 'creation_propose', { title: 'Solo work', kind: 'document', goal: 'Finish the essay', task: 'Write the essay', writePaths: ['**'] });
+  f.store.updateThread(f.group.id, thread => { for (const run of thread.runs) run.status = 'completed'; });
+  const sealed = f.service.seal(f.group.id, ctx0.messageId), { collaboration: work } = f.service.decide(sealed.id, { choice: 'approve', version: sealed.version, clientId: 'expired-adopt-plan' });
+  f.service.runtime.enqueueNext(work.id);
+  let thread = f.store.require('thread', f.group.id), run = thread.runs.find(item => item.collaboration?.workId === work.id && item.status === 'queued');
+  f.store.updateThread(thread.id, item => { item.runs.find(r => r.id === run.id).status = 'running'; });
+  const ctx = f.service.runtime.prepare(thread.id, run.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    const active = f.service.context(ctx.threadId, ctx.runId);
+    f.call(active, 'artifact_write', { path: 'essay.md', text: 'Kept essay body', expectedHash: null });
+    f.call(active, 'artifact_submit', { summary: 'essay saved', entryPath: 'essay.md' });
+    f.call(active, 'task_complete', { summary: 'essay done' });
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const execution = f.service.runtime.execute(f.store.require('thread', ctx.threadId), f.store.require('thread', ctx.threadId).runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'expired-unconfirmed-stop' }); await execution;
+  const reconcile = clientId => f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'adopt_saved', confirmedStopped: true, clientId });
+  let grant = f.store.require('capability_grant', work.grantId);
+  f.store.put('capability_grant', { ...grant, expiresAt: Date.now() - 1 });
+  assert.throws(() => reconcile('adopt-expired-grant'), errorCode('grant_revoked'));
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  assert.equal(f.store.require('thread', ctx.threadId).runs.find(item => item.id === ctx.runId).status, 'unknown');
+  grant = f.store.require('capability_grant', work.grantId);
+  f.store.put('capability_grant', { ...grant, expiresAt: Date.now() + 60000, revokedContacts: [ctx.contactId] });
+  assert.throws(() => reconcile('adopt-revoked-contact'), errorCode('grant_revoked'));
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  grant = f.store.require('capability_grant', work.grantId);
+  f.store.put('capability_grant', { ...grant, revokedContacts: [] });
+  reconcile('adopt-after-restoring-grant');
+  assert.equal(f.store.require('collaboration', work.id).status, 'completed');
+});
+
+test('adopting a step keeps a blocked sibling error and projects the blocked work', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id);
+  const codex = f.begin(work.id);
+  f.finish(codex);
+  const blockedStep = f.store.require('collaboration', work.id).steps.find(item => item.id === codex.stepId);
+  assert.equal(blockedStep.status, 'blocked'); assert.match(blockedStep.error, /没有完成实际贡献/);
+  const pi = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    const active = f.service.context(pi.threadId, pi.runId);
+    f.call(active, 'artifact_write', { path: 'design.md', text: 'Kept pi step', expectedHash: null });
+    f.call(active, 'artifact_submit', { summary: 'saved' });
+    f.call(active, 'task_complete', { summary: 'pi done' });
+    ready.resolve();
+    return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true }));
+  };
+  const thread = f.store.require('thread', pi.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === pi.runId), controller.signal);
+  await ready.promise; f.service.runtime.control(work.id, { action: 'stop', clientId: 'blocked-sibling-stop' }); await execution;
+  const stopped = f.store.require('collaboration', work.id);
+  assert.equal(stopped.steps.find(item => item.id === codex.stepId).status, 'blocked');
+  assert.match(stopped.steps.find(item => item.id === codex.stepId).error, /没有完成实际贡献/);
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: pi.stepId, runId: pi.runId, choice: 'adopt_saved', confirmedStopped: true, clientId: 'blocked-sibling-adopt' });
+  const finalWork = f.store.require('collaboration', work.id), finalThread = f.store.require('thread', pi.threadId);
+  assert.equal(finalWork.steps.find(item => item.id === pi.stepId).status, 'completed');
+  assert.equal(finalWork.steps.find(item => item.id === codex.stepId).status, 'blocked');
+  assert.match(finalWork.steps.find(item => item.id === codex.stepId).error, /没有完成实际贡献/);
+  assert.equal(finalWork.status, 'blocked');
+  assert.equal(finalThread.status, 'blocked'); assert.match(finalThread.summary, /没有完成实际贡献/);
+  assert.equal(finalThread.events.at(-1).type, 'blocked');
+});
+
+test('crash recovery abandon cancels sibling steps that never started', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id);
+  f.store.recover(); f.service.runtime.recover();
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'crash-abandon-sibling' });
+  const abandoned = f.store.require('collaboration', work.id);
+  assert.equal(abandoned.status, 'cancelled');
+  for (const step of abandoned.steps) assert.equal(step.status, 'cancelled', step.id);
+});
+
+test('owner stop of a queued collaboration step updates the thread projection and event', t => {
+  const f = fixture(t), proposal = f.prepare(), { collaboration } = f.service.decide(proposal.id, { choice: 'approve', version: proposal.version, clientId: 'queued-stop-plan' });
+  const thread = f.store.require('thread', f.group.id), queued = thread.runs.find(run => run.collaboration?.workId === collaboration.id && run.status === 'queued');
+  assert.ok(queued, 'approved collaboration should queue a run');
+  f.service.runtime.control(collaboration.id, { action: 'stop', clientId: 'queued-stop' });
+  const stopped = f.store.require('thread', f.group.id), run = stopped.runs.find(item => item.id === queued.id), work = f.store.require('collaboration', collaboration.id);
+  assert.equal(work.status, 'cancelled');
+  assert.equal(run.status, 'cancelled'); assert.equal(run.error, '所有者停止本轮创作'); assert.ok(run.finishedAt);
+  assert.notEqual(stopped.status, 'queued'); assert.equal(stopped.status, 'cancelled');
+  assert.equal(stopped.summary, '所有者停止本轮创作');
+  assert.equal(stopped.events.at(-1).type, 'cancelled'); assert.equal(stopped.events.at(-1).runId, queued.id);
 });
 
 test('website work keeps the old Finder and shared version until native checks accept the final output', t => {

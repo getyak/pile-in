@@ -1,4 +1,6 @@
+import { MessageTools } from "./MessageTools";
 import { communityHost } from "./community-host";
+import { isSharedAgentHarness } from "../server/local-harness.mjs";
 import { memberServer, serverLabel } from "../../desktop/src/shared/group-directory";
 import { ChatHistory } from "./ChatHistory";
 import { MatrixGroupInfo, groupPortraits } from "./MatrixGroupInfo";
@@ -368,7 +370,7 @@ function MatrixKeyFiles({ act, disabled }: { act: MatrixAction; disabled: boolea
 
 function invitationCandidates(localContacts: readonly Contact[]): FederatedAgentCandidate[] {
   return localContacts.filter(contact => contact.kind === "agent" && contact.added !== false &&
-    contact.binding?.type === "local" && ["codex", "pi"].includes(contact.binding.localAgentId) && !contact.externalGuest && !contact.groupLegacy &&
+    contact.binding?.type === "local" && isSharedAgentHarness(contact.binding.localAgentId) && !contact.externalGuest && !contact.groupLegacy &&
     !contact.systemRole && contact.federatedVisibility !== "private")
     .slice(0, 30).map(contact => ({ agentId: contact.id, name: contact.name, avatar: contact.avatar ?? null, capability: "conversation",
       visibilityVersion: contact.federatedVisibilityVersion ?? 1,
@@ -689,15 +691,15 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
   const chips = <MessageReactionChips scope="matrix" messageId={message.id} disabled={reacting}
     actors={reactions.map(reaction => ({ emoji: reaction.emoji, name: reaction.senderName, own: reaction.sender === mxid }))}
     onSelect={onReact && chooseReaction} />;
-  const controls = message.text !== null && <div className="im-peer-message-controls">
-    {onReply && <button type="button" className="im-icon matrix-reply-action" data-testid="matrix-reply" title={t("timeline.action.reply")}
+  const controls = message.text !== null && <MessageTools>
+    {onReply && <button type="button" className="im-icon matrix-reply-action" data-reply data-testid="matrix-reply" title={t("timeline.action.reply")}
       aria-label={t("timeline.action.reply")} onClick={onReply}><Reply size={15} aria-hidden="true" /></button>}
     {onReact && <MessageReactionPicker scope="matrix" messageId={message.id} disabled={reacting}
       selected={emoji => ownReactions.has(emoji)} onSelect={chooseReaction} />}
     {pin && <ChatPinButton pinned={pin.active} disabled={pin.busy} onClick={pin.toggle} />}
     <CopyMessageButton messageId={message.id} text={message.text} onError={onCopyStatus} onCopied={() => onCopyStatus(t("card.notice.copied"))} />
     {sentAt && <time className="im-peer-message-time" dateTime={sentAt.toISOString()}>{peerMessageTime.format(sentAt)}</time>}
-  </div>;
+  </MessageTools>;
   const senderName = mine ? ownName || t("nav.me") : room?.peerMxid === message.sender ? matrixRoomName(room) :
     matrixNickname(message.senderName, message.sender) ?? t("matrixconversations.fallback.friend");
   const { agent, agentCard, contactCard } = message;

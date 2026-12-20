@@ -103,6 +103,9 @@ export type Message = {
   skippedContacts?: { id: string; name: string; reason: string }[];
 };
 export type Run = {
+  scheduleDraftId?: string;
+  scheduleDraftIds?: string[];
+  agentSchedule?: { planId?: string; trigger: "timer" | "manual" | "preview"; goal: { text: string; title?: string } };
   toolReceipt?: { calls: Record<string, { count: number; last: string }> };
   directoryDispatch?: { at: string; revision: number; name: string };
   directoryBlocked?: string;
@@ -211,7 +214,7 @@ export type ThreadSummary = {
   memberIds?: string[];
   groupAvatar?: GroupAvatar | null;
   version?: number;
-  lastMessage?: { text: string; contactId?: string; actionTargetId?: string } | null;
+  lastMessage?: { text: string; createdAt?: string; mine?: boolean; contactId?: string; actionTargetId?: string } | null;
   pendingApprovals?: number;
   attentionKind?: Exclude<import("./desktop-contract").PersonalNotificationKind, "result"> | null;
   unreadCount?: number;
@@ -313,6 +316,7 @@ export type Approval = Decision & {
 };
 export type Bootstrap = {
   webPermissions?: boolean;
+  webSettings?: boolean;
   friendsAccountReady?: boolean;
   workspace?: { onboardingCompleted: boolean; displayName: string; guideContactId?: string; guideThreadId?: string; guide?: { contactId: string; threadId: string; agentId: LocalAgentId | null; providerName: string | null; reason: string; executionVerified: false; communityWelcome?: true } | null };
   threads: ThreadSummary[];

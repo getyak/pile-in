@@ -1,3 +1,5 @@
+import { isActiveRunStatus } from './run-phase.mjs';
+
 // Owner chat ingress only. Never interpret model output, quoted material or attachments.
 // Dispatch outside the model's generation queue so a busy turn can be interrupted.
 export function isStopRequest(text) {
@@ -13,7 +15,7 @@ export function requestedTurn(thread, body, contact) {
   if (!isStopRequest(mention ? mention[2] : body.text)) return;
   const candidates = thread.runs.filter(run => !run.collaboration && !run.sharedGroup &&
     !run.cancelPending && !run.stopUnconfirmed && !run.requiresReconciliation &&
-    ['running', 'verifying', 'queued', 'needs_input'].includes(run.status) &&
+    isActiveRunStatus(run.status) &&
     (!mention || (run.contactId && contact(run.contactId)?.handle === mention[1])));
   // A DSH continuation is part of its parent, not a second addressable turn.
   const waiting = new Set(candidates.filter(run => run.localAgentId === 'dsh').map(run => run.dshWaitingFor).filter(Boolean));

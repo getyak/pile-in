@@ -91,8 +91,8 @@ try {
     const replyId = state.messages.find(message => message.role === 'assistant' && message.text.trim() === marker).id;
     const toggle = page.getByTestId(`im-react-${replyId}`);
     const chip = emoji => page.getByTestId(`im-reaction-${replyId}-${emoji}`);
-    await reply.hover();
     for (const emoji of ['👍', '❤️']) {
+      await reply.hover();
       await toggle.click();
       await page.getByTestId(`im-react-choice-${replyId}-${emoji}`).click();
       await expect(chip(emoji)).toHaveAttribute('aria-pressed', 'true');

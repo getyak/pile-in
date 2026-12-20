@@ -4,6 +4,7 @@ import { avatarChoices, normalizeAgentAvatar } from './agent-avatar.mjs';
 import { normalizeEmail } from './friends-account.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
 import { t } from './i18n.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
 
 // Native login device keys are always digests. Only the server worker owns this source.
 export const cloudCardDevice = 'cloud:responses';
@@ -46,6 +47,12 @@ const accountAgentCardActions = new Set([
   'card-received', 'card-received-answer', 'card-received-portrait', 'card-received-handoff', ...browserBoundAgentCardActions,
   'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw', 'card-owned-shares',
   'card-access-requests',
+]);
+// Card actions the local desktop endpoint forwards itself. `card-owned-shares` is
+// accepted there too when the request names a recipientCode.
+export const localAgentCardActions = new Set([
+  'card-create', 'card-list', 'card-inbox', 'card-decide', 'card-revoke', 'card-renew',
+  'card-received', 'card-received-answer', 'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw',
 ]);
 const sentRequestStatuses = new Set(['pending', 'approved', 'denied', 'withdrawn', 'expired']);
 
@@ -133,7 +140,7 @@ function profileSnapshot(value) {
   const providerId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !keys.includes(key))) throw invalid();
   const { harness, color, icon, avatar, model } = value;
-  if (!['codex', 'pi'].includes(harness) || !avatarChoices.palette.includes(color) ||
+  if (!isSharedAgentHarness(harness) || !avatarChoices.palette.includes(color) ||
       !['auto', 'spark', 'code', 'research', 'write', 'compass', 'brain', 'person'].includes(icon)) throw invalid();
   const snapshot = { harness, color, icon };
   if (avatar !== undefined) {
@@ -597,7 +604,15 @@ export class AgentCardSharing {
       const last = page.at(-1);
       return {
         revision: this.directory.revision(session.code),
-        invitations: page.map(card => this.receivedInvitation(card, origin)),
+        invitations: page.map(card => {
+          const invitation = this.receivedInvitation(card, origin);
+          if (input.scope === 'conversations' && card.conversation_id && !invitation.shareExpired && this.access(card) === 'allowed') {
+            const last = this.db.prepare(`SELECT substr(text,1,160) AS text,role,created_at FROM agent_card_messages
+              WHERE conversation_id=? ORDER BY seq DESC LIMIT 1`).get(card.conversation_id);
+            invitation.preview = last ? { kind: 'text', text: last.text, mine: last.role === 'visitor', at: last.created_at } : null;
+          }
+          return invitation;
+        }),
         ...(conversationIds && { validConversationIds: this.validReceivedConversations(session, conversationIds) }),
         ...(rows.length > receivedPageSize && { nextCursor: { createdAt: last.created_at, id: last.id } }),
       };

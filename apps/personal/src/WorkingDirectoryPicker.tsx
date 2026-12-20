@@ -9,6 +9,7 @@ import { desktopBridge } from "./native";
 import type { Contact, Thread } from "./types";
 import { Modal } from "./ConversationPanels";
 import { WorkingDirectories, directoriesChanged, directoryHint, type Project } from "./WorkingDirectories";
+import { isCliAgentId } from "../server/local-agent-ids.mjs";
 
 type Directory = { retryRunId?: string; directoryFailureIds?: string[]; selection: string | null; effectiveProject: Project | null; defaultProject: Project | null; projects: Project[] };
 type DirectoryState = { status: "loading" | "saving"; value?: Directory } | { status: "ready"; value: Directory } | { status: "error"; message: string; value?: Directory };
@@ -17,7 +18,7 @@ type DirectoryAction = { kind: "load" } | { kind: "choose" } | { kind: "select";
 export function supportsWorkingDirectory(contact: Contact | undefined) {
   return contact?.kind === "agent" && contact.binding?.type === "local" && contact.added !== false &&
     !contact.systemRole && !contact.externalGuest && !contact.groupLegacy &&
-    (["codex", "claude", "pi"].includes(contact.binding.localAgentId) ||
+    (isCliAgentId(contact.binding.localAgentId) ||
       (contact.execution?.runtime ?? contact.profile?.runtime)?.protocol === "acp");
 }
 

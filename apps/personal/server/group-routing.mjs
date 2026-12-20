@@ -1,3 +1,5 @@
+import { isOpenRunStatus } from './run-phase.mjs';
+
 // A mention may run straight into the owner's own words ("@trip_helper改成三天"): only ASCII word characters continue a handle.
 const handlePattern = /(^|[^\p{L}\p{N}_@])@([a-z][a-z0-9_-]{1,31})(?![A-Za-z0-9_-])/giu;
 const leadingHandle = /^@([a-z][a-z0-9_-]{1,31})(?![A-Za-z0-9_-])/iu;
@@ -28,7 +30,7 @@ export function followupGroupReply(text, thread, agents) {
   const previous = thread.messages.findLast(message => message.role === 'user');
   if (!previous) return null;
   const runs = thread.runs.filter(run => run.messageId === previous.id);
-  if (runs.some(run => ['queued', 'running', 'verifying', 'needs_input', 'unknown'].includes(run.status) || run.cancelPending || run.requiresReconciliation)) return null;
+  if (runs.some(run => isOpenRunStatus(run.status) || run.cancelPending || run.requiresReconciliation)) return null;
   const replies = thread.messages.filter(message => message.role === 'assistant' && runs.some(run => run.id === message.runId && run.status === 'completed'));
   if (new Set(replies.map(message => message.contactId)).size !== 1) return null;
   const latest = replies.at(-1);

@@ -53,7 +53,7 @@ If your self-hosted Mac connects to Matrix on loopback, set `AGENTROOM_MATRIX_DI
 
 In a built app, `out/renderer/personal/index.html` is a trusted local file, loaded with the dedicated `out/preload/personal.js`. Its only native bridge is `window.agentStudioPersonal`. It exposes fixed JSON API routes, change notifications, menu commands, native artifact saving, explicit runtime restart and the fixed `nativeIntegration` actions. There is no renderer API for arbitrary network requests, headers, files or shell commands, and the personal renderer cannot use the legacy session/connector IPC.
 
-The main process starts one owned `utilityProcess` from `out/main/personal/worker.mjs`. The backend ESM modules listed in `electron.vite.config.ts` are copied there unchanged, including provider approvals and artifact collaboration. The utility uses Electron's bundled Node/SQLite, binds to a random loopback port and reports an ownership/workspace handshake. Main forwards only allowlisted `/api` requests to that exact child. Production `connect-src 'none'` keeps API HTTP out of the renderer; development additionally permits its own Vite origin for HMR. Backend CORS is not broadened for file pages.
+The main process starts one owned `utilityProcess` from `out/main/personal/worker.mjs`. The backend ESM modules listed in `apps/personal/server/runtime-manifest.mjs` are copied there unchanged or bundled where they import shared workspace packages, including provider approvals and artifact collaboration. The utility uses Electron's bundled Node/SQLite, binds to a random loopback port and reports an ownership/workspace handshake. Main forwards only allowlisted `/api` requests to that exact child. Production `connect-src 'none'` keeps API HTTP out of the renderer; development additionally permits its own Vite origin for HMR. Backend CORS is not broadened for file pages.
 
 Data defaults to `~/Library/Application Support/AgentStudio/personal`:
 
@@ -97,7 +97,7 @@ This addresses repeated **Safe Storage** prompts after rebuilds: [Electron docum
 
 The local `.app` has previously been launched and checked for package-owned runtime, saved CLI/MCP history and export hashes; the packaged native smoke also passed. Exact versions, retry history and limits are in the [macOS acceptance ledger](../../docs/personal/macos-acceptance.md). A successful build alone is not that acceptance. During UI development, `pnpm dev:desktop` avoids repeatedly replacing the packaged binary.
 
-Vite embeds the Git HEAD with `-dirty` when there are uncommitted files; an unavailable Git identity is `unknown-source`. The native health response includes that build reference, nine backend module hashes and the bundled personal UI-entry hash. `PERSONAL_BUILD_REF` is an explicit test override. A clean merged-source rebuild is required before labeling a bundle with the merge revision.
+Vite embeds the Git HEAD with `-dirty` when there are uncommitted files; an unavailable Git identity is `unknown-source`. The native health response includes that build reference, SHA-256 hashes for every module in `runtime-manifest.mjs` and the bundled personal UI-entry hash. `PERSONAL_BUILD_REF` is an explicit test override. A clean merged-source rebuild is required before labeling a bundle with the merge revision.
 
 ## Connect existing assistants
 

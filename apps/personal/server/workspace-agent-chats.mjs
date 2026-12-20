@@ -2,6 +2,7 @@ import { scoutAgent, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest } from './store.mjs';
 import { assistantReadPosition } from './unread.mjs';
+import { isProcessingRunStatus } from './run-phase.mjs';
 
 const deferredSendKind = 'owned_workspace_deferred_send';
 const durableReceiptKind = 'owned_workspace_send_receipt';
@@ -95,7 +96,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
     if (needsExecutionCheck(run)) return { executionState: 'needs-check' };
     if (terminalRunFailures.has(run.status)) return { executionState: 'failed',
       ...(contact?.availability === 'ready' && retryableRun(thread, message, run, contact) && { replyRetryRunId: run.id }) };
-    if (['running', 'verifying'].includes(run.status)) return { executionState: 'running' };
+    if (isProcessingRunStatus(run.status)) return { executionState: 'running' };
     return run.status === 'completed' ? {} : { executionState: 'waiting-agent' };
   }
 
@@ -140,7 +141,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
     const previousInput = attached ? undefined : { clientId: command.clientId, text: command.text };
     const receipt = store.idempotent('threads:' + threadId + ':messages', command.clientId, command, () => {
       const accepted = appendMessage(requireThread(threadId), command);
-      return attached ? { ownedMessageId: ownerMessageId(accepted) } : accepted;
+      return { ownedMessageId: ownerMessageId(accepted) };
     }, previousInput);
     onThreadChanged(threadId, true);
     const detail = threadDetail(requireThread(threadId));

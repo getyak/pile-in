@@ -1,6 +1,6 @@
 # Clients: screens, behaviour and test ids
 
-启用[账号会话](personal/account-im.md)后，桌面和 Web 的 Scout 使用同一个历史视图。桌面列表项为 `im-owned-chat-pile-in-account-scout`，正文容器为 `web-owned-workspace-chat`。已有工作区在 `im-history-sync` 确认迁移。原有授权可用 `im-legacy-history-sync` 关闭。本机附件和操作入口移至右上角 `web-chat-organization-menu` 内的 `im-execution-thread`。执行设备上的账号聊天沿用本机私聊的身份、模型切换和联网权限控件。待处理卡片为 `im-inline-decision`，已处理记录折叠在 `im-chat-approval-history`。同步未完成显示 `im-account-history-error`。
+启用[账号会话](personal/account-im.md)后，桌面和 Web 的 Scout 使用同一个历史视图。桌面列表项为 `im-owned-chat-pile-in-account-scout`，正文容器为 `web-owned-workspace-chat`。已有工作区在 `im-history-sync` 确认迁移。原有授权可用 `im-legacy-history-sync` 关闭。本机附件和操作入口移至右上角 `web-chat-organization-menu` 内的 `im-execution-thread`。执行设备上的账号聊天沿用本机私聊的身份、模型切换和联网权限控件。待处理卡片为 `im-inline-decision`，历史记录从右上角 `web-chat-organization-menu` 的 `im-chat-approval-history-open` 打开，在 `im-chat-approval-history` 中仅显示当前会话的记录 `im-chat-approval-record`。网页请求可显示域名 `im-chat-approval-host`，完整参数按需展开。无历史时不显示该菜单项。同步未完成显示 `im-account-history-error`。
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
@@ -252,7 +252,8 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Pinned conversations / pin toggle | `im-pinned`, `im-pin-<conversationId>` |
 | Pin context menu / toggle / reorder | `im-conversation-menu`, `im-menu-pin`, `im-pin-earlier`, `im-pin-later` |
 | Chat / contact / approval rows | `im-chat-<id>`, `im-contact-<id>`, `im-approval-<id>` |
-| Conversation message preview | `im-chat-preview` (scoped to `im-chat-<id>`) |
+| Conversation message preview | `im-chat-preview` scoped to a full chat row, `im-chat-attention` beside its title |
+| Source device filter | `im-filter-device-<sourceId>`, `im-filter-devices-all`, `im-filter-device-clear`. Web uses the same suffixes with `web-`. Device transfers without a workspace use `peer/<code>`. |
 | New conversation / group / contact | `im-welcome-start`, `im-new-chat`, `im-new-group`, `im-new-contact`, `im-new-agent`, `im-new-agent-invite`, `im-start-<contactId>`, `im-start-friend-<code>`, `im-start-matrix-<roomId>` |
 | Contact profile / start / edit | `im-contact-detail`, `im-start-chat`, `im-edit-contact` |
 | Full provider name / editor source / suggested name | `im-contact-source-name`, `im-contact-name-source`, `im-contact-name-suggestion` |
@@ -370,6 +371,7 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Original application instruction / real native opener when available | `personal-decision-original`, `personal-decision-open-original` |
 | Reader / save / font / save receipt | `personal-reader`, `personal-reader-download`, `personal-reader-font`, `personal-save-receipt` |
 | Modal / close / tabs | `personal-modal`, `personal-modal-close`, `personal-tab-connections`, `personal-tab-memory`, `personal-tab-about` |
+| Web access on the executing device | `personal-tab-web`, `web-settings`, `web-settings-{search,source,key,fetch,save,saved,reload}` |
 | Preferences content / connection jumps | `personal-preference-panel`, `personal-jump-mac`, `personal-jump-agents`, `personal-jump-servers`, `personal-jump-tools`, `personal-connections-heading-tools` |
 | Agent sources / jump targets | `personal-add-agent-local`, `personal-add-agent-directory`, `personal-jump-services`, `personal-connections-heading-add-agent`, `personal-connections-heading-remote` |
 | Typed and automatic connection entry / recorded run fact | `personal-add-a2a`, `personal-add-mcp`, `personal-own-service`, `personal-own-service-authorize` (the automatic form cannot authorize in a browser, so the address moves to the typed MCP form), `personal-connection-run-fact` |
@@ -905,7 +907,7 @@ Agent 页的 `web-owned-agent-sources` 显示「我的工作区」。每个 `web
 
 浏览器支持转交摘录时，已完整读取的自有 Agent 回复提供 `web-owned-excerpt-open`。用户在 `web-owned-excerpt-source` 选取原文，在 `web-owned-excerpt-target` 选择已获准的好友 Agent 原会话，使用 `web-owned-excerpt-review` 预览，并使用 `web-owned-excerpt-send` 确认。`web-owned-excerpt-result` 表示是否已加入原会话。提交结果未知时可以使用 `web-owned-excerpt-receipt` 查询，或从 `web-owned-excerpt-open-target` 打开原会话。关闭弹窗、导航回原会话或刷新后，从 `web-owned-excerpt-pending` 找回该请求的核对入口。同一标签页只保留核对所需的原请求和会话标识。
 
-桌面与 Web 即时显示 `web-owned-chat-outbox-message`。待发、已排队、送达和送达待核对使用发送方气泡旁的 `message-delivery-receipt`。送达详情显示保存的设备与时间。原会话的 Mac 离线时，账号的待发消息最多自动投递七天。来源设备领取前可用 `web-owned-chat-cancel-send` 撤销。等待登录、正在回复、失败与结果待核对显示在 Agent 一侧的 `web-owned-chat-execution`。来源 Mac 的原会话在同一侧用 `im-workspace-agent-activity` 显示同一条原消息对应的执行状态。升级前保存的旧发送回执仍可通过 `web-owned-chat-send-recovery` 核对。
+桌面与 Web 即时显示 `web-owned-chat-outbox-message`。待发、已排队、送达和送达待核对使用发送方气泡旁的 `message-delivery-receipt`。送达详情显示保存的设备与时间。原会话的 Mac 离线时，账号的待发消息最多自动投递七天。来源设备领取前可用 `web-owned-chat-cancel-send` 撤销。等待登录、正在回复、失败与结果待核对显示在 Agent 一侧的 `web-owned-chat-execution`。来源 Mac 的原会话在同一侧用 `im-workspace-agent-activity` 显示同一条原消息对应的执行状态。升级前保存的旧发送回执仍可通过 `web-owned-chat-send-recovery` 核对。来源明确拒收（`unavailable`）时可取回草稿；结果未知（`unknown`）且无法核对时可用 `web-owned-chat-discard-unknown` 移除本地副本，不会再自动入队。
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
 
@@ -941,7 +943,7 @@ Pile In AI 的会话行是 `web-pile-in-ai-conversation`，Agent 页入口是 `w
 
 Mac 和 Web 的已验证好友私信在服务允许时显示 `friends-image-input`，选图后可在 `friends-image-draft` 预览或用 `friends-image-draft-remove` 移除，按原发送按钮提交。收到图片后，通过 `friends-image-open-<messageId>` 读取原消息中的图片，`friends-image-preview` 显示预览，`friends-image-download` 保存图片。
 
-好友私信和群聊的未读圆点使用 `web-friends-unread`。Mac 已有私信行使用 `im-friends-unread`，好友面板的群使用 `friends-group-unread`。每个圆点从当前账号的已读位置导出，会话行的可访问名称同步表明未读状态。
+好友私信和群聊的未读圆点使用 `web-friends-unread`。Mac 已有私信行使用 `im-friends-unread`，好友面板的群使用 `friends-group-unread`。每个圆点从当前账号的已读位置导出，会话行的可访问名称同步表明未读状态。Mac 本地未读数为零时，远端或共享会话的未读圆点 `im-friends-unread-total` 在切换到联系人等页面后仍保留。
 
 Web 同名好友群在会话列表显示可搜索的短标识 `web-group-hint`，打开后在 `web-peer-header` 中显示同一标识。按群名分组后从群 ID 末六位起取最短的可区分后缀。搜索和置顶不改变标识。
 
@@ -1040,6 +1042,8 @@ Expired cloud invitations in Contacts expose cloud-request-renewal. The owner ca
 
 ### Selecting and forwarding text
 
+On Mac and Web, hover or tap a message or Tab to a quick action in `im-message-actions`. Reply and reactions are directly accessible where supported, with Copy as a fallback. Only one set appears at a time, left of outgoing bubbles and right of incoming ones in direct and group chats. Secondary click, touch and hold, Shift+F10 or the context menu key expands the same `message-tools-panel` at the pointer or keyboard anchor. Use Up/Down, Home/End and Escape in the expanded panel.
+
 In the personal Mac app, `im-message-copy` copies the original message text, including links and line breaks, without a text selection. Only the trusted main chat document may request sanitized clipboard writes in the personal session. Clipboard reads remain blocked.
 
 Web and desktop expose `message-select` beside `im-message-copy`. In `message-selection`, check `message-select-row` and use `message-selection-copy` or `message-selection-forward`. Choose `message-forward-target`, then inspect `message-forward-review` and append via `message-forward-add`. This leaves the composer unsent. The source dialog rejects a changed, missing or reordered selection.
@@ -1067,3 +1071,13 @@ In Settings, `room-safety-settings` opens the Friends block list and `room-delet
 ### Agent card and fork
 
 The directory action `im-contact-fork` and profile action `agent-fork-open` open `agent-fork`. Edit `agent-fork-name`, choose `agent-fork-runtime` → `agent-fork-runtime-<id>`, review `agent-fork-files` → `agent-fork-file-<path>` (or suffix `instructions`) and use `agent-fork-back` or Escape to return. `agent-fork-create` opens a fresh chat. `agent-fork-refresh` recovers from changed inputs. The new profile shows `agent-fork-origin`. Linked A2A roles omit the runtime picker. Verified Matrix shares reuse the Agent template controls above.
+
+### Agent plan controls
+
+Open `im-agent-runs-open` in the Agent profile or `im-plan-review` in the originating private reply. Select `im-plan-<planId>` or use `im-plan-add` to add another goal. The schedule mode includes `once` with local datetime `im-plan-at` and `weekdays` with time and IANA zone. `im-plan-tools` opts this plan into scoped Web and MCP requests. `im-plan-enable` approves a draft or resumes a paused goal. `im-plan-decline` closes a draft without running it. Run history and pause apply only to the selected plan.
+
+### Plan review and navigation
+
+- Private owner messages use `im-plan-card`, `im-plan-chat-enable`, `im-plan-chat-decline` and `im-plan-review`. A result has `im-plan-source` to reopen the plan by contact and plan ID.
+- The profile uses `im-plan-title`, `im-plan-advanced` and `im-plan-preview`. The original `im-agent-run-now` remains a real scheduled action. Save appears for edits.
+- `im-nav-plans` opens `im-plan-center` with `im-plan-search`, `im-plan-refresh`, `im-plan-filter-<all|draft|active|blocked|idle|paused|completed>` and `im-plan-open-<contactId>-<planId>`. Opening a result brings up its existing profile editor.

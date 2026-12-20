@@ -7,6 +7,7 @@ import { ACCESS_CHANGED, announceAccessChanged } from "./access-events";
 import { desktopBridge } from "./native";
 import { webLink } from "./web-links";
 import type { Integrations, Run } from "./types";
+import { isSharedAgentHarness } from "../server/local-harness.mjs";
 
 export type Access = {
   id: string;
@@ -253,7 +254,7 @@ function AccessEditor({ connection, catalog, threadId, onSaved, targeted }: {
       </fieldset>}
       {!threadId && <fieldset disabled={saving}>
         <legend>{t("mcp.matrixLegend")}</legend>
-        {contacts.filter(contact => ["codex", "pi"].includes(contact.localAgentId)).map(contact => <label className="mcp-access-check" key={contact.id}>
+        {contacts.filter(contact => isSharedAgentHarness(contact.localAgentId)).map(contact => <label className="mcp-access-check" key={contact.id}>
           <input type="checkbox" data-testid={`${prefix}-matrix-${contact.id}`} checked={draft.federatedContactIds?.includes(contact.id) ?? false}
             onChange={() => update({ federatedContactIds: toggle(draft.federatedContactIds ?? [], contact.id) })} />
           <span>{contact.name}<small>{contact.localAgentId}</small></span>

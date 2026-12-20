@@ -1,6 +1,7 @@
 import { APIError, digest, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { t } from './i18n.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 const invalid = () => new APIError(400, 'invalid_nango_connection', t('serverconnect.nango.invalidInput'));
 const unknown = () => new APIError(502, 'nango_session_outcome_unknown', t('serverconnect.nango.sessionOutcomeUnknown'));
@@ -11,7 +12,7 @@ function baseURL(value = 'https://api.nango.dev') {
   let url;
   try { url = new URL(value); } catch { throw invalid(); }
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || url.pathname !== '/' ||
-      (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))) throw invalid();
+      (url.protocol === 'http:' && !isLoopbackHost(url.hostname))) throw invalid();
   return url.origin;
 }
 function label(value, maximum = 200) {

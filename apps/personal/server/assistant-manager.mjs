@@ -297,6 +297,9 @@ export class AssistantManager {
     });
     if ((await lstat(this.root)).isSymbolicLink()) throw Error('Assistant directory cannot be a symlink');
     await chmod(this.root, 0o700);
+    // Canonicalize once so paths derived from staging and ownedExecutable() agree
+    // when an ancestor (for example /var on macOS) is itself a symbolic link.
+    this.root = await realpath(this.root);
     this.storageAvailable = true;
     try {
       const file = join(this.root, 'state.json');

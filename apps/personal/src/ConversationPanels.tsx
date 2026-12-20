@@ -9,14 +9,16 @@ import { Connections } from "./Connections";
 import { WorkspaceTools } from "./WorkspaceTools";
 import { Friends } from "./Friends";
 import { activeLocale, dateTimeFormat, numberFormat, t as translate } from "@agentstudio/i18n";
+import { WebSettings } from "./WebSettings";
 import { LanguageSettings } from "./LanguageSettings";
 import { useI18n } from "./use-i18n";
 import type { AgentPickerTarget } from "./LocalAgentPicker";
 import type { Artifact, Attachment, Bootstrap, Decision, Run } from "./types";
 import { WebApprovalCard } from "./WebPermissions";
+import { isLoopbackHost } from "./loopback.mjs";
 import "./preferences.css";
 
-type PreferenceTab = "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
+type PreferenceTab = "web" | "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : translate("preferences.connectionError");
 const storage = {
@@ -341,6 +343,7 @@ export function Preferences({
         {(
           [
             ["connections", t("preferences.tabs.connections")],
+            ...(data.webSettings ? [["web", t("preferences.tabs.web")]] as const : []),
             ["language", t("settings.language")],
             ...(desktopBridge()?.chooseExecutionProject ? [["directories", t("preferences.tabs.directories")]] as const : []),
             ["account", t("preferences.tabs.account")],
@@ -373,6 +376,7 @@ export function Preferences({
         {tab === "im" && <section className="im-preferences" data-testid="im-preferences"><h3>{t("preferences.tabs.im")}</h3><label className="im-silence-toggle"><input type="checkbox" data-testid="im-allow-silence" checked={allowSilence} disabled={busy} onChange={event => { const next = event.target.checked; setAllowSilence(next); void mutate(async () => { try { return await api("/im/settings", { version: data.settings.im?.version ?? 0, allowSilence: next, clientId: key() }); } catch (error) { setAllowSilence(data.settings.im?.allowSilence ?? true); throw error; } }); }} /><span>{t("preferences.allowSilence")}</span></label><p className="section-intro">{t("preferences.silenceIntro")}</p><p className="im-field-hint">{t("preferences.silenceHint")}</p></section>}
         {tab === "directories" && <WorkingDirectories />}
         {tab === "notifications" && notificationSettings}
+        {tab === "web" && <WebSettings />}
         {tab === "language" && <LanguageSettings />}
         {tab === "account" && <><Friends accountOnly />{matrixSettings}</>}
         {tab === "testing" && <WorkspaceTools onRefresh={onRefresh} onWelcome={onWelcome} />}
@@ -493,6 +497,7 @@ function DecisionValue({ value }: { value: unknown }) {
 
 export function DecisionView({
   decision,
+  inHistory,
   onDecide,
   busy,
   onOpenOriginal,
@@ -500,6 +505,7 @@ export function DecisionView({
   onEditTaskTeam,
 }: {
   decision: Decision;
+  inHistory?: boolean;
   onDecide: (choice: string) => void;
   busy: boolean;
   onOpenOriginal?: () => void;
@@ -507,7 +513,7 @@ export function DecisionView({
   onEditTaskTeam?: () => void;
 }) {
   useI18n();
-  if (decision.webPermission) return <WebApprovalCard decision={decision} onDecide={onDecide} busy={busy} />;
+  if (decision.webPermission) return <WebApprovalCard decision={decision} inHistory={inHistory} onDecide={onDecide} busy={busy} />;
   const pending = decision.state === "pending";
   const provider = decision.kind === "provider_approval";
   const localPermission = decision.kind === "acp_permission";
@@ -563,7 +569,7 @@ export function DecisionView({
   const localService = (() => {
     try {
       const endpoint = new URL(readable?.endpoint || "");
-      return ["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname) && /^\/a2a\/[A-Za-z0-9_-]+$/.test(endpoint.pathname);
+      return isLoopbackHost(endpoint.hostname) && /^\/a2a\/[A-Za-z0-9_-]+$/.test(endpoint.pathname);
     } catch { return false; }
   })();
   return (
@@ -579,7 +585,7 @@ export function DecisionView({
       <h3>{decision.title}</h3>
       <p>{decision.summary}</p>
       {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">{translate("approvals.decision.chatActionDone", { title: decision.result.title })}{onOpenChat && <button type="button" className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>{translate("approvals.decision.openChat")}</button>}</p>}
-      {decision.kind === "provider_approval" && decision.providerSource && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
+      {decision.kind === "provider_approval" && decision.providerSource && (decision.providerSource !== "original" || decision.state === "decided") && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
       {readable && (
         <dl className="decision-scope" data-testid="personal-decision-scope">
           {decision.identity && (

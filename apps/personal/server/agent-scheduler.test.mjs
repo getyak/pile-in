@@ -197,3 +197,121 @@ test('a goal that carries a control character is refused before a timer can send
   }), { code: 'invalid_message_control_characters' });
   assert.equal(f.service.get('agent_codex').goal.text, previous.goal.text);
 });
+
+test('independent plans survive restart, weekdays skip weekends, and one-shot work finishes once', async t => {
+  const f = await setup(t), contact = 'agent_codex';
+  f.at('2026-11-13T10:00:00Z');
+  const weekdays = save(f, { mode: 'weekdays', timeZone: 'UTC', time: '09:00' });
+  assert.equal(weekdays.nextRunAt, '2026-11-16T09:00:00.000Z');
+  const planId = 'plan_once';
+  const input = { planId, version: 0, goal: { text: 'Check one time', status: 'active' },
+    scheduler: { ...weekdays.scheduler, mode: 'once', at: '2026-11-13T10:20:00Z', allowTools: true } };
+  assert.throws(() => f.service.save(contact, { ...input, planId: '../other' }));
+  f.service.save(contact, input);
+  f.restart();
+  f.advance(30);
+  await f.service.tick();
+  const thread = f.store.list('thread')[0], run = thread.runs[0];
+  assert.equal(run.agentSchedule.planId, planId);
+  assert.equal(f.service.toolsAllowed(thread, run), true);
+  assert.equal(f.service.toolsAllowed({ ...thread, sharedAgent: true }, run), false);
+  f.store.updateThread(thread.id, t => { t.runs[0].status = 'completed'; });
+  f.service.afterRun(thread.id, run.id);
+  f.restart();
+  await f.service.tick();
+  const catalog = f.service.catalog(contact);
+  assert.equal(catalog.plans.length, 1);
+  assert.equal(catalog.plans[0].state, 'completed');
+  assert.equal(catalog.plans[0].recentRuns.length, 1);
+  assert.equal(catalog.recentRuns.length, 0);
+  assert.equal(catalog.nextRunAt, weekdays.nextRunAt);
+  assert.equal(f.service.toolsAllowed(thread, run), false);
+  assert.throws(() => f.service.save(contact, { ...input, version: 2 }));
+});
+
+test('recovered scheduled DSH parent reclaims its slot before its queued MCP child', async t => {
+  const f = await setup(t);
+  const parent = { id: 'parent', status: 'queued', mode: 'codex', localAgentId: 'dsh', dshWaitingFor: 'child', agentSchedule: { trigger: 'timer' } };
+  const child = { id: 'child', status: 'queued', mode: 'connection' };
+  const thread = { kind: 'direct', runs: [parent, child] };
+  assert.equal(f.store.nextQueuedRun(thread)?.id, parent.id);
+  assert.equal(f.store.nextQueuedRun(thread, run => run.id === child.id), null);
+});
+
+test('changing to an incompatible backend still allows owner to pause and revoke background tools', async t => {
+  const f = await setup(t);
+  const active = save(f, { allowTools: true });
+  f.store.put('connection', { id: 'remote', type: 'a2a', url: 'http://127.0.0.1:1/rpc', name: 'Remote' });
+  const contact = f.store.require('contact', 'agent_codex');
+  f.store.put('contact', { ...contact, binding: { type: 'connection', connectionId: 'remote' } });
+  assert.throws(() => f.service.save(contact.id, active));
+  const paused = f.service.save(contact.id, { version: active.version, goal: { ...active.goal, status: 'paused' },
+    scheduler: { ...active.scheduler, enabled: false } });
+  assert.equal(paused.state, 'paused');
+  assert.equal(paused.scheduler.allowTools, false);
+});
+
+for (const mode of ['daily', 'once', 'weekdays', 'interval', 'autonomous']) {
+  test('preview preserves ' + mode + ' schedule, quota and recovery', async t => {
+    const f = await setup(t);
+    f.at('2026-12-21T00:00:00Z');
+    save(f, { mode, timeZone: 'Asia/Singapore', time: '08:30', at: '2026-12-21T00:30:00Z', intervalMinutes: 30, maxRunsPerDay: 1, allowTools: true });
+    const initial = f.service.get('agent_codex');
+    const result = f.service.runNow('agent_codex', { version: initial.version, preview: true });
+    const { threadId, runId } = result;
+    const thread = f.store.require('thread', threadId), run = thread.runs.at(-1);
+    assert.equal(run.agentSchedule.allowTools, false);
+    assert.equal(f.service.beforeRun(thread, run), true);
+    assert.equal(result.control.nextRunAt, initial.nextRunAt);
+    f.store.updateThread(threadId, item => { item.runs.at(-1).status = mode === 'interval' ? 'failed' : 'completed'; });
+    f.service.afterRun(threadId, runId);
+    f.restart();
+    const [plan] = f.service.overview();
+    assert.equal(plan.nextRunAt, initial.nextRunAt);
+    assert.equal(plan.state, 'scheduled');
+    assert.equal(plan.runsToday, 0);
+    assert.equal(plan.recentRuns[0].trigger, 'preview');
+    assert.throws(() => f.service.runNow('agent_codex', { version: initial.version, preview: true }), e => e.code === 'daily_limit');
+    f.advance(30);
+    await f.service.tick();
+    assert.equal(f.store.require('thread', threadId).runs.at(-1).agentSchedule.trigger, 'timer');
+  });
+}
+
+test('plan title, stale approvals and cross-plan isolation', async t => {
+  const f = await setup(t);
+  const initial = f.service.get('agent_codex');
+  const add = (planId, title) => f.service.save('agent_codex', { planId, version: 0,
+    goal: { text: 'Read', title, status: 'paused' }, scheduler: initial.scheduler }, true);
+  const a = add('plan_one', 'Read notes');
+  add('plan_two', 'Discuss notes');
+  assert.throws(() => add('plan_long', 'X'.repeat(81)));
+  const approval = { ...a, goal: { ...a.goal, status: 'active' }, scheduler: { ...a.scheduler, enabled: true } };
+  f.service.save('agent_codex', approval);
+  assert.throws(() => f.service.save('agent_codex', approval), e => e.code === 'version_conflict');
+  assert.deepEqual(f.service.overview().map(item => [item.goal.title, item.draft]).sort(), [['Discuss notes', true], ['Read notes', false]]);
+});
+
+test('renaming preserves an autonomous checkpoint or blocked state and cannot invalidate a live turn', async t => {
+  const f = await setup(t);
+  save(f, { mode: 'autonomous', intervalMinutes: 15 });
+  const rename = title => {
+    const plan = f.service.get('agent_codex');
+    return f.service.save('agent_codex', { ...plan, goal: { ...plan.goal, title } });
+  };
+  for (const status of ['continue', 'needs_input']) {
+    const version = f.service.get('agent_codex').version;
+    const turn = f.service.runNow('agent_codex', { version });
+    assert.throws(() => rename('Busy'), e => e.code === 'agent_busy');
+    f.store.updateThread(turn.threadId, thread => Object.assign(thread.runs.at(-1), { status: 'completed',
+      goalDecision: { goalStatus: status, nextRunMinutes: status === 'continue' ? 180 : null, reason: status } }));
+    f.service.afterRun(turn.threadId, turn.runId);
+    const before = f.service.get('agent_codex');
+    f.advance(1);
+    const after = rename(status);
+    assert.equal(after.goal.title, status);
+    assert.equal(after.nextRunAt, before.nextRunAt);
+    assert.equal(after.state, before.state);
+    assert.equal(after.lastReason, status);
+  }
+});

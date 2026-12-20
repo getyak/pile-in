@@ -1,3 +1,4 @@
+import { TurnTools, type TurnReactions, type TurnReactionCommand } from "./MessageReactions";
 import { jumpToQuote, ReplyAction, ReplyQuote, type ReplyTarget } from "./MessageReply";
 import { ArrowLeft, Search } from "lucide-react";
 import type { ClipboardEventHandler, ReactNode, Ref, RefObject, UIEventHandler } from "react";
@@ -65,8 +66,9 @@ export function AgentMessageList({ desktop, list, content, hidden, onScroll, chi
   </div>;
 }
 
-export function AgentTurn({ turn, name, desktop, interactive, questionActions, attachments, time, replyActions, note, readId, readVersion, disableLinks, onReply, quote }: {
-  turn: { id: string; text: string; reply?: string | null; partial?: string | null }; name: string; desktop?: boolean; interactive: boolean;
+export function AgentTurn({ turn, name, desktop, interactive, saveReaction, questionActions, attachments, time, replyActions, note, readId, readVersion, disableLinks, onReply, quote }: {
+  saveReaction?(command: TurnReactionCommand): Promise<boolean>;
+  turn: TurnReactions & { id: string; text: string; reply?: string | null; partial?: string | null }; name: string; desktop?: boolean; interactive: boolean;
   questionActions?: ReactNode; attachments?: ReactNode; time?: ReactNode; replyActions?: ReactNode; note?: ReactNode;
   readId?: string; readVersion?: number; disableLinks?: boolean; onReply?(target: ReplyTarget): void;
   quote?: { id: string; text: string; body: string };
@@ -75,9 +77,12 @@ export function AgentTurn({ turn, name, desktop, interactive, questionActions, a
   const testId = interactive ? desktop ? "im-message" : "web-agent-message" : undefined;
   const you = t("timeline.sender.you");
   function actions(target: ReplyTarget, extra: ReactNode) {
-    return interactive && <div className="im-message-actions" data-testid="im-message-actions">
-      {onReply && target.text && <ReplyAction onReply={() => onReply(target)} />}{extra}
-    </div>;
+    const question = target.id.endsWith("/question");
+    return interactive && <TurnTools turn={turn} part={question ? "question" : "reply"}
+      save={question || turn.reply ? saveReaction : undefined}
+      reply={onReply && target.text && <ReplyAction onReply={() => onReply(target)} />}>
+      {extra}
+    </TurnTools>;
   }
   const question = { id: turn.id + "/question", name: you, text: quote?.body ?? turn.text };
   const answer = { id: turn.id + "/reply", name, text: turn.reply ?? "" };

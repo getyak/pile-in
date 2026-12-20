@@ -3,7 +3,7 @@ import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
-import { approvalChoices, approvalLabel, minimumRoomMembers, maximumRoomMembers, reviewFingerprint } from './owned-workspace-approval.mjs';
+import { approvalChoices, approvalLabel, minimumRoomMembers, maximumRoomMembers, reviewFingerprint, ownedApprovalCategories, reviewableOwnedApproval } from './owned-workspace-approval.mjs';
 import { OwnedWorkspaceSendQueue } from './owned-workspace-send-queue.mjs';
 
 const identifier = /^[A-Za-z0-9_-]{1,128}$/;
@@ -22,7 +22,6 @@ const maximumQueuedPreviews = 20;
 const maximumQueuedChatCommands = 24;
 const maximumQueuedApprovalDecisions = 4;
 export const maximumOwnedApprovalPreviews = 24;
-const approvalCategories = new Set(['tool', 'agent', 'provider', 'permission', 'action']);
 const executionStates = new Set(['waiting-login', 'waiting-agent', 'running', 'needs-check', 'failed']);
 export const maximumWorkspaceResultBytes = 60_000;
 const invalid = () => new APIError(400, 'owned_workspace_invalid', t('servererrors.ownedWorkspaceInvalid'));
@@ -113,11 +112,11 @@ function projectedApprovals(value, agents) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) throw invalid();
     const { id, agentId, threadId, category, originalAppOnly, createdAt } = row;
     for (const field of [id, agentId, threadId]) validate(field, identifier);
-    if (ids.has(id) || !agents.has(agentId) || !approvalCategories.has(category) || typeof originalAppOnly !== 'boolean') throw invalid();
+    if (ids.has(id) || !agents.has(agentId) || !ownedApprovalCategories.has(category) || typeof originalAppOnly !== 'boolean') throw invalid();
     if (createdAt !== undefined && (typeof createdAt !== 'string' || createdAt.length !== 24 ||
         !Number.isFinite(Date.parse(createdAt)) || new Date(createdAt).toISOString() !== createdAt)) throw invalid();
     ids.add(id);
-    const canReview = row.canReview === true && !originalAppOnly && category === 'action';
+    const canReview = reviewableOwnedApproval(row);
     return { id, agentId, threadId, category, originalAppOnly, ...(createdAt && { createdAt }), ...(canReview && { canReview }) };
   });
   return { approvals };
@@ -263,7 +262,7 @@ export class OwnedWorkspaceRelay {
         DELETE FROM owned_workspace_requests WHERE owner=NEW.owner AND source_id=NEW.source_id
           AND operation IN ('approval-detail','approval-answer');
       END;`);
-    this.sendQueue = new OwnedWorkspaceSendQueue(this.db, dataDir);
+    this.sendQueue = new OwnedWorkspaceSendQueue(this.db, dataDir, owner => this.directory.bump(owner));
     this.im = directory.mobileSources.im;
     // A source retirement or ordinary receipt expiry must never authorize a
     // second execution of the same account request on a different Mac.
@@ -433,8 +432,13 @@ export class OwnedWorkspaceRelay {
         this.db.prepare(`DELETE FROM workspace_history WHERE ${scope} AND position>=?`).run(...key, start);
         this.db.prepare(`UPDATE workspace_history SET staged=0 WHERE ${all} AND staged=1`).run(...key);
         if (route) this.im.ingest(route, start);
-        this.db.prepare(`UPDATE mobile_source_thread_indexes SET history_revision=history_revision+1
-          WHERE owner=? AND source_id=?`).run(source.owner, source.source_id);
+        const committed = this.db.prepare(`SELECT payload FROM workspace_history WHERE ${scope}
+          ORDER BY position DESC LIMIT 1`).get(...key);
+        if (committed) this.im.touch(indexed, Date.parse(JSON.parse(committed.payload).createdAt));
+        this.im.bumpHistory(source.owner, source.source_id);
+        const keys = [`workspace/${source.source_id}/${threadId}`];
+        if (route?.agent_id === scoutAgent) keys.push(`workspace/${accountSource}/${scoutThread}`);
+        this.directory.reconcileWorkspaceReads?.(source.owner, { notify: false, keys });
         this.directory.bump(source.owner);
       }
       return { hash, complete };
@@ -492,7 +496,11 @@ export class OwnedWorkspaceRelay {
     }
     if (input.action === 'owned-workspace-send-cancel') {
       const result = this.sendQueue.cancel(source, target, row, sourceOnline, now);
-      if (row?.state === 'queued' && result.state === 'canceled') this.directory.bump(source.owner);
+      if (row?.state === 'queued' && result.state === 'canceled') {
+        const route = this.im.route(source.owner, source.source_id, target.threadId);
+        if (route && route.agent_id === target.agentId) this.im.restoreActivity(route, target.agentId, row.prior_activity);
+        this.directory.bump(source.owner);
+      }
       return result;
     }
     if (!row && ((!presence?.enabled && (presence || !this.im.route(source.owner, source.source_id, target.threadId))) ||
@@ -509,7 +517,9 @@ export class OwnedWorkspaceRelay {
     if (route && route.agent_id !== target.agentId) throw unavailable();
     const result = this.sendQueue.enqueue(source, target, payload, row, sessionHash, sourceOnline, now);
     if (!row && route && result.state === 'queued') {
+      const prior = this.sendQueue.baselineActivity(source, target) ?? route.updated_at;
       this.im.accept(route, target.clientId, input.text.trim(), now);
+      this.sendQueue.rememberActivity(source, target, prior);
       this.directory.bump(source.owner);
     }
     return result;
@@ -809,18 +819,20 @@ export class OwnedWorkspaceRelay {
     if (existing && epoch < existing.epoch) throw conflicted();
     const remainsAvailable = input.offline === true && existing?.enabled === 1;
     this.db.prepare('DELETE FROM owned_workspace_requests WHERE owner=? AND source_id=?').run(source.owner, source.source_id);
+    let clamped = false;
     if (!remainsAvailable) {
       this.sendQueue.withdraw(source, now);
       this.db.prepare('DELETE FROM workspace_history WHERE owner=? AND source_id=?').run(source.owner, source.source_id);
       this.db.prepare('UPDATE mobile_source_threads SET history_version=NULL,account_kind=NULL WHERE owner=? AND source_id=?')
         .run(source.owner, source.source_id);
       this.im.prune(source.owner, source.source_id);
+      clamped = this.directory.reconcileWorkspaceReads?.(source.owner, { notify: false, source: source.source_id }) ?? false;
     }
     this.db.prepare(`INSERT INTO owned_workspace_presence (owner,source_id,epoch,seen_at,enabled,source_session)
       VALUES (?,?,?,0,?,NULL) ON CONFLICT(owner,source_id) DO UPDATE SET epoch=excluded.epoch,seen_at=0,
         enabled=excluded.enabled,source_session=NULL,approval_preview_seen_at=0,approval_decisions_seen_at=0`)
       .run(source.owner, source.source_id, epoch, Number(remainsAvailable));
-    if (existing?.enabled) this.directory.bump(source.owner);
+    if (existing?.enabled || clamped || !remainsAvailable) this.directory.bump(source.owner);
     return { ok: true };
   }
 }

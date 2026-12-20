@@ -60,7 +60,7 @@ flowchart TB
 
 | 模块 | 当前实现 | 持有的规则 |
 | --- | --- | --- |
-| 工作区存储 | `store.mjs`、`vault.mjs` | SQLite 独占锁、事务、幂等回执、密钥和恢复标记。 |
+| 工作区存储 | `store.mjs`、`vault.mjs` | SQLite 独占锁、事务、幂等回执、密钥和恢复标记。升级时按行压缩旧消息回执，每次只读取一份会话快照。 |
 | 联系人与会话 | `messenger.mjs`、`unread.mjs` | 采用关系、身份、成员可见范围、消息/运行快照、阅读位置。 |
 | 发现与引导 | `local-agents.mjs`、`agent-profiles.mjs`、`host-discovery.mjs`、`workspace-guide.mjs`、`agent-onboarding.mjs` | 配置投影、向导绑定、实际探测后生成角色建议、明确采用。 |
 | 执行与调度 | `runtime.mjs`、`agent-scheduler.mjs` | 接受后的执行身份、并发通道、流式正文、停止、核查和可选定时触发。 |
@@ -69,6 +69,7 @@ flowchart TB
 | 群聊工具与 Nango | `mcp-access.mjs`、`nango.mjs` | 本机 Agent/聊天/工具范围、发现回执、具名 MCP 子申请，以及 Nango 限定会话与独立凭据。实际派发仍由 Decisions/PersonalWorker 持有。 |
 | 共同作品 | `creation-service.mjs`、`collaboration-runtime.mjs`、`artifact-store.mjs`、`artifact-tools.mjs`、`tool-sessions.mjs` | 方案、授权、依赖步骤、不可变版本、投影与预览状态。 |
 | 设备与节点 | `remote-nodes.mjs`、`desktop-sharing.mjs`、`device-network.mjs`、`agent-node.mjs` | 显式开放的目录、稳定节点身份、每请求记录与结果核查。 |
+| 共享词表与判定 | `local-agent-ids.mjs`、`local-harness.mjs`、`run-phase.mjs`、`loopback.mjs` | 本机 Agent ID/名称/路由正则与守卫由服务端、渲染器和桌面端共同导入；共享 Agent/scoped-tool 集合由服务端导入（渲染器导入共享 Agent 守卫），运行状态阶段由服务端和渲染器导入；回环判定在服务端用 `server/loopback.mjs`，渲染器/桌面用 `src/loopback.mjs` 的同义实现。 |
 
 上述文件均位于 `apps/personal/server`。固定调用接口和对象约束见[详细设计](detailed-design.md)与 [API 契约](api.md)。UI 由 `apps/personal/src` 共享，桌面和辅助 Web 的宿主适配各自保留。
 

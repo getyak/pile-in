@@ -73,6 +73,18 @@ describe("iOS Friends session", () => {
     expect(mocks.setItemAsync).not.toHaveBeenCalled();
   });
 
+  it("accepts IPv4 and IPv6 loopback Friends origins for local testing but rejects plaintext remote origins", async () => {
+    for (const loopbackOrigin of ["http://127.0.0.1:18100", "http://[::1]:18100"]) {
+      vi.stubEnv("EXPO_PUBLIC_AGENTROOM_FRIENDS_URL", loopbackOrigin);
+      mocks.fetch.mockReset();
+      mocks.fetch.mockResolvedValueOnce(Response.json({ auth: { signedIn: false }, profile: null, relationships: [] }));
+      await new FriendsMobileClient().restore();
+      expect(mocks.fetch.mock.calls[0]![0]).toBe(loopbackOrigin + "/api/friends");
+    }
+    vi.stubEnv("EXPO_PUBLIC_AGENTROOM_FRIENDS_URL", "http://friends.example.test");
+    await expect(new FriendsMobileClient().restore()).rejects.toThrow("好友服务地址无效");
+  });
+
   it("clears a saved credential from a different Friends service before fetching", async () => {
     mocks.getItemAsync.mockResolvedValueOnce(JSON.stringify({ origin: "https://other.example.test", token: sessionToken }));
     mocks.fetch.mockResolvedValueOnce(Response.json({ auth: { signedIn: false }, profile: null, relationships: [] }));

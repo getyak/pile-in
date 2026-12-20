@@ -16,6 +16,8 @@ Standalone web default URL: `http://127.0.0.1:18740`. `PERSONAL_PORT` and `PERSO
 
 ## Execution and routing
 
+- Local agent ID vocabularies are defined once in `server/local-agent-ids.mjs`: `CLI_AGENT_IDS` (`codex`, `claude`, `pi`), `BUILT_IN_AGENT_IDS` (adds `dsh`), `KNOWN_CLI_AGENT_IDS` (adds `gemini`, `opencode`), their names, `CLI_AGENT_ID_PATTERN` and guards (`isCliAgentId`, `isBuiltInAgentId`, `isKnownCliAgentId`) are imported by the server, renderer and desktop instead of repeating lists or names. `LOCAL_AGENT_IDS` in `local-agents.mjs` re-exports the known CLI list used by discovery and configuration.
+- Shared-agent and pairing support is defined once in `server/local-harness.mjs`: `SHARED_AGENT_HARNESSES` (currently `codex`, `pi`), `SCOPED_TOOL_AGENT_IDS` (`codex`, `pi`, `dsh`, the agents that receive scoped project/creation tools) and their guards `isSharedAgentHarness(id)` / `isScopedToolAgent(id)` are imported instead of repeating the lists (the shared harness guard serves the server and renderer; the scoped-tool guard is server-only).
 - `mode: "codex"` is the compatibility name for default automatic routing, using the run's selected Codex, Claude Code or Pi adapter. `body.localAgentId` accepts `codex|claude|pi`; when omitted, input acceptance snapshots the saved default (`codex` initially). Without connections it saves actual final assistant output; with connections a local planning turn chooses a document, A2A submission, MCP action, or specific question. A document plan includes the Markdown. An invalid plan blocks dispatch. Runs retain `localAgentId`, plus `requestedMode`, `chosenExecutor`, and `routingReason` when automatically routed; changing defaults never rewrites accepted runs.
 - `mode: "local"` explicitly runs deterministic statistics and organization without a model. The report includes counts, duplicate-line statistics, and complete uploaded Markdown originals. It makes no semantic judgments.
 - `mode: "connection"` selects a specific `connectionId`. A2A prepares a submission preview. MCP can accept an exact `action` or ask the selected local adapter to prepare one from the discovered catalog and this thread. Missing parameters produce a specific question in a `blocked` thread; a new message can supply the answer.
@@ -36,7 +38,7 @@ All JSON uses camelCase. Errors are `{error:{code,message}}`. Mutating task, mes
 
 | Route | Request / response |
 | --- | --- |
-| `GET /api/health` | Health and `build:{ref,serverFiles,uiEntrySha256}`; SHA-256 entries for all eleven backend `.mjs` files, desktop adds bundled runtime versions/UI provenance |
+| `GET /api/health` | Health and `build:{ref,serverFiles,uiEntrySha256}`; SHA-256 entries for every module in `runtime-manifest.mjs` (copied and bundled), desktop adds bundled runtime versions/UI provenance |
 | `GET /api/bootstrap` | `{threads,connections,memories,settings,runtime}`; `settings.localAgentId` is the saved default, while `codexAvailable` remains the legacy install check |
 | `GET /api/integrations` | `{checkedAt,agents,selectedLocalAgentId,presets}`; fixed local discovery and safe preset metadata |
 | `POST /api/integrations/refresh` | `{}` → refreshed discovery, no model/login invocation |
@@ -74,7 +76,7 @@ Custom URL discovery skips Agent Card lookup for `/mcp` or `/sse`; an explicit `
 
 Connection `clientId` is optional, unlike required task/decision/memory keys; when supplied it must be 8–160 characters. Quick-connect persists a receipt in the `integrations:create` namespace using the original request and a private keyed credential fingerprint, not the secret. The same accepted request replays before new discovery, even if remote metadata changes or the provider becomes unavailable. Concurrent identical requests share one pending discovery; changed URL/preset/token with the same key returns 409. Endpoint/type/credential deduplication is separate: a new request key does not authorize replacing another account. Failed discovery is not a successful receipt. Refresh and selecting a default take `{}` and require no idempotency key.
 
-`build.serverFiles` names every current source module, including the IM participation module, alongside: `index.mjs`, `runtime.mjs`, `store.mjs`, `conversation-order.mjs`, `vault.mjs`, `local-agents.mjs`, `integrations.mjs`, `messenger.mjs`, `agent-profiles.mjs`, `agent-onboarding.mjs`, `agent-scheduler.mjs`, `host-discovery.mjs`. Values are computed from the running source at server creation, not hardcoded release claims. A build ref or old test count cannot replace reading these fingerprints back from the actual packaged runtime.
+`build.serverFiles` fingerprints every packaged runtime module listed in `runtime-manifest.mjs`: both the files copied as-is and the modules bundled by the desktop build (including `index.mjs`, `runtime.mjs`, `store.mjs`, `i18n.mjs`, `friends-service.mjs`, `chat-tools.mjs`, `conversation-sessions.mjs` and the manifest itself). Values are computed from the running files at server creation, not hardcoded release claims. The desktop build and server health digest share that one manifest so a new module cannot be copied without also being reported. A build ref or old test count cannot replace reading these fingerprints back from the actual packaged runtime.
 
 ## Messenger contracts
 

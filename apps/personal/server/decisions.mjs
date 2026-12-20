@@ -128,11 +128,18 @@ export class Decisions {
         this.store.put('decision_grant', { ...grant, state: 'revoked', authorityEpoch: grant.authorityEpoch + 1, revokedAt: now() });
         decision.version++;
         // Claim is the consumption point. Never call a claimed remote effect cancelled.
+        let revoked = false;
         for (const run of thread.runs) if (thread.decisions.some(item => item.runId === run.id && item.grantId === grant.id)
           && !this.store.get('decision_attempt', run.id) && ['queued','running','needs_input'].includes(run.status)) {
-          run.status = 'cancelled'; run.finishedAt = now(); run.error = '后续授权已撤销，这次操作没有派发';
+          run.status = 'cancelled'; run.finishedAt = now(); run.error = '后续授权已撤销，这次操作没有派发'; revoked = true;
         }
-        this.store.refreshThread(thread); thread.updatedAt = now(); return this.store.put('thread', thread);
+        this.store.refreshThread(thread);
+        if (revoked) {
+          const summary = '后续授权已撤销，这次操作没有派发';
+          this.store.event(thread, 'decision', summary, { decisionId });
+          if (!thread.runs.some(run => this.store.unresolved(run))) thread.summary = summary;
+        }
+        thread.updatedAt = now(); return this.store.put('thread', thread);
       }
       if (command.action !== undefined) fail('bad_request', t('serverchat.decisions.unsupportedAction'), 400);
       if (decision.state !== 'pending') fail('already_decided', t('serverchat.decisions.alreadyDecided'));
@@ -181,9 +188,13 @@ export class Decisions {
       decision.state = 'decided'; decision.version++; decision.decision = { choice: command.choice, decidedAt: now(), basis: 'owner' };
       run.status = command.choice === 'approve' ? 'queued' : 'cancelled';
       if (command.choice === 'reject') run.finishedAt = now();
-      thread.status = run.status; thread.summary = command.choice === 'approve' ? '决定已记录，等待发送；尚未执行' : '这次操作没有执行';
-      this.store.event(thread, 'decision', thread.summary, { runId: run.id, decisionId });
-      this.store.refreshThread(thread); thread.updatedAt = now(); return this.store.put('thread', thread);
+      const summary = command.choice === 'approve' ? '决定已记录，等待发送；尚未执行' : '这次操作没有执行';
+      thread.status = run.status; thread.summary = summary;
+      this.store.event(thread, 'decision', summary, { runId: run.id, decisionId });
+      this.store.refreshThread(thread);
+      // refreshThread uses generic queue wording when the thread stays queued; a recorded decision keeps its own durable outcome there while stopping/unresolved warnings win.
+      if (thread.status === 'queued') thread.summary = summary;
+      thread.updatedAt = now(); return this.store.put('thread', thread);
     });
     const liveChoice = this.acpPending.get(decisionId);
     if (liveChoice) {

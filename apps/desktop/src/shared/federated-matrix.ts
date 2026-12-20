@@ -9,6 +9,8 @@ import { identityPath, readAgentIdentityProposal, type AgentDeviceAck, type Agen
 import { matrixFriendAgentQuestionLimit, type AgentTemplateImport, type FederatedAgentSelection, type FederatedInvitationSelection } from "../../../personal/src/federated-agent-contract";
 import type { OfficialWelcomeRoom } from "./official-welcome";
 import { t } from "./locale";
+import { isLoopbackHost } from "../../../personal/src/loopback.mjs";
+import { isCliAgentId } from "../../../personal/server/local-agent-ids.mjs";
 
 export { isMatrixMessageId } from "./matrix-pins";
 
@@ -126,7 +128,7 @@ export function readMatrixHome(value: unknown): string {
   let url: URL;
   try { url = new URL(field(value, "matrixsetup.field.homeserver", 2048)); }
   catch { throw new Error(t("matrixsetup.error.homeserverRequired")); }
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const loopback = isLoopbackHost(url.hostname);
   if ((url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) ||
       url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error(t("matrixsetup.error.httpsRequired"));
   return url.origin;
@@ -198,7 +200,7 @@ function readTemplateImport(value: unknown): AgentTemplateImport {
   const project = (value as Record<string, unknown>).workingProjectId;
   if (Object.hasOwn(value, "workingProjectId") && (typeof project !== "string" || !/^project_[a-f0-9-]{36}$/.test(project))) throw new Error(t("matrixsetup.error.invalidWorkingDirectory"));
   const { name, requestId, publicationId, targetKey, templateKey, localAgentId, files } = value as Record<string, unknown>;
-  if (typeof localAgentId !== "string" || !/^(codex|claude|pi|model_[a-f0-9-]{36})$/.test(localAgentId)) throw new Error(t("matrixsetup.error.localRunnerRequired"));
+  if (typeof localAgentId !== "string" || !(isCliAgentId(localAgentId) || /^model_[a-f0-9-]{36}$/.test(localAgentId))) throw new Error(t("matrixsetup.error.localRunnerRequired"));
   if (project !== undefined && localAgentId.startsWith("model_")) throw new Error(t("matrixsetup.error.invalidWorkingDirectory"));
   if (!Array.isArray(files) || !files.length || files.length > 3) throw new Error(t("matrixsetup.error.importFileVersionRequired"));
   const refs = files.map(file => {

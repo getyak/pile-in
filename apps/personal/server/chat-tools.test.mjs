@@ -85,7 +85,7 @@ test('rejection has no side effects and callers cannot self-approve', t => {
 
 test('Web room approval binds the exact local room and reports only its durable decision receipt', t => {
   const f = fixture(t);
-  const local = createOwnedRoomApprovals({ store: f.store, decisions: f.decisions,
+  const local = createOwnedRoomApprovals({ store: f.store, decisions: f.decisions, chatTools: f.tools,
     availableAgent: id => f.store.get('contact', id), threadAgent: thread => thread?.kind === 'direct' ? 'planner' : null });
   const detail = decisionId => local.detail({ threadId: f.thread.id, agentId: 'planner', decisionId });
   const pending = f.call('create_room', { name: '本机协作', memberIds: ['writer'] });
@@ -122,6 +122,46 @@ test('Web room approval binds the exact local room and reports only its durable 
   f.store.put('contact', { ...f.store.require('contact', 'writer'), name: '改名的编辑' });
   assert.deepEqual(local.answer({ ...command, decisionId: drift.decisionId, reviewTag: old.reviewTag, receiptKey: 'd'.repeat(64) }),
     { approvalReceipt: { state: 'changed' } });
+});
+
+test('Web room approval stops offering review when frozen member scope changes', t => {
+  const f = fixture(t);
+  const local = createOwnedRoomApprovals({ store: f.store, decisions: f.decisions, chatTools: f.tools,
+    availableAgent: id => f.store.get('contact', id), threadAgent: thread => thread?.kind === 'direct' ? 'planner' : null });
+  const detail = decisionId => local.detail({ threadId: f.thread.id, agentId: 'planner', decisionId });
+  const configured = f.call('create_room', { name: '身份变化', memberIds: ['writer'] });
+  assert.ok(detail(configured.decisionId).approvalDetail);
+  f.store.put('contact', { ...f.store.require('contact', 'writer'), configuration: { changed: true } });
+  assert.deepEqual(detail(configured.decisionId), { unavailable: true });
+  const joined = f.call('create_room', { name: '成员变化', memberIds: ['writer'] });
+  assert.ok(detail(joined.decisionId).approvalDetail);
+  f.store.updateThread(f.thread.id, thread => {
+    thread.memberIds.push('friend'); thread.members.push({ contactId: 'friend', membershipId: 'joined-friend', visibleAfterMessageId: null });
+  });
+  assert.deepEqual(detail(joined.decisionId), { unavailable: true });
+});
+
+test('same-room send keeps the sent message summary instead of the synthetic receipt summary', t => {
+  const f = fixture(t);
+  const sent = f.call('send_message', { roomId: f.thread.id, text: '我在群里发言' });
+  f.approve(sent);
+  const thread = f.store.require('thread', f.thread.id);
+  assert.equal(thread.summary, '我在群里发言');
+  assert.ok(thread.messages.some(message => message.contactId === 'planner' && message.text === '我在群里发言'));
+  assert.ok(thread.messages.some(message => message.chatActionReceipt?.threadId === f.thread.id));
+});
+
+test('approved chat action advances the source conversation preview time and summary', t => {
+  const f = fixture(t);
+  f.store.updateThread(f.thread.id, thread => { thread.updatedAt = '2026-01-01T00:00:00.000Z'; thread.summary = '原始摘要'; });
+  const pending = f.call('create_room', { name: '本机协作', memberIds: ['writer'] });
+  f.store.updateThread(f.thread.id, thread => { thread.runs[0].status = 'completed'; });
+  f.approve(pending);
+  const thread = f.store.require('thread', f.thread.id);
+  assert.notEqual(thread.updatedAt, '2026-01-01T00:00:00.000Z');
+  assert.equal(thread.summary, '规划师已完成：本机协作。');
+  assert.equal(thread.messages.at(-1).text, '规划师已完成：本机协作。');
+  assert.equal(thread.messages.at(-1).chatActionReceipt.threadId, f.store.list('thread').find(item => item.kind === 'group').id);
 });
 
 test('stopped runs, changed bindings, bad schemas and reused call IDs fail closed', t => {

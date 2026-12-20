@@ -7,6 +7,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { CredentialVault } from './vault.mjs';
 import { LibraryMaterialIndex } from './library-material-index.mjs';
 import { ConversationOrder, orderedConversationKinds } from './conversation-order.mjs';
+import { isActiveRunStatus, isLiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 
 export const now = () => new Date().toISOString();
 export const id = (prefix) => `${prefix}_${randomUUID()}`;
@@ -72,6 +73,30 @@ export class PersonalStore {
           FROM documents WHERE kind='artifact_tool_operation' AND thread_id IS NOT NULL;
           PRAGMA user_version=1; COMMIT;`);
       }
+      // Version 1 stored the complete thread returned by every message send as
+      // the idempotency body, so receipt storage grew with the square of the
+      // transcript. Keep only the message id; replays rebuild the response from
+      // the current thread.
+      if (this.db.prepare('PRAGMA user_version').get().user_version < 2) {
+        this.db.exec('BEGIN;');
+        try {
+          const update = this.db.prepare('UPDATE idempotency SET body=? WHERE route=? AND key=?');
+          // Each legacy body may contain the entire conversation. Finish each
+          // read before updating its row and keep just one snapshot in memory.
+          const next = this.db.prepare(`SELECT rowid,route,key,body FROM idempotency
+            WHERE rowid > ? AND route LIKE 'threads:%:messages' ORDER BY rowid LIMIT 1`);
+          next.setReadBigInts(true);
+          for (let row = next.get(0); row; row = next.get(row.rowid)) {
+            let body;
+            try { body = JSON.parse(row.body); } catch { continue; }
+            if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.messages) || typeof body.ownedMessageId === 'string') continue;
+            const message = body.messages.findLast(item => item?.role === 'user' && typeof item.id === 'string');
+            if (!message) continue;
+            update.run(JSON.stringify({ ownedMessageId: message.id }), row.route, row.key);
+          }
+          this.db.exec('PRAGMA user_version=2; COMMIT;');
+        } catch (error) { this.db.exec('ROLLBACK'); throw error; }
+      }
       this.db.exec('CREATE INDEX IF NOT EXISTS documents_thread ON documents(kind,thread_id);');
       // Recheck under the exclusive worker lock before starting recovery,
       // approval polling or any other process that can send on a stored binding.
@@ -106,6 +131,19 @@ export class PersonalStore {
 
   list(kind) {
     return this.db.prepare('SELECT body FROM documents WHERE kind=? ORDER BY rowid DESC').all(kind).map((row) => JSON.parse(row.body));
+  }
+
+  threadsWithPendingWebReads() {
+    return this.db.prepare(`
+      SELECT thread.body FROM documents AS thread
+      WHERE thread.kind = 'thread' AND EXISTS (
+        SELECT 1 FROM json_each(thread.body, '$.decisions') AS card
+        JOIN documents AS request ON request.kind = 'mcp_request'
+          AND request.id = json_extract(card.value, '$.runId')
+        WHERE json_extract(card.value, '$.state') = 'pending'
+          AND json_extract(request.body, '$.web') = 1
+      )
+    `).all().map(row => JSON.parse(row.body));
   }
 
   threadsForProviderCard(connectionId, cardId) {
@@ -240,7 +278,7 @@ export class PersonalStore {
   }
 
   unresolved(run) {
-    return run.status === 'unknown' || run.cancelPending || (run.requiresReconciliation && !['queued', 'running', 'verifying'].includes(run.status));
+    return run.status === 'unknown' || run.cancelPending || (run.requiresReconciliation && !isLiveRunStatus(run.status));
   }
 
   groupTaskState(thread, run) {
@@ -251,7 +289,7 @@ export class PersonalStore {
     let waiting = false;
     for (const prerequisiteId of run.groupTask.prerequisiteRunIds) {
       const prior = thread.runs.find(item => item.id === prerequisiteId && item.messageId === run.messageId);
-      if (prior && (['queued', 'running', 'verifying', 'needs_input'].includes(prior.status) || this.unresolved(prior))) waiting = true;
+      if (prior && (isActiveRunStatus(prior.status) || this.unresolved(prior))) waiting = true;
       else if (prior?.status !== 'completed' || !thread.messages.some(message =>
         message.runId === prior.id && message.role === 'assistant' && message.text?.trim() && message.recipientIds?.includes(run.contactId))) return 'missing_result';
     }
@@ -261,13 +299,15 @@ export class PersonalStore {
   nextQueuedRun(thread, eligible = () => true) {
     if (thread.kind === 'group') {
       return thread.runs.find((run, index) => run.status === 'queued' && this.groupTaskState(thread, run) === 'ready' && eligible(run) && !thread.runs.slice(0, index).some(previous =>
-        previous.contactId === run.contactId && (['queued', 'running', 'verifying', 'needs_input'].includes(previous.status) || this.unresolved(previous)))) || null;
+        previous.contactId === run.contactId && (isActiveRunStatus(previous.status) || this.unresolved(previous)))) || null;
     }
     let index = thread.runs.findIndex((run) => run.status === 'queued');
-    // Owner messages can pass waiting goal ticks, never running or uncertain work.
+    // A recovered DSH turn must reclaim its continuation before its approved
+    // MCP child can run. Only a fresh timer tick can yield its queue position.
+    const waitingTick = run => run.agentSchedule && !run.dshWaitingFor;
     const ownerIndex = thread.runs.findIndex(run => run.status === 'queued' && !run.agentSchedule);
-    if (ownerIndex >= 0 && !thread.runs.slice(0, ownerIndex).some(run => ['running', 'verifying', 'needs_input'].includes(run.status) || this.unresolved(run) || (run.status === 'queued' && !run.agentSchedule))) index = ownerIndex;
-    if (index < 0 || thread.runs.slice(0, index).some((run) => ['running', 'verifying', 'needs_input'].includes(run.status) || this.unresolved(run) || (run.status === 'queued' && (!run.agentSchedule || thread.runs[index].agentSchedule)))) return null;
+    if (ownerIndex >= 0 && !thread.runs.slice(0, ownerIndex).some(run => (isProcessingRunStatus(run.status) || run.status === 'needs_input') || this.unresolved(run) || (run.status === 'queued' && !waitingTick(run)))) index = ownerIndex;
+    if (index < 0 || thread.runs.slice(0, index).some((run) => (isProcessingRunStatus(run.status) || run.status === 'needs_input') || this.unresolved(run) || (run.status === 'queued' && (!waitingTick(run) || thread.runs[index].agentSchedule)))) return null;
     return eligible(thread.runs[index]) ? thread.runs[index] : null;
   }
 
@@ -286,7 +326,7 @@ export class PersonalStore {
     const unknown = thread.runs.find((run) => this.unresolved(run) && !run.cancelPending);
     const stopping = thread.runs.find(run => run.cancelPending);
     const queued = thread.runs.filter((run) => run.status === 'queued');
-    const active = thread.runs.find((run) => ['running', 'verifying'].includes(run.status));
+    const active = thread.runs.find((run) => isProcessingRunStatus(run.status));
     const pending = thread.runs.find((run) => run.status === 'needs_input');
     if (unknown) {
       thread.status = 'unknown';
@@ -412,7 +452,7 @@ export class PersonalStore {
       }
       for (const run of thread.runs) {
         const stoppedBeforePrompt = thread.purpose === matrixOwnAgentPurpose && run.stopUnconfirmed && !Number.isSafeInteger(run.matrixOwnAgentPid);
-        if (!['running', 'verifying'].includes(run.status) && !run.cancelPending && !stoppedBeforePrompt) continue;
+        if (!isProcessingRunStatus(run.status) && !run.cancelPending && !stoppedBeforePrompt) continue;
         delete run.remoteReconnecting;
         if (run.mode === 'codex' && run.localAgentId === 'dsh' && run.status === 'running' &&
             !run.cancelPending && run.dshWaitingFor && !run.requiresReconciliation &&

@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
+import { isLoopbackHost } from './loopback.mjs';
 
 const providerId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
 const supportedApis = new Set(['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']);
@@ -35,7 +36,7 @@ function endpoint(value) {
   try {
     const url = new URL(value);
     return !url.username && !url.password && !url.hash && (url.protocol === 'https:' ||
-      (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)));
+      (url.protocol === 'http:' && isLoopbackHost(url.hostname)));
   } catch { return false; }
 }
 

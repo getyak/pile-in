@@ -1,7 +1,11 @@
+import { copiedRuntimeFiles, bundledRuntimeFiles } from './runtime-manifest.mjs';
+import { cleanRetiredWebKeys, saveWebSettings, webSettingsView } from './web-settings.mjs';
 import { webApprovalPlugin } from './web-approval.mjs';
 import { previewFork, forkAgent } from './agent-forks.mjs';
 import { LocalAgentRegistration } from './local-agent-registration.mjs';
 import { requestedTurn } from './agent-turn-control.mjs';
+import { isOpenRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { CLI_AGENT_ID_PATTERN, KNOWN_CLI_AGENT_IDS, isBuiltInAgentId } from './local-agent-ids.mjs';
 import { A2ADirectory } from './agent-directory-a2a.mjs';
 import { A2APresence, probeA2APresence } from './a2a-presence.mjs';
 import { notificationItems, UnreadMessages } from './unread.mjs';
@@ -13,6 +17,7 @@ import { readFile, stat, realpath } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { directoryContactName } from './desktop-directory.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now, terminal } from './store.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
@@ -48,9 +53,10 @@ import { RemoteNodes } from './remote-nodes.mjs';
 import { DesktopSharing } from './desktop-sharing.mjs';
 import { GroupSharing } from './group-sharing.mjs';
 import { FriendsClient } from './friends-client.mjs';
-import { directImageBodyLimit, directImagePath } from './friends-service.mjs';
+import { directImageBodyLimit, directImagePath, isProfileScopedRequest } from './friends-service.mjs';
 import { FriendsAgentHost } from './friends-agent-host.mjs';
 import { AgentCardHost } from './agent-card-host.mjs';
+import { localAgentCardActions } from './agent-card-sharing.mjs';
 import { FederatedAgentHost } from './federated-agent-host.mjs';
 import { MatrixOwnAgentRuns } from './matrix-own-agent.mjs';
 import { nativeContactPhoto } from './native-agent-card-portrait.mjs';
@@ -77,6 +83,7 @@ function textValue(value, name, maximum, optional = false) {
   return value.trim();
 }
 
+const localIntegrationRoute = new RegExp('^/api/integrations/local/(' + CLI_AGENT_ID_PATTERN + ')$');
 function validateInput(store, body, threadId) {
   // Refused before the trim, so a draft made only of a vertical tab or a form feed cannot arrive as an empty
   // string, and every personal, federated, group and mobile send shares one rule with the other composers.
@@ -85,7 +92,7 @@ function validateInput(store, body, threadId) {
   const mode = body.mode || 'codex';
   if (!['codex', 'local', 'connection'].includes(mode)) invalid(t('servercore.validation.mode'));
   const localAgentId = body.localAgentId || store.get('setting', 'local-agent')?.agentId || 'codex';
-  if (!['codex', 'claude', 'pi', 'dsh'].includes(localAgentId) && store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp') invalid(t('servercore.validation.localAgentReady'));
+  if (!isBuiltInAgentId(localAgentId) && store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp') invalid(t('servercore.validation.localAgentReady'));
   if (mode === 'codex') store.assertExecutorReady(localAgentId);
   if (!Array.isArray(body.attachments ?? []) || (body.attachments?.length || 0) > 20) invalid(t('servercore.validation.attachmentCount'));
   const mediaIds = new Set();
@@ -136,7 +143,7 @@ function endpointURL(value) {
   let parsed;
   try { parsed = new URL(value); } catch { invalid(t('servercore.validation.endpointUrl')); }
   if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || parsed.search || parsed.hash) invalid(t('servercore.validation.connectionUrlPlain'));
-  if (parsed.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) invalid(t('servercore.validation.connectionUrlHttps'));
+  if (parsed.protocol === 'http:' && !isLoopbackHost(parsed.hostname)) invalid(t('servercore.validation.connectionUrlHttps'));
   return parsed.href;
 }
 
@@ -204,22 +211,11 @@ function taskTeamWorkView(thread) {
 
 export async function createPersonalServer(options = {}) {
   const build = { ref: String(options.buildRef || process.env.PERSONAL_BUILD_REF || 'development').slice(0, 200), serverFiles: {} };
-  for (const filename of ['index.mjs', 'native-workspace.mjs', 'dsh.mjs', 'dsh-tools.mjs', 'web-tools.mjs', 'web-approval.mjs', 'web-url.mjs', 'web-providers.mjs', 'dsh-worker.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agent-direct.mjs', 'chat-tool-transport.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs', 'mcp-oauth.mjs', 'append-options.mjs', 'task-identity.mjs']) {
+  for (const filename of [...copiedRuntimeFiles, ...bundledRuntimeFiles]) {
     build.serverFiles[filename] = digest(await readFile(new URL(filename, import.meta.url), 'utf8'));
   }
   try { build.uiEntrySha256 = digest(await readFile(join(options.staticDir || join(appDir, 'dist'), 'index.html'), 'utf8')); }
   catch { build.uiEntrySha256 = null; }
-  build.serverFiles['workspace-guide.mjs'] = digest(await readFile(new URL('./workspace-guide.mjs', import.meta.url), 'utf8'));
-  build.serverFiles['agent-workspaces.mjs'] = digest(await readFile(new URL('./agent-workspaces.mjs', import.meta.url), 'utf8'));
-  build.serverFiles['cc-switch.mjs'] = digest(await readFile(new URL('./cc-switch.mjs', import.meta.url), 'utf8'));
-  build.serverFiles['a2a-presence.mjs'] = digest(await readFile(new URL('./a2a-presence.mjs', import.meta.url), 'utf8'));
-  for (const file of ['contact-labels.mjs', 'contact-label-name.mjs']) {
-    build.serverFiles[file] = digest(await readFile(new URL('./' + file, import.meta.url), 'utf8'));
-  }
-  for (const file of ['account-im.mjs', 'friends-client.mjs', 'friends-service.mjs', 'friends-drafts.mjs', 'friends-live-activities.mjs', 'friends-managed-matrix.mjs', 'friends-groups.mjs', 'friends-dining.mjs', 'friends-agent-host.mjs', 'friends-account.mjs', 'friends-provider.mjs', 'agent-card-host.mjs', 'agent-card-sharing.mjs', 'paired-runner-service.mjs', 'mobile-companion.mjs', 'mobile-run-live-activity.mjs', 'workspace-agent-chats.mjs', 'friends-mobile-sources.mjs', 'owned-workspace-approval.mjs', 'owned-workspace-relay.mjs', 'owned-workspace-send-queue.mjs', 'owned-workspace-worker.mjs', 'friends-mobile-push.mjs']) {
-    build.serverFiles[file] = digest(await readFile(new URL(file, import.meta.url), 'utf8'));
-  }
-  for (const file of ['agent-call-permissions.mjs', 'friend-agent-roster.mjs', 'federated-agent-directory.mjs', 'federated-agent-host.mjs', 'federated-agent-utility.mjs', 'caller-project-result.mjs', 'pi-isolation.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'matrix-own-agent.mjs']) build.serverFiles[file] = digest(await readFile(new URL(file, import.meta.url), 'utf8'));
   const dataDir = resolve(options.dataDir || process.env.PERSONAL_DATA_DIR || join(repoDir, '.local/personal'));
   const host = options.host || '127.0.0.1';
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) throw new Error('Personal workspace must bind to a loopback address');
@@ -233,6 +229,7 @@ export async function createPersonalServer(options = {}) {
     }
   } catch { mobileStatus = 'invalid_configuration'; }
   const store = new PersonalStore(dataDir, { connectorFree: options.connectorFree });
+  cleanRetiredWebKeys(store);
   const friendCardSetting = 'friend-profile-agent-source';
   const friendCardId = (source, contactId) => digest(JSON.stringify([source, contactId]));
   const canPublishFriendCard = contact => contact.kind === 'agent' && !contact.systemRole && !contact.externalGuest &&
@@ -284,7 +281,7 @@ export async function createPersonalServer(options = {}) {
     options.onChange?.(event);
     for (const response of clients) response.write(`event: invalidation\ndata: ${JSON.stringify(event)}\n\n`);
   };
-  const commands = Object.fromEntries(['codex', 'claude', 'pi', 'gemini', 'opencode'].map(agent => [agent, process.env[`AGENTSTUDIO_${agent.toUpperCase()}_BIN`] || agent]));
+  const commands = Object.fromEntries(KNOWN_CLI_AGENT_IDS.map(agent => [agent, process.env[`AGENTSTUDIO_${agent.toUpperCase()}_BIN`] || agent]));
   commands.codex = options.codexCommand || commands.codex;
   const localAgentDeps = {
     ...options.localAgentDeps,
@@ -478,9 +475,11 @@ export async function createPersonalServer(options = {}) {
   const playNetwork = new PlayNetwork(playrooms, { ...options.playNetwork, notify });
   playrooms.options.networkStatus = () => playNetwork.status();
   if (options.autoGroupNetwork !== false && process.env.AGENTROOM_AUTO_GROUP_NETWORK !== '0') playrooms.options.openNetwork = () => playNetwork.start();
-  const scheduler = new AgentScheduler(store, messenger, { clock: options.schedulerNow, validateInput: input => validateInput(store, input),
+  const scheduler = new AgentScheduler(store, messenger, { cancelChildren: (threadId, runId) => mcpAccess.cancelChildren(threadId, runId), clock: options.schedulerNow, validateInput: input => validateInput(store, input),
     refresh: async () => messenger.sync(await localAgents()), kick: () => worker.kick(), notify });
   worker.options.agentScheduler = scheduler;
+  chatTools.options.scheduler = scheduler;
+  mcpAccess.options.scheduler = scheduler;
   scheduler.recover();
   const acceptedLocalInput = (body, detected) => {
     if (Object.hasOwn(body, 'artifactHandoff')) throw new APIError(403, 'artifact_share_scope', t('servercore.artifact.shareScope'));
@@ -629,7 +628,7 @@ export async function createPersonalServer(options = {}) {
     const threads = store.list('thread');
     store.reconcileMatrixOwnAgentStops(threads);
     return (assistants?.hasPendingOperations?.() ? 1 : 0) + threads.flatMap(thread => thread.runs || []).filter(run =>
-      ['queued', 'running', 'verifying', 'needs_input', 'unknown'].includes(run.status) || run.cancelPending || run.stopUnconfirmed || run.requiresReconciliation).length + artifactAPI.blockers() + threads.flatMap(thread => thread.decisions || []).filter(decision => decision.kind === 'provider_approval' && ['pending','sending','unknown'].includes(decision.state)).length + store.list('play_job').filter(j => ['queued', 'running', 'stopping', 'unknown'].includes(j.status)).length;
+      isOpenRunStatus(run.status) || run.cancelPending || run.stopUnconfirmed || run.requiresReconciliation).length + artifactAPI.blockers() + threads.flatMap(thread => thread.decisions || []).filter(decision => decision.kind === 'provider_approval' && ['pending','sending','unknown'].includes(decision.state)).length + store.list('play_job').filter(j => ['queued', 'running', 'stopping', 'unknown'].includes(j.status)).length;
   };
   const workspaceBlockers = () => localRegistration.blockers + blockingRuns() + Number(Boolean(friendsAgentHost.running)) + Number(Boolean(agentCardHost.task));
   const cancelWorkspaceSwitch = () => {
@@ -640,12 +639,16 @@ export async function createPersonalServer(options = {}) {
     if (federatedAgentHost) { federatedAgentHost.suspended = false; federatedAgentHost.authorityChanged(); }
   };
   function requestTurnStop(thread, run, dismissNote = false) {
-    const localStopping = run.mode === 'codex' && ['running', 'verifying'].includes(run.status);
+    const localStopping = run.mode === 'codex' && isProcessingRunStatus(run.status);
+    const conversation = run.mode === 'codex' && store.get('conversation_input', run.id);
     const uncertain = run.mode === 'connection' && ['sending', 'delivered', 'unknown'].includes(run.deliveryState);
+    const conversationUncertain = !localStopping && Boolean(conversation && ['sending', 'result_received', 'unknown'].includes(conversation.state));
+    const unconfirmed = uncertain || conversationUncertain;
     if (uncertain && store.interruptWebRead(thread, run, 'cancelled')) return;
     run.status = 'cancelled'; run.finishedAt = now(); thread.status = 'cancelled';
-    thread.summary = uncertain ? '已停止本机等待；远端执行未获取消确认，请在远端核查' : '任务已取消';
-    run.requiresReconciliation = !dismissNote && uncertain;
+    thread.summary = conversationUncertain ? `已请求停止；${t('servererrors.conversationReconcileRequired')}` : uncertain ? '已停止本机等待；远端执行未获取消确认，请在远端核查' : '任务已取消';
+    run.requiresReconciliation = !dismissNote && unconfirmed;
+    if (conversationUncertain && run.contextDispatch?.receiptState === 'sending') run.contextDispatch.receiptState = 'unknown';
     if (dismissNote) {
       run.tormieNoteDismissedAt = run.finishedAt;
       run.verificationState = 'not_provided';
@@ -653,7 +656,7 @@ export async function createPersonalServer(options = {}) {
       thread.summary = '已结束等待；Tormie 原任务的保存结果仍未确认。';
     }
     if (localStopping) { run.cancelPending = true; thread.summary = '已请求停止，正在确认本机助手退出'; }
-    if (uncertain || dismissNote) run.error = thread.summary;
+    if (unconfirmed || dismissNote) run.error = thread.summary;
     for (const decision of thread.decisions.filter((item) => item.runId === run.id && item.state === 'pending')) {
       decision.state = 'cancelled'; decision.version += 1;
     }
@@ -703,7 +706,7 @@ export async function createPersonalServer(options = {}) {
       const links = store.get(localTextSendReceipt, result.id)?.byMessage ?? {};
       store.put(localTextSendReceipt, { id: result.id, byMessage: { ...links, [message.id]: clientId } });
     }
-    return result;
+    return message?.id;
   };
   const captureCompanionSession = ownerCode => {
     const current = friends.session;
@@ -744,7 +747,7 @@ export async function createPersonalServer(options = {}) {
     const { ownerCode } = config ?? accountWorkspace;
     const captureSession = () => captureCompanionSession(ownerCode);
     return createMobileCompanion({
-      config, accountWorkspace, store, messenger, decisions, prepareContactPortrait,
+      config, accountWorkspace, store, messenger, decisions, chatTools, prepareContactPortrait,
       mcp: config && {
         catalog: readToolPresets,
         oauth: mcpOAuth,
@@ -933,16 +936,12 @@ export async function createPersonalServer(options = {}) {
           }
           if (body.action === 'profile-agent-visibility') invalid(t('servercore.friends.visibilityFromLocal'));
           if (expectedProfileCode !== undefined && (typeof expectedProfileCode !== 'string' ||
-              !((body.action === 'respond' && ['accept', 'decline', 'withdraw'].includes(body.decision)) ||
-                (body.action === 'group-answer' && ['join', 'decline'].includes(body.decision)) ||
-                ['send', 'group-create', 'group-send', 'auth-logout', 'invite', 'revoke', 'lookup', 'request', 'join', 'lookup-email', 'set-email-discovery', 'contact-preferences-set', 'card-list', 'card-revoke', 'card-renew']
-                  .includes(body.action)))) invalid(t('servercore.friends.accountRequest'));
+              !isProfileScopedRequest(body.action, body.decision))) invalid(t('servercore.friends.accountRequest'));
 
           if (['desktop-directory-publish', 'watch', 'group-agent-add', 'group-agent-remove', 'group-agent-appearance', 'group-work', 'group-claim', 'group-finish', 'group-reply-status', 'group-dining-search', 'group-share-excerpt'].includes(body.action)) invalid(t('servercore.friends.groupLocalAuthorization'));
           if (body.action === 'group-answer' && body.decision === 'leave') friendsAgentHost.leaveGroup(body.groupId);
           const readsContactShares = body.action === 'card-owned-shares' && typeof body.recipientCode === 'string';
-          if (String(body.action).startsWith('card-') && !readsContactShares && !['card-create', 'card-list', 'card-inbox', 'card-decide', 'card-revoke', 'card-renew',
-            'card-received', 'card-received-answer', 'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw'].includes(body.action)) invalid(t('servercore.friends.cardOnlyAction'));
+          if (String(body.action).startsWith('card-') && !readsContactShares && !localAgentCardActions.has(body.action)) invalid(t('servercore.friends.cardOnlyAction'));
           const result = body.action === 'card-create' ? await agentCardHost.create(body) : expectedProfileCode === undefined ? await friends.act(body) : await friends.actForProfile(body, expectedProfileCode);
           if (['card-decide', 'card-revoke'].includes(body.action)) {
             agentCardHost.kick();
@@ -1077,6 +1076,16 @@ export async function createPersonalServer(options = {}) {
           const { state, changed } = changeContactLabels(store, await readJSON(request));
           if (changed) notify();
           return json(response, 200, state);
+        }
+      }
+      if (path === '/api/web-settings') {
+        if (method === 'GET') return json(response, 200, webSettingsView(store));
+        if (method === 'POST') {
+          const controller = new AbortController();
+          response.once('close', () => controller.abort());
+          const result = await saveWebSettings(store, await readJSON(request, 16384), controller.signal);
+          notify(); worker.kick();
+          return json(response, 200, result);
         }
       }
       if (method === 'POST' && path === '/api/model-profiles/discover') {
@@ -1270,10 +1279,10 @@ export async function createPersonalServer(options = {}) {
       if ((match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/(control|run)$/))) {
         const contactId = match[1], action = match[2];
         messenger.sync(await localAgents());
-        if (method === 'GET' && action === 'control') return json(response, 200, scheduler.get(contactId));
+        if (method === 'GET' && action === 'control') return json(response, 200, scheduler.catalog(contactId));
         if (method === 'POST') {
           const body = await readJSON(request);
-          if (Object.keys(body).some(key => !(action === 'control' ? ['version', 'clientId', 'goal', 'scheduler'] : ['version', 'clientId']).includes(key))) invalid(t('servercore.workspace.goalScheduleOptions'));
+          if (Object.keys(body).some(key => !(action === 'control' ? ['version', 'clientId', 'goal', 'scheduler', 'planId'] : ['version', 'clientId', 'planId', 'preview']).includes(key))) invalid(t('servercore.workspace.goalScheduleOptions'));
           const result = store.idempotent(`contacts:${contactId}:${action}`, body.clientId, body, () => action === 'control' ? scheduler.save(contactId, body) : scheduler.runNow(contactId, body));
           notify({ contactId }); worker.kick(); return json(response, action === 'run' ? 202 : 200, result);
         }
@@ -1313,6 +1322,7 @@ export async function createPersonalServer(options = {}) {
         return json(response, 200, result);
       }
       if (method === 'GET' && path === '/api/approvals') return json(response, 200, { approvals: decisions.read(), collaboration: creation.approvalInbox() });
+      if (method === 'GET' && path === '/api/agent-plans') return json(response, 200, { plans: scheduler.overview() });
       if (method === 'GET' && path === '/api/agent-work') {
         const threads = store.list('thread');
         const teams = threads.filter(thread => thread.taskTeam && thread.memberIds?.includes('self'));
@@ -1416,7 +1426,7 @@ export async function createPersonalServer(options = {}) {
         try { return json(response, 200, await remoteNodes.check(match[1])); }
         finally { notify(); }
       }
-      if (method === 'POST' && (match = path.match(/^\/api\/integrations\/local\/(codex|claude|pi)$/))) {
+      if (method === 'POST' && (match = path.match(localIntegrationRoute))) {
         await readJSON(request);
         const detected = await localAgents(true, false, [match[1]]), agent = detected.agents.find(item => item.id === match[1]);
         if (!agent?.installed || !agent.execution.supported) throw new APIError(409, 'local_agent_unavailable', t('servercore.agent.localUnavailable'));
@@ -1516,7 +1526,7 @@ export async function createPersonalServer(options = {}) {
         const localCodex = registry?.current('codex');
         const permissionRevisions = new Map(store.list('web_policy').map(policy => [policy.id, policy.revision]));
         return json(response, 200, {
-          webPermissions: true,
+          webPermissions: true, webSettings: true,
           friendsAccountReady: Boolean(friends.session),
           workspace: { onboardingCompleted: Boolean(store.get('setting', 'workspace-onboarding')?.completed), displayName: store.get('contact', 'self')?.name || '你', guide: guideState, guideContactId: roomie.contactId,
             guideThreadId: store.get('setting', 'roomie')?.threadId ?? guideState?.threadId },
@@ -1527,7 +1537,7 @@ export async function createPersonalServer(options = {}) {
             webPermissionRevision: permissionRevisions.get(threadId),
             conversationPreferenceKey: mobileCompanion?.conversationPreferenceKey(thread),
             conversationPreferenceReady: mobileCompanion?.conversationPreferenceReady(threadId),
-            ...(kind ? { kind, memberIds, version } : {}), ...(kind === 'group' ? { groupAvatar: groupAvatar ?? null } : {}), ...(thread.taskTeam ? { taskTeam: thread.taskTeam } : {}), lastMessage: last ? { text: (last.text || (last.attachments || []).map(file => file.name).join('、')).slice(0, 160), contactId: last.contactId, ...(last.chatActionReceipt?.messageId && { actionTargetId: last.chatActionReceipt.threadId }) } : null,
+            ...(kind ? { kind, memberIds, version } : {}), ...(kind === 'group' ? { groupAvatar: groupAvatar ?? null } : {}), ...(thread.taskTeam ? { taskTeam: thread.taskTeam } : {}), lastMessage: last ? { createdAt: last.createdAt, mine: last.role === 'user', text: (last.text || (last.attachments || []).map(file => file.name).join('、')).slice(0, 160), contactId: last.contactId, ...(last.chatActionReceipt?.messageId && { actionTargetId: last.chatActionReceipt.threadId }) } : null,
             pendingApprovals: decisions.filter(d => d.state === 'pending').length, attentionKind: attentionFor(thread).attention[0]?.kind ?? null, ...unread.projection(thread) }; }),
           connections: store.list('connection').map(publicConnection), memories: store.list('memory'),
           settings: { im: messenger.settings(), defaultMode: 'codex', codexAvailable: legacyCodex?.available ?? Boolean(localCodex?.installed), codexVersion: legacyCodex?.version ?? localCodex?.version ?? null,
@@ -1615,7 +1625,7 @@ export async function createPersonalServer(options = {}) {
             !requestedTurn(current, body, key => store.get('contact', key))) {
           await executionProjects.preflight(current, body.workingProjectId, route, body);
         }
-        const result = store.idempotent(route, body.clientId, body, () => {
+        store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           const originalLength = thread.messages.length;
           if (thread.kind) {
@@ -1628,15 +1638,15 @@ export async function createPersonalServer(options = {}) {
               next.steerRunId = body.steerRunId;
               store.put('thread', accepted);
             }
-            return recordChatSend(accepted, originalLength, body.clientId);
+            return { ownedMessageId: recordChatSend(accepted, originalLength, body.clientId) };
           }
           const input = acceptedLocalInput(body, detected);
           store.appendRun(thread, input);
-          return recordChatSend(store.put('thread', thread), originalLength, body.clientId);
+          return { ownedMessageId: recordChatSend(store.put('thread', thread), originalLength, body.clientId) };
         });
-        if (typeof body.steerRunId === 'string' && result.runs?.at(-1)?.steerRunId === body.steerRunId) worker.offerSteering(body.steerRunId);
+        const thread = store.require('thread', threadId);
+        if (typeof body.steerRunId === 'string' && thread.runs?.at(-1)?.steerRunId === body.steerRunId) worker.offerSteering(body.steerRunId);
         notify({ threadId }); worker.kick();
-        const thread = result.ownedMessageId || body.steerRunId ? store.require('thread', threadId) : result;
         return json(response, 200, { ...thread, ...projectTimeline(thread) });
       }
       if (method === 'GET' && (match = path.match(/^\/api\/threads\/([^/]+)\/append-options$/))) {
@@ -1672,7 +1682,7 @@ export async function createPersonalServer(options = {}) {
         const record = store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           const run = body.runId ? thread.runs.find((item) => item.id === body.runId) : action === 'cancel'
-            ? thread.runs.find((item) => ['running', 'verifying'].includes(item.status)) || thread.runs.find((item) => item.status === 'needs_input') || thread.runs.find((item) => item.status === 'queued') || thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1)
+            ? thread.runs.find((item) => isProcessingRunStatus(item.status)) || thread.runs.find((item) => item.status === 'needs_input') || thread.runs.find((item) => item.status === 'queued') || thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1)
             : thread.runs.find((item) => store.unresolved(item)) || thread.runs.at(-1);
           if (!run) invalid(t('servercore.run.noRunRecord'));
           if (action === 'retry' && !redirect && run !== thread.runs.at(-1) && executionProjects.directoryFailure(run)) {

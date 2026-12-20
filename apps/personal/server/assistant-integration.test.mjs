@@ -188,7 +188,7 @@ test('adopted ACP agents use the existing fixed schedule and execution ledger', 
  await api('/contacts/local', { agentIds: ['acp_synthetic'], clientId: 'schedule-adopt' });
  const before = await api('/contacts/' + id + '/control');
  assert.equal(before.body.supported, true);
- assert.equal(before.body.autonomousSupported, false);
+ assert.equal(before.body.autonomousSupported, true);
  const saved = await api('/contacts/' + id + '/control', {
    version: before.body.version, clientId: 'schedule-save', goal: { text: 'Reply to this fixed schedule.', status: 'active' },
    scheduler: { ...before.body.scheduler, enabled: true, mode: 'daily' },
@@ -224,4 +224,25 @@ test('managed ACP refreshes the scoped MCP proxy on resume and only proposes DMs
     assert.equal(server.store.list('thread').some(t=>t.agentDirect),false);
     assert.doesNotMatch(JSON.stringify(current()), /AGENTROOM_TOOL_TOKEN|127\.0\.0\.1:\d+\/s\//);
   }
+}));
+
+test('ACP scheduled turn uses only scoped tools through the stdio proxy and reschedules itself', () => host(async ({ api, server, manager, until }) => {
+  manager.mode = 'schedule-tools';
+  const path = '/contacts/agent_acp_synthetic';
+  await api('/contacts/local', { agentIds: ['acp_synthetic'], clientId: 'adopt-schedule-test' });
+  const before = await api(path + '/control');
+  const saved = await api(path + '/control', {
+    version: 0, planId: 'plan_acp', clientId: 'save-acp-plan', goal: { text: 'Check progress', status: 'active' },
+    scheduler: { ...before.body.scheduler, enabled: true, mode: 'autonomous', allowTools: true },
+  });
+  assert.equal(saved.status, 200);
+  const run = await api(path + '/run', { planId: 'plan_acp', version: saved.body.version, clientId: 'trigger-acp-plan' });
+  assert.equal(run.status, 202);
+  const task = () => server.store.require('thread', run.body.threadId).runs.find(item => item.id === run.body.runId);
+  await until(() => !['queued','running','verifying'].includes(task().status));
+  assert.equal(task().status, 'completed', task().error);
+  assert.equal(task().goalDecision.nextRunMinutes, 45);
+  const plan = (await api(path + '/control')).body.plans[0];
+  assert.equal(plan.lastReason, 'Check later');
+  assert.ok(Date.parse(plan.nextRunAt) >= Date.parse(task().createdAt) + 45 * 60000);
 }));

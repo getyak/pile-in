@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { dismissOnMessageMove, MessageTools } from "./MessageTools";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { SmilePlus } from "lucide-react";
 import thumbsUp from "./assets/reactions/thumbs-up.svg";
@@ -43,21 +44,55 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
   const [portal, setPortal] = useState<HTMLElement>();
   const [open, setOpen] = useState(false);
 
+  // A long message's midpoint may be offscreen. From the context menu,
+  // anchor to the selected command before the menu returns to the bubble.
+  const [command, setCommand] = useState<{ current: { getBoundingClientRect(): DOMRect } }>();
+  const scrolledAway = useRef(false);
+  useEffect(() => {
+    const slot = trigger.current?.closest(".im-message-actions");
+    if (!open || !slot) return;
+    const close = () => {
+      scrolledAway.current = true;
+      setOpen(false);
+    };
+    if (command) {
+      const controller = new AbortController();
+      dismissOnMessageMove(slot, close, controller.signal);
+      return () => controller.abort();
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry && !entry.isIntersecting) close();
+    });
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, [open, command]);
+
   function changeOpen(next: boolean) {
     if (next) {
+      scrolledAway.current = false;
       const button = trigger.current;
+      const rect = button?.closest(".message-tools-panel:popover-open") && button.getBoundingClientRect();
+      setCommand(rect ? { current: { getBoundingClientRect: () => rect } } : undefined);
       setPortal(button?.closest<HTMLElement>("dialog[open]") ?? button?.closest<HTMLElement>(".im-app") ?? undefined);
     }
     setOpen(next);
   }
 
   return <Popover.Root open={open} onOpenChange={changeOpen}>
+    {command && <Popover.Anchor virtualRef={command} />}
     <Popover.Trigger ref={trigger} className="im-reaction-trigger" type="button" aria-label={t("chatmedia.reaction.action.respond")}
       title={t("chatmedia.reaction.action.respond")} data-testid={`${scope}-react-${messageId}`}>
       <SmilePlus size={15} aria-hidden="true" />
     </Popover.Trigger>
     <Popover.Portal container={portal}>
       <Popover.Content className="im-reaction-popover" aria-label={t("chatmedia.reaction.group.label")} side="top" sideOffset={7}
+        onCloseAutoFocus={event => {
+          if (scrolledAway.current) event.preventDefault();
+          else if (command) {
+            event.preventDefault();
+            if (document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
+          }
+        }}
         collisionPadding={10} collisionBoundary={portal?.tagName === "DIALOG" ? portal : undefined}
         data-testid={`${scope}-react-picker-${messageId}`} onKeyDown={event => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -74,7 +109,10 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
           return <button type="button" key={emoji}
             aria-label={t("chatmedia.reaction.aria.label", { name })} title={nameId ? name : undefined}
             aria-pressed={selected(emoji)} data-testid={`${scope}-react-choice-${messageId}-${emoji}`} disabled={disabled}
-            onClick={async () => { if (await onSelect(emoji) !== false) setOpen(false); }}>
+            onClick={async () => {
+              if (await onSelect(emoji) === false) return;
+              setOpen(false);
+            }}>
             <ReactionIcon emoji={emoji} />
           </button>; })}
       </Popover.Content>
@@ -111,21 +149,26 @@ export function MessageReactionChips({ scope, messageId, disabled, actors, onSel
 export type TurnReactions = { questionReaction?: string; replyReaction?: string };
 export type TurnReactionCommand = { jobId: string; part: "question" | "reply"; emoji: string | null };
 
-export function TurnReaction({ turn, part, save }: {
-  turn: TurnReactions & { id: string }; part: TurnReactionCommand["part"]; save(command: TurnReactionCommand): Promise<boolean>;
+export function TurnTools({ turn, part, save, reply, children }: {
+  turn: TurnReactions & { id: string }; part: TurnReactionCommand["part"]; save?(command: TurnReactionCommand): Promise<boolean>;
+  reply: ReactNode; children: ReactNode;
 }) {
   const [pending, setPending] = useState(false);
   const value = part === "question" ? turn.questionReaction : turn.replyReaction;
   const messageId = turn.id + "/" + part;
   const choose = async (emoji: string) => {
-    if (pending) return false;
+    if (!save || pending) return false;
     setPending(true);
     try { return await save({ jobId: turn.id, part, emoji: value === emoji ? null : emoji }); }
     finally { setPending(false); }
   };
   return <>
-    <MessageReactionPicker scope="im" messageId={messageId} disabled={pending} selected={emoji => emoji === value} onSelect={choose} />
-    <MessageReactionChips scope="im" messageId={messageId} disabled={pending}
-      actors={value ? [{ emoji: value, name: t("nav.me"), own: true }] : []} onSelect={emoji => void choose(emoji)} />
+    <MessageTools>
+      {reply}
+      {save && <MessageReactionPicker scope="im" messageId={messageId} disabled={pending} selected={emoji => emoji === value} onSelect={choose} />}
+      {children}
+    </MessageTools>
+    {save && value && <MessageReactionChips scope="im" messageId={messageId} disabled={pending}
+      actors={[{ emoji: value, name: t("nav.me"), own: true }]} onSelect={emoji => void choose(emoji)} />}
   </>;
 }

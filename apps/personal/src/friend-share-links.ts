@@ -1,3 +1,5 @@
+import { isLoopbackHost } from "./loopback.mjs";
+
 export type AgentCardShareTarget = { kind: "card"; token: string; handoff?: string; openReadVersion?: number };
 export type FriendShareTarget =
   | { kind: "friend"; token: string }
@@ -80,7 +82,7 @@ export function readDesktopFriendShareUrl(value: string, configuredOrigin: strin
     const expected = new URL(configuredOrigin);
     const url = new URL(value);
     if (expected.username || expected.password || expected.pathname !== "/" || expected.search || expected.hash) return null;
-    if (expected.protocol !== "https:" && !(expected.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(expected.hostname))) return null;
+    if (expected.protocol !== "https:" && !(expected.protocol === "http:" && isLoopbackHost(expected.hostname))) return null;
     if (url.protocol !== `${friendShareScheme}:` || url.host !== "friends" || url.username || url.password || url.pathname ||
         url.searchParams.size !== 1 || url.searchParams.get("origin") !== expected.origin) return null;
     return readFriendShareHash(url.hash);

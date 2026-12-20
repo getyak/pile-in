@@ -1,3 +1,4 @@
+import { MessageTools } from "./MessageTools";
 import { ChatHistory } from "./ChatHistory";
 import { quotedText, resolveMessages } from "./agent-quote";
 import { jumpToQuote, ReplyAction, ReplyPreview, ReplyQuote, type ReplyTarget } from "./MessageReply";
@@ -39,7 +40,8 @@ export type LocalChatControls = {
   identity?: ReactNode;
   actions?: ReactNode;
   permissions?: ReactNode;
-  approvals?: ReactNode;
+  pendingApprovals?: ReactNode;
+  approvalHistory?: { count: number; renderDialog: (close: () => void) => ReactNode };
   pendingKey: string;
 };
 
@@ -120,6 +122,8 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const [retryError, setRetryError] = useState<{ runId: string; text: string }>();
   const retrying = useRef<string>(undefined);
   const [retry, setRetry] = useState(0);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const approvalHistory = localControls?.approvalHistory;
   const [excerptDialog, setExcerptDialog] = useState<{ source: WebExcerptSource } | { recovery: OwnedExcerptReceipt }>();
   const [excerptAttempt, setExcerptAttempt] = useState(() => readOwnedExcerptReceipt(
     { actorCode, sourceId, agentId, threadId: initialThreadId }));
@@ -134,7 +138,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const readKey = thread ? `workspace/${sourceId}/${thread.id}` : undefined;
   const reply = thread?.messages.findLast(message => message.role === "assistant");
   const sequence = thread?.readSequence;
-  useVisibleAgentRead(!excerptDialog && !error && reading.available(readKey) && reply && sequence !== undefined &&
+  useVisibleAgentRead(!excerptDialog && !(historyOpen && approvalHistory) && !error && reading.available(readKey) && reply && sequence !== undefined &&
     sequence > (reading.read(readKey)?.sequence ?? 0) ? { id: reply.id, key: readKey, sequence } : undefined,
   timeline, reading.observe, 0, reading.revision);
 
@@ -265,8 +269,8 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
 
   useEffect(() => {
     for (const row of outgoing) {
-      const confirmed = thread?.messages.find(message => ownedWorkspaceMessageConfirmsSend(row, message));
-      if (confirmed && !confirmed.queued) reconcileOwnedWorkspaceRow(row, confirmed);
+      const confirmed = thread?.messages.find(message => !message.queued && ownedWorkspaceMessageConfirmsSend(row, message));
+      if (confirmed) reconcileOwnedWorkspaceRow(row, confirmed);
     }
   }, [outgoing, thread]);
 
@@ -384,13 +388,13 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const draftBlocked = !threadId;
   function actions(message: { id: string; text: string; role: string }) {
     const text = quotes.get(message.id)?.body ?? message.text;
-    return <div className="im-message-actions" data-testid="im-message-actions">
+    return <MessageTools>
       {text && <ReplyAction onReply={() => {
         setReplyTarget({ id: message.id, text, name: message.role === "user" ? t("timeline.sender.you") : title });
         composerInput.current?.focus();
       }} />}
       <CopyMessageButton messageId={message.id} text={text} onError={setError} />
-    </div>;
+    </MessageTools>;
   }
   function question(message: { id: string; text: string }) {
     const quote = quotes.get(message.id);
@@ -422,6 +426,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           rows={() => (visibleThread?.messages ?? []).map(message => ({ id: message.id, text: message.text,
             at: message.createdAt, name: message.role === "user" ? t("timeline.sender.you") : title }))} />
         {(thread || localControls) && <WebConversationOptions organization={organization} title={thread?.title ?? title} inHeader
+          approvalHistory={approvalHistory && { count: approvalHistory.count, open: () => setHistoryOpen(true) }}
           openLocal={localControls?.openLocal} conversation={thread ? `workspace/${sourceId}/${thread.id}` : undefined} />}
       </div>
     </header>
@@ -481,14 +486,18 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
                       setDraft(row.text);
                       clearOwnedWorkspaceRow(row);
                       composerInput.current?.focus();
-                    } } : undefined} />
+                    } }
+                  : row.state === "unknown"
+                    ? { label: t("webworkspace.chat.action.discardLocal"), testId: "web-owned-chat-discard-unknown",
+                        onClick: () => clearOwnedWorkspaceRow(row) }
+                    : undefined} />
           </div>)}
         {pending && <div className="web-owned-outgoing" data-testid="web-owned-chat-send-recovery">
           {pending.text && <div className="web-message web-user-message" data-testid="web-owned-chat-pending-message"><RichText text={pending.text} /></div>}
           <MessageDeliveryReceipt status={{ state: pending.state }} destination={sourceName}
             action={pending.state === "unknown" ? { label: t("webworkspace.chat.action.newDraft"), testId: "web-owned-chat-new-draft", onClick: startNewDraft } : undefined} />
         </div>}
-        {localControls?.approvals}
+        {localControls?.pendingApprovals}
       </div>
     </div>
     <form className="web-composer" onSubmit={send}>
@@ -521,6 +530,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           data-testid="web-owned-chat-input" placeholder={t("friends.chat.composerPlaceholder")} />
       </ChatComposer>
     </form>
+    {historyOpen && approvalHistory?.renderDialog(() => setHistoryOpen(false))}
     {excerptDialog && excerptTargets && <WebAgentExcerpt actorCode={actorCode} sourceId={sourceId} agentId={agentId}
       {...excerptDialog} conversations={excerptTargets.chats} hasMore={excerptTargets.hasMore} onMore={excerptTargets.loadMore}
       onBegin={beginExcerpt} onFinished={finishExcerpt}

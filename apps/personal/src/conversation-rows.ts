@@ -1,4 +1,5 @@
 import type { ArtifactLink, CapabilityRequest, Collaboration, CreationProposal, Decision, Message, Run, Thread } from "./types";
+import { isLiveRunStatus } from "../server/run-phase.mjs";
 
 export type PendingConversationMessage = { clientId: string; at?: string; afterSequence?: number };
 
@@ -77,7 +78,7 @@ export function conversationRows(thread: Thread, pending?: PendingConversationMe
   for (const run of thread.runs) {
     if (run.collaboration || !source.has(run.messageId) || lastReply.has(run.id) || run.status === "completed" && !run.groupTask) continue;
     if (thread.kind === "group" && !run.groupTask && !run.progress?.text && !run.remoteReconnecting &&
-        ["queued", "running", "verifying"].includes(run.status)) continue;
+        isLiveRunStatus(run.status)) continue;
     add(`run:${run.id}`, run.id, { type: "reply", run }, run.createdAt, run.messageId);
   }
   for (const decision of thread.decisions) {

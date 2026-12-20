@@ -4,6 +4,7 @@ import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { integrationURL } from './integrations.mjs';
 import { t } from './i18n.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 // OAuth 2.1 authorization code with PKCE for remote MCP servers. This utility
 // owns discovery, dynamic registration, the loopback callback and the tokens.
@@ -15,7 +16,6 @@ const flowLifetimeMs = 10 * 60_000;
 const flowRetentionMs = 24 * 60 * 60_000;
 const refreshWindowMs = 120_000;
 const maxMetadataBytes = 64_000;
-const loopbackHosts = ['127.0.0.1', 'localhost', '[::1]'];
 
 const invalidInput = () => new APIError(400, 'invalid_oauth_request', t('serverconnect.oauth.requestInvalid'));
 const metadataUnavailable = () => new APIError(502, 'oauth_metadata_unavailable', t('serverconnect.oauth.metadataUnavailable'));
@@ -28,7 +28,7 @@ const reauthorizationRequired = () => new APIError(401, 'mcp_authorization_requi
 function secureURL(value) {
   let url;
   try { url = new URL(value); } catch { throw metadataUnavailable(); }
-  const loopback = url.protocol === 'http:' && loopbackHosts.includes(url.hostname);
+  const loopback = url.protocol === 'http:' && isLoopbackHost(url.hostname);
   if (!(url.protocol === 'https:' || loopback) || url.username || url.password || url.search || url.hash) throw metadataUnavailable();
   return url;
 }

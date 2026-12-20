@@ -4,6 +4,7 @@ import { connect } from 'node:http2';
 import { APIError, digest } from './store.mjs';
 import { t } from './i18n.mjs';
 import { messagePreview } from './friends-message-content.mjs';
+import { isRunActivityPhase } from './run-phase.mjs';
 
 const day = 86_400_000;
 const tokenPattern = /^(?:[a-f0-9]{2}){16,128}$/;
@@ -404,9 +405,6 @@ export function mobilePushFromEnv(env, options) {
   });
 }
 
-const runActivityPhases = new Set(['queued', 'running', 'waiting_for_input', 'verifying', 'stopping',
-  'completed', 'failed', 'blocked', 'cancelled', 'unknown']);
-
 export function liveActivityPushFromEnv(env, options) {
   if (env.AGENTROOM_APNS_LIVE_ACTIVITIES !== '1') return;
   const transport = applePushTransport(env, options);
@@ -414,7 +412,7 @@ export function liveActivityPushFromEnv(env, options) {
   return {
     environment: transport.environment,
     send({ token, phase, event, timestamp, staleDate }) {
-      if (typeof token !== 'string' || !tokenPattern.test(token) || !runActivityPhases.has(phase) ||
+      if (typeof token !== 'string' || !tokenPattern.test(token) || !isRunActivityPhase(phase) ||
           (event !== 'update' && event !== 'end') || !Number.isSafeInteger(timestamp) || timestamp <= 0 ||
           (event === 'update' && (!Number.isSafeInteger(staleDate) || staleDate <= timestamp))) throw invalid();
       const final = event === 'end';

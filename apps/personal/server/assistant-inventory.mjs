@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { discoverLocalAgents, LOCAL_AGENT_IDS, localAgentScope } from './local-agents.mjs';
+import { isKnownCliAgentId } from './local-agent-ids.mjs';
 import { digest } from './store.mjs';
 
 /** Join native inventory with installed server-owned catalog coordinates; never auto-add contacts. */
@@ -12,7 +13,7 @@ export function assistantInventory({ manager, deps = {}, discover = discoverLoca
       const runtime = await manager.launch(entry.localAgentId);
       if (runtime) launches.set(entry.localAgentId, runtime);
     }
-    const overrides = Object.fromEntries([...launches].filter(([id]) => ['codex', 'claude', 'pi', 'gemini', 'opencode'].includes(id)).map(([id, runtime]) => [id, runtime.command]));
+    const overrides = Object.fromEntries([...launches].filter(([id]) => isKnownCliAgentId(id)).map(([id, runtime]) => [id, runtime.command]));
     const found = await discover({ deps: { ...deps, commands: { ...deps.commands, ...overrides } }, force, forceQuota });
     return joinInventory(found, launches, catalog.entries);
   };

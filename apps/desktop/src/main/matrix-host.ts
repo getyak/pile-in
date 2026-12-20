@@ -15,6 +15,7 @@ import {
   type ManagedMatrixAccount, type ManagedMatrixSession, type MatrixCryptoSession, type MatrixRuntimeCommand, type MatrixRuntimeResult, type MatrixSessionRecord, type MatrixShareDraft,
 } from "../shared/federated-matrix";
 import type { OfficialWelcomeRoom } from "../shared/official-welcome";
+import { isLoopbackHost } from "../../../personal/src/loopback.mjs";
 import { isTrustedDocument } from "../shared/personal-api";
 import { DesktopStorage } from "./storage";
 import { desktopLocale, t } from "../shared/locale";
@@ -320,7 +321,7 @@ export class MatrixHost {
       if (!session || session.managedAccountKey || this.agentAccount?.userId !== session.userId ||
           this.agentAccount?.deviceId !== session.deviceId || this.activeOrigin !== session.homeserver) return undefined;
       const url = new URL(session.homeserver);
-      if (publicOrigin && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+      if (publicOrigin && isLoopbackHost(url.hostname)) {
         const publicUrl = new URL(readMatrixHome(publicOrigin));
         const serverName = session.userId.slice(session.userId.indexOf(":") + 1);
         if (publicUrl.protocol !== "https:" || publicUrl.host !== serverName) return undefined;

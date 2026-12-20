@@ -72,6 +72,12 @@ describe("decision facts and contextual handling", () => {
     expect(renderDecision(value)).toContain("1 小时"); expect(renderDecision(value)).toContain("10 次");
     expect(renderDecision({ ...approval, kind: "provider_approval" })).not.toContain('data-testid="personal-decision-approve-conversation"');
   });
+  it("shows provider source provenance only after the card was handled", () => {
+    const pending = { ...approval, kind: "provider_approval", authority: "provider", providerSource: "original", state: "pending" } as Decision;
+    expect(renderDecision(pending)).not.toContain("已在 Grok Bot 处理");
+    expect(renderDecision({ ...pending, state: "decided" })).toContain("已在 Grok Bot 处理");
+    expect(renderDecision({ ...pending, providerSource: "agentroom" })).toContain("从 Pile In 回传");
+  });
   it("renders a standalone provider request in its original conversation", () => {
     const thread: Thread = { id: "thread", title: "Original conversation", status: "completed", summary: "", createdAt: "2026-11-13T10:00:00Z", updatedAt: "2026-11-13T10:00:00Z", messages: [], runs: [], decisions: [{ ...approval, kind: "provider_approval" }], artifacts: [], events: [] };
     const html = renderToStaticMarkup(createElement(ConversationTimeline, { thread, contacts: [contact], serviceAvatars: {}, limit: 80, busy: "", onMore() {}, onReply() {}, onContact() {}, onSource() {}, onRun() {}, onReaction() {}, onError() {} }));

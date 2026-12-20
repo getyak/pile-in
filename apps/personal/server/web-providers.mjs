@@ -11,8 +11,7 @@ import { formatFetchOutput, formatSearchOutput } from '@deepseek-ai/dsh-tool-web
 const result = text => ({ content: [{ type: 'text', text }] });
 const sources = new WeakMap();
 export async function searchWeb(profile, vault, query, count, signal) {
-  // Follow the active profile only. Do not consult ambient account credentials,
-  // the user's original message or another Agent's key.
+  // The host supplies the approved search profile. Never consult ambient keys.
   if (profile?.provider !== 'deepseek' || profile.url !== 'https://api.deepseek.com/v1' ||
       !profile.verifiedAt || !profile.credentialRef) throw new Error('DeepSeek profile unavailable');
   let providers = sources.get(vault);

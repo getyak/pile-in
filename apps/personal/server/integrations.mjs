@@ -4,6 +4,7 @@ import { advertisesTormieNoteActions, readA2AJSON, selectA2AInterface } from './
 import { APIError } from './store.mjs';
 import { validateGroupAvatar } from './group-avatar.mjs';
 import { t } from './i18n.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 // The renderer only submits a preset ID. Endpoints stay pinned even when
 // upstream Registry listings change.
@@ -64,7 +65,7 @@ export function integrationURL(value) {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
     throw new APIError(400, 'invalid_connection_url', t('serverconnect.integration.urlPlain'));
   }
-  if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
+  if (url.protocol === 'http:' && !isLoopbackHost(url.hostname)) {
     throw new APIError(400, 'invalid_connection_url', t('serverconnect.integration.urlHttps'));
   }
   return url.href;

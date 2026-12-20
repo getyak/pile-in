@@ -1,8 +1,9 @@
 import { defaultAgentAvatar, normalizeAgentAvatar, avatarChoices } from './agent-avatar.mjs';
 import { digest } from './store.mjs';
+import { KNOWN_CLI_AGENT_IDS } from './local-agent-ids.mjs';
 
 export const contactIcons = ['auto', 'spark', 'code', 'research', 'write', 'compass', 'brain', 'person'];
-const logoAgents = ['agentroom', 'codex', 'claude', 'pi', 'gemini', 'opencode'];
+const logoAgents = ['agentroom', ...KNOWN_CLI_AGENT_IDS];
 const logoServices = ['grokbot', 'muse', 'dots', 'cue', 'openclaw', 'hermes'];
 const pngPrefix = 'data:image/png;base64,';
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');

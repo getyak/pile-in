@@ -1,6 +1,9 @@
 import { APIError, digest, now } from './store.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { canonical } from './decisions.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
+import { isActiveRunStatus } from './run-phase.mjs';
+import { isBuiltInAgentId } from './local-agent-ids.mjs';
 
 export const STANDING_FILES = ['AGENTS.md', 'SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md'];
 const ROOT_FILES = [...STANDING_FILES, 'BOOTSTRAP.md', 'HEARTBEAT.md', 'TOOLS.md'];
@@ -9,8 +12,6 @@ const MAX_FILE_BYTES = 64 * 1024;
 const MAX_CONTEXT_FILE_BYTES = 12 * 1024;
 const LIFECYCLE_FILES = { bootstrap: 'BOOTSTRAP.md', heartbeat: 'HEARTBEAT.md' };
 const nextHeartbeat = (date, minutes) => new Date(+date + minutes * 60_000).toISOString();
-const scopedAdapters = ['codex', 'claude', 'pi', 'dsh'];
-const lifecycleAdapters = ['codex', 'pi'];
 
 export const WORKSPACE_READ_TOOL = {
   name: 'workspace_read', description: 'Read a file version explicitly selected by the owner for this Agent and this run. Discover approved paths and revisions in agentWorkspace.onDemand.',
@@ -196,7 +197,7 @@ export class AgentWorkspaces {
   capture(thread, run, actorId, selected, publication, lifecycleIdentity) {
     const inScope = actorId === 'self' && !publication && ownerWorkspaceRun(thread, run);
     if (selected !== undefined && (!Array.isArray(selected) || selected.length > 20)) workspaceError(400, 'workspace_invalid_scope', '请选择最多 20 份工作区资料和确定的版本');
-    if (selected?.length && (!inScope || run.workspaceTrigger || !scopedAdapters.includes(run.localAgentId) || run.executionSnapshot?.runtime?.protocol === 'acp')) {
+    if (selected?.length && (!inScope || run.workspaceTrigger || !isBuiltInAgentId(run.localAgentId) || run.executionSnapshot?.runtime?.protocol === 'acp')) {
       workspaceError(403, 'workspace_read_forbidden', '这次会话没有私有工作区的按需读取权限');
     }
     if (!inScope) return;
@@ -257,7 +258,7 @@ export class AgentWorkspaces {
 
   lifecycleSupported(contact) {
     const localAgentId = contact.binding?.localAgentId;
-    return lifecycleAdapters.includes(localAgentId) && this.store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp';
+    return isSharedAgentHarness(localAgentId) && this.store.get('contact', `agent_${localAgentId}`)?.profile?.runtime?.protocol !== 'acp';
   }
 
   lifecycleBinding(agentId) {
@@ -337,7 +338,7 @@ export class AgentWorkspaces {
           this.checkLifecycleIdentity(due.id, policy.identity);
           if (policy.identity.credential !== identity.credential) workspaceError(409, 'workspace_lifecycle_identity_changed', 'Agent 认证已变化，请重新启用工作区心跳');
           const busy = this.store.list('thread').some(thread => thread.runs.some(run => run.contactId === due.id &&
-            (['queued', 'running', 'verifying', 'needs_input'].includes(run.status) || this.store.unresolved(run))));
+            (isActiveRunStatus(run.status) || this.store.unresolved(run))));
           const nextRunAt = nextHeartbeat(date, policy.intervalMinutes);
           if (busy) { this.store.put('agent_workspace_heartbeat', { ...policy, nextRunAt }); return 0; }
           this.assertLifecycleFile(due.id, 'heartbeat');

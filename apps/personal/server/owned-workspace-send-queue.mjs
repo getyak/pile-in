@@ -15,8 +15,9 @@ const unavailable = () => new APIError(404, 'owned_workspace_unavailable', t('se
 const conflicted = () => new APIError(409, 'owned_workspace_changed', t('servererrors.ownedWorkspaceChanged'));
 
 export class OwnedWorkspaceSendQueue {
-  constructor(db, dataDir) {
+  constructor(db, dataDir, onChange = null) {
     this.db = db;
+    this.onChange = onChange;
     this.keyPath = join(dataDir, 'owned-workspace-send.key');
     db.exec(`
       CREATE TABLE IF NOT EXISTS owned_workspace_sends (
@@ -34,6 +35,7 @@ export class OwnedWorkspaceSendQueue {
         claim_epoch INTEGER,
         claim_expires_at INTEGER,
         expires_at INTEGER NOT NULL,
+        prior_activity INTEGER,
         PRIMARY KEY(owner,source_id,client_id),
         FOREIGN KEY(owner,source_id) REFERENCES mobile_sources(owner,source_id) ON DELETE CASCADE
       );
@@ -48,6 +50,10 @@ export class OwnedWorkspaceSendQueue {
             AND agent_id NOT IN (SELECT json_extract(value,'$.id') FROM json_each(NEW.agents));
       END;
     `);
+    const columns = db.prepare('PRAGMA table_info(owned_workspace_sends)').all();
+    if (!columns.some(column => column.name === 'prior_activity')) {
+      db.exec('ALTER TABLE owned_workspace_sends ADD COLUMN prior_activity INTEGER');
+    }
   }
 
   key() {
@@ -87,12 +93,31 @@ export class OwnedWorkspaceSendQueue {
   }
 
   expire(now) {
+    const stopped = this.db.prepare(`SELECT owner,source_id,client_id FROM owned_workspace_sends
+      WHERE state='queued' AND (expires_at<=? OR NOT EXISTS (
+        SELECT 1 FROM friend_login_sessions s WHERE s.token_hash=sender_session AND s.expires_at>?
+      ))`).all(now, now);
     // Keep outcome metadata longer than the pending text so a late retry can still resolve the same send.
     this.db.prepare(`UPDATE owned_workspace_sends SET state=${stoppedState},payload=NULL,sender_session=NULL,expires_at=?
       WHERE state='queued' AND (expires_at<=? OR NOT EXISTS (
         SELECT 1 FROM friend_login_sessions s WHERE s.token_hash=sender_session AND s.expires_at>?
       ))`).run(now + receiptLifetime, now, now);
     this.db.prepare("DELETE FROM owned_workspace_sends WHERE state!='queued' AND expires_at<=?").run(now);
+    this.notifyStopped(stopped);
+  }
+
+  // The account_im_send_state trigger updates or removes the accepted account
+  // message in the same transaction. Those rows belong to the account history,
+  // so the account revision must advance with them.
+  notifyStopped(rows) {
+    if (!this.onChange || !rows?.length) return;
+    const event = this.db.prepare(`SELECT 1 FROM account_im_events
+      WHERE owner=? AND executor=? AND client_id=? AND local_id IS NULL LIMIT 1`);
+    const owners = new Set();
+    for (const row of rows) {
+      if (event.get(row.owner, row.source_id, row.client_id)) owners.add(row.owner);
+    }
+    for (const owner of owners) this.onChange(owner);
   }
 
   find(source, target) {
@@ -133,6 +158,21 @@ export class OwnedWorkspaceSendQueue {
     return { state: 'queued', sourceOnline };
   }
 
+  rememberActivity(source, target, at) {
+    if (!Number.isFinite(at) || at < 0) return;
+    this.db.prepare('UPDATE owned_workspace_sends SET prior_activity=? WHERE owner=? AND source_id=? AND client_id=?')
+      .run(at, source.owner, source.source_id, target.clientId);
+  }
+
+  // A queued send returns to the activity the thread had before the earliest
+  // still-pending send accepted, so canceling a chain restores one baseline.
+  baselineActivity(source, target) {
+    const row = this.db.prepare(`SELECT min(prior_activity) AS prior FROM owned_workspace_sends
+      WHERE owner=? AND source_id=? AND agent_id=? AND thread_id=? AND state='queued' AND prior_activity IS NOT NULL`)
+      .get(source.owner, source.source_id, target.agentId, target.threadId);
+    return Number.isFinite(row?.prior) ? row.prior : null;
+  }
+
   cancel(source, target, row, sourceOnline, now) {
     if (row) {
       // A source may have saved the original message and lost its acknowledgement.
@@ -167,6 +207,7 @@ export class OwnedWorkspaceSendQueue {
     const row = this.db.prepare('SELECT * FROM owned_workspace_sends WHERE rowid=?').get(next.rowid);
     if (!agents.has(row.agent_id)) {
       this.settle(row, row.claim_hash ? 'unknown' : 'unavailable', null, now);
+      this.notifyStopped([row]);
       return { request: null };
     }
     const target = { clientId: row.client_id, agentId: row.agent_id, threadId: row.thread_id };
@@ -174,6 +215,7 @@ export class OwnedWorkspaceSendQueue {
     // Legacy publishers cannot be allowed to ignore a requested execution target.
     if (typeof payload !== 'string' && !supportsDirectories) {
       this.settle(row, row.claim_hash ? 'unknown' : 'unavailable', null, now);
+      this.notifyStopped([row]);
       return { request: null };
     }
     const content = typeof payload === 'string' ? { text: payload } : payload;
@@ -200,6 +242,7 @@ export class OwnedWorkspaceSendQueue {
     } else {
       if (row.claim_expires_at <= now) throw unavailable();
       this.settle(row, state, messageId, now);
+      if (state !== 'delivered') this.notifyStopped([row]);
     }
     return { ok: true };
   }

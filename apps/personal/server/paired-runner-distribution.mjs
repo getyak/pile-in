@@ -7,13 +7,13 @@ import { serverNamespaces } from '@agentstudio/i18n';
 const root = new URL('../../../', import.meta.url);
 const prefix = 'agentroom-runner/';
 const entry = 'paired-runner-cli.mjs';
-const runtimeFiles = [
+export const pairedRunnerRuntimeFiles = Object.freeze([
   'acp-client.mjs', 'agent-binding-identity.mjs', 'agent-info.mjs', 'agent-profiles.mjs', 'agent-workspaces.mjs',
   'agentroom-pi-receipt.mjs', 'agentroom-pi-tools.mjs', 'agentroom-tool-proxy.mjs', 'artifact-store.mjs', 'artifact-tools.mjs',
   'codex-isolation.mjs', 'conversation-codex.mjs', 'conversation-pi.mjs', 'conversation-order.mjs', 'decision-views.mjs', 'decisions.mjs',
-  'chat-attachments.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'library-material-index.mjs', 'local-agents.mjs', 'mcp-access.mjs', 'web-tools.mjs', 'web-url.mjs', entry,
-  'friends-message-media.mjs', 'paired-runner-worker.mjs', 'pi-isolation.mjs', 'play-executor.mjs', 'native-workspace.mjs', 'store.mjs', 'tool-sessions.mjs', 'chat-tool-transport.mjs', 'vault.mjs',
-];
+  'chat-attachments.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'library-material-index.mjs', 'local-agent-ids.mjs', 'local-agents.mjs', 'local-harness.mjs', 'loopback.mjs', 'mcp-access.mjs', 'web-tools.mjs', 'web-url.mjs', entry,
+  'friends-message-media.mjs', 'paired-runner-worker.mjs', 'pi-isolation.mjs', 'play-executor.mjs', 'run-phase.mjs', 'native-workspace.mjs', 'store.mjs', 'tool-sessions.mjs', 'chat-tool-transport.mjs', 'vault.mjs',
+]);
 const compress = promisify(gzip);
 const blockSize = 512;
 let archive;
@@ -62,7 +62,7 @@ export function withRequestLocale(_headers, run) { return run(); }
 }
 
 async function buildArchive() {
-  const files = await Promise.all(runtimeFiles.map(async name => ({ name, contents: await readFile(new URL(name, import.meta.url)) })));
+  const files = await Promise.all(pairedRunnerRuntimeFiles.map(async name => ({ name, contents: await readFile(new URL(name, import.meta.url)) })));
   const sources = await Promise.all([
     ...files.map(({ name, contents }) => tarMember(name, contents, 0o644)),
     tarMember('i18n.mjs', Buffer.from(runnerTranslator(files)), 0o644),

@@ -75,10 +75,22 @@ try {
   const focus = page => page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await Promise.all([a.page.goto(a.url), b.page.goto(b.url)]);
   await expect(b.page.getByTestId(remote)).toBeVisible();
+  const filterDevice = async source => {
+    await b.page.getByTestId('im-filter-toggle').click();
+    await b.page.getByTestId('im-filter-device-' + source).click();
+  };
+  await filterDevice(a.source);
+  await expect(b.page.getByTestId(remote).getByTestId('im-chat-preview')).toHaveText(/Preview unavailable|暂无消息预览/);
+  await expect(b.page.getByTestId('im-chat-' + b.id)).toHaveCount(0);
+  await filterDevice(b.source);
+  await expect(b.page.getByTestId(remote)).toHaveCount(0);
+  await expect(b.page.getByTestId('im-chat-' + b.id)).toBeVisible();
+  await b.page.getByTestId('im-filter-device-clear').click();
   const transfer = a.page.getByTestId('device-chat-' + peer.code);
   await expect(transfer).toHaveCount(0);
   await a.page.getByTestId('my-devices').click();
   await expect(a.page.getByTestId('im-device-history').getByTestId('device-chat-' + peer.code)).toBeVisible();
+  await expect(transfer.getByTestId('im-chat-preview')).toContainText('Synthetic device transfer');
   await a.page.getByTestId('my-devices').click();
   await expect(transfer).toHaveCount(0);
   await expect.poll(() => a.page.evaluate(() => window.failedWrite)).toBe(true);
@@ -150,6 +162,10 @@ try {
     await d.page.reload();
     const row = d.page.getByTestId('im-owned-chat-pile-in-account-scout');
     await expect(row).toHaveCount(1);
+  await d.page.getByTestId('im-filter-toggle').click();
+    await d.page.getByTestId('im-filter-agent').click();
+    await expect(row.getByTestId('im-chat-preview')).toContainText((await read(d)).thread.messages[0].text.slice(0, 5));
+    await d.page.getByTestId('im-filter-clear').click();
     await row.click();
     await expect(d.page.getByTestId('web-owned-workspace-chat')).toHaveAttribute('data-thread-id', 'scout');
     await expect(d.page.getByTestId('im-desktop-source-only')).toHaveCount(0);

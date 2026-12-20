@@ -2,6 +2,8 @@ import { agentPair } from './agent-direct.mjs';
 import { t } from './i18n.mjs';
 import { randomBytes } from 'node:crypto';
 import { Playrooms } from './playrooms.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
+import { isLiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 import { addReaction, REACTIONS } from './im-participation.mjs';
 import { APIError, digest, id, now } from './store.mjs';
 
@@ -55,7 +57,7 @@ export class GroupSharing extends Playrooms {
     const agents = body.agents.map(item => {
       groupFields(item, ['contactId', 'persona']);
       const contact = this.store.require('contact', item.contactId);
-      if (!thread.memberIds.includes(contact.id) || contact.kind !== 'agent' || contact.binding?.type !== 'local' || !['codex', 'pi'].includes(contact.binding.localAgentId)) groupError(400, 'unsupported_agent', t('serveractions.publicAgents'));
+      if (!thread.memberIds.includes(contact.id) || contact.kind !== 'agent' || contact.binding?.type !== 'local' || !isSharedAgentHarness(contact.binding.localAgentId)) groupError(400, 'unsupported_agent', t('serveractions.publicAgents'));
       const publicContact = this.messenger.publicContact(contact);
       if (contact.binding.localAgentId === 'codex' && (publicContact.profile?.guestCompatible === false || publicContact.execution && publicContact.execution.provider !== 'openai')) groupError(409, 'guest_configuration_unsupported', t('serveractions.publicProfile'));
       return { contactId: contact.id, persona: groupText(item.persona, 1500), backend: contact.binding.localAgentId, binding: structuredClone(contact.binding), executionSnapshot: publicContact.execution || contact.executionSnapshot };
@@ -113,7 +115,7 @@ export class GroupSharing extends Playrooms {
       const runs = thread.runs.filter(r => r.contactId === contactId && !terminal(r));
       return { ...person(contact), name: contactId === 'self' && room ? room.hostName : contact.name, membership: 'joined',
         presence: contactId === 'self' ? 'host' : contact.kind === 'agent' ? 'unknown' : guest?.lastSeenAt && this.clock() - Date.parse(guest.lastSeenAt) < 45000 ? 'recently_active' : 'unknown',
-        execution: contact.kind !== 'agent' ? null : runs.some(r => r.status === 'unknown' || r.stopUnconfirmed || r.requiresReconciliation) ? 'unknown' : runs.some(r => ['blocked', 'needs_input'].includes(r.status)) ? 'waiting_owner' : runs.some(r => ['running', 'verifying'].includes(r.status)) ? 'running' : runs.some(r => r.status === 'queued') ? 'queued' : this.messenger.publicContact(contact).availability === 'ready' ? 'ready' : 'unavailable' };
+        execution: contact.kind !== 'agent' ? null : runs.some(r => r.status === 'unknown' || r.stopUnconfirmed || r.requiresReconciliation) ? 'unknown' : runs.some(r => ['blocked', 'needs_input'].includes(r.status)) ? 'waiting_owner' : runs.some(r => isProcessingRunStatus(r.status)) ? 'running' : runs.some(r => r.status === 'queued') ? 'queued' : this.messenger.publicContact(contact).availability === 'ready' ? 'ready' : 'unavailable' };
     });
   }
   publicMessages(thread, room) {
@@ -182,7 +184,7 @@ export class GroupSharing extends Playrooms {
   agentAllowed(thread, contactId) { const room = this.current(thread.id); if (!room || room.state !== 'published') return true; const agent = room.agents.find(a => a.contactId === contactId); if (agent) this.validateAgent(thread, agent); return Boolean(agent); }
   validateDispatch(thread, inputs) {
     const room = this.current(thread.id); if (!room || room.state !== 'published') return;
-    const pending = this.store.list('thread').flatMap(t => t.runs).filter(r => r.sharedGroup && ['queued', 'running', 'verifying'].includes(r.status));
+    const pending = this.store.list('thread').flatMap(t => t.runs).filter(r => r.sharedGroup && isLiveRunStatus(r.status));
     if (pending.length + inputs.length > 20) groupError(429, 'queue_full', t('serveractions.tooBusy'));
     if (room.turns + inputs.length > room.maxTurns) groupError(429, 'turn_limit', t('serveractions.agentQuota'));
   }

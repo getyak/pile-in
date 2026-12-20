@@ -1,5 +1,6 @@
 import { matrixMediaLimit } from "../../../personal/src/matrix-contract";
 import { friendImageBodyLimit } from "../../../personal/src/friend-image-contract";
+import { CLI_AGENT_ID_PATTERN } from "../../../personal/server/local-agent-ids.mjs";
 import type { PersonalDesktopBridge, DesktopCommand } from "@agentstudio/personal/desktop-contract";
 import type { NativeIntegrationRequest } from "@agentstudio/personal/desktop-contract";
 export type { PersonalDesktopBridge as AgentStudioPersonal, DesktopMethod } from "@agentstudio/personal/desktop-contract";
@@ -45,6 +46,7 @@ const chatAttachmentItem = new RegExp(`^/api/threads/${opaqueId}/attachments/[A-
 const executionProjectPreference = new RegExp(`^/api/(contacts|threads)/${opaqueId}/working-directory$`);
 const routes: Record<PersonalRequest["method"], RegExp[]> = {
   GET: [
+    /^\/api\/web-settings$/,
     /^\/api\/model-profiles$/,
     chatAttachmentItem,
     executionProjectPreference,
@@ -75,7 +77,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     /^\/api\/integrations$/,
     /^\/api\/agent-onboarding(?:\/context)?$/,
     new RegExp(`^/api/agent-onboarding/${opaqueId}$`),
-    /^\/api\/(contacts|approvals)$/,
+    /^\/api\/(contacts|approvals|agent-plans)$/,
     /^\/api\/agent-work$/,
     /^\/api\/contact-labels$/,
     new RegExp(`^/api/contacts/${opaqueId}$`),
@@ -87,6 +89,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     new RegExp(`^/api/connections/${opaqueId}/tools$`),
   ],
   POST: [
+    /^\/api\/web-settings$/,
     /^\/api\/model-profiles(\/discover)?$/,
     chatAttachmentUpload,
     executionProjectPreference,
@@ -132,7 +135,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     /^\/api\/integrations\/(refresh|preview|connect)$/,
     /^\/api\/nodes\/(preview|connect)$/,
     new RegExp(`^/api/nodes/${opaqueId}/check$`),
-    /^\/api\/integrations\/local\/(codex|claude|pi)$/,
+    new RegExp("^/api/integrations/local/(" + CLI_AGENT_ID_PATTERN + ")$"),
     /^\/api\/integrations\/local\/pi\/identity$/,
     new RegExp(`^/api/threads/${opaqueId}/(messages|read|retry|reconcile|cancel|withdraw)$`),
     new RegExp(`^/api/decisions/${opaqueId}$`),

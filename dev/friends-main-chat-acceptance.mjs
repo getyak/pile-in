@@ -151,7 +151,8 @@ try {
   await ui('im-start-friend-' + peer.code).click();
   await expect(ui('im-new-chat')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(row).toContainText('已成为好友');
+  const preview = row.getByTestId('im-chat-preview');
+  await expect(preview).toHaveText('暂无消息');
   await expect(welcome).toContainText('打个招呼');
   await expect(welcome.locator('time')).toHaveAttribute('datetime', accepted.updatedAt);
   await expect(chat.getByTestId('friends-message')).toHaveCount(0);
@@ -190,10 +191,12 @@ try {
     await chat.getByTestId('friends-send').click();
     await expect(composer).toHaveValue('');
     await expect(chat.getByTestId('friends-pending-message')).toContainText(greeting);
+    await expect(preview).toHaveText('暂无消息');
     await expect(welcome).toHaveCount(1);
     assert.deepEqual((await act('messages', { code: ownerCode })).messages, []);
     releaseSend.resolve();
     await expect(chat.getByTestId('friends-message')).toContainText(greeting);
+    await expect(preview).toHaveText('你：' + greeting);
     await expect(chat.getByTestId('friends-message').getByTestId('im-avatar')).toBeVisible();
     await expect(chat.getByTestId('friends-pending-message')).toHaveCount(0);
     assert.deepEqual((await act('messages', { code: ownerCode })).messages.map(message => message.text), [greeting]);
@@ -246,6 +249,7 @@ try {
     await expect(main.getByTestId('friends-error')).toHaveCount(0);
     await expect(chat.getByTestId('friends-chat-error')).toHaveCount(0);
     await expect(chat.getByTestId('friends-message')).toContainText(greeting);
+    await expect(preview).toHaveText('你：' + greeting);
     await expect(composer).toHaveValue('draft to keep');
     await page.screenshot({ path: join(evidence, 'connection-outage.png') });
     await sync.getByTestId('friends-sync-details').click();
@@ -352,7 +356,7 @@ try {
   const messageContact = incoming.getByTestId('friends-message-contact');
   await expect(messageContact.getByTestId('im-avatar')).toBeVisible();
   await expect(chat.getByTestId('friends-message-date')).toBeVisible();
-  await incoming.hover();
+  await incoming.click({ button: 'right' });
   await incoming.getByTestId('message-select').click();
   const selection = page.getByTestId('message-selection');
   await expect(selection.getByTestId('message-select-row').last()).toBeChecked();
@@ -386,7 +390,7 @@ try {
   await chat.getByTestId('friends-chat-contact').hover();
   await page.screenshot({ path: join(evidence, 'friends-main-chat.png') });
 
-  await incoming.hover();
+  await incoming.click({ button: 'right' });
   await incoming.getByTestId('message-select').click();
   await selection.getByTestId('message-select-row').first().check();
   await selection.getByTestId('message-selection-forward').click();

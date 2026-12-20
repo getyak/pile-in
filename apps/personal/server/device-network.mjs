@@ -1,6 +1,7 @@
 import { t } from './i18n.mjs';
 import { networkInterfaces } from 'node:os';
 import { APIError } from './store.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 export function isTailnetIP(value) {
   const parts = String(value).split('.');
@@ -13,7 +14,7 @@ export function tailnetAddresses() {
 export function deviceOrigin(value) {
   let url;
   try { url = new URL(value); } catch { throw new APIError(400, 'invalid_node_url', t('servererrors.invalidNodeUrl')); }
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  const loopback = isLoopbackHost(url.hostname);
   if (url.pathname !== '/' || url.username || url.password || url.search || url.hash ||
     !(url.protocol === 'https:' && url.hostname.endsWith('.ts.net') || url.protocol === 'http:' && (loopback || isTailnetIP(url.hostname)))) {
     throw new APIError(400, 'invalid_node_url', t('servererrors.nodeUrlFormat'));

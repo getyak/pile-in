@@ -86,6 +86,20 @@ test('recovery makes interrupted preparation explicit and never retries the prov
  assert.equal(f.store.require('thread', job.threadId).runs[0].status, 'blocked');
 });
 
+test('startup store recovery of a running preparation is released by onboarding recovery', async t => {
+ const f = await setup(t); const job = start(f);
+ f.store.put('agent_onboarding', { ...f.store.require('agent_onboarding', job.id), status: 'probing' });
+ f.store.updateThread(job.threadId, thread => { thread.runs[0].status = 'running'; thread.status = 'running'; });
+ f.store.recover();
+ assert.equal(f.store.require('thread', job.threadId).runs[0].status, 'unknown');
+ f.service.recover();
+ const recovered = f.service.get(job.id), thread = f.store.require('thread', job.threadId), run = thread.runs[0];
+ assert.equal(recovered.status, 'interrupted');
+ assert.equal(run.status, 'blocked'); assert.equal(run.error, '角色准备中断，未自动重试');
+ assert.ok(!f.store.unresolved(run)); assert.equal(thread.status, 'blocked');
+ assert.equal(thread.summary, '角色准备中断，未自动重试'); assert.equal(thread.events.at(-1).type, 'blocked');
+});
+
 test('HTTP onboarding uses the existing queue, stays out of chats, and adopts exactly once', async t => {
  const { createPersonalServer } = await import('./index.mjs');
  const { EventEmitter } = await import('node:events');

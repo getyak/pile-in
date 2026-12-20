@@ -21,7 +21,7 @@ const defaultOrigin = "https://agentroom-friends.roamorrow.com";
 function configuredOrigin() {
   const value = process.env.EXPO_PUBLIC_AGENTROOM_FRIENDS_URL?.trim();
   if (!value) return defaultOrigin;
-  const match = /^(https:\/\/[^\s/?#@]+|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)\/?$/.exec(value);
+  const match = /^(https:\/\/[^\s/?#@]+|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?)\/?$/.exec(value);
   if (!match) return null;
   try { return new URL(value).origin; } catch { return null; }
 }

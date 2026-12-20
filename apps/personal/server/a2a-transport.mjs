@@ -1,6 +1,7 @@
 import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory, RestTransportFactory, Role, TaskState } from './integration-sdks.mjs';
 import { APIError, id } from './store.mjs';
 import { t } from './i18n.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 
 const legacyCompat = { enabled: true };
 const cardResolver = new DefaultAgentCardResolver({ legacyCompat });
@@ -114,7 +115,7 @@ const updateNoteCommand = new RegExp('^/tormie update (' + uuidPattern + ') ([1-
 
 function noteActionOrigins(endpoint) {
   if (endpoint.origin === tormieApiOrigin) return { review: [tormieAppOrigin, tormieApiOrigin], saved: [tormieAppOrigin] };
-  if (['http:', 'https:'].includes(endpoint.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) {
+  if (['http:', 'https:'].includes(endpoint.protocol) && isLoopbackHost(endpoint.hostname)) {
     return { review: [tormieAppOrigin, tormieApiOrigin, endpoint.origin], saved: [tormieAppOrigin, endpoint.origin] };
   }
   return null;

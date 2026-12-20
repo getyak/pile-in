@@ -1,5 +1,6 @@
 import { t } from './i18n.mjs';
 import { APIError } from './store.mjs';
+import { isLiveRunStatus } from './run-phase.mjs';
 
 export function notificationItems(thread, unread, now, control = () => null) {
   const attention = [], results = [];
@@ -31,9 +32,9 @@ export function notificationItems(thread, unread, now, control = () => null) {
   for (const run of thread.runs) {
     if (pendingRuns.has(run.id)) continue;
     const needsRecovery = run.status === 'unknown' ||
-      (run.requiresReconciliation && !['queued', 'running', 'verifying'].includes(run.status));
+      (run.requiresReconciliation && !isLiveRunStatus(run.status));
     const blockedInput = run.phase === 'planning_input' && run.status === 'blocked' && latest.get(run.contactId) === run.id;
-    const blockedGoal = run.agentSchedule && latest.get(run.contactId) === run.id && control(run.contactId);
+    const blockedGoal = run.agentSchedule && latest.get(run.contactId) === run.id && control(run.agentSchedule.planId && run.agentSchedule.planId !== 'default' ? run.contactId + ':' + run.agentSchedule.planId : run.contactId);
     const needsGoalInput = blockedGoal?.state === 'blocked' && blockedGoal.lastProcessedRunId === run.id;
     if (needsRecovery || blockedInput || needsGoalInput) {
       const needsInput = blockedInput || run.goalDecision?.goalStatus === 'needs_input';

@@ -1,4 +1,5 @@
 import { agentPair } from './agent-direct.mjs';
+import { isSharedAgentHarness, isScopedToolAgent } from './local-harness.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { defaultAgentAvatar, normalizeAgentAvatar, agentAvatarActivity, avatarChoices } from './agent-avatar.mjs';
 import { agentCardAvatar, agentCardDetails } from './agent-card-profile.mjs';
@@ -15,6 +16,8 @@ import { contactIcons, peerAvatarId } from './peer-avatars.mjs';
 import { hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
 import { directGroupRecipient, explicitGroupPlan, followupGroupReply, mentionedHandles } from './group-routing.mjs';
 import { t } from './i18n.mjs';
+import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { KNOWN_CLI_AGENT_NAMES, isCliAgentId } from './local-agent-ids.mjs';
 
 const SELF = 'self';
 const currentDevice = process.platform === 'darwin' ? '这台 Mac' : '本机';
@@ -113,7 +116,7 @@ export class Messenger {
     let presence = contact.kind !== 'agent' ? null : node ? { ...nodePresence(node), ...(observed?.activity || {}), deviceAccess: observed?.deviceAccess }
       : chatBinding?.type === 'local' ? { state: !configurationError && (base?.availability || contact.availability) === 'ready' ? 'online' : 'attention', deviceName: currentDevice,
         ...(configurationError ? { reason: configurationError } : {}),
-        running: runs.filter(run => ['running', 'verifying'].includes(run.status)).length, waiting: runs.filter(run => run.status === 'needs_input').length, lastSeenAt: null }
+        running: runs.filter(run => isProcessingRunStatus(run.status)).length, waiting: runs.filter(run => run.status === 'needs_input').length, lastSeenAt: null }
       : native ? { state: native.status === 'ready' ? 'online' : native.status === 'reconnecting' ? 'reconnecting' : native.status === 'starting' ? 'unknown' : 'attention',
         deviceName: currentDevice, reason: native.status === 'starting' ? t('serverchat.presence.connectingService') : native.status === 'ready' ? '' : t('serverchat.presence.serviceUnrestored'), lastSeenAt: null }
       : { state: connection ? this.options.a2aPresence?.(connection) || 'unknown' : 'offline', deviceName: '', lastSeenAt: null };
@@ -173,7 +176,7 @@ export class Messenger {
     const taskTeamIdentity = contact.kind === 'agent' && binding ? digest(JSON.stringify([
       contact.id, contact.version, binding, execution, connection ? connectionIdentity(connection) : null,
     ])) : undefined;
-    const card = contact.kind === 'agent' && binding?.type === 'local' && ['codex', 'pi'].includes(binding.localAgentId) &&
+    const card = contact.kind === 'agent' && binding?.type === 'local' && isSharedAgentHarness(binding.localAgentId) &&
       !contact.systemRole && !contact.externalGuest && !contact.groupLegacy && contact.added !== false
       ? { ...agentCardDetails(contact, binding.localAgentId), avatar: agentCardAvatar(contact) } : undefined;
     return { ...publicContact, ...appearance, ...(card && { card }), taskTeamIdentity, agentInfo, agentOrigin, localCodexAccount, avatarActivity, presence,
@@ -254,19 +257,19 @@ export class Messenger {
     // Keep its provider identity stable until both sides have settled.
     if (bindingChanged && previous.binding?.localAgentId === 'dsh' &&
         this.store.list('thread').some(thread => thread.runs.some(run => run.contactId === contactId &&
-          (['running', 'queued', 'verifying', 'needs_input'].includes(run.status) || run.cancelPending)))) {
+          (isActiveRunStatus(run.status) || run.cancelPending)))) {
       fail('这个 Agent 还有进行中的任务，请在完成或停止后更换模型。', 409, 'model_busy');
     }
     const toolConnection = binding?.type === 'connection' && this.store.require('connection', binding.connectionId).type === 'mcp';
     let chatBackend = body.chatBackend === undefined ? previous?.chatBackend || null : body.chatBackend;
     if (chatBackend) {
-      if (!toolConnection || chatBackend.type !== 'local' || !['codex', 'claude', 'pi'].includes(chatBackend.localAgentId) || !this.store.get('contact', `agent_${chatBackend.localAgentId}`)) fail(t('serverchat.contacts.chatBackendRequired'));
+      if (!toolConnection || chatBackend.type !== 'local' || !isCliAgentId(chatBackend.localAgentId) || !this.store.get('contact', `agent_${chatBackend.localAgentId}`)) fail(t('serverchat.contacts.chatBackendRequired'));
       chatBackend = { type: 'local', localAgentId: chatBackend.localAgentId };
     }
     if (kind === 'agent' && binding?.type === 'connection' && !chatBackend && (configuration.modelMode !== 'follow' || configuration.thinking !== 'follow')) fail(t('serverchat.contacts.serviceManagedModel'));
     let federatedVisibility;
     if (body.federatedVisibility !== undefined) {
-      if (kind !== 'agent' || binding?.type !== 'local' || !['codex', 'pi'].includes(binding.localAgentId) || previous?.systemRole ||
+      if (kind !== 'agent' || binding?.type !== 'local' || !isSharedAgentHarness(binding.localAgentId) || previous?.systemRole ||
           previous?.externalGuest || previous?.groupLegacy || !['shareable', 'private'].includes(body.federatedVisibility)) fail(t('serverchat.contacts.visibilityOnlyLocal'));
       const changed = body.federatedVisibility !== (previous?.federatedVisibility ?? 'shareable');
       federatedVisibility = { federatedVisibility: body.federatedVisibility, federatedVisibilityVersion: (previous?.federatedVisibilityVersion ?? 1) + Number(changed) };
@@ -292,7 +295,7 @@ export class Messenger {
       const binding = linkedBinding ?? (localAgentId.startsWith('model_')
         ? { type: 'local', localAgentId: 'dsh', modelProfileId: localAgentId } : { type: 'local', localAgentId });
       const contact = this.saveContact({ kind: 'agent', name, handle: id('fork').slice(0, 29), binding, ...appearance, instructions,
-        ...(['codex', 'pi'].includes(localAgentId) ? { federatedVisibility: 'private' } : {}) });
+        ...(isSharedAgentHarness(localAgentId) ? { federatedVisibility: 'private' } : {}) });
       if (origin) this.store.put('contact', { ...this.store.require('contact', contact.id), forkOrigin: origin });
       for (const { path, text } of files) this.workspaces.save(contact.id, { path, text, expectedRevision: 0 });
       return { contactId: contact.id, name: contact.name };
@@ -480,7 +483,7 @@ export class Messenger {
     const thread = this.store.require('thread', threadId);
     if (!thread.taskTeam) fail(t('serverchat.team.notATeam'), 409, 'task_team_required');
     if (thread.taskTeam.finishedAt) return thread;
-    if (thread.runs.some(run => ['queued', 'running', 'verifying', 'needs_input'].includes(run.status)
+    if (thread.runs.some(run => isActiveRunStatus(run.status)
       || this.store.unresolved(run) || run.requiresReconciliation) || thread.decisions.some(decision => decision.state === 'pending')) {
       fail(t('serverchat.team.pendingSteps'), 409, 'task_team_pending');
     }
@@ -554,7 +557,7 @@ export class Messenger {
 
   appendWorkspaceRun(agentId, trigger, validateInput) {
     const contact = this.publicContact(this.workspaces.ownerAgent(agentId));
-    if (!['codex', 'claude', 'pi'].includes(contact.binding.localAgentId) || contact.execution?.runtime?.protocol === 'acp') {
+    if (!isCliAgentId(contact.binding.localAgentId) || contact.execution?.runtime?.protocol === 'acp') {
       fail(t('serverchat.workspace.lifecycleUnsupported'), 409, 'workspace_lifecycle_unsupported');
     }
     const thread = this.createChat({ kind: 'direct', memberIds: [agentId] });
@@ -661,7 +664,7 @@ export class Messenger {
       const prepared = { ...input, resourceLinksSnapshot: deviceRequest ? [] : (thread.resourceLinkIds || (thread.kind === 'direct' ? contact.resourceLinkIds : []) || []).slice(0,20).map(id => this.store.get('workspace_link', id)).filter(Boolean).map(({ id, label, url }) => ({ id, label, url })), ...(contact.execution ? { executionSnapshot: structuredClone(contact.execution) } : {}), contactId: contact.id, contactSnapshot,
         ...(workingProject ? { workingProject } : {}),
         ...(managedOnce && { managedOnce: true }),
-        ...((!managedOnce && !workingProject && ['codex', 'pi', 'dsh'].includes(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
+        ...((!managedOnce && !workingProject && isScopedToolAgent(input.localAgentId) && binding.type === 'local' && !deviceRequest && !publication && !workspaceTrigger && !goalSchedule && (thread.projectGrant || (thread.kind === 'direct' && contact.projectGrant))) ? { projectSnapshot: structuredClone(thread.projectGrant || contact.projectGrant) } : {}),
         imPolicy: { allowSilence: !artifactHandoff && !plan && (thread.responsePolicies[contact.id] !== 'always') && (thread.allowSilence ?? imSettings(this.store).allowSilence), allowReactions: !artifactHandoff && !plan },
         ...(plan ? { groupStage: stage, groupTask: { instruction, step: index + 1, total: plan.total,
           ...(taskPlan ? { sharePrevious, shareAttachments } : {}) }, preservePending: true } : {}),
@@ -748,7 +751,7 @@ export class Messenger {
       const federatedCallId = run && this.store.get('mcp_request', run.id)?.federatedCallId;
       const federatedJob = federatedCallId && this.store.get('federated_call_job', federatedCallId);
       const matrixOrigin = federatedJob && this.store.get('agent_call_request', federatedJob.requestKey)?.scope;
-      const localName = run?.localAgentId ? ({ codex: 'Codex', claude: 'Claude Code', pi: 'Pi', gemini: 'Gemini CLI', acp_gemini: 'Gemini CLI', 'acp_antigravity-acp': 'Google Antigravity', opencode: 'OpenCode' }[run.localAgentId] || run.localAgentId) : null;
+      const localName = run?.localAgentId ? ({ ...KNOWN_CLI_AGENT_NAMES, acp_gemini: 'Gemini CLI', 'acp_antigravity-acp': 'Google Antigravity' }[run.localAgentId] || run.localAgentId) : null;
       // A label the client must not read as a name: this source could not be confirmed.
       const unverified = !native && !connection && (run?.mode === 'connection' || Boolean(decision.providerConnectionId) || !localName);
       const source = {

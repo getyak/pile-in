@@ -1,3 +1,5 @@
+import { useChatPlans, planName, triggerName } from "./PlanUI";
+import { MessageTools } from "./MessageTools";
 import { DshActivity } from "./NativeAgent";
 import { MessageMedia, standaloneEmoji } from "./MessageMedia";
 import { readChatMedia } from "./ChatAttachmentContent";
@@ -29,10 +31,9 @@ import { activeLocale, dateTimeFormat, numberFormat, t } from "@agentstudio/i18n
 import { useI18n } from "./use-i18n";
 import type { Approval, Artifact, Attachment, Contact, Decision, Message, NoteStatistics, Run, Thread } from "./types";
 import type { PersonalServiceId } from "./desktop-contract";
+import { isActiveRunStatus, isProcessingRunStatus } from "../server/run-phase.mjs";
 
 const date = (value: string) => dateTimeFormat(activeLocale(), { month: "long", day: "numeric" }).format(new Date(value));
-const runningStatuses = ["running", "verifying"];
-const pendingStatuses = ["queued", ...runningStatuses];
 const attentionStatuses = ["blocked", "failed", "unknown", "cancelled"];
 const tormieNoteDraftPrefix = "/tormie create\n";
 
@@ -74,7 +75,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
   directoryRecovery?: { runId: string; content: ReactNode }; directoryFailureIds?: string[];
   onChatTools?: () => void; viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
   thread: Thread; contacts: Contact[]; serviceAvatars: Record<string, PersonalServiceId>; serviceImages?: Record<string, string>; limit: number; onMore: (minimum?: number) => void; onReply: (message: Message) => void;
-  onContact: (id: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
+  onContact: (id: string, planId?: string) => void; onSource: (source: Attachment) => void; onReadArtifact?: (artifact: Artifact) => void;
   onOpenAttachment?: (source: Attachment, messageId: string, index: number) => void;
   onRun: (run: Run, action: string) => void; onReaction: (message: Message, emoji: string, active: boolean) => void; onError: (error: string) => void; busy: string;
   onPin?: (messageId: string, pinned: boolean) => void;
@@ -96,6 +97,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
   continueWithResult?: (run: Run) => { action: () => void; label: string } | undefined;
 }) {
   useI18n();
+  const planCards = useChatPlans(thread, ownerControls && viewerId === "self");
   // Automatically granted calls keep their receipt in Approvals and chat details.
   const allRows = useMemo(() => (orderedRows ?? conversationRows(thread, pending)).filter(row =>
     row.type !== "decision" || !row.decision.webPermission || !row.decision.decision?.basis?.startsWith("web_")),
@@ -202,7 +204,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       }
     }
     const contact = run.contactSnapshot || (run.groupTask ? contacts.find(item => item.id === run.contactId) : undefined);
-    const running = runningStatuses.includes(run.status);
+    const running = isProcessingRunStatus(run.status);
     const activeStatus = run.groupTask ? run.cancelPending || run.remoteReconnecting || run.requiresReconciliation || run.stopUnconfirmed : running && run.remoteReconnecting;
     const text = activeStatus ? runLabel(run)
       : run.status === "queued" ? queuedRunLabel(run, thread.runs)
@@ -211,7 +213,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       : running ? run.progress?.phase === "thinking" ? t("timeline.run.thinking") : run.progress?.text || run.progress?.phase === "writing" ? t("timeline.run.replying") : t("timeline.run.preparingReply")
       : run.status === "completed" ? t("timeline.run.completed") : runLabel(run);
     const label = [thread.kind === "group" && (contact?.name || (run.groupTask && t("timeline.run.assistant"))), groupStageLabel(run, thread.runs), text].filter(Boolean).join(" · ");
-    const active = pendingStatuses.includes(run.status) || run.status === "needs_input";
+    const active = isActiveRunStatus(run.status);
     const noteReview = ownerControls && viewerId === "self" && thread.kind === "direct" &&
       run.status === "blocked" && run.remoteStatus === "input-required" && run.tormieNoteReview;
     const canDismissNote = ownerControls && viewerId === "self" && thread.kind === "direct" &&
@@ -286,7 +288,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
     const replyId = message.replyTo || sourceMessageId;
     const reply = replyId ? messagesById.get(replyId) : undefined;
     const incoming = message.contactId ? message.contactId !== viewerId : message.role !== "user", group = thread.kind === "group";
-    const incomplete = preview && !["running", "verifying"].includes(run?.status || "");
+    const incomplete = preview && !isProcessingRunStatus(run?.status);
     const noDispatch = groupHasAgents && !incoming && message.role === "user" && !dispatchedMessageIds.has(message.id);
     const stage = group && run ? groupStageLabel(run, thread.runs) : undefined;
     const reactions = message.reactions ?? [];
@@ -299,7 +301,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
     const automaticResult = !preview && run?.mode === "connection" && run.status === "completed" &&
       run.localAgentId === "dsh" && message.runId === run.id && thread.runs.some(parent =>
         parent.mode === "codex" && parent.localAgentId === "dsh" && parent.contactId === run.contactId &&
-        parent.messageId === run.messageId && ["running", "verifying", "completed"].includes(parent.status));
+        parent.messageId === run.messageId && (isProcessingRunStatus(parent.status) || parent.status === "completed"));
     const resultName = automaticResult ? (run.remoteReceipt as { toolName?: unknown } | undefined)?.toolName : null;
     const continueAction = !preview && !automaticResult && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
@@ -321,8 +323,10 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">
         <Avatar contact={contacts.find(person => person.id === viewerId) ?? sender ?? { id: viewerId, kind: "human", name: t("nav.me"), color: "teal" }} size="small" />
       </span> : <button type="button" className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
-      actions={!preview && <div className="im-message-actions" data-testid="im-message-actions">
+      actions={!preview && <MessageTools>
         <ReplyAction onReply={() => onReply(message)} />
+        <MessageReactionPicker scope="im" messageId={message.id} disabled={busy === message.id}
+          selected={selected} onSelect={emoji => chooseReaction(emoji, !selected(emoji))} />
         <CopyMessageButton messageId={message.id} text={message.text} onError={onError} />
         {onPin && <ChatPinButton pinned={thread.pinnedMessageIds?.includes(message.id) ?? false}
           disabled={pinBusy} onClick={() => onPin(message.id, !thread.pinnedMessageIds?.includes(message.id))} />}
@@ -332,9 +336,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
         {onTormieDraft && message.text.trim() && message.text.length <= 30_000 - tormieNoteDraftPrefix.length && !/^\/tormie(?=\s|$)/.test(message.text) && !message.tormieNoteSaved &&
           <button type="button" className="im-icon" aria-label={t("timeline.action.saveToTormie")} title={t("timeline.action.saveToTormie")}
             data-testid="im-draft-tormie-note" onClick={() => onTormieDraft(tormieNoteDraftPrefix + message.text)}><NotebookPen size={15} /></button>}
-        <MessageReactionPicker scope="im" messageId={message.id} disabled={busy === message.id}
-          selected={selected} onSelect={emoji => chooseReaction(emoji, !selected(emoji))} />
-      </div>}
+      </MessageTools>}
       reactions={!preview && <MessageReactionChips scope="im" messageId={message.id} disabled={busy === message.id}
         actors={reactions.map(reaction => ({ emoji: reaction.emoji, own: reaction.contactId === viewerId,
           name: reaction.contactSnapshot?.name || contacts.find(contact => contact.id === reaction.contactId)?.name || t("timeline.run.assistant") }))}
@@ -343,6 +345,11 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <ReplyQuote target={{ id: reply.id, name: reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend"), text: reply.text.trim() || reply.attachments?.map(file => file.name).join(", ") || "" }} jump={jumpTo} /> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
         {incoming && !preview && ownerControls && viewerId === "self" && run?.localAgentId === "dsh" && run.mode !== "connection" && <DshActivity run={run} decisions={thread.decisions} onChatTools={onChatTools}/>}
+        {incoming && !preview && ownerControls && viewerId === "self" && thread.kind === "direct" && run?.agentSchedule && run.contactId &&
+          <button className="plan-source" type="button" data-testid="im-plan-source" onClick={() => onContact(run.contactId!, run.agentSchedule?.planId ?? "default")}>
+            <Clock3 size={13} /><span>{planName(run.agentSchedule.goal)}</span> · {triggerName(run.agentSchedule.trigger)}
+            {run.status === "completed" && <> · {t("timeline.run.completed")}</>}
+          </button>}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
           : fileOnly ? fileCards[0] : preview ? body : automaticResult ? (
@@ -398,12 +405,13 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
           </div>}
           {waiting && workspaceAgent && <AgentActivity state={waiting} agentName={workspaceAgent.name}
             loginCommand={workspaceLoginCommand} testId="im-workspace-agent-activity" />}
+          {planCards(row.message.id, onContact)}
           {row.lastInRun && row.run && runStatus(row.run, true)}
         </>;
       }
       case "reply": {
         const { run } = row;
-        const preview = run.mode !== "connection" || runningStatuses.includes(run.status) ? run.progress?.text : undefined;
+        const preview = run.mode !== "connection" || isProcessingRunStatus(run.status) ? run.progress?.text : undefined;
         return <>
           {preview && (run.progress?.bubbles || [preview]).map((text, index) =>
             <Fragment key={index}>{bubble({ id: `preview-${run.id}-${index}`, text, role: "assistant",

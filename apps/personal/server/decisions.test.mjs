@@ -86,6 +86,10 @@ test('revocation committed before claim prevents the unsent operation',async t=>
  f.decisions.respond(first.id,{action:'revoke',version:current.version,clientId:'revoke_before_claim'},owner);
  assert.throws(()=>f.decisions.executor.claim('thread','run_1','catalog_version_1'),error=>['grant_revoked','inactive_decision'].includes(error.code));
  assert.equal(f.store.list('decision_attempt').length,0);
+ const thread=f.store.require('thread','thread');
+ assert.equal(thread.runs[0].status,'cancelled');
+ assert.equal(thread.summary,'后续授权已撤销，这次操作没有派发');
+ assert.equal(thread.events.at(-1)?.text,'后续授权已撤销，这次操作没有派发');
 });
 
 test('restart retains uncertain claims and cannot create a second attempt',async t=>{
@@ -137,4 +141,71 @@ test('a catalog fetched from another identity cannot authorize the current conne
  const f=await fixture(t);const first=f.prepare();f.answer(first);
  assert.throws(()=>f.decisions.executor.claim('thread','run_1','catalog_version_1',{connectionId:'connection',url:'http://127.0.0.1:1234/mcp',credentialRef:null,credentialVersion:8,sessionId:null,protocolVersion:null}),error=>error.code==='approval_identity_changed');
  assert.equal(f.store.list('decision_attempt').length,0);
+});
+
+test('decision outcomes keep their summary after thread refresh for single and multi-run threads',async t=>{
+ for(const priorRuns of [[],[{id:'run_old',status:'completed',mode:'connection',connectionId:'connection'}]]) {
+  const f=await fixture(t);
+  if(priorRuns.length)f.store.updateThread('thread',thread=>{thread.runs.push(...priorRuns);});
+  const decision=f.prepare();f.answer(decision);
+  const thread=f.store.require('thread','thread');
+  assert.equal(thread.runs.at(-1).status,'queued');
+  assert.equal(thread.summary,'决定已记录，等待发送；尚未执行');
+  assert.equal(thread.events.at(-1)?.text,'决定已记录，等待发送；尚未执行');
+ }
+ const f=await fixture(t);const rejected=f.prepare();
+ f.decisions.respond(rejected.id,{version:rejected.version,choice:'reject',clientId:'answer_reject'},owner);
+ const thread=f.store.require('thread','thread');
+ assert.equal(thread.status,'cancelled');
+ assert.equal(thread.summary,'这次操作没有执行');
+ assert.equal(thread.events.at(-1)?.text,'这次操作没有执行');
+ const followUp=await fixture(t);
+ followUp.store.updateThread('thread',thread=>{thread.runs.push({id:'run_queued',status:'queued',mode:'connection',connectionId:'connection'});});
+ const multi=followUp.prepare();
+ followUp.decisions.respond(multi.id,{version:multi.version,choice:'reject',clientId:'answer_reject_multi'},owner);
+ const multiThread=followUp.store.require('thread','thread');
+ assert.equal(multiThread.runs.find(run=>run.id==='run_1').status,'cancelled');
+ assert.equal(multiThread.status,'queued');
+ assert.equal(multiThread.summary,'这次操作没有执行');
+ assert.equal(multiThread.events.at(-1)?.type,'decision');
+ assert.equal(multiThread.events.at(-1)?.text,'这次操作没有执行');
+});
+
+test('decision summaries do not hide a stopping run confirmation',async t=>{
+ const pending=await fixture(t);const decision=pending.prepare();
+ pending.store.updateThread('thread',thread=>{thread.runs.push({id:'run_stopping',status:'running',mode:'connection',connectionId:'connection',cancelPending:true});});
+ pending.decisions.respond(decision.id,{version:decision.version,choice:'approve',clientId:'approve_with_stopping'},owner);
+ const approved=pending.store.require('thread','thread');
+ assert.equal(approved.status,'running');
+ assert.equal(approved.summary,'已请求停止，正在确认本机助手退出');
+ assert.equal(approved.events.at(-1)?.text,'决定已记录，等待发送；尚未执行');
+ const rejecting=await fixture(t);const rejected=rejecting.prepare();
+ rejecting.store.updateThread('thread',thread=>{thread.runs.push({id:'run_stopping',status:'running',mode:'connection',connectionId:'connection',cancelPending:true});});
+ rejecting.decisions.respond(rejected.id,{version:rejected.version,choice:'reject',clientId:'reject_with_stopping'},owner);
+ const rejectThread=rejecting.store.require('thread','thread');
+ assert.equal(rejectThread.status,'running');
+ assert.equal(rejectThread.summary,'已请求停止，正在确认本机助手退出');
+ assert.equal(rejectThread.events.at(-1)?.text,'这次操作没有执行');
+ const revoking=await fixture(t);const first=revoking.prepare();revoking.answer(first,{grantDuration:'conversation_exact'});
+ revoking.store.updateThread('thread',thread=>{thread.runs.push({id:'run_stopping',status:'running',mode:'connection',connectionId:'connection',cancelPending:true});});
+ const current=revoking.decisions.read({threadId:'thread'}).find(item=>item.id===first.id);
+ revoking.decisions.respond(first.id,{action:'revoke',version:current.version,clientId:'revoke_with_stopping'},owner);
+ const revoked=revoking.store.require('thread','thread');
+ assert.equal(revoked.runs.find(run=>run.id==='run_1').status,'cancelled');
+ assert.equal(revoked.status,'running');
+ assert.equal(revoked.summary,'已请求停止，正在确认本机助手退出');
+ assert.equal(revoked.events.at(-1)?.text,'后续授权已撤销，这次操作没有派发');
+});
+
+test('revocation keeps an unresolved-run warning as the thread summary',async t=>{
+ const f=await fixture(t);const first=f.prepare();f.answer(first,{grantDuration:'conversation_exact'});
+ f.store.updateThread('thread',thread=>{thread.runs.push({id:'run_unknown',status:'unknown',mode:'connection',connectionId:'connection',error:'远端执行尚未确认，请先核查原任务'});});
+ const current=f.decisions.read({threadId:'thread'}).find(decision=>decision.id===first.id);
+ f.decisions.respond(first.id,{action:'revoke',version:current.version,clientId:'revoke_with_unresolved'},owner);
+ const thread=f.store.require('thread','thread');
+ assert.equal(thread.runs.find(run=>run.id==='run_1').status,'cancelled');
+ assert.equal(thread.status,'unknown');
+ assert.equal(thread.summary,'远端执行尚未确认，请先核查原任务');
+ assert.equal(thread.events.at(-1)?.type,'decision');
+ assert.equal(thread.events.at(-1)?.text,'后续授权已撤销，这次操作没有派发');
 });

@@ -61,7 +61,7 @@ async function fixture(t, decisionClock) {
       assert.equal(req.headers.authorization, 'Bearer ' + key);
       assert(!raw.includes(key));
       requests++;
-      const { messages, tools } = data;
+      const { messages, tools = [] } = data;
       const names = tools.map(tool => tool.function.name);
       const last = messages.at(-1);
       const id = 'call_' + requests;
@@ -72,6 +72,32 @@ async function fixture(t, decisionClock) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('NO_TOOLS_CHECK')) {
+        assert.deepEqual(names, []);
+        delta = { content: 'Checked without tools' };
+      } else if (raw.includes('SCHEDULE_TEST')) {
+        if (names.includes('schedule_propose')) {
+          if (last.role !== 'tool') delta = call('schedule_propose', { goal: 'SCHEDULE_TEST check my itinerary', mode: 'autonomous', intervalMinutes: 30 });
+          else {
+            assert.match(last.content, /pending_approval/);
+            delta = { content: 'Draft ready' };
+          }
+        } else {
+          assert(names.includes('schedule_checkpoint') && !names.includes('subagent') && !names.includes('list_contacts'));
+          const resumed = raw.includes('Resume from this recorded operation');
+          const step = messages.filter(m => m.role === 'tool').length + (resumed ? 2 : 0);
+          if (!step) delta = call('mcp_search', { query: 'trip' });
+          else if (step === 1) {
+            const info = JSON.parse(last.content).tools[0];
+            delta = call('pile_mcp_call', { connectionId: info.connectionId, catalogFingerprint: info.catalogFingerprint, toolName: trip.name, arguments: {} });
+          } else if (step === 2) {
+            assert.match(JSON.stringify(last.content), /succeeded/);
+            delta = call('schedule_checkpoint', { goalStatus: 'completed', reason: 'Trip confirmed' });
+          } else {
+            assert.match(last.content, /staged/);
+            delta = { content: 'Scheduled check completed' };
+          }
+        }
       } else if (raw.includes('FOLLOWUP_AFTER_READ')) {
         delta = { content: 'chat available' };
       } else if (raw.includes('INTERRUPTED_PAGE_TEST')) {
@@ -89,6 +115,15 @@ async function fixture(t, decisionClock) {
           assert.equal(receipt.status, 'succeeded');
           assert.match(receipt.result.content[0].text, /Example Domain/);
           delta = { content: 'local evidence' };
+        }
+      } else if (raw.includes('PIN_SEARCH_TEST')) {
+        assert(!names.includes('web_fetch'));
+        const search = tools.find(t => t.function.name === 'web_search');
+        assert.deepEqual(search.function.parameters.properties.provider.enum, ['deepseek']);
+        if (last.role !== 'tool') delta = call('web_search', { query: 'fixture query' });
+        else {
+          assert.match(last.content, /fixture evidence/);
+          delta = { content: 'verified sources' };
         }
       } else if (raw.includes('WEB_TEST')) {
         const count = messages.filter(m => m.role === 'tool').length;
@@ -113,6 +148,7 @@ async function fixture(t, decisionClock) {
         if (!count) delta = call('pile_capabilities', {});
         if (count === 1) {
           assert.equal(result.services.length, 1);
+          assert.deepEqual(result.webProviders, { web_search: ['exa'], web_fetch: ['local', 'exa'] });
           assert(result.tools.includes('pile_mcp_call'));
           delta = call('pile_mcp_describe', { connectionId: result.services[0].connectionId, toolName: trip.name });
         }
@@ -419,6 +455,68 @@ test('Fork pins reviewed instructions, switches to my model and never inherits m
   assert.equal(completed.messages.at(-1).text, 'FORK_READY');
 });
 
+test('web settings restore the old public Exa preset and cancel only superseded approvals', async t => {
+  const f = await fixture(t);
+  await f.api('/integrations/connect', { presetId: 'exa' });
+  const exa = f.list('connection').find(c => c.presetId === 'exa');
+  assert.ok(exa && !exa.builtinWeb);
+  await f.send('WEB_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const card = pending.decisions[0];
+  assert.equal(card.payload.toolName, 'web_search_exa');
+  assert.equal(f.list('mcp_access').length, 1);
+  await f.api('/web-settings', { version: 0, search: 'auto', fetch: 'off' });
+  assert.equal(f.read().decisions[0].state, 'pending');
+  await f.api('/web-settings', { version: 1, search: 'off', fetch: 'off' });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.decisions[0].state, 'cancelled');
+  assert.equal(result.messages.at(-1).text, 'no evidence');
+  await assert.rejects(f.api('/decisions/' + card.id, { choice: 'approve', version: card.version }));
+  assert.equal(f.calls(), 0);
+});
+
+test('web settings let an unrelated model search with a dedicated DeepSeek key after restart and approval', async t => {
+  const f = await fixture(t);
+  const path = '/web-settings';
+  const input = { version: 0, search: 'deepseek', fetch: 'off' };
+  const secret = randomUUID();
+  const original = globalThis.fetch;
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (!String(url).startsWith('https://api.deepseek.com/')) return original(url, options);
+    requests.push(url);
+    assert.equal(options.headers.Authorization, 'Bearer ' + secret);
+    if (url === 'https://api.deepseek.com/v1/models') return Response.json({ data: [{ id: 'model' }] });
+    assert.equal(url, 'https://api.deepseek.com/v1/tools/search');
+    assert.deepEqual(JSON.parse(options.body), { query: 'fixture query', count: 5, need_content: false });
+    return Response.json({ results: [{ title: 'Example', url: 'https://example.com/', snippet: 'fixture evidence', date: null }] });
+  });
+  assert.deepEqual((await f.api(path)).profiles, []);
+  for (const extra of [{}, { sourceId: f.profile.id }, { key: secret, url: 'https://example.com' }]) {
+    await assert.rejects(f.api(path, { ...input, ...extra }), { code: 'invalid_web_settings' });
+  }
+  const settings = await f.api(path, { ...input, key: secret });
+  assert.equal(settings.hasKey, true);
+  assert.equal(JSON.stringify(settings).includes('credentialRef'), false);
+  assert.equal(JSON.stringify([settings, f.list('web_settings')]).includes(secret), false);
+  await assert.rejects(f.api(path, input), { code: 'version_conflict' });
+  await f.restart();
+  assert.deepEqual(await f.api(path), settings);
+  await f.send('PIN_SEARCH_TEST');
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const card = pending.decisions[0];
+  assert.equal(card.payload.toolName, 'web_search');
+  assert.deepEqual(requests, ['https://api.deepseek.com/v1/models']);
+  await f.api('/decisions/' + card.id, { version: card.version, choice: 'approve' });
+  const result = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(result.messages.at(-1).text, 'verified sources');
+  assert.equal(JSON.stringify(result).includes(secret), false);
+  assert.equal(requests.length, 2);
+  assert.equal(f.calls(), 0);
+  const removed = await f.api(path, { ...input, search: 'auto', version: settings.version, removeKey: true });
+  assert.equal(removed.hasKey, false);
+});
+
 test('Exa fallback needs no setup, waits for exact approvals and feeds both results to the same model turn', async t => {
   const f = await fixture(t);
   await f.send('WEB_TEST');
@@ -583,4 +681,42 @@ test('one hour search rule excludes fetch, expires and leaves separate dispatch 
   assert.equal((await pending()).payload.toolName, 'web_search_exa');
   assert.equal(f.calls(), 2);
   await f.send('/stop');
+});
+
+test('DSH schedule draft waits for owner, approved MCP result resumes only that plan', async t => {
+  const f = await fixture(t);
+  const path = '/contacts/' + f.agent.id;
+  await f.send('SCHEDULE_TEST');
+  const chat = await f.wait(thread => thread.runs[0].status === 'completed');
+  const [draft] = (await f.api(path + '/control')).plans;
+  assert.equal(chat.runs[0].scheduleDraftId, draft.planId);
+  assert.equal(draft.draft, true);
+  assert.equal(draft.nextRunAt, null);
+  assert.equal(draft.scheduler.allowTools, false);
+  const { planId, version } = draft;
+  const plan = await f.api(path + '/control', { planId, version, goal: { ...draft.goal, status: 'active' },
+    scheduler: { ...draft.scheduler, enabled: true, allowTools: true } });
+  const run = await f.api(path + '/run', { planId, version: plan.version });
+  const pending = await f.wait(thread => thread.decisions.some(d => d.state === 'pending'));
+  const d = pending.decisions.find(item => item.state === 'pending');
+  assert.equal(f.calls(), 0);
+  await f.restart();
+  await f.wait(thread => thread.runs.find(item => item.id === run.runId).status === 'running');
+  await f.api('/decisions/' + d.id, { choice: 'approve', version: d.version });
+  const finished = await f.wait(thread => thread.runs.find(item => item.id === run.runId).status === 'completed');
+  assert.equal(f.calls(), 1);
+  assert.equal(finished.messages.at(-1).text, 'Scheduled check completed');
+  assert.equal((await f.api(path + '/control')).plans[0].state, 'completed');
+});
+
+test('one-shot DSH plan runs without chat, subagent or external tools by default', async t => {
+  const f = await fixture(t);
+  const path = '/contacts/' + f.agent.id;
+  const defaults = await f.api(path + '/control');
+  const plan = await f.api(path + '/control', { version: 0, goal: { text: 'NO_TOOLS_CHECK', status: 'active' },
+    scheduler: { ...defaults.scheduler, enabled: true, mode: 'once', at: new Date(Date.now() + 3600000).toISOString() } });
+  await f.api(path + '/run', { version: plan.version });
+  const finished = await f.wait(thread => thread.runs[0].status === 'completed');
+  assert.equal(finished.messages.at(-1).text, 'Checked without tools');
+  assert.equal((await f.api(path + '/control')).state, 'completed');
 });

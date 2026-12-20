@@ -8,11 +8,13 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { APIError, digest, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
+import { isSharedAgentHarness } from './local-harness.mjs';
+import { isRunStatus, isTerminalRunPhase } from './run-phase.mjs';
 import { desktopRows, directoryContactName, publishDesktopRows } from './desktop-directory.mjs';
 import { assistantReadPosition } from './unread.mjs';
 import { audienceVersion, createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
-import { createOwnedRoomApprovals, originalOnly } from './owned-workspace-approval.mjs';
+import { createOwnedRoomApprovals, originalOnly, ownedApprovalCategory, reviewableOwnedApproval } from './owned-workspace-approval.mjs';
 import { maximumOwnedApprovalPreviews } from './owned-workspace-relay.mjs';
 import { normalizeEmail } from './friends-account.mjs';
 import { createMobileRunActivityRelay } from './mobile-run-live-activity.mjs';
@@ -21,6 +23,7 @@ import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { nativeAgentCardPortrait, nativeContactPhoto } from './native-agent-card-portrait.mjs';
 import { robotPortrait } from './agent-card-portrait.mjs';
 import { mobileOAuthCallbackPath } from './mcp-oauth.mjs';
+import { isLoopbackHost } from './loopback.mjs';
 import { friendGroupID } from './friends-groups.mjs';
 
 const prefix = '/api/mobile/v1';
@@ -39,10 +42,8 @@ const pairingAttempts = 5;
 const shortCodePattern = /^\d{6}$/;
 const sourceKey = 'mobile-companion-source';
 const webEpochKey = 'owned-workspace-relay-epoch';
-const terminalRunPhases = new Set(['completed', 'failed', 'blocked', 'cancelled']);
 const textFileLimit = 8 * 1024;
 const textFilesLimit = 16 * 1024;
-const runStatuses = new Set(['queued', 'running', 'verifying', 'needs_input', 'unknown', ...terminalRunPhases]);
 const defaultChoices = [
   { key: 'once', label: '允许本次对话' },
   { key: '1d', label: '允许 1 天' },
@@ -66,7 +67,7 @@ const invalidConfig = () => new APIError(500, 'mobile_config_invalid', t('server
 function sourceOrigin(value) {
   try {
     const url = new URL(value);
-    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    const loopback = isLoopbackHost(url.hostname);
     if (value === url.origin && (url.protocol === 'https:' || (url.protocol === 'http:' && loopback))) return url.origin;
   } catch { /* Invalid origin. */ }
   throw invalidConfig();
@@ -209,7 +210,7 @@ function runTime(value) {
 }
 
 function projectRunStatus(run, decisions = []) {
-  if (!runStatuses.has(run.status)) return null;
+  if (!isRunStatus(run.status)) return null;
   let phase = run.status;
   if (run.stopUnconfirmed || run.requiresReconciliation) phase = 'unknown';
   else if (run.cancelPending) phase = 'stopping';
@@ -217,21 +218,8 @@ function projectRunStatus(run, decisions = []) {
       decisions.some(decision => decision.runId === run.id && decision.state === 'pending'))) phase = 'waiting_for_input';
   return {
     runId: run.id, phase, createdAt: runTime(run.createdAt), startedAt: runTime(run.startedAt),
-    finishedAt: terminalRunPhases.has(phase) ? runTime(run.finishedAt) : undefined,
+    finishedAt: isTerminalRunPhase(phase) ? runTime(run.finishedAt) : undefined,
   };
-}
-
-function approvalCategory(decision) {
-  switch (decision.kind) {
-    case 'provider_approval': return 'provider';
-    case 'acp_permission': return 'permission';
-    case 'chat_action': return 'action';
-    default:
-      if (decision.kind !== undefined) return undefined;
-      if (decision.operationType === 'mcp' || decision.operationType === 'web') return 'tool';
-      if (decision.operationType === 'a2a') return 'agent';
-      return undefined;
-  }
 }
 
 function isPhoneDecision(decision) {
@@ -255,7 +243,7 @@ function projectCardRequest(request) {
 }
 
 export function createMobileCompanion({
-  config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, executionProjects, sharing, groupSharing,
+  config: input, accountWorkspace, store, messenger, decisions, verifyOwner, mcp, appendMessage, executionProjects, sharing, groupSharing, chatTools,
   refreshAgents = async () => {}, onThreadChanged = () => {}, afterDecision = () => {},
   guardRequest = () => {}, beginMutation = () => () => {}, canPublishCatalog = () => true, publishCatalog, publishNotice, ownedWorkspaceRelay, activityRelay,
   publishDesktop, publishThreadIndex, publishHistory, onThreadIndexChanged = () => {}, onPairingPrompt = () => {},
@@ -311,7 +299,7 @@ export function createMobileCompanion({
     durableSendScope: config.allowWebChats ? () => ({ ownerCode: config.ownerCode, sourceId: source().sourceId }) : undefined });
   const { availableAgent, requireAgent, threadAgent, requireThread, threadDetail } = chats;
   const roomApprovals = config.allowWebApprovalDecisions
-    ? createOwnedRoomApprovals({ store, decisions, availableAgent, threadAgent, afterDecision }) : undefined;
+    ? createOwnedRoomApprovals({ store, decisions, availableAgent, threadAgent, afterDecision, chatTools }) : undefined;
   const nextWebEpoch = () => store.transaction(() => {
     const epoch = Math.max(Date.now(), (store.get('setting', webEpochKey)?.epoch ?? 0) + 1);
     store.put('setting', { id: webEpochKey, epoch });
@@ -330,10 +318,10 @@ export function createMobileCompanion({
       if (!agentId || !identifierPattern.test(thread.id)) return [];
       return (thread.decisions ?? []).flatMap(decision => {
         if (decision.state !== 'pending' || typeof decision.id !== 'string' || !identifierPattern.test(decision.id)) return [];
-        const category = approvalCategory(decision);
+        const category = ownedApprovalCategory(decision);
         if (!category) return [];
         const createdAt = runTime(decision.createdAt);
-        const canReview = mayDecide && category === 'action'
+        const canReview = reviewableOwnedApproval({ canReview: mayDecide, originalAppOnly: originalOnly(decision), category })
           && Boolean(roomApprovals?.detail({ decisionId: decision.id, threadId: thread.id, agentId }).approvalDetail);
         return [{ id: decision.id, threadId: thread.id, agentId, category, originalAppOnly: originalOnly(decision),
           ...(createdAt?.length === 24 && { createdAt }), ...(canReview && { canReview }) }];
@@ -389,7 +377,7 @@ export function createMobileCompanion({
     return status;
   };
   const activity = activityRelay && createMobileRunActivityRelay({ store, source, ownerCode: config.ownerCode,
-    relay: { ...activityRelay, unavailable: forbidden }, readRun: runStatus, isTerminal: phase => terminalRunPhases.has(phase),
+    relay: { ...activityRelay, unavailable: forbidden }, readRun: runStatus, isTerminal: phase => isTerminalRunPhase(phase),
     enabledDevice: deviceId => sessionScope(store.get(accessKind, deviceId)), guard: guardRequest });
 
   function authorize(stillCurrent) {
@@ -524,7 +512,7 @@ export function createMobileCompanion({
       const info = messenger.publicContact(contact);
       return { id: info.id, name: directoryContactName(store, contact, info.name) || 'Agent', description: info.card?.description ?? (info.description || ''), status: info.availability || 'unknown',
         appearance: sharedAppearance(info),
-        canShare: config.allowSharing && info.binding?.type === 'local' && ['codex', 'pi'].includes(info.binding.localAgentId),
+        canShare: config.allowSharing && info.binding?.type === 'local' && isSharedAgentHarness(info.binding.localAgentId),
         ...(config.allowSharing && groupSharing?.canShareMobile(contact) && { canShareToGroup: true }) };
     }));
   };
@@ -987,7 +975,7 @@ export function createMobileCompanion({
       if (typeof registrationId !== 'string' || !registrationPattern.test(registrationId) ||
           typeof bindSecret !== 'string' || !tokenPattern.test(bindSecret)) throw invalid();
       await access.revalidate();
-      if (terminalRunPhases.has(runStatus(threadId, runId).phase)) throw forbidden();
+      if (isTerminalRunPhase(runStatus(threadId, runId).phase)) throw forbidden();
       return activity.bind({ registrationId, bindSecret, phoneProof: token, threadId, runId, deviceId,
         verifyCurrent: access.revalidate });
     }

@@ -18,6 +18,24 @@ const render = (value = thread) => renderToStaticMarkup(createElement(Conversati
 }));
 
 describe("personal message presentation", () => {
+  it.each(["running", "needs_input"] as const)("keeps the latest group message and its date while %s", status => {
+    const html = renderToStaticMarkup(createElement(ConversationList, {
+      threads: [{ ...thread, status, pendingApprovals: status === "needs_input" ? 1 : 0,
+        lastMessage: { text: "Visible reply", mine: true, contactId: sender.id, createdAt: "2026-11-10T01:02:03Z" } }],
+      contacts: [sender], search: "", filter: "all", selected: null, loading: false, onOpen() {}, onNew() {},
+    }));
+    expect(html).toMatch(/data-testid="im-chat-preview">研究伙伴.*Visible reply/);
+    expect(html).toContain("2026-11-10T01:02:03.000Z");
+    if (status === "needs_input") expect(html).toContain("im-chat-attention");
+  });
+  it("does not advertise an empty chat's creation as a message", () => {
+    const html = renderToStaticMarkup(createElement(ConversationList, {
+      threads: [{ ...thread, lastMessage: null }], contacts: [], search: "", filter: "all",
+      selected: null, loading: false, onOpen() {}, onNew() {},
+    }));
+    expect(html).not.toContain("<time");
+    expect(html).toContain("im-chat-preview");
+  });
   it("renders Markdown in the conversation preview without interactive or block content", () => {
     const html = renderToStaticMarkup(createElement(ConversationList, {
       threads: [{ ...thread, lastMessage: { text: "我是 **Codex**，用 `pnpm` 和 *测试*。\n\n[文档](https://example.com) ![示意图](https://example.com/image.png)\n\n- ~~旧方案~~" } }],

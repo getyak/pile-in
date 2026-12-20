@@ -11,8 +11,8 @@
 .im-owner .im-avatar { width: 36px; height: 36px; font-size: 15px; }
 .im-owner-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #438877; border: 2px solid var(--im-sidebar); right: 4px; bottom: 5px; }
 .im-owner:hover { background: var(--im-hover); }
-.im-rail-pages { display: flex; flex-direction: column; gap: 9px; }
-.im-nav-item { position: relative; width: 40px; height: 40px; border-radius: 12px; }
+.im-rail-pages { display: flex; flex-direction: column; gap: 9px; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 5px 6px; }
+.im-nav-item { flex-shrink: 0; position: relative; width: 40px; height: 40px; border-radius: 12px; }
 .im-nav-item > span { display: grid; place-items: center; }
 .im-nav-item:hover { color: var(--im-blue); }
 .im-nav-item.selected {
@@ -59,6 +59,7 @@
 .im-chat-item { position: relative; }
 .im-chat-item .im-chat-row { min-height: 60px; padding: 8px 30px 8px 10px; gap: 9px; }
 .im-chat-item .im-row-title { gap: 6px; }
+.im-row-title .im-attention, .im-row-title .im-blue { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; flex: none; }
 .im-chat-item .im-row-title time { font-size: 11px; }
 .im-chat-item:has(.im-unread-badge, .friends-unread-dot) .im-row-title strong { font-weight: 700; }
 .im-chat-item:has(.im-unread-badge, .friends-unread-dot) .im-row-title time { color: var(--im-blue); }
@@ -144,18 +145,25 @@
 }
 /* At high zoom, keep settings and update actions reachable. Only the page
    buttons scroll, leaving the update popover outside the clipping region. */
-@media (max-height: 629px) {
+@media (max-height: 690px) {
   .im-rail { padding-bottom: 8px; }
   .im-rail .im-rail-drag { height: 8px; }
   .im-rail .im-owner { flex: none; margin-bottom: 4px; }
-  .im-rail-pages { gap: 3px; padding: 5px 6px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+  .im-rail-pages { gap: 3px; }
   .im-nav-item, .im-rail-bottom .im-icon { flex: none; height: 36px; }
   .im-rail-bottom { flex: none; gap: 4px; padding-top: 4px; }
 }
-@media (max-height: 420px) {
+@media (max-height: 475px) {
   .im-rail { padding-bottom: 4px; }
   .im-rail-pages { gap: 1px; }
   .im-nav-item, .im-rail-bottom .im-icon { height: 30px; }
+}
+/* Keep all eight destinations and the settings controls in a 360px viewport. */
+@media (max-height: 400px) {
+  .im-rail .im-owner { margin-bottom: 0; }
+  .im-rail-pages { gap: 0; padding-block: 4px; }
+  .im-rail-pages .im-nav-item { height: clamp(25px, calc((100dvh - 152px) / 8), 30px); }
+  .im-rail-pages .im-nav-item svg { width: 18px; height: 18px; }
 }
 @media (width: 760px) {
   .im-app.im-native.im-show-detail { grid-template-columns: 60px minmax(0, 1fr); }

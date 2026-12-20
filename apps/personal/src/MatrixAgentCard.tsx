@@ -7,6 +7,7 @@ import { Avatar, type AvatarContact } from "./ContactAvatar";
 import { Modal } from "./ConversationPanels";
 import type { FederatedRemoteAgentCard, FederatedRoomAgents } from "./federated-agent-contract";
 import { matrixContactCardId, type MatrixAgentCard as AgentCard, type MatrixContactCard } from "./matrix-contract";
+import { isKnownCliAgentId } from "../server/local-agent-ids.mjs";
 
 function CardHeading({ name, label, portrait, testId, onRemove }: {
   name: string; label?: MessageId; portrait: AvatarContact; testId?: string; onRemove?: () => void;
@@ -185,8 +186,7 @@ export function MatrixAgentCard({ card, onRemove, context, mention }: {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const { portrait, origin, model, provider, skills } = card.details ?? {};
   const brand = portrait?.brand;
-  const avatarAgent = brand === "codex" || brand === "claude" || brand === "pi" || brand === "gemini" || brand === "opencode" || brand === "agentroom"
-    ? brand : undefined;
+  const avatarAgent = brand && (isKnownCliAgentId(brand) || brand === "agentroom") ? brand : undefined;
   const avatarService = brand === "grokbot" || brand === "muse" || brand === "dots" || brand === "cue" ? brand : undefined;
   const avatar: AvatarContact = {
     kind: "agent", name: card.name, color: portrait?.color || "teal", id: card.name,

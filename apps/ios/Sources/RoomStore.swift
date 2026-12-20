@@ -248,6 +248,7 @@ final class RoomStore {
         let createdAt: Date
         var durable: Bool? = nil
         var accepted: Bool? = nil
+        var terminal: Bool? = nil
     }
 
     private struct Receipt: Codable {
@@ -2436,7 +2437,7 @@ final class RoomStore {
                 renderedAgentReadTails[id] = nil
             }
             if let receipt = receipts["message/" + id], receipt.agentText?.durable == true,
-               details.contains(where: { $0.role == "user" && $0.outgoingClientId == receipt.requestId }) {
+               details.contains(where: { $0.confirmsAgentReceipt(receipt.requestId) }) {
                 finishReceipt("message/" + id)
             }
             persistLocalTimeline(chat, account: current)
@@ -4104,6 +4105,10 @@ final class RoomStore {
         receipts["message/" + chat.id]?.agentText?.accepted == true
     }
 
+    func agentMessageNeedsSourceCheck(in chat: RoomChat) -> Bool {
+        receipts["message/" + chat.id]?.agentText?.terminal == true
+    }
+
     private struct Delivery: Decodable, Sendable {
         let state: String
         let messageId: String?
@@ -4127,17 +4132,42 @@ final class RoomStore {
             result = Delivery(state: "unknown", messageId: nil)
         }
         guard account?.token == current.token, receipts[key]?.requestId == receipt.requestId else { return false }
-        if result.state == "delivered", result.messageId?.isEmpty == false {
+        // A delivered result without a message id cannot prove persistence, so it
+        // falls back to checking the source like an unknown outcome.
+        let disposition = RoomOwnedDeliveryDisposition(deliveryState: result.state, messageId: result.messageId)
+        var state = RoomOwnedSendState(accepted: item.accepted == true, terminal: item.terminal == true)
+        state.apply(disposition)
+        switch disposition {
+        case .delivered:
             // The receipt proves persistence even if the row already moved beyond the newest page.
             finishReceipt(key)
             return true
+        case .accepted:
+            if receipts[key]?.agentText?.accepted != state.accepted || receipts[key]?.agentText?.terminal != state.terminal {
+                receipts[key]?.agentText?.accepted = state.accepted
+                receipts[key]?.agentText?.terminal = state.terminal
+                try RoomKeychain.save(receipts, key: "receipts")
+            }
+            return true
+        case .retryWithNewRequest:
+            // The server keeps this request id terminal and will not dispatch it again.
+            // Rotate the id so Retry enqueues the same text as a fresh request.
+            let submission = AgentTextSubmission(text: item.text, accountBinding: item.accountBinding,
+                createdAt: item.createdAt, durable: item.durable, accepted: false, terminal: false)
+            let rotated = Receipt(fingerprint: receipt.fingerprint, requestId: UUID().uuidString, agentText: submission)
+            var next = receipts
+            next[key] = rotated
+            try RoomKeychain.save(next, key: "receipts")
+            receipts = next
+            return false
+        case .checkOnSource:
+            if receipts[key]?.agentText?.accepted != state.accepted || receipts[key]?.agentText?.terminal != state.terminal {
+                receipts[key]?.agentText?.accepted = state.accepted
+                receipts[key]?.agentText?.terminal = state.terminal
+                try RoomKeychain.save(receipts, key: "receipts")
+            }
+            return false
         }
-        let accepted = ["queued", "delivering"].contains(result.state)
-        if receipts[key]?.agentText?.accepted != accepted {
-            receipts[key]?.agentText?.accepted = accepted
-            try RoomKeychain.save(receipts, key: "receipts")
-        }
-        return accepted
     }
 
     func discardAgentMessage(in chat: RoomChat, id: String) {
@@ -6606,7 +6636,9 @@ final class RoomStore {
                                outgoingClientID: mine ? (item.outgoingClientId ?? (item.id == thread.sentMessageId ? outgoingClientID : nil)) : nil,
                                trackableRun: mine ? runsByMessage[item.id] : nil, textAttachments: item.textAttachments,
                                pairedReactions: thread.supportsReactions == true && ["user", "assistant"].contains(item.role) ? item.reactions ?? [] : nil,
-                               ownedAgentReplyID: item.role == "assistant" ? thread.agentId : nil)
+                               ownedAgentReplyID: item.role == "assistant" ? thread.agentId : nil,
+                               queued: item.queued, executionState: item.executionState,
+                               replyRetryRunId: item.replyRetryRunId)
         }
     }
 
