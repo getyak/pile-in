@@ -95,8 +95,9 @@ node dev/agentroom-acceptance.mjs --native
 
 ## 按钮审计
 
-构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。脚本按预算枚举可见控件，只点击已复核名单里的按钮：导航、跳转、筛选、设置页标签、计划筛选、新建会话入口和会话行。名单优先于名称启发式，`连接与设置` 这类名称不会挡住已复核的控件；破坏性名称仍然不点。其他控件仅记录观察结果。打开会话会改写地址与已读状态，这类点击排在该页最后并结束本页；其余情况页面无法恢复时停止该页的操作并报告 `replay-failed`。命中由 `dev/audit-hit.mjs` 判定：按视口和各级滚动容器算出控件真正被绘制的区域，只在可见区域内取样。被容器裁剪到可见区域之外的控件记为 `offscreen`，不报遮挡也不参与命中评分；审计先把它滚动到可见位置再复测，滚动后仍不可见才报 `offscreen`。悬停才出现的控件记为 `hover-revealed`，不再报遮挡；点击已选中的控件重新请求而界面不变时不再报静默请求。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
+运行 `node dev/icon-tooltip-contract.mjs --strict` 检查个人工作区和桌面端使用 `im-icon`、`icon-button` 或 `web-icon-button` 的按钮。检查范围是 TSX 中可静态解析的类名和显式标题属性。桌面更新按钮已有独立的 `im-update-tooltip`，保留其悬停和聚焦提示。构建个人工作区后，运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/icon-tooltip-acceptance.mjs`，核对弹窗关闭和本地目录刷新按钮的悬停提示与读屏名称一致。
 
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。脚本按预算枚举可见控件，只点击已复核名单里的按钮：导航、跳转、筛选、设置页标签、计划筛选、新建会话入口和会话行。名单优先于名称启发式，`连接与设置` 这类名称不会挡住已复核的控件；破坏性名称仍然不点。其他控件仅记录观察结果。打开会话会改写地址与已读状态，这类点击排在该页最后并结束本页；其余情况页面无法恢复时停止该页的操作并报告 `replay-failed`。命中由 `dev/audit-hit.mjs` 判定：按视口和各级滚动容器算出控件真正被绘制的区域，只在可见区域内取样。被容器裁剪到可见区域之外的控件记为 `offscreen`，不报遮挡也不参与命中评分；审计先把它滚动到可见位置再复测，滚动后仍不可见才报 `offscreen`。悬停才出现的控件记为 `hover-revealed`，不再报遮挡；点击已选中的控件重新请求而界面不变时不再报静默请求。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
 焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。
 
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。

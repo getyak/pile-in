@@ -12,7 +12,7 @@ export function WebFriendHeader({ name, detail, avatar, onBack, backId, headerAc
   useI18n();
   const identity = <>{avatar}<span><strong dir="auto">{name}</strong>{detail && <small>{detail}</small>}</span></>;
   return <header className="web-peer-header" data-testid="web-peer-header">
-    <button type="button" className="web-icon-button" disabled={busy} aria-label={t("webchat.chat.back")} data-testid={backId} onClick={onBack}>
+    <button type="button" className="web-icon-button" disabled={busy} aria-label={t("webchat.chat.back")} title={t("webchat.chat.back")} data-testid={backId} onClick={onBack}>
       <ArrowLeft size={20} aria-hidden="true" />
     </button>
     {onOpenContact

@@ -69,7 +69,7 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
   const revisionTime = (value: string) => dateTimeFormat(activeLocale(), { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(new Date(value));
   return <section className="artifact-workspace" data-testid="artifact-workspace">
     <header className="im-header library-view-header">
-      <button type="button" className="im-icon" aria-label={t('artifactworkspace.action.back')} onClick={onBack}><ArrowLeft size={20} /></button>
+      <button type="button" className="im-icon" aria-label={t('artifactworkspace.action.back')} title={t('artifactworkspace.action.back')} onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
       <div className="library-view-identity">
         <h1 title={artifact?.title} dir="auto">{artifact?.title || t('artifactworkspace.loading.artifact')}</h1>

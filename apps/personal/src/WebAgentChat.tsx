@@ -833,7 +833,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     portrait={hosted ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" /> : <Bot size={21} aria-hidden="true" />}
     status={hosted ? t("webchat.hosted.label") : t("webchat.chat.remote")}
     search={search} setSearch={setSearch} query={query} setQuery={setQuery} actions={<>
-      <button type="button" className="web-icon-button" aria-label={t("webchat.chat.export")} data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button" aria-label={t("webchat.chat.export")} title={t("webchat.chat.export")} data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button" aria-label={t("webchat.chat.clear")} data-testid="web-agent-clear" title={queued.length > 0 ? t("webchat.chat.clearBlocked") : t("webchat.chat.clear")} disabled={clearBlocked} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
     </>}>
     {clearConfirm && <div className="web-inline-status" role="group" aria-label={t("webchat.chat.clearConfirmLabel")}>
@@ -941,7 +941,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       {Boolean(files.length) && <ul className="web-file-list">
         {files.map((file, index) => <li key={`${file.name}-${index}`}>
           <Paperclip size={14} aria-hidden="true" />{file.name}
-          <button type="button" className="web-icon-button" aria-label={t("webchat.file.remove", { name: file.name })} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>
+          <button type="button" className="web-icon-button" aria-label={t("webchat.file.remove", { name: file.name })} title={t("webchat.file.remove", { name: file.name })} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>
         </li>)}
       </ul>}
       <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />

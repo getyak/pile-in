@@ -15,7 +15,7 @@ export function DraftAttachments({ attachments, onPreview, onRemove }: { attachm
           file={{ name: attachment.name, bytes, mime: attachment.media.mime }} load={signal => readChatMedia(attachment.media!, signal)} />
           : <FileText size={16} aria-hidden="true" />}
         <span><strong>{attachment.name}</strong><small>{size}</small></span></button>
-      <button type="button" className="im-icon" data-testid={`im-draft-remove-${index}`} aria-label={t("chatmedia.media.ariaRemove", { n: index + 1, name: attachment.name })} onClick={() => onRemove(index)}><X size={14} /></button>
+      <button type="button" className="im-icon" data-testid={`im-draft-remove-${index}`} aria-label={t("chatmedia.media.ariaRemove", { n: index + 1, name: attachment.name })} title={t("chatmedia.media.ariaRemove", { n: index + 1, name: attachment.name })} onClick={() => onRemove(index)}><X size={14} /></button>
     </div>;
   })}</div>;
 }

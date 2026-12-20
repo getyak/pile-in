@@ -67,7 +67,7 @@ export function HostDiscovery({ onOpenContact, onPrepareRoles, onConnect, refres
   const memory = data?.host.totalMemoryGiB;
 
   return <section className="im-host-discovery" data-testid="im-host-discovery" aria-label={t("discovery.sectionLabel")}>
-    <header className="im-discovery-heading"><div><Laptop size={16} /><h3>{t("runs.details.assistantName")}</h3></div><button type="button" className="im-icon" data-testid="im-discovery-refresh" disabled={loading} onClick={() => setRevision(value => value + 1)} aria-label={t("discovery.recheck")}><RefreshCw size={15} className={loading ? "working" : ""} /></button></header>
+    <header className="im-discovery-heading"><div><Laptop size={16} /><h3>{t("runs.details.assistantName")}</h3></div><button type="button" className="im-icon" data-testid="im-discovery-refresh" disabled={loading} onClick={() => setRevision(value => value + 1)} aria-label={t("discovery.recheck")} title={t("discovery.recheck")}><RefreshCw size={15} className={loading ? "working" : ""} /></button></header>
     <p className="im-discovery-intro">{t("discovery.intro")}</p>
     {loading && !data && <p className="im-discovery-status" role="status"><Loader2 size={15} className="working" />{t("discovery.checking")}</p>}
     {error && <p className="im-discovery-error" role="alert">{error}<button type="button" className="im-text-button" data-testid="im-discovery-retry" onClick={() => setRevision(value => value + 1)}>{t("discovery.retry")}</button></p>}

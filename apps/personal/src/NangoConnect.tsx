@@ -49,15 +49,26 @@ export function NangoConnect({ onConnected, refreshToken, showAdd = true }: { sh
   const pending = useRef<{ signature: string; clientId: string } | null>(null);
   const retirementIds = useRef(new Map<string, string>());
   const busyRef = useRef(false);
+  // Explicit reads and connection-change notifications can overlap. Only the
+  // most recent snapshot may replace receipts or re-enable their actions.
+  const recoveryVersion = useRef(0);
   const refreshRecovery = async () => {
+    const version = ++recoveryVersion.current;
     setRecoveryLoading(true); setRecoveryError("");
     try {
       const result = await api<{ records: RecoveryRecord[] }>("/integrations/nango/recovery");
+      if (version !== recoveryVersion.current) return;
       setRecoveryRecords(result.records.filter(record => Object.hasOwn(recoveryStatusIds, record.status)));
-    } catch { setRecoveryError(t("integrations.nango.error.refreshRecovery")); }
-    finally { setRecoveryLoading(false); }
+    } catch {
+      if (version === recoveryVersion.current) setRecoveryError(t("integrations.nango.error.refreshRecovery"));
+    } finally {
+      if (version === recoveryVersion.current) setRecoveryLoading(false);
+    }
   };
-  useEffect(() => { void refreshRecovery(); }, [refreshToken]);
+  useEffect(() => {
+    void refreshRecovery();
+    return () => { recoveryVersion.current++; };
+  }, [refreshToken]);
   const retireRecovery = async (record: RecoveryRecord) => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true); setRetiringId(record.id); setRecoveryError("");

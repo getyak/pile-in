@@ -16,7 +16,7 @@ function CardHeading({ name, label, portrait, testId, onRemove }: {
   return <span className="matrix-agent-card-heading">
     <Avatar contact={portrait} size="small" />
     <span className="matrix-agent-card-name"><strong dir="auto">{name}</strong>{label && <small>{t(label)}</small>}</span>
-    {onRemove && <button className="im-icon" type="button" aria-label={t("matrixagentcard.heading.remove", { name })}
+    {onRemove && <button className="im-icon" type="button" aria-label={t("matrixagentcard.heading.remove", { name })} title={t("matrixagentcard.heading.remove", { name })}
       data-testid={testId} onClick={onRemove}><X size={16} /></button>}
   </span>;
 }

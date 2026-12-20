@@ -979,7 +979,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
   }
   return <MessageActions scope={JSON.stringify([mxid, deviceId, roomId])} rows={messages}>
     <header className="im-header im-conversation-header">
-      <button className="im-icon" type="button" aria-label={t("matrixconversations.chat.backToList")} data-testid="matrix-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
+      <button className="im-icon" type="button" aria-label={t("matrixconversations.chat.backToList")} title={t("matrixconversations.chat.backToList")} data-testid="matrix-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
       {room && isGroup && canSend ? <ConversationIdentity name={name} testId="matrix-group-title"
         portrait={<Avatar group members={groupPortraits(room, mxid)} size="small" />}

@@ -687,7 +687,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
     })} />;
   return <section className={webThread ? "web-peer-chat" : workspace ? "friends-chat friends-workspace-chat" : "friends-chat"} data-testid="friends-chat" hidden={contact?.hidden}>
     {workspace ? <header className="im-header im-conversation-header">
-      <button type="button" className="im-icon" aria-label={t("matrixconversations.chat.backToList")} data-testid="im-back" onClick={workspace.onBack}><ArrowLeft size={21} /></button>
+      <button type="button" className="im-icon" aria-label={t("matrixconversations.chat.backToList")} title={t("matrixconversations.chat.backToList")} data-testid="im-back" onClick={workspace.onBack}><ArrowLeft size={21} /></button>
       {workspace.toolbar}
       {contact ? <ConversationIdentity name={friend.name} portrait={portrait} status={t("friends.chat.direct")} className="im-chat-contact-trigger"
         testId="friends-chat-contact" onOpen={openContact} buttonRef={contact.buttonRef} opensDialog={false} />
