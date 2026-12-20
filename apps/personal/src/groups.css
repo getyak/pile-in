@@ -13,6 +13,8 @@
 .group-section-heading > svg { color: #35627b; flex: none; }
 .group-section-heading button, .group-artifact-kinds button, .group-work button, .group-invite-actions button, .group-roster button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: #294f68; background: #edf2f5; border: 0; border-radius: 9px; padding: 9px 12px; font: inherit; cursor: pointer; }
 .group-collaboration button:disabled, .group-guest-app button:disabled { opacity: .45; cursor: default; }
+/* A request-time control stays mounted and keeps keyboard focus while its action runs, so the unavailable look follows aria-disabled instead of :disabled. */
+.group-collaboration button[aria-disabled="true"]:not(:disabled) { opacity: .45; cursor: default; }
 .group-roster { display: grid; gap: 3px; }
 .group-member { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
 .group-member-details { flex: 1; display: grid; gap: 3px; min-width: 0; }

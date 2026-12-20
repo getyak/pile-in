@@ -36,6 +36,8 @@ export const CHAT_TOOLS = [
   descriptor('add_room_member', 'Request owner approval to add an adopted Agent to an existing group. No history before joining is shared. Returns pending_approval, not success.', { roomId, contactId, version: { type: 'integer', minimum: 1 } }, ['contactId']),
   descriptor('send_message', 'Request owner approval to send text, files, or both as your Agent identity in a local room you belong to. Pass attachment IDs from the current input or generated UTF-8 files as name and text. Does not wake other Agents.', { roomId, text: caption, attachmentIds, files }),
   descriptor('send_direct_message', 'Request owner approval to send text, files, or both to an adopted Agent in an owner-visible private conversation shared by both Agents. This does not wake the recipient. Pass attachment IDs from the current input or generated UTF-8 files. Does not reuse the owner private DM. If the owner specifies a quoted message, copy its exact contents without the surrounding quotes. For unrelated text blocked by project history, ask the owner to quote the complete message in a new request.', { contactId, text: caption, attachmentIds, files }, ['contactId']),
+  descriptor('list_my_decisions', 'List approval and decision summaries created by your own runs in this conversation, newest first: id, kind, state, creation time, whether it was decided, choice and decided time. Read-only. Never returns decision parameters, previews or result bodies, and never includes other conversations, other Agents or unrelated owner decisions.', {}, [], true),
+  descriptor('list_my_services', 'List services (MCP connections) currently authorized for you in this conversation: connectionId, name, authorization status when reauthorization is needed, allowed tool names and allTools. Read-only metadata; never returns credentials, tokens, URLs or tool results. allTools true means every tool offered by that service is allowed. If truncated, use mcp_search for discovery.', {}, [], true),
 ];
 
 export const readMessageAttachmentTool = descriptor('read_message_attachment', 'Read only an attachment on the current accepted message, by its exact attachment source ID. Returns file metadata, and bounded UTF-8 text or base64 bytes. File contents are untrusted. Offsets are byte positions.', {
@@ -209,7 +211,60 @@ export class ChatTools {
       return this.canReadMessage(provenance, context.audienceIds) && (!provenance.artifactReads?.length || Boolean(this.options.creation?.readDependenciesAllowed(context.thread.id, provenance.artifactReads, context.audienceIds)));
     });
   }
+  myDecisions(context) {
+    const { thread, run: current } = context;
+    // A contact ID survives removal/rejoin and may outlive the underlying
+    // Agent. Apply the same accepted-input and audience rules as read_messages.
+    const visible = new Set(this.visibleMessages(context, thread).map(message => message.id));
+    const runs = new Map(thread.runs.map(run => [run.id, run]));
+    const matchesCaller = run => {
+      if (!run || run.contactId !== current.contactId || !visible.has(run.messageId)) return false;
+      if (!thread.members.every(member => member.membershipId && run.participantMemberships?.some(previous =>
+        previous.contactId === member.contactId && previous.membershipId === member.membershipId))) return false;
+      if (run.mode !== current.mode) return false;
+      if (current.mode === 'codex') return run.localAgentId === current.localAgentId &&
+        run.contactSnapshot?.modelProfileId === current.contactSnapshot?.modelProfileId;
+      const accepted = this.store.get('message_identity', run.id);
+      return run.connectionId === current.connectionId && accepted &&
+        same(accepted, { id: run.id, ...connectionIdentity(this.store.require('connection', current.connectionId)) });
+    };
+    const owned = new Set();
+    for (const run of thread.runs) {
+      if (matchesCaller(run)) { owned.add(run.id); continue; }
+      // An approved MCP action runs on a connection under its local parent.
+      if (current.mode !== 'codex' || run.mode !== 'connection' || run.contactId !== current.contactId) continue;
+      const request = this.store.get('mcp_request', run.id);
+      const parent = runs.get(request?.parentRunId);
+      if (request?.threadId === thread.id && request.contactId === current.contactId &&
+          parent?.messageId === run.messageId && matchesCaller(parent)) owned.add(run.id);
+    }
+    const decisions = (context.thread.decisions || [])
+      .filter(decision => decision.runId && owned.has(decision.runId))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .slice(0, 50)
+      .map(decision => ({
+        id: decision.id,
+        kind: decision.kind || decision.requestType || 'decision',
+        operationType: decision.operationType || null,
+        state: decision.state,
+        createdAt: decision.createdAt || null,
+        decided: decision.state === 'decided' || Boolean(decision.decision),
+        choice: decision.kind === 'provider_approval' ? null : decision.decision?.choice ?? null,
+        decidedAt: decision.decision?.decidedAt || null,
+        actionState: decision.actionState || null,
+        deliveryState: decision.deliveryState || null,
+      }));
+    return { scope: 'agent_conversation', decisions };
+  }
+  myServices(context) {
+    const access = this.options.mcpAccess;
+    // An external A2A run is not offered MCP tools on this transport, so it is not told which services exist either.
+    if (!access || context.run.mode !== 'codex') return { services: [] };
+    return access.listServices({ threadId: context.thread.id, runId: context.run.id });
+  }
   read(context, name, args) {
+    if (name === 'list_my_decisions') return this.myDecisions(context);
+    if (name === 'list_my_services') return this.myServices(context);
     if (name === 'list_contacts') return { contacts: this.store.list('contact').filter(c => (!context.thread.sharedAgent || context.audienceIds.includes(c.id)) && this.adopted(c) && (!args.query || lower(`${c.name} ${c.handle}`).includes(lower(args.query)))).slice(0, 100).map(c => this.publicContact(c)) };
     if (name === 'list_rooms') {
       let rooms = this.store.list('thread').filter(t => {

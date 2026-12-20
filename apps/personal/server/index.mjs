@@ -362,7 +362,7 @@ export async function createPersonalServer(options = {}) {
   const webApproval = webApprovalPlugin(store, mcpAccess, decisions.clock);
   decisions.options.webApproval = webApproval;
   decisions.options.assertMCPRequest = (thread, run) => mcpAccess.assertRequest(thread, run, true);
-  const chatTools = new ChatTools(store, messenger, { creation, notify, assertSharedAgentRun });
+  const chatTools = new ChatTools(store, messenger, { creation, notify, assertSharedAgentRun, mcpAccess });
   Object.assign(roomie.options, { chatTools, kick: () => worker.kick(), canSchedule: () => !shuttingDown && !switchPrepared,
     cancelObservation: job => worker.cancel(job.threadId, store.require('thread', job.threadId).runs[0].id) });
   worker.options.chatTools = chatTools; creation.runtime.options.chatTools = chatTools; decisions.options.chatTools = chatTools; creation.options.chatTools = chatTools;
