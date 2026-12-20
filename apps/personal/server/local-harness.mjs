@@ -4,7 +4,7 @@
 // The broader local chat catalog lives in local-agents.mjs.
 export const SHARED_AGENT_HARNESSES = Object.freeze(['codex', 'pi']);
 // Agents that receive scoped project, artifact and creation tools: the shared
-// harnesses plus the in-app DSH API adapter. Claude remains a chat adapter only.
+// harnesses plus the in-app DSH API adapter. Claude stays outside this scoped project/creation tool set.
 export const SCOPED_TOOL_AGENT_IDS = Object.freeze([...SHARED_AGENT_HARNESSES, 'dsh']);
 const sharedAgentHarnesses = new Set(SHARED_AGENT_HARNESSES);
 const scopedToolAgents = new Set(SCOPED_TOOL_AGENT_IDS);

@@ -53,17 +53,29 @@ const literalValues = inner => {
   return values;
 };
 
+const matchedSets = source => [...source.matchAll(/\[([^\[\]]*)\]/g)]
+  .map(match => literalValues(match[1]))
+  .filter(values => values && canonicalSets.some(target => sameSet(values, target)));
+
 test('production code does not hand-maintain the shared harness or scoped tool sets outside local-harness.mjs', async () => {
+  for (const source of [
+    "x(['codex', 'pi', 'dsh'])",
+    'x(["dsh", "pi", "codex",])',
+    "x([\n  'codex', // harness\n  'pi', /* api */ 'dsh'\n])",
+    "x(['pi', 'codex'])",
+  ]) assert.equal(matchedSets(source).length, 1, source);
+  for (const source of [
+    "x(['codex', 'claude', 'pi'])",
+    "x(['codex', 'pi', 'dsh', 'claude'])",
+    "x(['codex'])",
+    "x(['dsh', 'pi'])",
+  ]) assert.equal(matchedSets(source).length, 0, source);
   const offenders = [];
   for (const dir of ['server', 'src']) {
     for (const path of await productionFiles(join(personalRoot, dir))) {
       if (path === canonicalHarnessModule) continue;
       const rel = relative(personalRoot, path);
-      const source = await readFile(path, 'utf8');
-      for (const match of source.matchAll(/\[([^\[\]]*)\]/g)) {
-        const values = literalValues(match[1]);
-        if (values && canonicalSets.some(target => sameSet(values, target))) offenders.push(rel + ': ' + values.join(', '));
-      }
+      for (const values of matchedSets(await readFile(path, 'utf8'))) offenders.push(rel + ': ' + values.join(', '));
     }
   }
   assert.deepEqual(offenders, []);
