@@ -36,7 +36,7 @@ const measure = async (testid, activate) => {
   await page.evaluate(armFeedbackProbe);
   if (activate) await activate();
   else await page.getByTestId(testid).click();
-  await page.waitForFunction(feedbackProbeSettled, null, { timeout: 1500 }).catch(() => {});
+  await page.waitForFunction(feedbackProbeSettled, null, { timeout: 1500 });
   return page.evaluate(readFeedbackProbe);
 };
 
@@ -44,14 +44,16 @@ try {
   await page.goto(base);
 
   // One background change must land after arming and before the click.
-  const noiseBefore = await page.getByTestId('noise').textContent();
   await page.evaluate(armFeedbackProbe);
+  const armed = await page.evaluate(() => performance.now());
+  const noiseBefore = await page.getByTestId('noise').textContent();
   await expect.poll(async () => (await page.getByTestId('noise').textContent()) !== noiseBefore, { timeout: 2000 }).toBe(true);
+  const beforeClick = await page.evaluate(() => performance.now());
   await page.getByTestId('slow').click();
-  await page.waitForFunction(feedbackProbeSettled, null, { timeout: 1500 }).catch(() => {});
+  await page.waitForFunction(feedbackProbeSettled, null, { timeout: 1500 });
   const slow = await page.evaluate(readFeedbackProbe);
   expect(slow.preClick, 'slow preClick').not.toBeNull();
-  expect(slow.preClick, 'slow preClick').toBeGreaterThanOrEqual(0);
+  expect(slow.preClick, 'pre-click work is timed separately').toBeGreaterThanOrEqual(Math.floor(beforeClick - armed));
   expect(slow.latency, 'slow latency').toBeGreaterThanOrEqual(500);
   expect(slow.latency, 'slow latency').toBeLessThanOrEqual(1200);
   expect(slow.mutations, 'slow mutations').toBeGreaterThan(0);
