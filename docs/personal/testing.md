@@ -81,6 +81,8 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/group-connection-retry-acceptance.mjs` 在渲染端放置桌面桥替身，答复好友账号与房间状态，并挂起房间状态读取。它检查官方群那一行 `im-group-connection` 的 `data-state`：空闲时为 `idle`，按下 `im-group-retry` 后变为 `busy`，按钮同时声明 `aria-busy` 与 `aria-disabled` 并出现 `im-group-retry-progress`；等待期间再按一次既不发起第二次房间状态请求也不发起第二次账号读取；请求结束后回到 `idle`。房间状态读取失败时该行变为 `failed` 并显示失败提示，而且失败一直保持到下一次按下，不会被共用的待完成动作在片刻后自动清除。同时核对切换会话后返回时的去重、账号切换、单侧读取失败、服务端返回离线、托管连接跨账号隔离、连接失败与再次重试。
 
+`AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/feedback-retry-acceptance.mjs` 在本地好友服务用合成账号打开官方反馈小助手，并把 `feedback-view` 读取换成 409，让 `feedback-refresh` 出现。它只挂起重试后的读取，检查按钮在读取期间声明 `aria-busy` 与 `aria-disabled`、重复点击、Enter 或空格都不发起第二次读取；读取成功后控件随错误一起离开，焦点交给刷新后会话里最新的一条消息；等待期间焦点已移到 `web-agent-search-toggle` 的用户保留自己的焦点；读取再次失败时控件、错误与焦点都留在原处。同时检查空会话恢复时焦点落在输入框，账号更新触发后台恢复时焦点交给最新消息。脚本只用本地模拟服务，不调用模型或写入 GitHub。
+
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/artifact-file-actions-acceptance.mjs` 用合成文档作品打开作品工作区，并在渲染端放置桌面桥替身（`request` 转发到本地服务，`artifactAction` 返回可控的 Promise）。它检查导出期间菜单保持打开、运行项 `aria-busy`、另一项 `aria-disabled`、`artifact-file-action-status` 报告进度，以及再次激活、激活另一项、Esc 和菜单外点击既不发起第二个动作也不关闭菜单。运行项保持自己的墨色、不可用项不显示悬停底色，进度节点常驻且空闲时没有文字。动作结束后菜单关闭。如果焦点仍在菜单中，焦点回到触发按钮。如果用户已切换到其他标签或在菜单外按过，保留用户选择的焦点。导出显示目标路径，取消后不显示成功提示，失败时显示错误。Finder 回执仅确认已发出显示本地文件夹的请求。浏览器检查动作类型、作品和版本参数。`apps/desktop/test/artifact-files.node.test.ts` 单独测试文件操作函数，以上检查均未启动 Electron IPC 或真实 Finder。
 
 `apps/personal/src/use-pending-action.ts` 让好友重试、标签重试、计划、Agent 工具、Roomie 和 Web 设置在请求期间保留键盘焦点，并阻止重复触发。计划变更通知会让未完成的旧读取失效，连续通知只追加一次读取。`dev/refresh-progress-acceptance.mjs` 同时检查这个场景。
