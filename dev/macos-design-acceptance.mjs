@@ -302,6 +302,13 @@ try {
   await page.keyboard.press('Escape');
   await expect(messages.first().getByTestId('message-tools-panel')).toBeHidden();
   await expect(dots.first()).toBeFocused();
+  await expect(dots.first()).toHaveCSS('opacity', '1');
+  await messages.last().getByTestId('im-message-content').hover();
+  await expect(dots.first()).toHaveCSS('opacity', '0');
+  await expect(dots.last()).toHaveCSS('opacity', '1');
+  await dots.last().click();
+  await expect(messages.last().getByTestId('message-tools-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
   check('dialog owns shortcuts and contextual reply tools remain reachable');
 
   if (native) await application.evaluate(({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; });

@@ -11,7 +11,22 @@ export function MessageTools({ children }: { children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const label = t("message.actions");
   const listeners = useRef<AbortController | null>(null);
-  useEffect(() => () => listeners.current?.abort(), []);
+  const keyboard = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    listeners.current?.abort();
+    keyboard.current?.abort();
+  }, []);
+
+  // Escape returns keyboard focus to the dots. Let the next pointer movement
+  // reveal a different message without stealing that focus.
+  function focusTrigger(button: HTMLButtonElement) {
+    if (!button.matches(":focus-visible")) return;
+    button.dataset.keyboard = "";
+    const controller = new AbortController();
+    keyboard.current = controller;
+    window.addEventListener("pointermove", () => { delete button.dataset.keyboard; },
+      { once: true, signal: controller.signal });
+  }
 
   function toggle(trigger: HTMLButtonElement) {
     const menu = panel.current;
@@ -52,6 +67,11 @@ export function MessageTools({ children }: { children: ReactNode }) {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) panel.current?.hidePopover();
     }}>
     <button type="button" className="message-tools-trigger" popoverTarget={id}
+      onFocus={event => focusTrigger(event.currentTarget)}
+      onBlur={event => {
+        keyboard.current?.abort();
+        delete event.currentTarget.dataset.keyboard;
+      }}
       onClick={event => { event.preventDefault(); toggle(event.currentTarget); }}
       data-testid="message-tools-trigger" aria-label={label} title={label}>
       <Ellipsis size={15} strokeWidth={2.4} aria-hidden="true" />

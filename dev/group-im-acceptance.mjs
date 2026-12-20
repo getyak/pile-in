@@ -1,5 +1,6 @@
 // Synthetic browser/native IM acceptance. Never calls a real model or account.
 import { createRequire } from 'node:module';
+import { seedLegacyAgentContacts } from './legacy-agent-fixture.mjs';
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
@@ -43,6 +44,7 @@ const request = async (path, body) => {
 };
 try {
   if (native) {
+    seedLegacyAgentContacts(join(output, 'profile', 'personal'));
     const env = { ...process.env, CODEX_HOME: home, AGENTSTUDIO_MOCK_KEYCHAIN: '1', AGENTSTUDIO_WORKSPACE: 'personal', AGENTSTUDIO_USER_DATA_DIR: join(output, 'profile'), AGENTSTUDIO_CODEX_BIN: cli, AGENTSTUDIO_PI_BIN: '/synthetic-missing-pi', AGENTSTUDIO_CLAUDE_BIN: '/synthetic-missing-claude' };
     cleanDesktopTestEnv(env);
     for (const key of ['ELECTRON_RUN_AS_NODE', 'ELECTRON_RENDERER_URL', 'AGENTSTUDIO_PERSONAL_DATA_DIR', 'PERSONAL_DATA_DIR']) delete env[key];
