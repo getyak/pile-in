@@ -1022,9 +1022,15 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const run = async (work: () => Promise<void>, step: MessageId = "friends.step.operateService", retryQuery?: string) => {
     if (busy) return false;
     setBusy(true);
-    setFailure(undefined);
+    // A retry owns the existing focused button until its lookup settles.
+    const retryingLookup = retryQuery !== undefined && failure?.retryQuery === retryQuery;
+    if (!retryingLookup) setFailure(undefined);
     setNotice("");
-    try { await work(); return true; }
+    try {
+      await work();
+      if (retryingLookup) setFailure(current => current === failure ? undefined : current);
+      return true;
+    }
     catch (error) {
       if (!isCurrentAccount()) return false;
       setFailure({ error, step, retryQuery });
@@ -1356,9 +1362,13 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   // promise; it clears the panel immediately instead of faking progress.
   const retryFailure = async () => {
     if (retrySearch) { await search(); return; }
-    setFailure(undefined);
-    if (retryShare) { setShareRetry(attempt => attempt + 1); return; }
+    if (retryShare) {
+      setFailure(undefined);
+      setShareRetry(attempt => attempt + 1);
+      return;
+    }
     await refresh({ fresh: true });
+    setFailure(current => current === failure ? undefined : current);
   };
   const errorPanel = failureMessage && <FriendsFailure message={failureMessage}
     error={failure?.error ?? accountFailure ?? friendsUnconfigured()} step={t(failure?.step ?? "friends.step.readAccount")}
