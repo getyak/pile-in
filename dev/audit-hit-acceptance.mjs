@@ -30,6 +30,12 @@ const fixture = `<!doctype html>
   <div style="height:40px"></div>
 </div>
 <button data-testid="outside" style="position:absolute;left:-400px;top:20px;width:140px;height:32px">视口外</button>
+<label for="absent">错误关联<input id="actual" type="checkbox" data-testid="bad-label"></label>
+<label for="linked">可用名称</label><input type="checkbox" id="linked" data-testid="linked" disabled>
+<span id="prefix">组合</span><span id="suffix">名称</span>
+<input data-testid="multi" aria-labelledby="prefix suffix" aria-label="后备">
+<input type="text" data-testid="draft" value="synthetic-draft">
+<input type="button" data-testid="button-value" value="确认">
 </body></html>`;
 
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
@@ -38,7 +44,7 @@ const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 
 try {
-  await page.route('http://audit-hit.test/**', route => route.fulfill({ contentType: 'text/html', body: fixture }));
+  await page.route('http://audit-hit.test/**', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: fixture }));
   await page.addInitScript(installAuditHit);
   await page.goto('http://audit-hit.test/');
 
@@ -53,6 +59,15 @@ try {
 
   // An input is measured through its label, which is what a pointer actually hits.
   expect(await hit('input'), 'an input is measured through its label').toBe('clear');
+
+  const name = testid => page.getByTestId(testid).evaluate(element => window.__auditName(element));
+  expect(await name('input')).toMatchObject({ nameSource: 'label', accessibleName: '标签' });
+  expect(await name('linked')).toMatchObject({ nameSource: 'label', accessibleName: '可用名称' });
+  expect(await name('bad-label')).toMatchObject({ nameSource: '', accessibleName: '' });
+  expect(await page.getByTestId('bad-label').evaluate(element => window.__auditTarget(element) === element)).toBe(true);
+  expect(await name('multi')).toMatchObject({ nameSource: 'aria', accessibleName: '组合 名称' });
+  expect(await name('draft')).toMatchObject({ nameSource: '', accessibleName: '' });
+  expect(await name('button-value')).toMatchObject({ nameSource: 'value', accessibleName: '确认' });
 
   // The regression: a control its scroll container clips away is not occluded.
   expect(await hit('below'), 'a control clipped below the container is offscreen, not covered').toBe('offscreen');
