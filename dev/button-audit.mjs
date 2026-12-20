@@ -396,6 +396,20 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
       }
     } else {
       entry.rect = control.rect;
+      // A repeated ID is ineligible for activation. Recheck a covered hover target only
+      // if exactly one element with that ID still occupies the sampled rectangle.
+      if (locator && control.hit === 'covered') {
+        const { x, y, width, height } = control.rect;
+        await page.mouse.move(x + width / 2, y + height / 2);
+        const hit = await locator.evaluateAll((elements, rect) => {
+          const matches = elements.filter(element => {
+            const box = window.__auditTarget(element).getBoundingClientRect();
+            return ['x', 'y', 'width', 'height'].every(key => Math.abs(box[key] - rect[key]) < 1);
+          });
+          return matches.length === 1 ? window.__auditHit(matches[0]).hit : null;
+        }, control.rect);
+        if (hit === 'clear') entry.hit = 'hover-revealed';
+      }
     }
     const label = [control.accessibleName, control.testid, control.text].filter(Boolean).join(' ');
     const isInput = control.tag === 'input' || control.tag === 'textarea' || control.tag === 'select' || control.kind === 'combobox';

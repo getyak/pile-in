@@ -101,7 +101,7 @@ node dev/agentroom-acceptance.mjs --native
 
 运行 `node dev/icon-tooltip-contract.mjs --strict` 检查个人工作区和桌面端使用 `im-icon`、`icon-button` 或 `web-icon-button` 的按钮。检查范围是 TSX 中可静态解析的类名和显式标题属性。桌面更新按钮已有独立的 `im-update-tooltip`，保留其悬停和聚焦提示。构建个人工作区后，运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/icon-tooltip-acceptance.mjs`，核对弹窗关闭和本地目录刷新按钮的悬停提示与读屏名称一致。
 
-构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。仅按完整且唯一的 test ID 点击已复核的导航、设置标签、筛选器、选择器入口和合成会话。其他控件只记录观察结果。可能破坏数据的操作始终排除。打开会话会改变地址与已读状态，因此安排在当前页面最后。其他页面状态无法恢复时停止该页操作并报告 `replay-failed`。命中由 `dev/audit-hit.mjs` 判定。测量会考虑视口与滚动容器的裁剪范围。唯一定位的控件滚动后复测，仍不可见的控件标为 `offscreen`，不计命中分数。悬停后可命中的控件标为 `hover-revealed`。点击已选中的控件重新请求而界面不变时不再报静默请求。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。仅按完整且唯一的 test ID 点击已复核的导航、设置标签、筛选器、选择器入口和合成会话。其他控件只记录观察结果。可能破坏数据的操作始终排除。打开会话会改变地址与已读状态，因此安排在当前页面最后。其他页面状态无法恢复时停止该页操作并报告 `replay-failed`。命中由 `dev/audit-hit.mjs` 判定。测量会考虑视口与滚动容器的裁剪范围。唯一定位的控件滚动后复测，仍不可见的控件标为 `offscreen`，不计命中分数。悬停后可命中的控件标为 `hover-revealed`。重复 ID 仅在原位置还能对应唯一控件时复测悬停，始终禁止自动点击。点击已选中的控件重新请求而界面不变时不再报静默请求。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
 
 焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。
 

@@ -31,6 +31,11 @@ for (const id of ['im-chat-thr_direct', 'im-chat-thr_group', 'im-chat-thr_friend
   if (!observedChats.has(id)) throw new Error('missing fixture row: ' + id);
 }
 
+const replies = report.states.flatMap(state => state.controls.filter(control => control.testid === 'im-reply-message'));
+if (replies.length < 2 || replies.some(control => control.clicked || !['clear', 'hover-revealed'].includes(control.hit))) {
+  throw new Error('repeated reply controls must be measurable without activation');
+}
+
 // Pressing a control that already declares itself current must change nothing, so that click has no feedback to score.
 const expectedNoops = clicked.filter(control => control.outcome === 'none' && control.noopExpected);
 if (!expectedNoops.length) throw new Error('the audit never pressed a control that declares itself current');
