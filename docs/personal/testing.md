@@ -111,6 +111,8 @@ node dev/agentroom-acceptance.mjs --native
 
 `node dev/audit-coverage-acceptance.mjs` 在有限预算下运行审计，要求它确实到达设置页标签、会话视图和筛选或选择器界面，并且没有死点击与页面、控制台、接口错误。
 
+审计按「前景界面」去重：同一个弹层开在另一个页面之上时，前景控件与状态完全相同，脚本把它记入报告的 `duplicates` 并写明与哪一页相同，不再重复枚举和点击，省下的控件预算用于新的界面。`node dev/audit-screen-dedupe-acceptance.mjs` 检查没有界面被审计两次、重复到达确实被记录、并且覆盖没有因此下降。
+
 `node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。
 
 ## 键盘焦点
