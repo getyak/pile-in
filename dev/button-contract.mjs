@@ -8,9 +8,16 @@ import { join, relative, resolve } from 'node:path';
 
 const { parseSync, Visitor } = createRequire(new URL('../apps/personal/package.json', import.meta.url))('vite');
 const roots = ['apps/personal/src', 'apps/desktop/src/renderer'].map(path => resolve(path));
-const strict = process.argv.includes('--strict');
-const failOn = (process.argv.find(argument => argument.startsWith('--fail-on=')) || '').slice('--fail-on='.length)
-  .split(',').map(kind => kind.trim()).filter(Boolean);
+const args = process.argv.slice(2);
+const strict = args.includes('--strict');
+const rules = ['missing-type', 'check-accessible-name', 'inline-style'];
+const selectors = args.filter(argument => argument !== '--strict');
+const failOn = selectors.length ? selectors[0].slice('--fail-on='.length).split(',').map(kind => kind.trim()) : [];
+if (selectors.length > 1 || selectors.some(arg => !arg.startsWith('--fail-on=')) ||
+    failOn.some(kind => !rules.includes(kind))) {
+  console.error('Use --strict or one --fail-on=<kind[,kind]> with: ' + rules.join(', '));
+  process.exit(2);
+}
 const KIND_CLASSES = ['im-primary', 'im-secondary', 'im-text-button', 'im-icon', 'im-nav-item', 'im-chat-row', 'im-owner', 'im-tab', 'im-chip', 'im-menu-item'];
 
 async function* walk(dir) {
