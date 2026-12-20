@@ -248,6 +248,7 @@ final class RoomStore {
         let createdAt: Date
         var durable: Bool? = nil
         var accepted: Bool? = nil
+        var terminal: Bool? = nil
     }
 
     private struct Receipt: Codable {
@@ -4104,6 +4105,10 @@ final class RoomStore {
         receipts["message/" + chat.id]?.agentText?.accepted == true
     }
 
+    func agentMessageNeedsSourceCheck(in chat: RoomChat) -> Bool {
+        receipts["message/" + chat.id]?.agentText?.terminal == true
+    }
+
     private struct Delivery: Decodable, Sendable {
         let state: String
         let messageId: String?
@@ -4132,12 +4137,40 @@ final class RoomStore {
             finishReceipt(key)
             return true
         }
-        let accepted = ["queued", "delivering"].contains(result.state)
-        if receipts[key]?.agentText?.accepted != accepted {
-            receipts[key]?.agentText?.accepted = accepted
-            try RoomKeychain.save(receipts, key: "receipts")
+        let disposition = result.state == "delivered" ? .checkOnSource
+            : RoomOwnedDeliveryDisposition(deliveryState: result.state)
+        var state = RoomOwnedSendState(accepted: item.accepted == true, terminal: item.terminal == true)
+        state.apply(disposition)
+        switch disposition {
+        case .delivered:
+            finishReceipt(key)
+            return true
+        case .accepted:
+            if receipts[key]?.agentText?.accepted != true || receipts[key]?.agentText?.terminal == true {
+                receipts[key]?.agentText?.accepted = true
+                receipts[key]?.agentText?.terminal = false
+                try RoomKeychain.save(receipts, key: "receipts")
+            }
+            return true
+        case .retryWithNewRequest:
+            // The server keeps this request id terminal and will not dispatch it again.
+            // Rotate the id so Retry enqueues the same text as a fresh request.
+            let submission = AgentTextSubmission(text: item.text, accountBinding: item.accountBinding,
+                createdAt: item.createdAt, durable: item.durable, accepted: false, terminal: false)
+            let rotated = Receipt(fingerprint: receipt.fingerprint, requestId: UUID().uuidString, agentText: submission)
+            var next = receipts
+            next[key] = rotated
+            try RoomKeychain.save(next, key: "receipts")
+            receipts = next
+            return false
+        case .checkOnSource:
+            if receipts[key]?.agentText?.accepted != false || receipts[key]?.agentText?.terminal != true {
+                receipts[key]?.agentText?.accepted = false
+                receipts[key]?.agentText?.terminal = true
+                try RoomKeychain.save(receipts, key: "receipts")
+            }
+            return false
         }
-        return accepted
     }
 
     func discardAgentMessage(in chat: RoomChat, id: String) {

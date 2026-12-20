@@ -964,10 +964,13 @@ struct RoomChatView: View {
                                     Text("Queued for Mac").font(.footnote).foregroundStyle(.secondary)
                                         .frame(maxWidth: .infinity, alignment: .trailing)
                                 } else if sendingAgentID != entry.message.id {
+                                    let needsSourceCheck = store.agentMessageNeedsSourceCheck(in: chat)
                                     HStack {
                                         Text("Send unconfirmed")
-                                        Button("Retry") { transmitAgentMessage(entry.message) }
-                                            .accessibilityIdentifier("room-agent-send-retry")
+                                        if !needsSourceCheck {
+                                            Button("Retry") { transmitAgentMessage(entry.message) }
+                                                .accessibilityIdentifier("room-agent-send-retry")
+                                        }
                                         Button("Remove") { uncertainAgentRemoval = entry.message.id }
                                     }
                                     .font(.footnote)

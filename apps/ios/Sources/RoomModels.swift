@@ -612,6 +612,36 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+/// How the owned workspace send receipt must react to a delivery state.
+/// Terminal states that never dispatched get a fresh request id on retry;
+/// ambiguous commits keep their id and stop offering an ineffective Retry.
+enum RoomOwnedDeliveryDisposition: Equatable, Sendable {
+    case delivered, accepted, retryWithNewRequest, checkOnSource
+
+    init(deliveryState: String) {
+        switch deliveryState {
+        case "delivered": self = .delivered
+        case "queued", "delivering": self = .accepted
+        case "unavailable", "canceled": self = .retryWithNewRequest
+        default: self = .checkOnSource
+        }
+    }
+}
+
+struct RoomOwnedSendState: Equatable, Sendable {
+    var accepted = false
+    var terminal = false
+
+    mutating func apply(_ disposition: RoomOwnedDeliveryDisposition) {
+        switch disposition {
+        case .delivered: break
+        case .accepted: accepted = true; terminal = false
+        case .retryWithNewRequest: accepted = false; terminal = false
+        case .checkOnSource: accepted = false; terminal = true
+        }
+    }
+}
+
 enum RoomOwnedWorkspaceState: Equatable, Sendable {
     case waitingLogin, waitingAgent, waitingInput, running, verifying, stopping, stopped, failed, needsCheck, queued
 
