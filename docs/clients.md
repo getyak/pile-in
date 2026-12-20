@@ -241,7 +241,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Connect a PA / add account | `discovery-services`, `personal-service-connect-<id>`, `discovery-service-chat-<connectionId>` |
 | Discovery contacts and public catalog | `discovery-open-local-<contactId>`, `discovery-open-connection-<contactId>`, `discovery-result-<catalogId>` |
 | Discovery preview and device selection | `discovery-preview`, `discovery-preview-close`, `discovery-preview-confirm`, `discovery-preview-retry`, `discovery-device-agent-<agentId>`, `discovery-error`, `discovery-notice` |
-| New / settings / search / refresh | `im-new`, `im-settings`, `im-search`, `im-refresh`, `im-refresh-status` (busy, completed, or incomplete workspace refresh) |
+| New / settings / search / refresh | `im-new`, `im-settings`, `im-search`, `im-refresh`, `im-refresh-status` (always present; empty and visually hidden while idle, otherwise busy, completed or incomplete workspace refresh) |
 | Owner profile / list toolbar / integrated search | `im-profile`, `im-list-toolbar`, `im-search-group` |
 | Native window drag strip | `im-window-drag` |
 | Filter disclosure / options | `im-filter-toggle`, `im-filter-options`, `im-filter-clear` (keeps the search text) |
