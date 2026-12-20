@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 import { api } from "./api";
 import { Modal } from "./ConversationPanels";
 import { useI18n } from "./use-i18n";
+import { usePendingAction } from "./use-pending-action";
 import type { Contact } from "./types";
 import type { AgentControl } from "./agent-control-types";
 import { PlanRow, cadence, planName } from "./PlanUI";
@@ -23,24 +24,30 @@ export function PlanCenter({ contacts, onOpen, onClose }: {
   const [filter, setFilter] = useState<keyof typeof filters>("all");
   const [query, setQuery] = useState("");
   const [revision, reload] = useState(0);
+  const [refreshing, startRefresh] = usePendingAction();
+  const mounted = useRef(true);
+  const pending = useRef<Promise<void> | null>(null);
   useEffect(() => {
-    let active = true, loading = false;
-    const read = async () => {
-      if (loading) return;
-      loading = true;
-      try {
-        const result = await api<{ plans: AgentControl[] }>("/agent-plans");
-        if (active) { setPlans(result.plans); setError(""); }
-      } catch (e) {
-        if (active) setError(e instanceof Error ? e.message : t("agentprofile.error.connection"));
-      } finally { loading = false; }
-    };
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // One read at a time: a refresh joins the read the panel already started
+  // instead of racing it, and the button can report until that read settles.
+  const read = useCallback(() => pending.current ??= (async () => {
+    try {
+      const result = await api<{ plans: AgentControl[] }>("/agent-plans");
+      if (mounted.current) { setPlans(result.plans); setError(""); }
+    } catch (e) {
+      if (mounted.current) setError(e instanceof Error ? e.message : t("agentprofile.error.connection"));
+    }
+  })().finally(() => { pending.current = null; }), [t]);
+  useEffect(() => {
     void read();
     const timer = setInterval(() => { if (!document.hidden) void read(); }, 30000);
     const changed = () => reload(n => n + 1);
     window.addEventListener("pile-plan-change", changed);
-    return () => { active = false; clearInterval(timer); window.removeEventListener("pile-plan-change", changed); };
-  }, [revision, t]);
+    return () => { clearInterval(timer); window.removeEventListener("pile-plan-change", changed); };
+  }, [revision, read]);
   const agents = new Map(contacts.map(c => [c.id, c.name]));
   const matches = (plans ?? []).filter(p => agents.has(p.contactId) &&
     [agents.get(p.contactId), planName(p.goal), p.goal.text, cadence(p.scheduler)].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
@@ -51,7 +58,9 @@ export function PlanCenter({ contacts, onOpen, onClose }: {
       <div className="plan-search"><Search size={17} />
         <input type="search" data-testid="im-plan-search" value={query} onChange={event => setQuery(event.target.value)}
           aria-label={t("agentprofile.plan.search")} placeholder={t("agentprofile.plan.search")} />
-        <button type="button" className="im-icon" data-testid="im-plan-refresh" aria-label={t("nav.refresh")} onClick={() => reload(n => n + 1)}><RefreshCw size={16} /></button>
+        <button type="button" className="im-icon" data-testid="im-plan-refresh" aria-label={t("nav.refresh")}
+          aria-busy={refreshing || undefined} aria-disabled={refreshing || undefined}
+          onClick={() => startRefresh(read)}><RefreshCw size={16} className={refreshing ? "working" : undefined} /></button>
       </div>
       <div className="plan-filters">{(Object.keys(filters) as (keyof typeof filters)[]).map(id =>
         <button key={id} data-testid={`im-plan-filter-${id}`} type="button" aria-pressed={id === filter} onClick={() => setFilter(id)}>

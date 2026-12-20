@@ -65,6 +65,12 @@ node dev/agentroom-acceptance.mjs --native
 
 使用独立合成身份，不登录或重置真实账号。原生验收实际关闭并逐轮启动应用；只截取 `app.relaunch` 的启动参数，随后以这些参数启动下一轮，避免产生无人管理的测试进程。检查首次引导持久化、重新查看、数据/cookie/localStorage 隔离、全新测试身份及原工作区恢复。证据和实际覆盖范围另存验收记录。
 
+## 请求型按钮的进度反馈
+
+`apps/personal/src/use-pending-action.ts` 是请求型控件共用的进度原语：忙碌态跟随真实工作，进行中的再次激活由同步守卫拦下，卸载后不再 setState，控件用 `aria-disabled` 保住键盘焦点。
+
+构建 personal 后运行 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/web-settings-reload-acceptance.mjs`。它让 `/api/web-settings` 的读取先失败以露出 `web-settings-reload`，再挂起点击后的那次读取，断言：读取仍挂起时按钮报告 `aria-busy` 与 `aria-disabled`；期间再次点击、Enter 与空格都不发起第二个请求；读取返回后按钮恢复可用且键盘焦点仍在按钮上。
+
 ## 发现、连接和聊天工具
 
 构建 personal 后运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/discovery-browser-eval.mjs`。如果前端构建使用外置输出目录，再设 `AGENTROOM_DISCOVERY_STATIC_DIR=<构建目录>`。Eval 用隔离工作区与回环服务验证本机一键进聊、中英文能力搜索、只读预览与确认、A2A 重复连接复用和显式发送回包、MCP 当前聊天权限与草稿、设备凭据与列表变化、390px 暗色布局及事件流关闭。输出包含各项断言、截图和调用计数。GitHub CI 运行同一份脚本。

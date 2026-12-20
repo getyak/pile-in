@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, FileText, Search } from "lucide-react";
 import { api, RequestError } from "./api";
 import { useI18n } from "./use-i18n";
+import { usePendingAction } from "./use-pending-action";
 import "./web-settings.css";
 
 type Settings = {
@@ -26,7 +27,13 @@ export function WebSettings() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
-  const [attempt, refresh] = useState(0);
+  const [reloading, startReload] = usePendingAction();
+  const mounted = useRef(true);
+  const pending = useRef<Promise<void> | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const apply = (next: Settings) => {
     setSettings(next);
     setSearch(next.search);
@@ -35,12 +42,12 @@ export function WebSettings() {
     setSecret("");
     setError("");
   };
-  useEffect(() => {
-    let active = true;
-    api<Settings>("/web-settings").then(next => { if (active) apply(next); })
-      .catch(() => { if (active) setError(t("common.error.cannotComplete")); });
-    return () => { active = false; };
-  }, [attempt, t]);
+  // One read at a time, so the reload button can report until it settles.
+  const read = useCallback(() => pending.current ??= (async () => {
+    try { apply(await api<Settings>("/web-settings")); }
+    catch { if (mounted.current) setError(t("common.error.cannotComplete")); }
+  })().finally(() => { pending.current = null; }), [t]);
+  useEffect(() => { void read(); }, [read]);
   const save = async () => {
     if (!settings || busy) return;
     setBusy(true);
@@ -128,6 +135,7 @@ export function WebSettings() {
       </div>
     </form>}
     {error && <p role="alert" className="error-text">{error} <button type="button" className="text-button"
-      data-testid="web-settings-reload" onClick={() => refresh(value => value + 1)}>{t("common.reload")}</button></p>}
+      data-testid="web-settings-reload" aria-busy={reloading || undefined} aria-disabled={reloading || undefined}
+      onClick={() => startReload(read)}>{t("common.reload")}</button></p>}
   </section>;
 }

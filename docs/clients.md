@@ -1081,3 +1081,5 @@ Open `im-agent-runs-open` in the Agent profile or `im-plan-review` in the origin
 - Private owner messages use `im-plan-card`, `im-plan-chat-enable`, `im-plan-chat-decline` and `im-plan-review`. A result has `im-plan-source` to reopen the plan by contact and plan ID.
 - The profile uses `im-plan-title`, `im-plan-advanced` and `im-plan-preview`. The original `im-agent-run-now` remains a real scheduled action. Save appears for edits.
 - `im-nav-plans` opens `im-plan-center` with `im-plan-search`, `im-plan-refresh`, `im-plan-filter-<all|draft|active|blocked|idle|paused|completed>` and `im-plan-open-<contactId>-<planId>`. Opening a result brings up its existing profile editor.
+
+A request-only control reports progress for exactly as long as its own request runs. `im-plan-refresh`, `im-agent-tools-refresh`, `roomie-refresh` and `web-settings-reload` set `aria-busy` and `aria-disabled` while their read is open, ignore further activations until it settles, keep keyboard focus, and join a read that is already in flight instead of starting a second one. `roomie-monitor-enable` and `roomie-monitor-later` are disabled while another Roomie action is in flight.
