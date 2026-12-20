@@ -315,7 +315,7 @@ const scoreControl = (control, clicked) => {
   const dims = {
     size: min >= 44 ? 5 : min >= 36 ? 4 : min >= 28 ? 3 : min >= 20 ? 2 : 1,
     // An offscreen control has no hit area to judge, so it is left unscored.
-    ...(control.hit === 'offscreen' ? {} : { hit: control.hit === 'clear' || control.hit === 'hover-revealed' ? 5 : control.hit === 'partial' ? 2 : 1 }),
+    ...(control.hit === 'offscreen' ? {} : { hit: control.hit === 'clear' || control.hit === 'hover-revealed' || control.hit === 'focus-revealed' ? 5 : control.hit === 'partial' ? 2 : 1 }),
     name: !control.accessibleName ? 1 : control.accessibleName.length < 2 ? 2 : control.iconOnly && control.nameSource === 'text' ? 3 : control.nameSource === 'aria' || control.nameSource === 'text' ? 5 : 4,
     ...(!control.focusable || control.focusRing != null ? { keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3 } : {}),
   };
@@ -387,10 +387,35 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
         if (revealed === 'clear') hit = 'hover-revealed';
         else if (revealed) hit = revealed;
       }
+      // A control that only appears once it has keyboard focus — a skip link — is not
+      // offscreen for the keyboard user who reaches it. Focus it, measure where it
+      // actually lands and capture it there; a control focus does not reveal stays offscreen.
+      let focusShot = false;
+      if (hit !== 'clear' && hit !== 'hover-revealed') {
+        const focused = await locator.evaluate(async element => {
+          try { element.focus({ preventScroll: true }); } catch { return null; }
+          if (document.activeElement !== element) return null;
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const r = window.__auditTarget(element).getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height, hit: window.__auditHit(element).hit };
+        }).catch(() => null);
+        if (focused?.hit === 'clear') {
+          hit = 'focus-revealed';
+          entry.rect = { x: focused.x, y: focused.y, width: focused.width, height: focused.height };
+          const focusX = Math.max(0, entry.rect.x - 8), focusY = Math.max(0, entry.rect.y - 8);
+          const focusClip = { x: focusX, y: focusY, width: Math.min(viewportWidth - focusX, entry.rect.width + 16), height: Math.min(viewportHeight - focusY, entry.rect.height + 16) };
+          if (focusClip.width > 2 && focusClip.height > 2) {
+            entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
+            await page.screenshot({ path: join(output, entry.crop), clip: focusClip }).catch(() => { entry.crop = ''; });
+            focusShot = true;
+          }
+        } else if (focused?.hit && focused.hit !== 'offscreen') hit = focused.hit;
+        if (focused) await locator.evaluate(element => { if (document.activeElement === element) element.blur(); }).catch(() => {});
+      }
       entry.hit = hit;
       const clipX = Math.max(0, rect.x - 8), clipY = Math.max(0, rect.y - 8);
       const clip = { x: clipX, y: clipY, width: Math.min(viewportWidth - clipX, rect.width + 16), height: Math.min(viewportHeight - clipY, rect.height + 16) };
-      if (clip.width > 2 && clip.height > 2 && entry.hit !== 'offscreen') {
+      if (clip.width > 2 && clip.height > 2 && entry.hit !== 'offscreen' && !focusShot) {
         entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
         await page.screenshot({ path: join(output, entry.crop), clip }).catch(() => { entry.crop = ''; });
       }
@@ -453,7 +478,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (entry.clicked && entry.outcome === 'silent-network' && !entry.noopExpected) issues.push({ severity: 2, kind: 'silent-network', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '发出了 ' + entry.requests + ' 个请求但界面没有任何可见变化' });
     if (entry.clicked && entry.outcome === 'none' && !entry.noopExpected) issues.push({ severity: 3, kind: 'dead-click', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '点击后界面没有任何可见变化' });
     if (entry.clickError) issues.push({ severity: 3, kind: 'click-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.clickError });
-    if (entry.hit !== 'clear' && entry.hit !== 'hover-revealed' && entry.hit !== 'offscreen' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
+    if (entry.hit !== 'clear' && entry.hit !== 'hover-revealed' && entry.hit !== 'focus-revealed' && entry.hit !== 'offscreen' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
     if (entry.hit === 'offscreen' && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'offscreen', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '滚动后仍不在任何可见区域内' });
     if (Math.min(entry.rect.width, entry.rect.height) < 24) issues.push({ severity: 2, kind: 'small-target', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: Math.round(Math.min(entry.rect.width, entry.rect.height)) + 'px' });
     if (!entry.accessibleName && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'no-name', state: stateIndex, control: entry.index, name: entry.testid || entry.css, detail: '没有可读名称' });
@@ -486,13 +511,14 @@ const summary = {
   deadClicks: clicked.filter(control => control.outcome === 'none' && !control.noopExpected).length,
   expectedNoops: clicked.filter(control => control.outcome === 'none' && control.noopExpected).length,
   offscreen: all.filter(control => control.hit === 'offscreen').length,
+  focusRevealed: all.filter(control => control.hit === 'focus-revealed').length,
   averageScore: averageScore(all),
   pageErrors, consoleErrors: [...new Set(consoleErrors)].slice(0, 20), apiErrors: [...new Set(apiErrors.map(item => item.status + ' ' + item.url))].slice(0, 20),
 };
 await writeFile(join(output, 'report.json'), JSON.stringify({ summary, states, duplicates, issues }, null, 2));
 
 const markdown = [];
-markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOString(), '', '视口：' + summary.viewport + ' · 界面 ' + summary.states + ' 个 · 控件 ' + summary.controls + ' 个 · 实际点击 ' + summary.clicked + ' 个 · 无反馈点击 ' + summary.deadClicks + ' 个 · 已是当前项的重复点击 ' + summary.expectedNoops + ' 个（不计入反馈评分） · 滚动后仍不可见 ' + summary.offscreen + ' 个 · 平均分 ' + summary.averageScore + '/100', '');
+markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOString(), '', '视口：' + summary.viewport + ' · 界面 ' + summary.states + ' 个 · 控件 ' + summary.controls + ' 个 · 实际点击 ' + summary.clicked + ' 个 · 无反馈点击 ' + summary.deadClicks + ' 个 · 已是当前项的重复点击 ' + summary.expectedNoops + ' 个（不计入反馈评分） · 滚动后仍不可见 ' + summary.offscreen + ' 个 · 聚焦后才显现 ' + summary.focusRevealed + ' 个 · 平均分 ' + summary.averageScore + '/100', '');
 markdown.push('| 界面 | 控件 | 点击 | 无反馈 | 平均分 |', '|---|---|---|---|---|');
 for (const state of states) {
   const items = state.controls; const clickedItems = items.filter(control => control.clicked);

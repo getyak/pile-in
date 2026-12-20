@@ -101,7 +101,7 @@ node dev/agentroom-acceptance.mjs --native
 
 运行 `node dev/icon-tooltip-contract.mjs --strict` 检查个人工作区和桌面端使用 `im-icon`、`icon-button` 或 `web-icon-button` 的按钮。检查范围是 TSX 中可静态解析的类名和显式标题属性。桌面更新按钮已有独立的 `im-update-tooltip`，保留其悬停和聚焦提示。构建个人工作区后，运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/icon-tooltip-acceptance.mjs`，核对弹窗关闭和本地目录刷新按钮的悬停提示与读屏名称一致。
 
-构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。脚本按预算枚举可见控件，只点击已复核名单里的按钮：导航、跳转、筛选、设置页标签、计划筛选、新建会话入口和会话行。名单优先于名称启发式，`连接与设置` 这类名称不会挡住已复核的控件；破坏性名称仍然不点。其他控件仅记录观察结果。打开会话会改写地址与已读状态，这类点击排在该页最后并结束本页；其余情况页面无法恢复时停止该页的操作并报告 `replay-failed`。命中由 `dev/audit-hit.mjs` 判定：按视口和各级滚动容器算出控件真正被绘制的区域，只在可见区域内取样。被容器裁剪到可见区域之外的控件记为 `offscreen`，不报遮挡也不参与命中评分；审计先把它滚动到可见位置再复测，滚动后仍不可见才报 `offscreen`。悬停才出现的控件记为 `hover-revealed`，不再报遮挡；点击已选中的控件重新请求而界面不变时不再报静默请求。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。脚本按预算枚举可见控件，只点击已复核名单里的按钮：导航、跳转、筛选、设置页标签、计划筛选、新建会话入口和会话行。名单优先于名称启发式，`连接与设置` 这类名称不会挡住已复核的控件；破坏性名称仍然不点。其他控件仅记录观察结果。打开会话会改写地址与已读状态，这类点击排在该页最后并结束本页；其余情况页面无法恢复时停止该页的操作并报告 `replay-failed`。命中由 `dev/audit-hit.mjs` 判定：按视口和各级滚动容器算出控件真正被绘制的区域，只在可见区域内取样。被容器裁剪到可见区域之外的控件记为 `offscreen`，不报遮挡也不参与命中评分；审计先把它滚动到可见位置再复测，滚动后仍不可见才报 `offscreen`。悬停才出现的控件记为 `hover-revealed`，不再报遮挡；聚焦后才出现的控件（如跳转链接）记为 `focus-revealed`：审计先聚焦它、在它真正出现的位置复测并截图，聚焦后仍不出现才继续记为 `offscreen`；点击已选中的控件重新请求而界面不变时不再报静默请求。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
 焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。
 
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
@@ -109,6 +109,8 @@ node dev/agentroom-acceptance.mjs --native
 按钮审计用 `dev/feedback-probe.mjs` 记录页面收到点击到首次 DOM 变化的时间。后台更新也可能产生 DOM 变化，纯 CSS 反馈可能没有记录。需结合点击前后的界面和请求结果判断。Playwright 点击前的等待单独记为 `preClick`。观察窗口由 `--feedback-window` 指定，单位为毫秒，默认 1000，取值为 1 至 2147483647 的整数。只统计窗口内的变化，超时后没有延迟数据。`node dev/feedback-probe-acceptance.mjs` 覆盖延迟、即时、键盘激活、无变化和超出窗口的情况。
 
 `node dev/audit-coverage-acceptance.mjs` 在有限预算下运行审计，要求它确实到达设置页标签、会话视图和筛选或选择器界面，并且没有死点击与页面、控制台、接口错误。控件已声明自己处于当前态（任意取值的 `aria-current`（`false` 除外）、`aria-pressed="true"`、`aria-selected="true"` 或选中类名）时，再次激活它本来就不应改变界面，报告把这类点击记为 `expectedNoops` 并且不参与反馈评分，避免把正确行为算成缺失反馈；验收同时确认这类点击确实出现过、计数一致且没有被打分。
+
+`node dev/audit-focus-reveal-acceptance.mjs` 只审计首个界面，要求跳转链接 `im-skip` 被判为 `focus-revealed`、出现在视口内、按清晰命中计分、在出现位置留下截图，并且不再出现在 `offscreen` 问题里。
 
 `dev/audit-hit.mjs` 是审计与验收共用的命中判定，作为初始化脚本安装 `window.__auditHit`、`window.__auditNeedsScroll` 和 `window.__auditTarget`。`node dev/audit-hit-acceptance.mjs` 在合成页面上检查：完整可见的控件为 `clear`，被不透明层盖住为 `covered`，中心可点而边缘被盖为 `partial`，被滚动容器裁掉为 `offscreen` 而不是 `covered`，滚动到可见后变为 `clear`，被 sticky 头部盖住仍然是 `covered`，输入框按其标签测量；同时确认审计脚本确实安装了这个共享模块。
 
