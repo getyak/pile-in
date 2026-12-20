@@ -121,6 +121,18 @@ export class AccountIM {
       .run(at, route.owner, route.source_id, route.thread_id, route.agent_id, route.generation, at);
   }
 
+  // A canceled queued send removes its queued event, so restore the ordering
+  // key to the later of the remaining activity and the value before acceptance.
+  restoreActivity(route, agent, prior) {
+    const { owner, source_id: executor, thread_id: localThread } = route;
+    const [source, thread] = conversation(executor, localThread, agent);
+    const remaining = this.summary(owner, source, thread).updatedAt;
+    const at = Math.max(remaining, Number.isFinite(prior) ? prior : 0);
+    this.db.prepare(`UPDATE mobile_source_threads SET updated_at=?
+      WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND generation=? AND updated_at>?`)
+      .run(at, route.owner, route.source_id, route.thread_id, route.agent_id, route.generation, at);
+  }
+
   // Only committed earlier messages from other executors belong here. The
   // current Mac already supplies its own local turns to the model.
   context(owner, executor, clientId) {
@@ -164,7 +176,10 @@ export class AccountIM {
     const key = [owner, sourceId, threadId];
     const state = this.summary(...key);
     const version = state.historyVersion;
-    const base = { id: threadId, agentId, title: route?.title ?? 'Scout', updatedAt: new Date(state.updatedAt).toISOString() };
+    // The conversation list uses max(event activity, indexed activity); the
+    // detail must expose the same ordering clock.
+    const updatedAt = Math.max(state.updatedAt, route?.updated_at ?? 0);
+    const base = { id: threadId, agentId, title: route?.title ?? 'Scout', updatedAt: new Date(updatedAt).toISOString() };
     const scope = 'owner=? AND source=? AND thread=?';
     let end = Number.MAX_SAFE_INTEGER;
     if (beforeMessageId !== undefined) {
