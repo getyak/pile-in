@@ -1,4 +1,5 @@
-// Request-only buttons report that they are working instead of looking dead.
+// Request-only buttons report that they are working instead of looking dead,
+// and stop reporting it once the request is done.
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -20,40 +21,51 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, loc
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 
-// The request can finish between two polls, so watch the attribute instead of sampling it.
+// The request can finish between two polls, so watch the attribute instead of
+// sampling it. Recording starts only once the test arms the watcher, so a
+// control that is already busy while its panel mounts cannot pass the check,
+// and the observer is released again when the check is over.
 const watch = testId => page.evaluate(id => {
-  const seen = (window.__busy = window.__busy || {});
-  seen[id] = false;
+  const entry = (window.__busy = window.__busy || {})[id] = { armed: false, seen: false };
   const check = () => {
+    if (!entry.armed) return;
     const button = document.querySelector('[data-testid="' + id + '"]');
-    if (button && (button.getAttribute('aria-busy') === 'true' || button.querySelector('.working'))) seen[id] = true;
+    if (button && (button.getAttribute('aria-busy') === 'true' || button.querySelector('.working'))) entry.seen = true;
   };
-  new MutationObserver(check).observe(document, { subtree: true, attributes: true, childList: true });
-  check();
+  entry.observer = new MutationObserver(check);
+  entry.observer.observe(document, { subtree: true, attributes: true, childList: true });
 }, testId);
-const sawBusy = testId => page.evaluate(id => Boolean(window.__busy && window.__busy[id]), testId);
+const arm = testId => page.evaluate(id => { window.__busy[id].armed = true; }, testId);
+const sawBusy = testId => page.evaluate(id => Boolean(window.__busy?.[id]?.seen), testId);
+const unwatch = testId => page.evaluate(id => { window.__busy?.[id]?.observer?.disconnect(); }, testId);
+
+// Progress that never ends is as wrong as progress that never starts.
+const progress = async (testId, label) => {
+  const button = page.getByTestId(testId);
+  await expect(button).toBeVisible();
+  await expect(button).toBeEnabled();
+  await expect(button).not.toHaveAttribute('aria-busy', 'true');
+  await watch(testId);
+  await arm(testId);
+  await expect(button).not.toHaveAttribute('aria-busy', 'true');
+  await button.click();
+  await expect.poll(() => sawBusy(testId)).toBe(true);
+  await expect(button).not.toHaveAttribute('aria-busy', 'true');
+  await expect(button).toBeEnabled();
+  await unwatch(testId);
+  console.log('PASS ' + label);
+};
 
 try {
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
-
   await page.getByTestId('im-nav-plugins').click();
-  await expect(page.getByTestId('im-plugins-refresh')).toBeVisible();
-  await watch('im-plugins-refresh');
-  await page.getByTestId('im-plugins-refresh').click();
-  await page.waitForTimeout(1200);
-  if (!(await sawBusy('im-plugins-refresh'))) throw new Error('integrations refresh never reported progress');
-  console.log('PASS integrations refresh progress');
+  await progress('im-plugins-refresh', 'integrations refresh progress');
 
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
   await page.getByTestId('im-settings').click();
-  await expect(page.getByTestId('personal-mcp-access-refresh')).toBeVisible();
-  await watch('personal-mcp-access-refresh');
-  await page.getByTestId('personal-mcp-access-refresh').click();
-  await page.waitForTimeout(1200);
-  if (!(await sawBusy('personal-mcp-access-refresh'))) throw new Error('MCP access refresh never reported progress');
-  console.log('PASS MCP access refresh progress');
+  await progress('personal-mcp-access-refresh', 'MCP access refresh progress');
 
   expect(errors).toEqual([]);
   console.log('PASS refresh progress buttons: ' + output);
