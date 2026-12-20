@@ -196,6 +196,22 @@ const ENUMERATE = () => {
   return { controls: results, modal: modal ? (modal.dataset?.testid || modal.className || modal.tagName) : '', background };
 };
 
+// Whether the element now on a recorded path is still the control the audit enumerated.
+const SAME_CONTROL = (element, expected) => {
+  const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+  const labelledBy = element.getAttribute('aria-labelledby');
+  const sources = [
+    clean(element.getAttribute('aria-label') || (labelledBy && document.getElementById(labelledBy)?.textContent)),
+    element.labels && element.labels.length ? clean([...element.labels].map(label => label.innerText).join(' ')) : (element.closest('label') ? clean(element.closest('label').innerText) : ''),
+    clean(element.innerText).slice(0, 80),
+    clean(element.querySelector('img[alt]')?.getAttribute('alt')),
+    clean(element.getAttribute('title')),
+    clean(element.getAttribute('placeholder')),
+    typeof element.value === 'string' ? clean(element.value).slice(0, 40) : '',
+  ];
+  return element.tagName.toLowerCase() === expected.tag && (sources.find(Boolean) || '') === expected.name;
+};
+
 const SNAPSHOT = () => {
   const visible = element => { const rect = element.getBoundingClientRect(); if (rect.width < 1 || rect.height < 1) return false; const style = getComputedStyle(element); return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) >= 0.05; };
   const dialogs = [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], .im-menu, .im-popover')].filter(visible)
@@ -365,8 +381,15 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (controlCount >= maxControls) break;
     controlCount += 1;
     const entry = { ...control, state: stateIndex };
-    const locator = control.testid ? page.getByTestId(control.testid) : null;
-    entry.present = Boolean(locator && await locator.count() === 1);
+    // A control the product does not expose to tests is still measured: it is located by the
+    // structural path the audit recorded, so a control below the fold is scrolled into view
+    // instead of being reported as offscreen from the position it had when the screen was
+    // enumerated. The path is only trusted while the element on it is still the same kind of
+    // control with the same accessible name, so a screen that turned into something else is
+    // never measured as if it were the old control.
+    const locator = control.testid ? page.getByTestId(control.testid) : page.locator(control.css);
+    entry.present = await locator.count() === 1;
+    if (entry.present && !control.testid) entry.present = await locator.evaluate(SAME_CONTROL, { tag: control.tag, name: control.accessibleName }).catch(() => false);
     if (entry.present) {
       // Measure a control where a user would see it: bring anything its scroll
       // container clips into view first, then read the position and the hit again.
