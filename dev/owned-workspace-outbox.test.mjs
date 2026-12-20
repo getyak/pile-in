@@ -196,3 +196,69 @@ test('directory sends are invisible to legacy consumers and keep their exact sel
   assert.equal(queueOwnedWorkspaceSend({ ...send, clientId: 'plain' }, storage), true);
   assert.deepEqual(listOwnedWorkspaceSends('owner', storage).map(row => row.clientId), ['plain']);
 });
+
+test('an offline enqueue stays local and retries with the same id after reconnect', async () => {
+  const storage = storageFixture();
+  const enqueues = [];
+  const transport = {
+    async enqueue(entry) {
+      enqueues.push(entry.clientId);
+      if (enqueues.length === 1) throw new TypeError('Failed to fetch');
+      return { state: 'queued', sourceOnline: true };
+    },
+    async status() { return { state: 'delivered', messageId: 'source-message' }; },
+  };
+  assert.equal(queueOwnedWorkspaceSend(send, storage), true);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  let [row] = listOwnedWorkspaceSends('owner', storage);
+  assert.equal(row.state, 'local');
+  assert.equal(row.clientId, send.clientId);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  [row] = listOwnedWorkspaceSends('owner', storage);
+  assert.equal(row.state, 'queued');
+  assert.deepEqual(enqueues, [send.clientId, send.clientId]);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  [row] = listOwnedWorkspaceSends('owner', storage);
+  assert.equal(row.state, 'delivered');
+  assert.equal(row.messageId, 'source-message');
+});
+
+test('switching accounts flushes only that account outbox and keeps the other intact', async () => {
+  const storage = storageFixture();
+  const first = { ...send, actorCode: 'first-account', clientId: 'first-row' };
+  const second = { ...send, actorCode: 'second-account', clientId: 'second-row' };
+  assert.equal(queueOwnedWorkspaceSend(first, storage), true);
+  assert.equal(queueOwnedWorkspaceSend(second, storage), true);
+  const sent = [];
+  const transport = {
+    async enqueue(entry) { sent.push(entry.actorCode + ':' + entry.clientId); return { state: 'queued', sourceOnline: true }; },
+    async status() { return { state: 'queued', sourceOnline: true }; },
+  };
+  await flushOwnedWorkspaceSends('second-account', transport, signal(), storage);
+  assert.deepEqual(sent, ['second-account:second-row']);
+  assert.deepEqual(listOwnedWorkspaceSends('first-account', storage).map(row => row.state), ['local']);
+  await flushOwnedWorkspaceSends('first-account', transport, signal(), storage);
+  assert.deepEqual(sent, ['second-account:second-row', 'first-account:first-row']);
+  assert.equal(listOwnedWorkspaceSends('second-account', storage)[0].state, 'queued');
+});
+
+test('a revoked or changed account session leaves its outbox row for the next matching sign-in', async () => {
+  const storage = storageFixture();
+  assert.equal(queueOwnedWorkspaceSend(send, storage), true);
+  const revoked = {
+    async enqueue() { throw Object.assign(new Error('login changed'), { status: 401, code: 'friend_login_changed' }); },
+  };
+  await flushOwnedWorkspaceSends('owner', revoked, signal(), storage);
+  let [row] = listOwnedWorkspaceSends('owner', storage);
+  assert.equal(row.state, 'local');
+  assert.equal(row.clientId, send.clientId);
+  const enqueues = [];
+  const transport = {
+    async enqueue(entry) { enqueues.push(entry.clientId); return { state: 'queued', sourceOnline: true }; },
+    async status() { return { state: 'queued', sourceOnline: true }; },
+  };
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.deepEqual(enqueues, [send.clientId]);
+  [row] = listOwnedWorkspaceSends('owner', storage);
+  assert.equal(row.state, 'queued');
+});

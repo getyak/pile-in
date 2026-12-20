@@ -72,6 +72,22 @@ test('a legacy full-thread receipt is compacted on open and still replays', t =>
   assert.equal(f.store.db.prepare('PRAGMA user_version').get().user_version, 2);
 });
 
+test('a compact receipt survives a restart and replays without appending again', t => {
+  const f = workspaceFixture(t);
+  const { chats, messenger } = f.open();
+  const { id: threadId } = messenger.createChat({ kind: 'direct', memberIds: [agentId] });
+  const command = { text: 'survives restart', clientId: randomUUID() };
+  chats.send(threadId, command);
+  const route = 'threads:' + threadId + ':messages';
+  const messageId = f.store.require('thread', threadId).messages.find(message => message.text === command.text).id;
+  f.restart();
+  const reopened = f.open();
+  const replay = reopened.chats.send(threadId, command);
+  assert.equal(f.store.require('thread', threadId).messages.length, 1);
+  assert.equal(replay.thread.messages[0].id, messageId);
+  assert.deepEqual(f.store.replay(route, command.clientId, command).value, { ownedMessageId: messageId });
+});
+
 test('the HTTP message route stores a compact receipt and replays the current thread', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'agentroom-receipt-http-'));
   const agent = { id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' }, execution: { supported: true },
