@@ -24,8 +24,12 @@ const missing = [
 ].filter(([, found]) => !found).map(([name]) => name);
 if (missing.length) throw new Error('the audit never reached: ' + missing.join(', '));
 
-const dead = clicked.filter(control => control.outcome === 'none' && !control.noopExpected);
-if (dead.length) throw new Error('dead clicks: ' + dead.map(control => control.testid || control.accessibleName).join(', '));
+const failures = report.issues.filter(issue => ['click-error', 'replay-failed', 'silent-network', 'dead-click'].includes(issue.kind));
+if (failures.length) throw new Error('audit interaction failures: ' + JSON.stringify(failures));
+const observedChats = new Set(report.states.flatMap(state => state.controls.map(control => control.testid)));
+for (const id of ['im-chat-thr_direct', 'im-chat-thr_group', 'im-chat-thr_friend']) {
+  if (!observedChats.has(id)) throw new Error('missing fixture row: ' + id);
+}
 if (report.summary.pageErrors.length || report.summary.consoleErrors.length || report.summary.apiErrors.length) {
   throw new Error('errors: ' + JSON.stringify({ page: report.summary.pageErrors, console: report.summary.consoleErrors, api: report.summary.apiErrors }));
 }

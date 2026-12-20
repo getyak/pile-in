@@ -241,13 +241,28 @@ await page.addInitScript(installFeedbackProbe);
 // Bound the observation window for transient animation and mutation timing.
 const settle = () => page.waitForTimeout(280);
 const snapshot = () => page.evaluate(SNAPSHOT);
+// An ID can also appear on a submit button in another screen. Recheck
+// the live control on both the first click and every replay.
+const canActivate = async locator => {
+  if (await locator.count() !== 1) return false;
+  const label = await locator.evaluate(element => {
+    if (!(element instanceof HTMLButtonElement) || element.type !== 'button' ||
+        element.disabled || element.getAttribute('aria-disabled') === 'true') return null;
+    return [element.getAttribute('aria-label'), element.title, element.innerText].join(' ');
+  });
+  return label !== null && !BLOCKED.test(label);
+};
 const enter = async state => {
   await page.goto(base + (state.path || '/'), { waitUntil: 'domcontentloaded' });
   await page.getByTestId('im-app').waitFor({ timeout: 20_000 });
   for (const step of state.steps) {
     if (!reviewed(step.testid)) return false;
-    try { await page.getByTestId(step.testid).click({ timeout: 4000 }); }
-    catch { return false; }
+    const target = page.getByTestId(step.testid);
+    try {
+      await target.waitFor({ state: 'visible', timeout: 4000 });
+      if (!await canActivate(target)) return false;
+      await target.click({ timeout: 4000 });
+    } catch { return false; }
     await settle();
   }
   await settle();
@@ -320,14 +335,20 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   await measureFocusRings(page, controls);
   await annotate(controls, stateFile);
   let clicks = 0;
-  for (const control of [...controls].sort((a, b) => Number(stateChanging(a.testid)) - Number(stateChanging(b.testid)))) {
+  // Keep all the other rows in the report even when only one chat can open.
+  const last = controls.find(control => !control.disabled && fixtureChats.has(control.testid))
+    ?? controls.find(control => !control.disabled && stateChanging(control.testid));
+  const ordered = last ? [...controls.filter(control => control !== last), last] : controls;
+  for (const control of ordered) {
     if (controlCount >= maxControls) break;
     controlCount += 1;
     const entry = { ...control, state: stateIndex };
     const locator = control.testid ? page.getByTestId(control.testid) : null;
     entry.present = Boolean(locator && await locator.count() === 1);
     if (entry.present) {
-      if (control.rect.y < 0 || control.rect.y + control.rect.height > viewportHeight) {
+      const scrolled = control.rect.y < 0 || control.rect.y + control.rect.height > viewportHeight ||
+        control.rect.x < 0 || control.rect.x + control.rect.width > viewportWidth;
+      if (scrolled) {
         await locator.evaluate(element => element.scrollIntoView({ block: 'nearest' })).catch(() => {});
         await settle();
       }
@@ -336,7 +357,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
       if (rect.width < 2 || rect.height < 2) { entry.collapsed = true; record.controls.push(entry); continue; }
       // Hit was sampled before scrolling, and a control revealed on hover is covered
       // while the pointer rests elsewhere. Move the pointer there and measure again.
-      if (control.hit !== 'clear') {
+      if (scrolled || control.hit !== 'clear') {
         await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2).catch(() => {});
         await settle();
         const revealed = await locator.evaluate(element => {
@@ -348,7 +369,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
           });
           return samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
         }).catch(() => null);
-        if (revealed === 'clear') entry.hit = 'hover-revealed';
+        if (revealed === 'clear') entry.hit = scrolled ? 'clear' : 'hover-revealed';
         else if (revealed) entry.hit = revealed;
       }
       const clipX = Math.max(0, rect.x - 8), clipY = Math.max(0, rect.y - 8);
@@ -361,7 +382,9 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     const label = [control.accessibleName, control.testid, control.text].filter(Boolean).join(' ');
     const isInput = control.tag === 'input' || control.tag === 'textarea' || control.tag === 'select' || control.kind === 'combobox';
     const external = Boolean(control.href);
-    entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : entry.present && reviewed(control.testid) && control.tag === 'button' ? 'safe' : GUARDED.test(label) ? 'guarded' : 'observation';
+    const candidate = entry.present && reviewed(control.testid) && control.tag === 'button'
+      && (!stateChanging(control.testid) || control === last);
+    entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : candidate && await canActivate(locator) ? 'safe' : GUARDED.test(label) ? 'guarded' : 'observation';
     entry.clicked = false;
     if (entry.risk === 'safe') {
       if (clicks >= maxClicksPerState) entry.risk = 'budget';
@@ -401,7 +424,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
           queue.push({ id: state.id + '>' + (control.testid || control.accessibleName || control.index), label: (control.accessibleName || control.testid || '控件') + ' → ' + state.label,
             steps: [...state.steps, { testid: control.testid, name: control.accessibleName || control.testid }], depth: state.depth + 1, parent: stateIndex });
         }
-        if (stateChanging(control.testid)) record.mutated = true;
+        if (stateChanging(control.testid)) record.mutated = entry.clicked;
         else record.incomplete = !await ensure(state);
       }
     }
