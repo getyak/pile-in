@@ -22,6 +22,7 @@ import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { ChatWebLink } from "./ChatWebLink";
+import { isLoopbackHost } from "./loopback.mjs";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
 import { useFriendsAccount } from "./FriendsAccount";
 import { FriendsDiagnostic, FriendsFailure, FriendsSyncStatus } from "./FriendsFailure";
@@ -157,7 +158,7 @@ function contactHost(origin: string | undefined) {
   if (!origin) return;
   try {
     const url = new URL(origin);
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    const local = isLoopbackHost(url.hostname);
     if (origin === url.origin && (url.protocol === "https:" || (local && url.protocol === "http:"))) return url.hostname;
   } catch { /* An older service may omit its origin. */ }
 }
