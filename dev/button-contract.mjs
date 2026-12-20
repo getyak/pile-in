@@ -64,10 +64,10 @@ function classifyLabels(program) {
     const name = tag.name.type === 'JSXIdentifier' ? tag.name.name : '';
     const attributes = new Map(tag.attributes.filter(item => item.type === 'JSXAttribute')
       .map(item => [item.name.name, item.value]));
+    if (tag.attributes.some(prop => prop.type === 'JSXSpreadAttribute')) return 'unknown';
     // A hidden subtree contributes nothing to the accessible name.
     if (attributes.has('aria-hidden') && (attributes.get('aria-hidden') === null ||
         staticText(attributes.get('aria-hidden')) === 'true')) return 'no';
-    if (tag.attributes.some(prop => prop.type === 'JSXSpreadAttribute')) return 'unknown';
     for (const key of ['alt', 'aria-label']) {
       if (!attributes.has(key)) continue;
       const text = staticText(attributes.get(key));
@@ -115,6 +115,28 @@ function classifyLabels(program) {
   return labelState;
 }
 
+// Labels may follow their controls, and JSX alone cannot prove which branches
+// mount together. Defer possible associations to the browser's element.labels.
+function possibleLabels(program) {
+  const targets = new Set();
+  const wrappers = [];
+  new Visitor({
+    JSXElement(node) {
+      const tag = node.openingElement;
+      if (tag.name.type !== 'JSXIdentifier' || tag.name.name !== 'label') return;
+      const binding = tag.attributes.find(prop => prop.type === 'JSXAttribute' && prop.name.name === 'htmlFor');
+      if (!binding) wrappers.push(node);
+      else targets.add(staticText(binding.value));
+    },
+  }).visit(program);
+  return (tag, attributes) => {
+    if (wrappers.some(node => node.start < tag.start && tag.end < node.end)) return true;
+    if (!targets.size || !attributes.has('id')) return false;
+    const id = staticText(attributes.get('id'));
+    return id === null || targets.has(null) || targets.has(id);
+  };
+}
+
 const findings = [];
 let buttons = 0, unclassified = 0;
 for (const root of roots) {
@@ -123,6 +145,7 @@ for (const root of roots) {
     const { program, errors } = parseSync(file, source);
     if (errors.length) throw new Error('Could not parse ' + file + ': ' + errors[0].message);
     const labelState = classifyLabels(program);
+    const mayHaveLabel = possibleLabels(program);
     new Visitor({
       JSXElement(node) {
         const tag = node.openingElement;
@@ -141,7 +164,8 @@ for (const root of roots) {
         });
         if (!named) {
           const states = node.children.map(labelState);
-          if (attributes.has('children') || tag.attributes.some(prop => prop.type === 'JSXSpreadAttribute')) states.push('unknown');
+          if (attributes.has('children') || mayHaveLabel(tag, attributes) ||
+              tag.attributes.some(prop => prop.type === 'JSXSpreadAttribute')) states.push('unknown');
           if (!states.includes('yes')) flag(states.every(state => state === 'no') ? 'check-accessible-name' : 'unverified-accessible-name');
         }
         if (attributes.has('style')) flag('inline-style');

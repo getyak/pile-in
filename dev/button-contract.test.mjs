@@ -30,6 +30,11 @@ const wrap = body => 'import { X, Play, Loader2 } from "lucide-react"; export co
 // One file per case, so a finding is identified by its file rather than by a snippet.
 // Each entry is [expected findings, button source].
 const CASES = {
+  'linked-label.tsx': [['unverified-accessible-name'], '<label htmlFor="run">Run</label><button type="button" id="run"><X /></button>'],
+  'after-label.tsx': [['unverified-accessible-name'], '<button type="button" id="run" /><label htmlFor="run">Run</label>'],
+  'wrapped.tsx': [['unverified-accessible-name'], '<label>Run<button type="button"><X /></button></label>'],
+  'wrong-target.tsx': [['check-accessible-name'], '<label htmlFor="other">Run<button type="button" id="run" /></label>'],
+  'spread-visibility.tsx': [['unverified-accessible-name'], '<button type="button"><span aria-hidden {...props}>Run</span></button>'],
   'business-component.tsx': [['unverified-accessible-name'], '<button type="button"><Label className="caption" /></button>'],
   'spread.tsx': [['unverified-accessible-name'], '<button type="button" {...labelProps} />'],
   'spread-child.tsx': [['unverified-accessible-name'], '<button type="button"><X size={16} {...props} /></button>'],
