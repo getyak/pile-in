@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
 import { t } from './i18n.mjs';
+import { isRunActivityPhase, isTerminalRunPhase } from './run-phase.mjs';
 
 export const liveActivityPath = '/api/friends/live-activity';
 const bindLifetime = 60_000;
@@ -15,8 +16,6 @@ const tokenPattern = /^(?:[a-f0-9]{2}){16,128}$/;
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const sourcePattern = /^[A-Za-z0-9_-]{1,128}$/;
 const registrationPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
-const terminal = new Set(['completed', 'failed', 'blocked', 'cancelled']);
-const phases = new Set(['queued', 'running', 'waiting_for_input', 'verifying', 'stopping', 'unknown', ...terminal]);
 const fields = {
   prepare: ['actorCode', 'sourceId'],
   bind: ['actorCode', 'sourceId', 'registrationId', 'bindSecret', 'phoneProof'],
@@ -176,10 +175,10 @@ export class FriendsLiveActivities {
   }
 
   sample(input, row, now) {
-    if (!version(input.version) || !phases.has(input.phase)) throw invalid();
+    if (!version(input.version) || !isRunActivityPhase(input.phase)) throw invalid();
     if (input.version === row.sample_version && input.phase === row.phase) return { ok: true };
     if (input.version <= row.sample_version || row.state === 'ending' || row.state === 'ended') throw conflict();
-    const ending = terminal.has(input.phase);
+    const ending = isTerminalRunPhase(input.phase);
     const queue = row.token && (ending || input.phase !== row.phase || row.last_attempt === null || now - row.last_attempt >= heartbeatInterval);
     const expires = ending ? Math.min(row.expires_at, now + endLifetime) : row.expires_at;
     // A dispatched generation keeps its durable due time for crash recovery, but has used its turn.
