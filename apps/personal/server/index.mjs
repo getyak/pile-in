@@ -1,3 +1,4 @@
+import { copiedRuntimeFiles, bundledRuntimeFiles } from './runtime-manifest.mjs';
 import { cleanRetiredWebKeys, saveWebSettings, webSettingsView } from './web-settings.mjs';
 import { webApprovalPlugin } from './web-approval.mjs';
 import { previewFork, forkAgent } from './agent-forks.mjs';
@@ -205,22 +206,11 @@ function taskTeamWorkView(thread) {
 
 export async function createPersonalServer(options = {}) {
   const build = { ref: String(options.buildRef || process.env.PERSONAL_BUILD_REF || 'development').slice(0, 200), serverFiles: {} };
-  for (const filename of ['index.mjs', 'native-workspace.mjs', 'dsh.mjs', 'dsh-tools.mjs', 'web-tools.mjs', 'web-approval.mjs', 'web-settings.mjs', 'web-url.mjs', 'web-providers.mjs', 'dsh-worker.mjs', 'acp-client.mjs', 'acp-runtime.mjs', 'acp-launch.mjs', 'integration-sdks.mjs', 'a2a-transport.mjs', 'mcp-sdk.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'assistant-install.mjs', 'agent-directory-a2a.mjs', 'roomie.mjs', 'roomie-executor.mjs', 'roomie-context.mjs', 'agent-binding-identity.mjs', 'project-resources.mjs', 'agent-execution-projects.mjs', 'playrooms.mjs', 'group-sharing.mjs', 'group-tools.mjs', 'group-artifacts.mjs', 'play-executor.mjs', 'play-network.mjs', 'runtime.mjs', 'im-participation.mjs', 'store.mjs', 'conversation-order.mjs', 'vault.mjs', 'local-agents.mjs', 'integrations.mjs', 'messenger.mjs', 'contact-names.mjs', 'guide-name.mjs', 'unread.mjs', 'group-avatar.mjs', 'agent-profiles.mjs', 'agent-info.mjs', 'agent-onboarding.mjs', 'agent-scheduler.mjs', 'host-discovery.mjs', 'tool-sessions.mjs', 'agent-direct.mjs', 'chat-tool-transport.mjs', 'agentroom-tool-proxy.mjs', 'agentroom-pi-tools.mjs', 'artifact-store.mjs', 'artifact-tools.mjs', 'creation-service.mjs', 'collaboration-runtime.mjs', 'artifact-api.mjs', 'material-api.mjs', 'library-material-index.mjs', 'provider-approvals.mjs', 'native-services.mjs', 'remote-nodes.mjs', 'desktop-sharing.mjs', 'peer-avatars.mjs', 'device-network.mjs', 'mcp-access.mjs', 'nango.mjs', 'mcp-oauth.mjs', 'append-options.mjs', 'task-identity.mjs']) {
+  for (const filename of [...copiedRuntimeFiles, ...bundledRuntimeFiles]) {
     build.serverFiles[filename] = digest(await readFile(new URL(filename, import.meta.url), 'utf8'));
   }
   try { build.uiEntrySha256 = digest(await readFile(join(options.staticDir || join(appDir, 'dist'), 'index.html'), 'utf8')); }
   catch { build.uiEntrySha256 = null; }
-  build.serverFiles['workspace-guide.mjs'] = digest(await readFile(new URL('./workspace-guide.mjs', import.meta.url), 'utf8'));
-  build.serverFiles['agent-workspaces.mjs'] = digest(await readFile(new URL('./agent-workspaces.mjs', import.meta.url), 'utf8'));
-  build.serverFiles['cc-switch.mjs'] = digest(await readFile(new URL('./cc-switch.mjs', import.meta.url), 'utf8'));
-  build.serverFiles['a2a-presence.mjs'] = digest(await readFile(new URL('./a2a-presence.mjs', import.meta.url), 'utf8'));
-  for (const file of ['contact-labels.mjs', 'contact-label-name.mjs']) {
-    build.serverFiles[file] = digest(await readFile(new URL('./' + file, import.meta.url), 'utf8'));
-  }
-  for (const file of ['account-im.mjs', 'friends-client.mjs', 'friends-service.mjs', 'friends-drafts.mjs', 'friends-live-activities.mjs', 'friends-managed-matrix.mjs', 'friends-groups.mjs', 'friends-dining.mjs', 'friends-agent-host.mjs', 'friends-account.mjs', 'friends-provider.mjs', 'agent-card-host.mjs', 'agent-card-sharing.mjs', 'paired-runner-service.mjs', 'mobile-companion.mjs', 'mobile-run-live-activity.mjs', 'workspace-agent-chats.mjs', 'friends-mobile-sources.mjs', 'owned-workspace-approval.mjs', 'owned-workspace-relay.mjs', 'owned-workspace-send-queue.mjs', 'owned-workspace-worker.mjs', 'friends-mobile-push.mjs']) {
-    build.serverFiles[file] = digest(await readFile(new URL(file, import.meta.url), 'utf8'));
-  }
-  for (const file of ['agent-call-permissions.mjs', 'friend-agent-roster.mjs', 'federated-agent-directory.mjs', 'federated-agent-host.mjs', 'federated-agent-utility.mjs', 'caller-project-result.mjs', 'pi-isolation.mjs', 'federated-agent-artifacts.mjs', 'federated-workspace-edits.mjs', 'matrix-own-agent.mjs']) build.serverFiles[file] = digest(await readFile(new URL(file, import.meta.url), 'utf8'));
   const dataDir = resolve(options.dataDir || process.env.PERSONAL_DATA_DIR || join(repoDir, '.local/personal'));
   const host = options.host || '127.0.0.1';
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) throw new Error('Personal workspace must bind to a loopback address');

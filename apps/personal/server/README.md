@@ -36,7 +36,7 @@ All JSON uses camelCase. Errors are `{error:{code,message}}`. Mutating task, mes
 
 | Route | Request / response |
 | --- | --- |
-| `GET /api/health` | Health and `build:{ref,serverFiles,uiEntrySha256}`; SHA-256 entries for all eleven backend `.mjs` files, desktop adds bundled runtime versions/UI provenance |
+| `GET /api/health` | Health and `build:{ref,serverFiles,uiEntrySha256}`; SHA-256 entries for every module in `runtime-manifest.mjs` (copied and bundled), desktop adds bundled runtime versions/UI provenance |
 | `GET /api/bootstrap` | `{threads,connections,memories,settings,runtime}`; `settings.localAgentId` is the saved default, while `codexAvailable` remains the legacy install check |
 | `GET /api/integrations` | `{checkedAt,agents,selectedLocalAgentId,presets}`; fixed local discovery and safe preset metadata |
 | `POST /api/integrations/refresh` | `{}` → refreshed discovery, no model/login invocation |
@@ -74,7 +74,7 @@ Custom URL discovery skips Agent Card lookup for `/mcp` or `/sse`; an explicit `
 
 Connection `clientId` is optional, unlike required task/decision/memory keys; when supplied it must be 8–160 characters. Quick-connect persists a receipt in the `integrations:create` namespace using the original request and a private keyed credential fingerprint, not the secret. The same accepted request replays before new discovery, even if remote metadata changes or the provider becomes unavailable. Concurrent identical requests share one pending discovery; changed URL/preset/token with the same key returns 409. Endpoint/type/credential deduplication is separate: a new request key does not authorize replacing another account. Failed discovery is not a successful receipt. Refresh and selecting a default take `{}` and require no idempotency key.
 
-`build.serverFiles` names every current source module, including the IM participation module, alongside: `index.mjs`, `runtime.mjs`, `store.mjs`, `conversation-order.mjs`, `vault.mjs`, `local-agents.mjs`, `integrations.mjs`, `messenger.mjs`, `agent-profiles.mjs`, `agent-onboarding.mjs`, `agent-scheduler.mjs`, `host-discovery.mjs`. Values are computed from the running source at server creation, not hardcoded release claims. A build ref or old test count cannot replace reading these fingerprints back from the actual packaged runtime.
+`build.serverFiles` fingerprints every packaged runtime module listed in `runtime-manifest.mjs`: both the files copied as-is and the modules bundled by the desktop build (including `index.mjs`, `runtime.mjs`, `store.mjs`, `i18n.mjs`, `friends-service.mjs`, `chat-tools.mjs`, `conversation-sessions.mjs` and the manifest itself). Values are computed from the running files at server creation, not hardcoded release claims. The desktop build and server health digest share that one manifest so a new module cannot be copied without also being reported. A build ref or old test count cannot replace reading these fingerprints back from the actual packaged runtime.
 
 ## Messenger contracts
 

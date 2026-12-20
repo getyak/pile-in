@@ -8,6 +8,7 @@ import { EventEmitter } from 'node:events';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createPersonalServer } from './index.mjs';
+import { copiedRuntimeFiles, bundledRuntimeFiles } from './runtime-manifest.mjs';
 import { PersonalStore, digest } from './store.mjs';
 import { Messenger } from './messenger.mjs';
 
@@ -100,6 +101,15 @@ async function approvedRemote(f, url) {
   assert.equal(approved.status, 200);
   return { threadId: created.body.id, decision };
 }
+
+test('health fingerprints every packaged personal server module', async t => {
+  const f = await fixture(t, { assistantManager: false, friendsOrigin: '', discoverLocalAgents: async () => ({ agents: [] }) });
+  const health = await f.api('/api/health');
+  assert.equal(health.status, 200);
+  const files = health.body.build.serverFiles;
+  assert.deepEqual(Object.keys(files).sort(), [...copiedRuntimeFiles, ...bundledRuntimeFiles].sort());
+  for (const [name, hash] of Object.entries(files)) assert.match(hash, /^[a-f0-9]{64}$/, name);
+});
 
 test('private contact labels reuse names, retain IDs through rename and restart, and support unassign and global delete', async t => {
   const f = await fixture(t, { assistantManager: false, friendsOrigin: '', discoverLocalAgents: async () => ({ agents: [] }) });
