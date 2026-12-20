@@ -44,7 +44,7 @@ export function AgentConversation({ desktop, name, portrait, status, onClose, se
   </>;
   return <section className="web-chat agent-conversation" data-testid="web-agent-chat" aria-label={t("webchat.chat.label", { name })}>
     <header className="web-chat-header">
-      <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} data-testid="web-chat-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} title={t("webchat.chat.back")} data-testid="web-chat-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>
       <span className="web-identity">{portrait}</span>
       <div className="web-chat-heading"><h2>{name}</h2>{status && <span>{status}</span>}</div>
       {actions}{toggle}

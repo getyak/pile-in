@@ -366,7 +366,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
           </label>
           <SourcePicker value={source} disabled={locked} onChange={value => filter(query, value)} testId="im-quick-chat-tool-source" />
           <button type="button" className="im-icon" disabled={locked} data-testid="im-quick-chat-tool-refresh"
-            aria-label={t("quicktools.action.refresh")} onClick={() => void perform("refresh", reload)}><RefreshCw size={15} /></button>
+            aria-label={t("quicktools.action.refresh")} title={t("quicktools.action.refresh")} onClick={() => void perform("refresh", reload)}><RefreshCw size={15} /></button>
         </div>
         {grant && <div className="im-quick-tool-preview" data-testid="im-quick-chat-tool-oauth">
           <p role="status">{t("connections.oauth.waiting")}</p>

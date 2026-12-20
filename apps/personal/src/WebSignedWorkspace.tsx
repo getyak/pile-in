@@ -378,7 +378,7 @@ const officialWelcomeName = () => t("timeline.officialGroupName");
 function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) => void; onClose?: () => void }) {
   return <section className="web-welcome" aria-labelledby="web-welcome-title" data-testid="web-welcome">
     <header className="web-welcome-header">
-      {onClose && <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")}
+      {onClose && <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} title={t("webchat.chat.back")}
         data-testid="web-guide-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>}
       <img className="web-welcome-portrait" src={guidePortrait} width={36} height={36} alt="" />
       <h2 id="web-welcome-title" tabIndex={-1}>{guideName()}</h2>
@@ -890,7 +890,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       {(welcomeOrigin || route.community) && <section className="web-community-pane" hidden={!route.community}
         aria-label={officialWelcomeName()} data-testid="web-community">
         <header className="web-community-header">
-          <button type="button" className="web-icon-button" onClick={back} aria-label={t("webchat.chat.back")} data-testid="web-community-back">
+          <button type="button" className="web-icon-button" onClick={back} aria-label={t("webchat.chat.back")} title={t("webchat.chat.back")} data-testid="web-community-back">
             <ArrowLeft size={18} aria-hidden="true" />
           </button>
           <strong>{officialWelcomeName()}</strong>

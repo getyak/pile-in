@@ -408,7 +408,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
     <section className="web-chat agent-conversation" aria-label={t("webworkspace.chat.label.section")} data-testid="web-owned-workspace-chat" data-thread-id={thread?.id}>
     <header className={desktopToolbar ? "im-header im-conversation-header" : "web-chat-header"}>
       <button className={desktopToolbar ? "im-icon" : "web-icon-button web-chat-back"} type="button" onClick={onClose}
-        aria-label={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")}
+        aria-label={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")} title={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")}
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
       {desktopToolbar}
       {localControls?.identity ?? <>

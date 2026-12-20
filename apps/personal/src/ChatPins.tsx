@@ -57,7 +57,7 @@ function ChatPinsDisclosure({ entries, label = t("chatmedia.pins.label"), testId
     </button>
     <section id={panel} hidden={!visible} className="chat-pins-panel" aria-label={label} data-testid={testId + "-panel"}>
       {visible && <>
-        <header><strong>{label}</strong><button type="button" className="im-icon" aria-label={t("chatmedia.pins.close")}
+        <header><strong>{label}</strong><button type="button" className="im-icon" aria-label={t("chatmedia.pins.close")} title={t("chatmedia.pins.close")}
           data-testid={testId + "-close"} onClick={close}><X size={17} aria-hidden="true" /></button></header>
         {entries.length > 0 && <ul>{entries.map(entry => <li key={entry.id}>
           {onOpen ? <button type="button" className="chat-pin-item" data-testid={testId + "-item"}
