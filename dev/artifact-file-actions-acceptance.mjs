@@ -110,6 +110,7 @@ try {
   await expect(reveal).toHaveAttribute('aria-disabled', 'true');
   await expect(status).toBeVisible();
   await expect(status).toContainText('正在导出');
+  expect(await status.evaluate(element => Boolean(element.closest('[aria-busy="true"]')))).toBe(false);
   expect(await callCount()).toBe(1);
   await page.screenshot({ path: join(output, 'export-pending.png') });
   // The running item keeps its own ink instead of the unavailable dimming, and the unavailable one shows no hover wash.
@@ -149,6 +150,7 @@ try {
   await reveal.click();
   await expect(reveal).toHaveAttribute('aria-busy', 'true');
   await expect(status).toContainText('正在打开 Finder');
+  expect(await status.evaluate(element => Boolean(element.closest('[aria-busy="true"]')))).toBe(false);
   const history = page.getByTestId('artifact-tab-history');
   await history.click();
   await expect(reveal).toBeVisible();

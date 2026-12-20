@@ -108,7 +108,7 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
           <Popover.Trigger type="button" className="library-view-action" aria-label={t('artifactworkspace.action.fileActions')} title={t('artifactworkspace.action.fileActions')} data-testid="artifact-file-actions">
             <Ellipsis size={19} aria-hidden="true" />
           </Popover.Trigger>
-          <Popover.Content className="artifact-file-actions" align="end" sideOffset={6} collisionPadding={10} aria-label={t('artifactworkspace.action.fileActions')} aria-busy={fileAction ? true : undefined}>
+          <Popover.Content className="artifact-file-actions" align="end" sideOffset={6} collisionPadding={10} aria-label={t('artifactworkspace.action.fileActions')}>
             <button type="button" className="library-view-action" data-testid="artifact-reveal" aria-busy={fileAction === 'reveal' || undefined} aria-disabled={fileAction ? true : undefined} onClick={() => void native('reveal')}>
               {fileAction === 'reveal' ? <RefreshCw size={16} className="working" aria-hidden="true" /> : <FolderOpen size={16} aria-hidden="true" />}{t('artifactworkspace.action.reveal')}
             </button>
