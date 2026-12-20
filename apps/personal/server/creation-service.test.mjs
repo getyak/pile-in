@@ -623,9 +623,37 @@ test('a stop requested just before a normal executor finish clears cancelPending
   const finished = f.store.require('collaboration', work.id);
   assert.equal(finished.status, 'cancelled');
   assert.ok(finished.steps.every(step => step.stoppedStatus === undefined));
-  const stoppedRun = f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId);
-  assert.equal(stoppedRun.status, 'cancelled'); assert.notEqual(stoppedRun.cancelPending, true);
+  const stoppedThread = f.store.require('thread', ctx.threadId);
+  const stoppedRun = stoppedThread.runs.find(run => run.id === ctx.runId);
+  assert.equal(stoppedRun.status, 'cancelled'); assert.equal(stoppedRun.cancelPending, false);
   assert.ok(!stoppedRun.requiresReconciliation && !stoppedRun.stopUnconfirmed);
+  assert.equal(stoppedThread.summary, '本机助手已停止，本次执行已取消');
+  assert.equal(stoppedThread.events.at(-1).type, 'cancelled');
+});
+
+test('a confirmed stop settles a halted step race as cancelled instead of blocked', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(), ready = Promise.withResolvers();
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => {
+    ready.resolve();
+    await new Promise(resolve => input.signal.addEventListener('abort', resolve, { once: true }));
+    return { markdown: 'Finished after halt and stop', identity: { id: ctx.localAgentId } };
+  };
+  const thread = f.store.require('thread', ctx.threadId);
+  const execution = f.service.runtime.execute(thread, thread.runs.find(item => item.id === ctx.runId), controller.signal);
+  await ready.promise;
+  const halt = f.service.runtime.recordToolOutcome({ mode: 'work', workId: ctx.workId, stepId: ctx.stepId, runId: ctx.runId }, 'halt-signature', { code: 'delegation_cycle' });
+  assert.equal(halt, true);
+  f.service.runtime.stopExecution(ctx.runId);
+  assert.equal(f.store.require('collaboration', work.id).status, 'blocked');
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'halted-step-stop' });
+  await execution;
+  const finished = f.store.require('collaboration', work.id), stopped = f.store.require('thread', ctx.threadId), stoppedRun = stopped.runs.find(run => run.id === ctx.runId);
+  assert.equal(finished.status, 'cancelled');
+  assert.equal(finished.steps.find(step => step.id === ctx.stepId).status, 'blocked');
+  assert.equal(stoppedRun.status, 'cancelled'); assert.equal(stoppedRun.cancelPending, false);
+  assert.equal(stopped.summary, '本机助手已停止，本次执行已取消');
+  assert.equal(stopped.events.at(-1).type, 'cancelled');
 });
 
 test('adopting a saved step updates a waiting_permission sibling message and cancels its pending request', async t => {
