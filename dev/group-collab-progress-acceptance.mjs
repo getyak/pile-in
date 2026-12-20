@@ -142,7 +142,7 @@ try {
   await expect(publishButton).not.toHaveAttribute('aria-busy', 'true');
   await expect(publishButton).not.toHaveAttribute('aria-disabled', 'true');
   await expect(publishButton).toBeFocused();
-  await expect(page.getByRole('alert')).toContainText('验收：发布暂时失败');
+  await expect(page.getByTestId('group-collab-error')).toContainText('验收：发布暂时失败');
   await expect(publishButton).toBeVisible();
   await expect(publishButton).toBeEnabled();
   expect(await publishNode.evaluate(node => node.isConnected)).toBe(true);
@@ -154,7 +154,8 @@ try {
   await expect.poll(() => publish.requests).toBe(2);
   await expect(page.getByTestId('group-publish')).toHaveCount(0);
   await expect(page.getByTestId('group-copy-invite')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByTestId('group-copy-local')).toBeFocused();
+  await expect(page.getByTestId('group-collab-error')).toHaveCount(0);
   check('retrying publish succeeds after the failed attempt');
 
   // Rules save uses the same request-bound progress and focus behavior.
@@ -192,6 +193,11 @@ try {
   expect(rules.requests).toBe(1);
   check('group-rules-save ignores click, Enter and Space while the request is pending');
 
+  // Later edits belong to the next save, even if the first receipt is late.
+  const createGroups = page.getByTestId('group-rules-create');
+  const saved = await createGroups.isChecked();
+  await createGroups.click();
+  await saveButton.focus();
   releaseHeld(rules);
   await expect(saveButton).not.toHaveAttribute('aria-busy', 'true');
   await expect(saveButton).not.toHaveAttribute('aria-disabled', 'true');
@@ -199,6 +205,8 @@ try {
   await expect(saveButton).toBeVisible();
   await expect(saveButton).toBeEnabled();
   expect(await saveNode.evaluate(node => node.isConnected)).toBe(true);
+  expect((await api('group-rules')).createGroups).toBe(saved);
+  await expect(createGroups).toBeChecked({ checked: !saved });
   check('a successful rules save clears progress while keeping focus on the button');
 
   // Failure keeps the control and shows the error; a later retry succeeds.
@@ -213,14 +221,15 @@ try {
   await expect(saveButton).not.toHaveAttribute('aria-disabled', 'true');
   await expect(saveButton).toBeFocused();
   await expect(saveButton).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('验收：保存规则暂时失败');
+  await expect(page.getByTestId('group-collab-error')).toContainText('验收：保存规则暂时失败');
   await page.screenshot({ path: join(output, 'rules-failed.png') });
   await page.keyboard.press('Enter');
   await expect.poll(() => rules.requests).toBe(3);
   await expect(saveButton).not.toHaveAttribute('aria-busy', 'true');
   await expect(saveButton).not.toHaveAttribute('aria-disabled', 'true');
   await expect(saveButton).toBeFocused();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByTestId('group-collab-error')).toHaveCount(0);
+  expect((await api('group-rules')).createGroups).toBe(!saved);
   check('a failed rules save keeps the error and focused button, and a later retry succeeds');
 
   expect(errors).toEqual([]);
