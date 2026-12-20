@@ -35,14 +35,22 @@ export function ConversationMore({ testId, className, hasMore, loading, onMore, 
     (added ?? fallback.current)?.focus();
     previous.current.clear();
   }, [hasMore, fallback, rowSelector]);
+  const rememberRows = (button: HTMLButtonElement) => {
+    const rows = rowSelector && button.closest("aside")?.querySelectorAll(rowSelector);
+    previous.current = new Set(rows ? Array.from(rows) : []);
+  };
   if (!hasMore) return null;
   return <button type="button" className={className} data-testid={testId}
     aria-busy={loading || undefined} aria-disabled={loading || undefined}
     onFocus={event => {
       focused.current = true;
-      const rows = rowSelector && event.currentTarget.closest("aside")?.querySelectorAll(rowSelector);
-      previous.current = new Set(rows ? Array.from(rows) : []);
+      rememberRows(event.currentTarget);
     }}
     onBlur={() => { focused.current = false; previous.current.clear(); }}
-    onClick={() => { if (!loading) onMore(); }}>{children}</button>;
+    onClick={event => {
+      if (loading) return;
+      // Enter can load several pages in succession without a new focus event.
+      if (focused.current) rememberRows(event.currentTarget);
+      onMore();
+    }}>{children}</button>;
 }

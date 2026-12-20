@@ -163,6 +163,11 @@ try {
   await page.screenshot({ path: join(output, 'shared-more-recovered.png') });
   console.log('PASS a failed page read can be tried again');
 
+  await expect(sharedMore).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(sharedMore).toHaveCount(0);
+  await expect(page.getByTestId('web-shared-conversation').last()).toBeFocused();
+
   mode = 'fail';
   await ownedMore.click();
   await expect.poll(() => reads.owned).toBe(2);
@@ -175,10 +180,6 @@ try {
   assert.equal(reads.owned, 4);
   console.log('PASS workspace retry preserves earlier pages and repeats the requested window');
 
-  await sharedMore.focus();
-  await page.keyboard.press('Enter');
-  await expect(sharedMore).toHaveCount(0);
-  await expect(page.getByTestId('web-shared-conversation').last()).toBeFocused();
   mode = 'hold';
   hold();
   await ownedMore.click();
