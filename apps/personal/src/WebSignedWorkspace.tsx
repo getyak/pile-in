@@ -721,8 +721,12 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     // The newest message stays on the row even when the reader left words unsent: an unread row has to keep saying
     // what arrived, so a draft adds its own line under the preview instead of replacing it.
     const indexed = kind === "workspace" || kind === "shared";
-    const second = previewLabel(row.preview) || ((indexed || !!row.lastAt) && row.preview === undefined && kind !== "runner" ? t("chatlist.preview.unavailable")
-      : kind === "runner" || kind === "group" && row.status === "invited" ? row.description : t("chatlist.preview.empty"));
+    // A room in the isolated Matrix frame and service shortcuts have no local history to classify.
+    const shortcut = kind === "community" || kind === "guide" || kind === "feedback" && !row.lastAt;
+    const unavailable = (indexed || !!row.lastAt) && row.preview === undefined;
+    const second = previewLabel(row.preview) || (shortcut ? undefined
+      : kind === "runner" || kind === "group" && row.status === "invited" ? row.description
+      : t(unavailable ? "chatlist.preview.unavailable" : "chatlist.preview.empty"));
     const label = inboxTitle(row);
     const name = compact && row.online !== undefined
       ? [label, t(row.online ? "contacts.presence.online" : "contacts.presence.offline")].join(t("common.separator")) : label;
