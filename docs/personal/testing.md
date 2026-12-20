@@ -65,6 +65,10 @@ node dev/agentroom-acceptance.mjs --native
 
 使用独立合成身份，不登录或重置真实账号。原生验收实际关闭并逐轮启动应用；只截取 `app.relaunch` 的启动参数，随后以这些参数启动下一轮，避免产生无人管理的测试进程。检查首次引导持久化、重新查看、数据/cookie/localStorage 隔离、全新测试身份及原工作区恢复。证据和实际覆盖范围另存验收记录。
 
+## 最小命中面积
+
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/hit-area-followup-acceptance.mjs` 验收审计里最后三处低于 24px 的控件：计划中心搜索框 `im-plan-search`、审批来源里的原会话链接 `im-approval-source-chat`、审批里的「在本次对话内复用这项授权」折叠标题。三者都必须达到 24px，且折叠标题保持 `display: list-item`、保留三角标记（用 `display: flex` 凑高度会让 Chromium 不再渲染 `::marker`）。
+
 ## 发现、连接和聊天工具
 
 构建 personal 后运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/discovery-browser-eval.mjs`。如果前端构建使用外置输出目录，再设 `AGENTROOM_DISCOVERY_STATIC_DIR=<构建目录>`。Eval 用隔离工作区与回环服务验证本机一键进聊、中英文能力搜索、只读预览与确认、A2A 重复连接复用和显式发送回包、MCP 当前聊天权限与草稿、设备凭据与列表变化、390px 暗色布局及事件流关闭。输出包含各项断言、截图和调用计数。GitHub CI 运行同一份脚本。
