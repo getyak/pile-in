@@ -122,6 +122,10 @@ function jumpTo(source: HTMLElement, headingId: string) {
   const offset = navHeight + parseFloat(getComputedStyle(panel).paddingTop) + 12;
   panel.scrollTop += heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - offset;
   heading.focus({ preventScroll: true });
+  // The target is often already in view, which makes the jump read as a dead click.
+  const target = heading.closest<HTMLElement>(".integration-section") ?? heading;
+  target.classList.add("integration-jump-target");
+  window.setTimeout(() => target.classList.remove("integration-jump-target"), 1200);
 }
 const message = (error: unknown) => error instanceof Error ? error.message : t("connections.error.generic");
 function restoreFlow(): Flow | null {
