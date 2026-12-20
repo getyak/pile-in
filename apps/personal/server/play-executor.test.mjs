@@ -4,7 +4,7 @@ const guestTest = process.platform === 'win32'
   ? (name, fn) => test(name, { skip: 'guest Codex isolation is not available on Windows' }, fn)
   : test;
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readlink, lstat, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readlink, lstat, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { APIError, PersonalStore } from './store.mjs';
@@ -86,7 +86,7 @@ guestTest('isolated auth keeps one private owner file, rejects conflicting sourc
   const child = spawn(process.execPath, ['--input-type=module', '-e', `import{guestCodexSession}from ${JSON.stringify(new URL('./play-executor.mjs', import.meta.url).href)}; const s=await guestCodexSession(${JSON.stringify(room)},${JSON.stringify(deps)});console.log(s.deps.env.CODEX_HOME);setInterval(()=>{},1000);`], { stdio: ['ignore', 'pipe', 'pipe'] });
   let home = ''; await new Promise((resolve, reject) => { child.stdout.once('data', bytes => { home = bytes.toString().trim(); resolve(); }); child.once('error', reject); });
   child.kill('SIGKILL'); await new Promise(resolve => child.once('close', resolve));
-  assert.ok((await lstat(join(home, 'auth.json'))).isSymbolicLink()); assert.equal(await readlink(join(home, 'auth.json')), auth);
+  assert.ok((await lstat(join(home, 'auth.json'))).isSymbolicLink()); assert.equal(await readlink(join(home, 'auth.json')), await realpath(auth));
   assert.equal(await readFile(auth, 'utf8'), original);
   const store = new PersonalStore(root), executor = createPlayExecutor(store); await executor.execute({}, new AbortController().signal, { backend: 'unsupported', roomId: 'pr_unused' }).catch(() => {});
   await executor.close(); store.close(); await assert.rejects(lstat(home), { code: 'ENOENT' }); assert.equal(await readFile(auth, 'utf8'), original);
