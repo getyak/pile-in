@@ -181,11 +181,42 @@ try {
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('im-me')).toHaveCount(0);
   check('My Agents scopes tool changes to the selected Agent, including an explicit chat grant');
-  await preferences();
-  await page.getByTestId(`personal-connection-remove-${connection.id}`).click();
-  await expect(page.getByTestId(`personal-nango-removal-receipt-${connection.id}`)).toContainText('远端会话撤销尚未确认');
-  assert.equal((await api('/connections')).connections.some(item => item.id === connection.id), false);
-  check('local removal reports unconfirmed remote revocation without hiding its receipt');
+  // Intercept the initial read before mounting the settings panel. No button
+  // that waits for the held read is needed to trigger the connection removal.
+  const recoveryPath = '/api/integrations/nango/recovery';
+  let releaseOld, oldReady = false;
+  const oldGate = new Promise(resolve => { releaseOld = resolve; });
+  await page.route('**' + recoveryPath, async route => {
+    const snapshot = await route.fetch();
+    oldReady = (await snapshot.json()).records.length === 1;
+    await oldGate;
+    await route.fulfill({ response: snapshot, headers: { ...snapshot.headers(), 'x-stale-fixture': '1' } });
+  }, { times: 1 });
+  let recoveries;
+  try {
+    await preferences();
+    await expect.poll(() => oldReady).toBe(true);
+    const remove = page.getByTestId(`personal-connection-remove-${connection.id}`);
+    await remove.click();
+    await expect(page.getByTestId(`personal-nango-removal-receipt-${connection.id}`)).toContainText('远端会话撤销尚未确认');
+    await expect(remove).toHaveCount(0);
+    assert.equal((await api('/connections')).connections.some(item => item.id === connection.id), false);
+    recoveries = (await api('/integrations/nango/recovery')).records;
+    assert.equal(recoveries.length, 2);
+    for (const { id } of recoveries) await expect(page.getByTestId(`personal-nango-recovery-record-${id}`)).toBeVisible();
+    check('local removal reports unconfirmed remote revocation without hiding its receipt');
+    const stale = page.waitForResponse(response => response.headers()['x-stale-fixture'] === '1');
+    releaseOld();
+    await (await stale).finished();
+    // Check the next paint directly. A retrying assertion could pass after a
+    // subsequent workspace notification restores the missing record.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    for (const { id } of recoveries) {
+      assert.ok(await page.getByTestId(`personal-nango-recovery-record-${id}`).isVisible(),
+        'a stale read hid a current recovery record');
+    }
+    check('a late pre-removal snapshot cannot hide an unconfirmed revocation');
+  } finally { releaseOld(); }
   const recoveryRefresh = page.getByTestId('personal-nango-recovery-refresh');
   const [refreshReceipt] = await Promise.all([
     page.waitForResponse(response => response.request().method() === 'GET' &&
@@ -194,8 +225,7 @@ try {
   ]);
   assert.equal(refreshReceipt.status(), 200);
   await expect(recoveryRefresh).toBeEnabled();
-  const recoveries = (await api('/integrations/nango/recovery')).records;
-  assert.equal(recoveries.length, 2);
+
   const revocationsBeforeRetire = revocations.length;
   for (const record of recoveries) {
     const retire = page.getByTestId(`personal-nango-recovery-retire-${record.id}`);
@@ -203,7 +233,7 @@ try {
     await expect(retire).toBeEnabled();
     const [receipt] = await Promise.all([
       page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === route),
-      retire.click(),
+      retire.click({ timeout: 10000 }),
     ]);
     assert.equal(receipt.status(), 200, `Retirement response for ${record.id}`);
     const { id, retired } = await receipt.json();
