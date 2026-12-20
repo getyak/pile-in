@@ -143,6 +143,13 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/web-shared-pagination" node dev/web-shared-conversations-pagination-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/feedback-retry" node dev/feedback-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/conversations-more-progress" node dev/conversations-more-progress-acceptance.mjs
+      - name: Check the button audit instrument
+        run: |
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/audit-hit" node dev/audit-hit-acceptance.mjs
+          node dev/feedback-probe-acceptance.mjs
+          node dev/audit-scroll-recheck-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/focus-ring" node dev/focus-ring-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/audit-focus-reveal" node dev/audit-focus-reveal-acceptance.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -182,6 +189,12 @@ jobs:
             ${{ runner.temp }}/web-session-expiry/
             ${{ runner.temp }}/web-shared-pagination/
             ${{ runner.temp }}/feedback-retry/
+            ${{ runner.temp }}/focus-ring/run-*/focus-ring-negative.png
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/*.png
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/controls/*.png
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/index.html
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/report.json
+            ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/report.md
           if-no-files-found: ignore
 
   dependencies:
