@@ -37,6 +37,10 @@ try {
     const sourceId = 'workspace_book';
     const actorCode = 'pile-in-test-owner';
     const requests = new Map();
+    const readKey = 'workspace/workspace_local/thr_agent';
+    let readThrough = 0;
+    window.agentReadAttempts = [];
+    window.failAgentReads = true;
     const sent = new Map();
     const replyReadTimeout = { status: 504, body: { error: { code: 'friends_timeout', message: '好友服务响应超时，请重试。' } } };
     const approval = (id, threadId, pending = false) => ({
@@ -58,7 +62,9 @@ try {
       request: async ({ path, method, body }) => {
         const ok = body => ({ status: 200, body });
         if (path.startsWith('/api/bootstrap')) return ok({
-          workspace: { onboardingCompleted: true, displayName: '测试工作区' }, threads: [], connections: [], memories: [], settings: {},
+          workspace: { onboardingCompleted: true, displayName: '测试工作区' }, threads: [{ id: 'thr_agent', kind: 'direct', title: '资料助手', updatedAt: new Date().toISOString(),
+            memberIds: ['self', 'local'], unreadCount: 3, readSequence: 3, readBaseline: 0, conversationPreferenceKey: readKey }],
+          connections: [], memories: [], settings: {},
         });
         if (path === '/api/contacts') return ok({ contacts: [] });
         if (path === '/api/approvals') return ok({ approvals });
@@ -67,11 +73,20 @@ try {
           Object.assign(request, { state: 'decided', decision: { choice: 'reject' } });
           return ok({});
         }
+        if (path === '/api/friends' && body?.action === 'conversation-read' && body.key === readKey) {
+          window.agentReadAttempts.push(body.sequence);
+          if (window.failAgentReads) return replyReadTimeout;
+          readThrough = body.sequence;
+          return ok({ read: { key: readKey, sequence: readThrough, version: 0, manualUnread: false } });
+        }
         if (path === '/api/friends' && method === 'GET') return ok({
           enabled: true, origin: 'https://friends.example.test', auth: { signedIn: true }, relationships: [],
           profile: { code: actorCode, name: '工作区测试' }, localOwnedWorkspaceId: 'workspace_local',
+          conversationPreferenceSources: ['workspace_local'],
+          conversationReads: [{ key: readKey, version: 0, manualUnread: false, sequence: readThrough }],
           ownedAgentThreads: { snapshot: 'test', threads: rows.map((row, index) => ({
             sourceId, ...row, sourceName: '测试 MacBook', online: !row.historyVersion, updatedAt: Date.now() - index,
+            ...(row.id === 'thr_agent' && { readSequence: 1, readBaseline: 0 }),
             preview: { kind: 'text', mine: row.id === 'thr_group', at: Date.now() - index,
               text: row.id === 'thr_group' ? '那就从木桥折返。再帮我看看天气。' : row.id === 'thr_synced' ? 'Latest reply' : row.title + ' 的历史消息' },
           })) },
@@ -142,7 +157,7 @@ try {
                 }
               }
             }
-            return ok({ state: 'complete', thread: { id: row.id, title: row.title, messages } });
+            return ok({ state: 'complete', thread: { id: row.id, title: row.title, messages, ...(row.id === 'thr_agent' && { readSequence: 1 }) } });
           }
         }
         return { status: 404, body: { error: { message: 'Fixture route unavailable' } } };
@@ -161,6 +176,33 @@ try {
     if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await page.screenshot({ path: resolve(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, name) });
   };
   const groupRow = page.getByTestId('im-owned-chat-workspace_local-thr_group');
+  const agentRow = page.getByTestId('im-owned-chat-workspace_local-thr_agent');
+  const total = page.getByTestId('im-unread-total');
+  await expect(agentRow.getByTestId('im-chat-preview')).toContainText('资料助手 的历史消息');
+  await expect(total).toHaveText('1');
+  await page.evaluate(() => { document.hasFocus = () => false; });
+  await agentRow.click();
+  await expect(pane.getByTestId('web-owned-chat-message').last()).toBeInViewport();
+  const checkAfterPaint = () => page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.agentReadAttempts.length)))));
+  assert.equal(await checkAfterPaint(), 0);
+  await page.evaluate(() => {
+    delete document.hasFocus;
+    window.cover = document.body.appendChild(document.createElement('dialog'));
+    window.cover.showModal();
+    window.dispatchEvent(new Event('online'));
+  });
+  assert.equal(await checkAfterPaint(), 0);
+  await page.evaluate(() => { window.cover.close(); window.cover.remove(); window.dispatchEvent(new Event('online')); });
+  await expect.poll(() => page.evaluate(() => window.agentReadAttempts.length)).toBeGreaterThan(0);
+  const badge = agentRow.getByTestId(/^im-unread-/);
+  await expect(badge).toHaveText('1');
+  await expect(total).toHaveText('1');
+  await page.evaluate(() => { window.failAgentReads = false; });
+  // No scroll, focus, reconnect or revision change to trigger the next attempt.
+  await expect(total).toHaveCount(0, { timeout: 10000 });
+  await expect(badge).toHaveCount(0);
+  assert.deepEqual([...new Set(await page.evaluate(() => window.agentReadAttempts))], [1]);
   await expect(groupRow.getByTestId('im-chat-preview')).toContainText('你：那就从木桥折返');
   await expect(row('thr_synced').getByTestId('im-chat-preview')).toContainText('Latest reply');
   await expect(row('thr_synced')).not.toContainText('测试 MacBook');

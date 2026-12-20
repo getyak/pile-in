@@ -45,19 +45,9 @@ export function useConversationReading(actorCode: string | undefined) {
     }
     try {
       const payload = { actorCode, key, operation, ...options };
-      for (let attempt = 0; ; attempt++) {
-        if (!active()) return false;
-        try {
-          await friendAction("conversation-read", payload);
-          break;
-        } catch (error) {
-          const awaitingIndex = operation === "observe" && key.startsWith("workspace/") &&
-            error instanceof RequestError && error.code === "friend_state_changed";
-          if (!awaitingIndex || attempt === 2) throw error;
-          // The source may have rendered a reply before publishing it in the account index.
-          await new Promise<void>(resolve => window.setTimeout(resolve, 250 * (attempt + 1)));
-        }
-      }
+      // A source may render a reply before the account index catches up.
+      // Let the visible reply observer recheck focus and coverage before retrying.
+      await friendAction("conversation-read", payload);
       if (active()) {
         const revalidate = refresh({ fresh: true });
         if (operation !== "open") await revalidate;

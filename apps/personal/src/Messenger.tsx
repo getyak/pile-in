@@ -1772,6 +1772,16 @@ function Messenger() {
     })),
   ].sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.key.localeCompare(b.key)).map(item => item.row)
     : remotePeople.filter(item => item.order === undefined).map(item => item.row);
+  const ownedUnread = (item: (typeof ownedThreadIndex.threads)[number]) =>
+    conversationReading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline);
+  // An account conversation replaces its local execution thread in the list.
+  // Count the same reply sequence in the rail, including the account-wide Scout.
+  const localUnread = localThreads.reduce((sum, item) => {
+    const account = localAccountThreads.get(item.id);
+    const count = account ? ownedUnread(account) :
+      conversationReading.unreadCount(item.conversationPreferenceKey, item.readSequence, item.readBaseline, item.unreadCount);
+    return sum + (count ?? 0);
+  }, 0);
   const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor && screen === "chats" ? ownedThreadIndex.threads
     .filter(item => item.accountKind || item.sourceId !== friendsState?.localOwnedWorkspaceId)
     .map(item => ({
@@ -1784,7 +1794,7 @@ function Messenger() {
       sourceId: item.accountKind === "scout" ? undefined : item.sourceId,
       preview: previewLabel(item.preview), messageAt: item.preview?.at ?? 0,
       fallback: translate(item.preview === null ? "chatlist.preview.empty" : "chatlist.preview.unavailable"),
-      readSequence: item.readSequence, unreadCount: conversationReading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
+      readSequence: item.readSequence, unreadCount: ownedUnread(item),
       selected: ownedWorkspaceChat?.sourceId === item.sourceId && ownedWorkspaceChat?.threadId === item.id,
       onOpen: ready => {
         pendingReadOpen.current = { key: `workspace/${item.sourceId}/${item.id}`, ready };
@@ -2103,11 +2113,10 @@ function Messenger() {
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
 
     <NavigationRail ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
-      pending={pendingCount} unread={localThreads.reduce((sum, item) => sum +
-        (conversationReading.unreadCount(item.conversationPreferenceKey, item.readSequence, item.readBaseline, item.unreadCount) ?? 0), 0)}
+      pending={pendingCount} unread={localUnread}
       friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||
         Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
-        localThreads.some(item => !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
+        localThreads.some(item => !localAccountThreads.has(item.id) && !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
       onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
