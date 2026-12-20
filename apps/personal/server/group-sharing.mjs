@@ -3,6 +3,7 @@ import { t } from './i18n.mjs';
 import { randomBytes } from 'node:crypto';
 import { Playrooms } from './playrooms.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
+import { isLiveRunStatus } from './run-phase.mjs';
 import { addReaction, REACTIONS } from './im-participation.mjs';
 import { APIError, digest, id, now } from './store.mjs';
 
@@ -183,7 +184,7 @@ export class GroupSharing extends Playrooms {
   agentAllowed(thread, contactId) { const room = this.current(thread.id); if (!room || room.state !== 'published') return true; const agent = room.agents.find(a => a.contactId === contactId); if (agent) this.validateAgent(thread, agent); return Boolean(agent); }
   validateDispatch(thread, inputs) {
     const room = this.current(thread.id); if (!room || room.state !== 'published') return;
-    const pending = this.store.list('thread').flatMap(t => t.runs).filter(r => r.sharedGroup && ['queued', 'running', 'verifying'].includes(r.status));
+    const pending = this.store.list('thread').flatMap(t => t.runs).filter(r => r.sharedGroup && isLiveRunStatus(r.status));
     if (pending.length + inputs.length > 20) groupError(429, 'queue_full', t('serveractions.tooBusy'));
     if (room.turns + inputs.length > room.maxTurns) groupError(429, 'turn_limit', t('serveractions.agentQuota'));
   }

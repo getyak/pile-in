@@ -8,6 +8,7 @@ import { executeDsh } from './dsh.mjs';
 import { executeLocalAgent } from './local-agents.mjs';
 import { CHAT_TOOLS, readMessageAttachmentTool, replyWithFilesTool } from './chat-tools.mjs';
 import { MCP_AGENT_TOOLS } from './mcp-access.mjs';
+import { isActiveRunStatus } from './run-phase.mjs';
 
 const fail = (code, message) => { throw new APIError(409, code, message); };
 const ownerStopReason = '所有者停止本轮创作';
@@ -389,7 +390,7 @@ export class CollaborationRuntime {
     work.status = work.steps.some(step => step.status === 'unknown') ? 'unknown' : stopping ? 'cancelling' : 'cancelled';
     if (work.status === 'cancelled') for (const step of work.steps) delete step.stoppedStatus;
     this.store.refreshThread(thread);
-    if (work.status === 'cancelled' && !thread.runs.some(run => ['queued', 'running', 'verifying', 'needs_input'].includes(run.status) || this.store.unresolved(run))) thread.summary = reason;
+    if (work.status === 'cancelled' && !thread.runs.some(run => isActiveRunStatus(run.status) || this.store.unresolved(run))) thread.summary = reason;
     const link = this.store.list('artifact_link').find(link => link.threadId === work.threadId && link.artifactId === work.artifactId && link.state === 'active');
     if (link) this.store.put('artifact_link', { ...link, state: 'revoked', version: (link.version || 1) + 1 });
     for (const request of this.store.listForThread('capability_request', work.threadId).filter(item => item.workId === workId && item.state === 'pending')) this.store.put('capability_request', { ...request, state: 'cancelled', version: request.version + 1 });

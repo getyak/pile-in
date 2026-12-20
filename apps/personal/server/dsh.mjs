@@ -10,6 +10,7 @@ import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { ownerWorkspaceRun } from './agent-workspaces.mjs';
 import { isLoopbackHost } from './loopback.mjs';
+import { isLiveRunStatus } from './run-phase.mjs';
 
 const endpoints = new Map([
   ['openai', 'https://api.openai.com/v1'],
@@ -149,7 +150,7 @@ export function deleteModelProfile(store, profileId) {
     fail('model_in_use', '请先在联网与搜索设置中切换 DeepSeek 连接。', 409);
   }
   if (store.list('contact').some(c => c.binding?.modelProfileId === profileId) ||
-      store.list('thread').some(t => t.runs.some(r => r.contactSnapshot?.modelProfileId === profileId && !r.finishedAt && ['running', 'queued', 'verifying'].includes(r.status)))) {
+      store.list('thread').some(t => t.runs.some(r => r.contactSnapshot?.modelProfileId === profileId && !r.finishedAt && isLiveRunStatus(r.status)))) {
     fail('model_in_use', '仍有 Agent 或任务使用这个模型，请先切换模型。', 409);
   }
   if (profile.credentialRef) store.vault.remove(profile.credentialRef);

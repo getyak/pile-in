@@ -1,0 +1,12 @@
+export declare const RUN_STATUSES: readonly ['queued', 'running', 'verifying', 'needs_input', 'unknown', 'completed', 'failed', 'blocked', 'cancelled'];
+export declare const TERMINAL_RUN_PHASES: readonly ['completed', 'failed', 'blocked', 'cancelled'];
+export declare const RUN_ACTIVITY_PHASES: readonly ['queued', 'running', 'waiting_for_input', 'verifying', 'stopping', 'unknown', 'completed', 'failed', 'blocked', 'cancelled'];
+export declare const RUN_ACTIVE_STATUSES: readonly ['queued', 'running', 'verifying', 'needs_input'];
+export declare const RUN_LIVE_STATUSES: readonly ['queued', 'running', 'verifying'];
+export declare const RUN_OPEN_STATUSES: readonly ['queued', 'running', 'verifying', 'needs_input', 'unknown'];
+export declare function isRunStatus(value: unknown): boolean;
+export declare function isTerminalRunPhase(value: unknown): boolean;
+export declare function isRunActivityPhase(value: unknown): boolean;
+export declare function isActiveRunStatus(value: unknown): boolean;
+export declare function isLiveRunStatus(value: unknown): boolean;
+export declare function isOpenRunStatus(value: unknown): boolean;

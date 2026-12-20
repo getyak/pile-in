@@ -9,6 +9,7 @@ import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
 import { agentCardAvatar } from './agent-card-profile.mjs';
 import { nativeSource } from './native-services.mjs';
 import { t } from './i18n.mjs';
+import { isActiveRunStatus } from './run-phase.mjs';
 
 const bindings = 'friend_group_binding';
 const sourceWork = 'friend_source_work';
@@ -219,7 +220,7 @@ export class FriendsAgentHost {
         this.assertRun(current, run);
         if (['completed', 'cancelled', 'blocked', 'failed', 'unknown'].includes(run.status)) {
           const works = this.store.listForThread('collaboration', threadId);
-          const pendingRuns = current.runs.some(item => ['queued', 'running', 'verifying', 'needs_input'].includes(item.status));
+          const pendingRuns = current.runs.some(item => isActiveRunStatus(item.status));
           const pendingReviews = current.decisions.some(item => item.state === 'pending') ||
             this.store.listForThread('creation_proposal', threadId).some(item => item.state === 'ready') ||
             this.store.listForThread('capability_request', threadId).some(item => item.state === 'pending') ||

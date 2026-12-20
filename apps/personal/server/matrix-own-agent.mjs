@@ -8,12 +8,12 @@ import { conversationPrompt } from './runtime.mjs';
 import { APIError, digest, id, matrixOwnAgentPurpose, now } from './store.mjs';
 import { hasControlCharacters } from './message-control.mjs';
 import { t } from './i18n.mjs';
+import { isLiveRunStatus } from './run-phase.mjs';
 
 const jobs = 'matrix_dm_agent_job';
 const groupConsents = 'matrix_group_agent_consent';
 const runtimes = ['codex', 'claude', 'pi'];
 const runtimeLabels = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi' };
-const active = ['queued', 'running', 'verifying'];
 const failed = ['blocked', 'failed', 'unknown'];
 const invalid = () => new APIError(400, 'matrix_dm_agent_invalid', t('serverconnect.ownagent.invalid'));
 const unavailable = () => new APIError(409, 'matrix_dm_agent_unavailable', t('serverconnect.ownagent.unavailable'));
@@ -145,7 +145,7 @@ export class MatrixOwnAgentRuns {
     for (const job of this.store.list(jobs)) {
       if (!job.sealedReceipt) continue;
       const run = this.store.get('thread', job.threadId)?.runs.find(item => item.id === job.runId);
-      if (!active.includes(run?.status)) this.discardContext(job.id);
+      if (!isLiveRunStatus(run?.status)) this.discardContext(job.id);
     }
   }
 
@@ -267,7 +267,7 @@ export class MatrixOwnAgentRuns {
       if (job.state !== 'dispatched') continue;
       const thread = this.store.get('thread', job.threadId);
       const run = thread?.runs.find(item => item.id === job.runId);
-      if (active.includes(run?.status)) pending = true;
+      if (isLiveRunStatus(run?.status)) pending = true;
       if (failed.includes(run?.status) && Date.parse(run.finishedAt) >= cutoff) failures.push({ scope, requestId, name });
       if (run?.status !== 'completed') continue;
       const text = thread.messages.find(message => message.role === 'assistant' && message.runId === job.runId)?.text;
@@ -332,7 +332,7 @@ export class MatrixOwnAgentRuns {
       }
       const thread = this.store.get('thread', job.threadId);
       const run = thread?.runs.find(item => item.id === job.runId);
-      if (active.includes(run?.status)) { pending = true; continue; }
+      if (isLiveRunStatus(run?.status)) { pending = true; continue; }
       const text = run?.status === 'completed' && thread.messages.find(message => message.role === 'assistant' && message.runId === job.runId)?.text;
       if (!text || (group.turn.proactive && text === groupSilence)) {
         this.finish(job.scope, job.id);
