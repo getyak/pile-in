@@ -1351,11 +1351,14 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const retryShare = failure?.step === "friends.step.findContactCard" || failure?.step === "friends.step.previewInvite" ||
     Boolean((sharedContactCode || inviteToken) && failure?.error instanceof RequestError && failure.error.code === "friends_request_changed");
   const retrySearch = failure?.retryQuery === query.trim() && !busy;
-  const retryFailure = () => {
-    if (retrySearch) return search();
+  // The failure panel reports progress until this settles, so every branch
+  // returns the work it starts. The share retry re-runs an effect and owns no
+  // promise; it clears the panel immediately instead of faking progress.
+  const retryFailure = async () => {
+    if (retrySearch) { await search(); return; }
     setFailure(undefined);
-    if (retryShare) setShareRetry(attempt => attempt + 1);
-    else return refresh({ fresh: true });
+    if (retryShare) { setShareRetry(attempt => attempt + 1); return; }
+    await refresh({ fresh: true });
   };
   const errorPanel = failureMessage && <FriendsFailure message={failureMessage}
     error={failure?.error ?? accountFailure ?? friendsUnconfigured()} step={t(failure?.step ?? "friends.step.readAccount")}

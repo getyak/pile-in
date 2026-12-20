@@ -24,7 +24,9 @@ page.on('pageerror', error => errors.push(error.message));
 // Hold the actual request so initial loading cannot satisfy the progress check.
 const checkProgress = async (testId, pattern) => {
   const button = page.getByTestId(testId);
+  await expect(button).toBeVisible();
   await expect(button).toBeEnabled();
+  await expect(button).not.toHaveAttribute('aria-busy', 'true');
   let release;
   const hold = new Promise(resolve => { release = resolve; });
   let requests = 0;

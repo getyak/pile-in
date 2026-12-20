@@ -123,6 +123,7 @@
 .friends-panel .friends-button.primary { background: var(--friends-fill); color: #fff; border-color: transparent; }
 .friends-panel button:disabled { opacity: .5; cursor: default; }
 .friends-panel .friends-text, .friends-panel .friends-person { padding: 3px; background: transparent; border: 0; color: inherit; }
+.friends-text[aria-disabled="true"] { opacity: .5; cursor: default; }
 .friends-panel .friends-text { text-decoration: underline; }
 .friends-panel .friends-person { text-align: start; min-width: 0; color: inherit; }
 .friends-panel small { display: block; color: inherit; opacity: .76; font-size: .79rem; overflow-wrap: anywhere; }
