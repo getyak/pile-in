@@ -71,6 +71,10 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
 
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/messenger-retry-progress-acceptance.mjs` 用本地好友服务登录合成身份，并让浏览器桥替身转发请求、挂起账号读取与补充撤回。它检查账号重试期间的 `aria-busy`、`aria-disabled` 与「正在同步」提示、再次激活不发起第二个请求、失败后恢复可重试、成功后提示消失；以及撤回期间同样的进度与去重、运行条目改用「正在取回」文案而其余条目全部不可用、成功恢复草稿且控件消失时将焦点移到 `im-message-input`。等待期间主动转到 `im-search` 时保留搜索焦点。还会延迟发送和撤回回执，切换会话并编辑两份草稿，确认回执不会覆盖新内容。模拟撤回已提交但响应丢失时，通过原会话的 `im-append-restore` 复用请求编号恢复消息。群聊连接重试（`im-group-retry`）只在桌面端的社区房间里出现，仍由 `dev/desktop-directory-acceptance.mjs` 与社区验收覆盖。
+
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/artifact-file-actions-acceptance.mjs` 用合成文档作品打开作品工作区，并在渲染端放置桌面桥替身（`request` 转发到本地服务，`artifactAction` 返回可控的 Promise）。它检查导出期间菜单保持打开、运行项 `aria-busy`、另一项 `aria-disabled`、`artifact-file-action-status` 报告进度，以及再次激活、激活另一项、Esc 和菜单外点击既不发起第二个动作也不关闭菜单。运行项保持自己的墨色、不可用项不显示悬停底色，进度节点常驻且空闲时没有文字。动作结束后菜单关闭。如果焦点仍在菜单中，焦点回到触发按钮。如果用户已切换到其他标签或在菜单外按过，保留用户选择的焦点。导出显示目标路径，取消后不显示成功提示，失败时显示错误。Finder 回执仅确认已发出显示本地文件夹的请求。浏览器检查动作类型、作品和版本参数。`apps/desktop/test/artifact-files.node.test.ts` 单独测试文件操作函数，以上检查均未启动 Electron IPC 或真实 Finder。
+
 `apps/personal/src/use-pending-action.ts` 让好友重试、计划、Agent 工具、Roomie 和 Web 设置在请求期间保留键盘焦点，并阻止重复触发。计划变更通知会让未完成的旧读取失效，连续通知只追加一次读取。`dev/refresh-progress-acceptance.mjs` 同时检查这个场景。
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/web-settings-reload-acceptance.mjs` 检查重载按钮的忙碌提示与焦点，模拟保存冲突并挂起重载，验证期间不能继续编辑或提交表单。
@@ -97,13 +101,17 @@ node dev/agentroom-acceptance.mjs --native
 
 运行 `node dev/icon-tooltip-contract.mjs --strict` 检查个人工作区和桌面端使用 `im-icon`、`icon-button` 或 `web-icon-button` 的按钮。检查范围是 TSX 中可静态解析的类名和显式标题属性。桌面更新按钮已有独立的 `im-update-tooltip`，保留其悬停和聚焦提示。构建个人工作区后，运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/icon-tooltip-acceptance.mjs`，核对弹窗关闭和本地目录刷新按钮的悬停提示与读屏名称一致。
 
-构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。脚本按预算枚举可见控件，只点击名单中具有唯一 test ID 的导航按钮。其他控件仅记录观察结果。页面无法恢复时停止该页的操作并报告 `replay-failed`。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。仅按完整且唯一的 test ID 点击已复核的导航、设置标签、筛选器、选择器入口和合成会话。其他控件只记录观察结果。可能破坏数据的操作始终排除。打开会话会改变地址与已读状态，因此安排在当前页面最后。其他页面状态无法恢复时停止该页操作并报告 `replay-failed`。居中采样点在视口外的控件标记为 `outside-viewport`，不计命中分数，滚动后重新检查。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
 
 焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。
 
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
 
 按钮审计用 `dev/feedback-probe.mjs` 记录页面收到点击到首次 DOM 变化的时间。后台更新也可能产生 DOM 变化，纯 CSS 反馈可能没有记录。需结合点击前后的界面和请求结果判断。Playwright 点击前的等待单独记为 `preClick`。观察窗口由 `--feedback-window` 指定，单位为毫秒，默认 1000，取值为 1 至 2147483647 的整数。只统计窗口内的变化，超时后没有延迟数据。`node dev/feedback-probe-acceptance.mjs` 覆盖延迟、即时、键盘激活、无变化和超出窗口的情况。
+
+`node dev/audit-coverage-acceptance.mjs` 在有限预算下运行审计，要求它确实到达设置页标签、会话视图和筛选或选择器界面，并且没有死点击与页面、控制台、接口错误。
+
+审计按「前景界面」去重：同一个弹层开在另一个页面之上时，前景控件与状态完全相同，脚本把它记入报告的 `duplicates` 并写明与哪一页相同，不再重复枚举和点击，省下的控件预算用于新的界面。`node dev/audit-screen-dedupe-acceptance.mjs` 检查没有界面被审计两次、重复到达确实被记录、并且覆盖没有因此下降。
 
 `node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。
 
