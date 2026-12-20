@@ -20,7 +20,7 @@ function ApprovalRequest({ text }: { text: string }) {
     return () => observer.disconnect();
   }, [expanded, text]);
   return <div>
-    {overflows && <button className="im-text-button im-approval-request-toggle" data-testid="im-approval-request-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>{expanded ? t("approvals.request.collapse") : t("approvals.request.expand")}</button>}
+    {overflows && <button type="button" className="im-text-button im-approval-request-toggle" data-testid="im-approval-request-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(value => !value)}>{expanded ? t("approvals.request.collapse") : t("approvals.request.expand")}</button>}
     <p ref={content} id={id} className={`im-approval-request${expanded ? " expanded" : ""}`} data-testid="im-approval-request-text">{text}</p>
   </div>;
 }
@@ -34,7 +34,7 @@ export function ApprovalSource({ approval, contact, canOpenContact, onContact, o
   return <section className="im-approval-source" data-testid="im-approval-source" aria-label={t("approvals.source.label")}>
     <div className="im-approval-sender">
       <Avatar contact={contact ? { ...contact, name: sender.name } : undefined} size="large" activity={{ state: ["pending", "sending", "unknown"].includes(approval.state) ? "waiting" : "idle" }} />
-      <div><span className="im-muted">{t("approvals.source.sender")}</span><h2 data-testid="im-approval-sender-name">{canOpenContact ? <button data-testid="im-approval-contact" onClick={onContact}>{sender.name}<ChevronRight size={17} /></button> : sender.name}</h2>
+      <div><span className="im-muted">{t("approvals.source.sender")}</span><h2 data-testid="im-approval-sender-name">{canOpenContact ? <button type="button" data-testid="im-approval-contact" onClick={onContact}>{sender.name}<ChevronRight size={17} /></button> : sender.name}</h2>
         {sender.unnamed && <p>{t("approvals.source.unnamedNote")}</p>}
         {contact?.handle && <p>@{contact.handle}</p>}
         {original && contact?.name !== original.name && <p>{t("approvals.source.originalName", { name: original.name })}</p>}
@@ -45,7 +45,7 @@ export function ApprovalSource({ approval, contact, canOpenContact, onContact, o
       {approval.source?.requestText && <div><dt>{t("approvals.source.requestText")}</dt><dd><ApprovalRequest key={approval.id} text={approval.source.requestText} /></dd></div>}
       <div><dt>{t("approvals.source.bot")}</dt><dd>{approval.source?.label || t("approvals.source.unverified")}{approval.source?.name && approval.source.name !== approval.source.label && <span> · {approval.source.name}</span>}{approval.source?.botId && <small>{t("approvals.source.botId")}<code>{approval.source.botId}</code></small>}</dd></div>
       {approval.source?.matrix && <div><dt>{t("approvals.source.matrixRequester")}</dt><dd data-testid="im-approval-matrix-requester">{approval.source.matrix.requesterMxid}</dd></div>}
-      <div><dt>{t("approvals.source.originalChat")}</dt><dd><button className="im-text-button" data-testid="im-approval-source-chat" onClick={onChat}>{kind} · {approval.threadTitle}<ChevronRight size={15} /></button></dd></div>
+      <div><dt>{t("approvals.source.originalChat")}</dt><dd><button type="button" className="im-text-button" data-testid="im-approval-source-chat" onClick={onChat}>{kind} · {approval.threadTitle}<ChevronRight size={15} /></button></dd></div>
     </dl>
   </section>;
 }

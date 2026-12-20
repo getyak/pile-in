@@ -76,7 +76,7 @@ export function ApprovalCard({ approvalId }: { approvalId: string }) {
       {open ? (
         <div className="choices">
           {a.choices.map((c) => (
-            <button
+            <button type="button"
               key={c.key}
               data-testid={`approval-choice-${c.key}`}
               className={`pill-btn ${c.category === "approve" ? "approve" : "deny"}`}

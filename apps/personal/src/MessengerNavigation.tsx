@@ -56,7 +56,7 @@ export function NavigationRail({ onPlans, page, owner, ownerContact, pending, un
   const chatsLabel = [t("nav.chats"), unread > 0 && t("nav.unread", { count: unread }), friendsUnread && t("nav.unreadConversations")].filter(Boolean).join(separator);
   return <nav className="im-rail" aria-label={t("nav.main")} data-testid="im-rail">
     <div className="im-rail-drag" />
-    <button className="im-owner" aria-label={t("nav.me")} title={owner || t("nav.me")} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || t("nav.me"), kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
+    <button type="button" className="im-owner" aria-label={t("nav.me")} title={owner || t("nav.me")} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || t("nav.me"), kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
     <div className="im-rail-pages">{railPages.map(([id, Icon, messageId]) => {
       const label = t(messageId);
       const displayLabel = id === "chats" ? chatsLabel : id === "approvals" && pending > 0 ? [label, t("nav.pending", { count: pending })].join(separator) : label;
@@ -73,7 +73,7 @@ export function NavigationRail({ onPlans, page, owner, ownerContact, pending, un
       {onPlans && <button type="button" className="im-nav-item" title={t("agentprofile.plan.center")} aria-label={t("agentprofile.plan.center")}
         data-testid="im-nav-plans" onClick={onPlans}><span><CalendarClock size={21} strokeWidth={1.7} /></span></button>}
     </div>
-    <div className="im-rail-bottom">{updateControl}<button className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" onClick={onRefresh}><RefreshCw size={18} /></button><button className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
+    <div className="im-rail-bottom">{updateControl}<button type="button" className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" onClick={onRefresh}><RefreshCw size={18} /></button><button type="button" className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;
 }
 
@@ -148,7 +148,7 @@ export function ListToolbar({ sourceFilter, screen, archived, onArchive, work, s
           {screen === "chats" ? <Ellipsis size={19} /> : <SlidersHorizontal size={16} />}
         </summary>
         <div className="im-filter-options" aria-label={t("chatlist.filterOptions")} data-testid="im-filter-options">
-          {options.map(([id, label]) => <button key={id} aria-pressed={filter === id} data-testid={`im-filter-${id}`}
+          {options.map(([id, label]) => <button type="button" key={id} aria-pressed={filter === id} data-testid={`im-filter-${id}`}
             onClick={() => { onFilter(id); closeOptions(); }}><span>{label}</span>{filter === id && <Check size={15} />}</button>)}
           {screen === "chats" && sourceFilter && <InboxSourceFilter filter={sourceFilter} prefix="im" close={closeOptions} />}
           {screen === "chats" && <button type="button" className="im-archive-option" data-testid="im-chat-archive"
@@ -158,7 +158,7 @@ export function ListToolbar({ sourceFilter, screen, archived, onArchive, work, s
         </div>
       </details>}
     </div>
-    {(screen === "chats" || screen === "contacts" || screen === "agents") && <button className="im-new-button" aria-label={addLabel} title={screen === "chats" ? t("chatlist.newChatShortcut") : addLabel} data-testid="im-new" onClick={onNew}><Plus size={21} strokeWidth={1.7} /></button>}
+    {(screen === "chats" || screen === "contacts" || screen === "agents") && <button type="button" className="im-new-button" aria-label={addLabel} title={screen === "chats" ? t("chatlist.newChatShortcut") : addLabel} data-testid="im-new" onClick={onNew}><Plus size={21} strokeWidth={1.7} /></button>}
     {canFilter && (viewingArchive || screen === "chats" && sourceFilter?.id || filter !== "all" && activeLabel) && <div className="im-filter-applied">
       {screen === "chats" && sourceFilter?.id && <button type="button" data-testid="im-filter-device-clear"
         aria-label={t("chatlist.filterClear", { label: sourceFilter.name })}
@@ -539,14 +539,14 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
       <h3 className="im-attention-heading">{label}</h3>
       {items.map(chat => renderRow(chat, pinnedIds.has(chat.id)))}
     </section>) : recent.filter(chat => !inDevices(chat)).map(chat => renderRow(chat, false))}
-    {!loading && chats.length === 0 && <div className="im-list-empty"><span>{search ? t("chatlist.empty.search") : showArchive ? t("chatlist.empty.archive") : filter === "unread" ? t("chatlist.empty.unread") : filter === "pinned" ? t("chatlist.empty.pinned") : filter === "attention" ? t("chatlist.empty.attention") : filter === "group" ? t("chatlist.empty.group") : t("chatlist.empty.chats")}</span>{filter === "pinned" && !search && !showArchive && <small>{t("chatlist.empty.pinnedHint")}</small>}{filter === "all" && !sourceId && !search && !showArchive && <button onClick={onNew}>{t("chatlist.empty.startFirst")}</button>}</div>}
+    {!loading && chats.length === 0 && <div className="im-list-empty"><span>{search ? t("chatlist.empty.search") : showArchive ? t("chatlist.empty.archive") : filter === "unread" ? t("chatlist.empty.unread") : filter === "pinned" ? t("chatlist.empty.pinned") : filter === "attention" ? t("chatlist.empty.attention") : filter === "group" ? t("chatlist.empty.group") : t("chatlist.empty.chats")}</span>{filter === "pinned" && !search && !showArchive && <small>{t("chatlist.empty.pinnedHint")}</small>}{filter === "all" && !sourceId && !search && !showArchive && <button type="button" onClick={onNew}>{t("chatlist.empty.startFirst")}</button>}</div>}
     {menu && menuChat && createPortal(<div ref={menuRef} className="im-conversation-menu" role="menu" tabIndex={-1} aria-label={t("chatlist.menu.label")} data-testid="im-conversation-menu" style={{ left: menu.x, top: menu.y, maxHeight: Math.max(96, innerHeight - menu.y - 8), overflowY: "auto" }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }} onKeyDown={e => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
       e.preventDefault(); const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]; const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       buttons[e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
-    }}><button role="menuitem" data-testid="im-menu-pin" disabled={awaitingRegistration(menuChat) || organization?.pending.has(menuKey ?? "")}
+    }}><button type="button" role="menuitem" data-testid="im-menu-pin" disabled={awaitingRegistration(menuChat) || organization?.pending.has(menuKey ?? "")}
       onClick={() => { void changePin(menuChat); closeMenu(true); }}>{pinnedIds.has(menu.id) ? <PinOff size={16} /> : <Pin size={16} />}{pinnedIds.has(menu.id) ? t("chatlist.menu.unpin") : t("chatlist.menu.pin")}</button>
-    {(menuReadKey || menuChat.localRead && localReading) && <button role="menuitem" data-testid={chatHasUnread(menuChat) ? "im-menu-mark-read" : "im-menu-mark-unread"}
+    {(menuReadKey || menuChat.localRead && localReading) && <button type="button" role="menuitem" data-testid={chatHasUnread(menuChat) ? "im-menu-mark-read" : "im-menu-mark-unread"}
       disabled={readTargets.some(chat => reading?.pending.has(readKey(chat) ?? ""))} onClick={() => {
         const unread = !chatHasUnread(menuChat);
         for (const chat of readTargets) {
@@ -559,15 +559,15 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
         }
         closeMenu(true);
       }}>{chatHasUnread(menuChat) ? <><MailOpen size={16} aria-hidden="true" />{t("chatlist.menu.markRead")}</> : <><Mail size={16} aria-hidden="true" />{t("chatlist.menu.markUnread")}</>}</button>}
-    {menuKey && organization && <button role="menuitem" data-testid="im-menu-archive" disabled={awaitingRegistration(menuChat) || organization.pending.has(menuKey)}
+    {menuKey && organization && <button type="button" role="menuitem" data-testid="im-menu-archive" disabled={awaitingRegistration(menuChat) || organization.pending.has(menuKey)}
       onClick={() => { void organization.update(menuKey, "archived", !preference(menuChat)?.archived); closeMenu(true); }}>
       {preference(menuChat)?.archived ? <><ArchiveRestore size={16} />{t("chatlist.menu.restore")}</> : <><Archive size={16} />{t("chatlist.menu.archive")}</>}
     </button>}
-    {menuKey && organization?.canMute(menuKey) && <button role="menuitem" data-testid="im-menu-mute" disabled={organization.pending.has(menuKey)}
+    {menuKey && organization?.canMute(menuKey) && <button type="button" role="menuitem" data-testid="im-menu-mute" disabled={organization.pending.has(menuKey)}
       onClick={() => { void organization.update(menuKey, "muted", !preference(menuChat)?.muted); closeMenu(true); }}>
       {preference(menuChat)?.muted ? <><Bell size={16} />{t("chatlist.menu.unmute")}</> : <><BellOff size={16} />{t("chatlist.menu.mute")}</>}
     </button>}
-    {pinnedIds.has(menu.id) && (!menuKey || organization?.ordered) && <><button role="menuitem" data-testid="im-pin-earlier" disabled={!neighbor(menu.id, -1)} onClick={() => { move(menu.id, -1); closeMenu(true); }}><ArrowUp size={16} />{t("chatlist.menu.moveUp")}</button><button role="menuitem" data-testid="im-pin-later" disabled={!neighbor(menu.id, 1)} onClick={() => { move(menu.id, 1); closeMenu(true); }}><ArrowDown size={16} />{t("chatlist.menu.moveDown")}</button></>}{notifications && local.some(chat => chat.id === menu.id) && <div role="group" aria-label={t("preferences.tabs.notifications")} className="im-notification-menu">
+    {pinnedIds.has(menu.id) && (!menuKey || organization?.ordered) && <><button type="button" role="menuitem" data-testid="im-pin-earlier" disabled={!neighbor(menu.id, -1)} onClick={() => { move(menu.id, -1); closeMenu(true); }}><ArrowUp size={16} />{t("chatlist.menu.moveUp")}</button><button type="button" role="menuitem" data-testid="im-pin-later" disabled={!neighbor(menu.id, 1)} onClick={() => { move(menu.id, 1); closeMenu(true); }}><ArrowDown size={16} />{t("chatlist.menu.moveDown")}</button></>}{notifications && local.some(chat => chat.id === menu.id) && <div role="group" aria-label={t("preferences.tabs.notifications")} className="im-notification-menu">
       {conversationNotificationModes.map(([mode, messageId]) => <button key={mode} type="button" role="menuitemradio"
         aria-checked={(notifications.modes[menu.id] || "default") === mode} data-testid={`im-notify-${mode}`}
         onClick={() => {

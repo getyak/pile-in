@@ -28,7 +28,7 @@ export function DraftsCard({ payload }: { payload: DraftsPayload }) {
             <div className="draft-text">{d.text}</div>
             <div className="draft-actions">
               {task?.state === "done" && task.sent_draft_index === i && <span className="sent-mark">Sent</span>}
-              <button
+              <button type="button"
                 data-testid="draft-use"
                 className="pill-btn small approve"
                 disabled={!origin}

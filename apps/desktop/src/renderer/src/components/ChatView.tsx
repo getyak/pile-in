@@ -112,7 +112,7 @@ export function ChatView({ roomId }: { roomId: string }) {
   return (
     <div className="chat">
       <header className="chat-header">
-        <button className="icon-btn back-btn" onClick={closeRoom} title="Back to chats" aria-label="Back to chats">
+        <button type="button" className="icon-btn back-btn" onClick={closeRoom} title="Back to chats" aria-label="Back to chats">
           <Icon name="back" />
         </button>
         <div className="chat-identity" data-testid="chat-identity">
@@ -138,12 +138,12 @@ export function ChatView({ roomId }: { roomId: string }) {
         </div>
         <div className="chat-header-side">
           {agent && agent.pending_approvals > 0 && (
-            <button className="porch-pill" onClick={() => go("approvals")}>
+            <button type="button" className="porch-pill" onClick={() => go("approvals")}>
               {agent.pending_approvals} waiting on you
             </button>
           )}
           <div className="menu-anchor">
-            <button
+            <button type="button"
               className="icon-btn"
               data-testid="chat-menu"
               aria-label="Chat options"
@@ -162,7 +162,7 @@ export function ChatView({ roomId }: { roomId: string }) {
                         {AGENT_NOTIFY_MODES.map((mode) => {
                           const checked = agentNotifyMode(prefs, agent.id) === mode;
                           return (
-                            <button
+                            <button type="button"
                               key={mode}
                               role="menuitemradio"
                               aria-checked={checked}
@@ -180,7 +180,7 @@ export function ChatView({ roomId }: { roomId: string }) {
                         })}
                       </div>
                     )}
-                    <button role="menuitem" className="menu-item danger" data-testid="chat-delete" onClick={() => setMenu("confirm")}>
+                    <button type="button" role="menuitem" className="menu-item danger" data-testid="chat-delete" onClick={() => setMenu("confirm")}>
                       Delete chat
                     </button>
                   </>
@@ -188,10 +188,10 @@ export function ChatView({ roomId }: { roomId: string }) {
                   <div className="menu-confirm">
                     <p>Delete this chat from Pile In? Its messages go too.</p>
                     <div className="menu-actions">
-                      <button className="pill-btn quiet small" onClick={() => setMenu("closed")}>
+                      <button type="button" className="pill-btn quiet small" onClick={() => setMenu("closed")}>
                         Keep
                       </button>
-                      <button className="pill-btn danger small" data-testid="chat-delete-confirm" disabled={deleting} onClick={() => void deleteChat()}>
+                      <button type="button" className="pill-btn danger small" data-testid="chat-delete-confirm" disabled={deleting} onClick={() => void deleteChat()}>
                         {deleting ? "Deleting…" : "Delete"}
                       </button>
                     </div>
@@ -212,7 +212,7 @@ export function ChatView({ roomId }: { roomId: string }) {
         }}
       >
         {hasOlder && messages.length >= 20 && (
-          <button className="btn quiet center-block" disabled={loadingOlder} onClick={() => void loadOlder()}>
+          <button type="button" className="btn quiet center-block" disabled={loadingOlder} onClick={() => void loadOlder()}>
             {loadingOlder ? "Loading…" : "Load earlier messages"}
           </button>
         )}
@@ -318,7 +318,7 @@ function MessageItem({
         )}
         {canAsk && (
           <div className="msg-actions">
-            <button data-testid="message-ask" className="hover-action" onClick={onAsk} title="Ask an agent">
+            <button type="button" data-testid="message-ask" className="hover-action" onClick={onAsk} title="Ask an agent">
               <Icon name="spark" size={14} /> Ask an agent
             </button>
           </div>
@@ -332,7 +332,7 @@ function MessageItem({
       {m.status === "failed" && (
         <div data-testid="message-failed" className="meta failed">
           Not sent.{" "}
-          <button className="btn quiet small" onClick={onRetry}>
+          <button type="button" className="btn quiet small" onClick={onRetry}>
             Retry
           </button>
         </div>
@@ -362,7 +362,7 @@ function MessageFile({ file }: { file: NonNullable<ChatMessage["file"]> }) {
     return <img data-testid="message-image" className="message-image" src={thumb} alt={file.name} onClick={() => void download()} />;
   }
   return (
-    <button data-testid="message-file" className="message-file" onClick={() => void download()}>
+    <button type="button" data-testid="message-file" className="message-file" onClick={() => void download()}>
       <Icon name="file" size={16} />
       <span>{file.name}</span>
     </button>

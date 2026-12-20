@@ -67,7 +67,7 @@ export function SettingsScreen() {
                   <span className="muted small">Set by AGENTSTUDIO_SERVER_URL</span>
                 ) : (
                   url.trim() !== serverUrl && (
-                    <button className="btn small" disabled={busy} onClick={() => void saveServer()}>
+                    <button type="button" className="btn small" disabled={busy} onClick={() => void saveServer()}>
                       Save and sign out
                     </button>
                   )
@@ -99,7 +99,7 @@ export function SettingsScreen() {
             {prefs.enabled && desktop.platform === "darwin" && (
               <p className="settings-note muted small">
                 Nothing showing up?{" "}
-                <button className="btn quiet small" onClick={() => void desktop.notifications.openSystemSettings()}>
+                <button type="button" className="btn quiet small" onClick={() => void desktop.notifications.openSystemSettings()}>
                   Allow Pile In in System Settings
                 </button>
               </p>
@@ -132,12 +132,12 @@ export function SettingsScreen() {
               <span className="settings-value muted small">
                 {exported ? `Saved to ${exported}` : "A report of connector problems to share when something doesn't work. No messages or passwords."}
               </span>
-              <button data-testid="settings-export-diagnostics" className="btn quiet small" onClick={() => void exportDiagnostics()}>
+              <button type="button" data-testid="settings-export-diagnostics" className="btn quiet small" onClick={() => void exportDiagnostics()}>
                 Export…
               </button>
             </div>
           </section>
-          <button data-testid="settings-signout" className="btn danger" onClick={() => void sessions.logout()}>
+          <button type="button" data-testid="settings-signout" className="btn danger" onClick={() => void sessions.logout()}>
             Sign out
           </button>
         </div>
