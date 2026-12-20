@@ -1,5 +1,5 @@
 // Button audit: enumerate every clickable control on every reachable screen of the personal
-// Messenger UI, screenshot each one, click the safe ones and score the click path.
+// Messenger UI, capture the controls and exercise only known navigation actions.
 // Uses an isolated synthetic workspace; it never touches a real account.
 import http from 'node:http';
 import { createRequire } from 'node:module';
@@ -17,7 +17,7 @@ const maxStates = Number(args['max-states'] || 24);
 const maxDepth = Number(args.depth || 2);
 const maxClicksPerState = Number(args['max-clicks'] || 20);
 const maxControls = Number(args['max-controls'] || 400);
-const root = resolve(String(args.dir || 'output/playwright/button-audit'));
+const root = resolve(String(args.dir || process.env.AGENTROOM_EVIDENCE_DIR || 'output/playwright/button-audit'));
 await mkdir(root, { recursive: true });
 const output = await mkdtemp(join(root, 'run-'));
 const shotsDir = join(output, 'controls');
@@ -27,6 +27,13 @@ const hash = value => createHash('sha1').update(String(value)).digest('hex').sli
 const pad = value => String(value).padStart(2, '0');
 const slug = value => String(value).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 40) || 'state';
 
+// Replay only reviewed navigation IDs. All other controls are observations.
+const navigation = new Set([
+  'im-profile', 'im-settings', 'im-nav-chats', 'im-nav-contacts', 'im-nav-agents',
+  'im-nav-discover', 'im-nav-approvals', 'im-nav-library', 'im-nav-plugins', 'im-nav-plans',
+  'personal-jump-agents', 'personal-jump-tools', 'personal-jump-mac', 'personal-jump-servers',
+  'im-plugins-all', 'im-plugins-history', 'im-plugins-saved',
+]);
 const BLOCKED = /(删除|移除|清空|撤销|退出|登出|注销|拉黑|屏蔽|发送|提交|确认|批准|拒绝|允许|同意|驳回|通过|执行|安装|授权|购买|支付|升级|重启|重置|delete|remove|revoke|log ?out|sign ?out|send|submit|confirm|approve|reject|install|authorize|pay|upgrade|restart|reset|leave|block|disconnect|unlink)/i;
 const GUARDED = /(保存|新建|创建|添加|加入|邀请|连接|绑定|导入|采用|启用|开启|关闭|禁用|分享|共享|复制|save|create|new|add|join|invite|connect|bind|import|apply|enable|disable|share|copy|置顶|归档|archive|mute|静音)/i;
 
@@ -48,6 +55,9 @@ await new Promise(done => remote.listen(0, '127.0.0.1', done));
 const server = await createPersonalServer({
   dataDir: join(output, 'data'), port: 0, staticDir: resolve('apps/personal/dist'),
   discoverLocalAgents: async () => ({ agents: [] }), codexCommand: '/missing-button-audit-cli', assistantManager: false, autoGroupNetwork: false,
+  friendsOrigin: '', friendsFetch: async () => { throw new Error('Friends network disabled in button audit'); },
+  integrationFetch: async () => { throw new Error('Integration network disabled in button audit'); },
+  mobileCompanion: null, playNetwork: { spawn: () => { throw new Error('Tunnels disabled in button audit'); } },
   executeLocalAgent: async () => ({ markdown: '合成回复：审计夹具不会调用真实模型。' }),
 });
 await server.listen();
@@ -128,7 +138,7 @@ const ENUMERATE = () => {
     return parts.join(' > ');
   };
   const clean = value => (value || '').replace(/\s+/g, ' ').trim();
-  const layers = [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"], .im-menu, .im-popover, [data-testid*="dialog"], [data-testid*="menu"], [data-testid*="popover"]')].filter(visible);
+  const layers = [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"], .im-menu, .im-popover')].filter(visible);
   const modal = layers.length ? layers[layers.length - 1] : null;
   const results = [];
   let background = 0;
@@ -179,7 +189,7 @@ const ENUMERATE = () => {
       state: { pressed: element.getAttribute('aria-pressed'), expanded: element.getAttribute('aria-expanded'), checked: element.getAttribute('aria-checked') || (element.checked === true ? 'true' : null),
         selected: element.getAttribute('aria-selected'), current: element.getAttribute('aria-current'), disabled: element.getAttribute('aria-disabled') },
       cursor: style.cursor, pointerEvents: style.pointerEvents,
-      inDialog: Boolean(element.closest('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], .im-menu, .im-popover, [data-testid*="dialog"], [data-testid*="menu"]')),
+      inDialog: Boolean(element.closest('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], .im-menu, .im-popover')),
       container: element.closest('[data-testid]')?.dataset?.testid || '',
     });
   }
@@ -188,7 +198,7 @@ const ENUMERATE = () => {
 
 const SNAPSHOT = () => {
   const visible = element => { const rect = element.getBoundingClientRect(); if (rect.width < 1 || rect.height < 1) return false; const style = getComputedStyle(element); return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) >= 0.05; };
-  const dialogs = [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], .im-menu, .im-popover, [data-testid*="dialog"], [data-testid*="menu"], [data-testid*="popover"]')].filter(visible)
+  const dialogs = [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], .im-menu, .im-popover')].filter(visible)
     .map(element => element.dataset?.testid || element.className || element.tagName).slice(0, 12);
   const testids = [...document.querySelectorAll('[data-testid]')].filter(visible).map(element => element.dataset.testid).sort();
   const status = [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')].filter(visible).map(element => (element.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80)).filter(Boolean).slice(0, 8);
@@ -209,7 +219,15 @@ const SNAPSHOT = () => {
 const signature = snap => hash([snap.url, snap.testids.join(','), snap.dialogs.join(','), snap.stateHash].join('|'));
 
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
-const page = await browser.newPage({ viewport: { width: viewportWidth, height: viewportHeight }, locale: 'zh-CN' });
+const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: viewportWidth, height: viewportHeight }, locale: 'zh-CN' });
+await context.route('**/*', route => {
+  const request = route.request();
+  const url = new URL(request.url());
+  if (url.origin !== base || url.pathname === '/api/play-network') return route.abort();
+  return route.continue();
+});
+await context.routeWebSocket('**/*', socket => socket.close());
+const page = await context.newPage();
 const pageErrors = [], consoleErrors = [], apiErrors = [];
 let requestCount = 0;
 page.on('request', () => { requestCount += 1; });
@@ -222,21 +240,25 @@ await page.addInitScript(() => {
     .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
 });
 
-const settle = async () => { await page.waitForTimeout(280); };
+// Bound the observation window for transient animation and mutation timing.
+const settle = () => page.waitForTimeout(280);
 const snapshot = () => page.evaluate(SNAPSHOT);
 const enter = async state => {
   await page.goto(base + (state.path || '/'), { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('[data-testid="im-app"]', { timeout: 20_000 }).catch(() => {});
+  await page.getByTestId('im-app').waitFor({ timeout: 20_000 });
   for (const step of state.steps) {
-    await page.locator(step.css).first().click({ timeout: 4000 }).catch(error => { state.stepErrors = [...(state.stepErrors || []), step.name + ': ' + error.message.split('\n')[0]]; });
+    if (!navigation.has(step.testid)) return false;
+    try { await page.getByTestId(step.testid).click({ timeout: 4000 }); }
+    catch { return false; }
     await settle();
   }
   await settle();
+  return true;
 };
 const ensure = async state => {
   const current = signature(await snapshot());
   if (current === state.sig) return true;
-  await enter(state);
+  if (!await enter(state)) return false;
   return signature(await snapshot()) === state.sig;
 };
 
@@ -280,7 +302,10 @@ const scoreControl = (control, clicked) => {
 
 while (queue.length && states.length < maxStates && controlCount < maxControls) {
   const state = queue.shift();
-  await enter(state);
+  if (!await enter(state)) {
+    issues.push({ severity: 2, kind: 'replay-failed', state: state.label, control: '', detail: '未能重新打开目标页面' });
+    continue;
+  }
   const snap = await snapshot();
   state.sig = signature(snap);
   if (visited.has(state.sig)) continue;
@@ -300,26 +325,29 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (controlCount >= maxControls) break;
     controlCount += 1;
     const entry = { ...control, state: stateIndex };
-    const locator = page.locator(control.css).first();
-    entry.present = (await locator.count()) > 0;
-    if (!entry.present) { record.controls.push(entry); continue; }
-    if (control.rect.y < 0 || control.rect.y + control.rect.height > viewportHeight) {
-      await locator.evaluate(element => element.scrollIntoView({ block: 'nearest' })).catch(() => {});
-      await settle();
+    const locator = control.testid ? page.getByTestId(control.testid) : null;
+    entry.present = Boolean(locator && await locator.count() === 1);
+    if (entry.present) {
+      if (control.rect.y < 0 || control.rect.y + control.rect.height > viewportHeight) {
+        await locator.evaluate(element => element.scrollIntoView({ block: 'nearest' })).catch(() => {});
+        await settle();
+      }
+      const rect = await locator.evaluate(element => { const target = ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) ? (element.closest('label') || element) : element; const r = target.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }).catch(() => control.rect);
+      entry.rect = rect;
+      if (rect.width < 2 || rect.height < 2) { entry.collapsed = true; record.controls.push(entry); continue; }
+      const clipX = Math.max(0, rect.x - 8), clipY = Math.max(0, rect.y - 8);
+      const clip = { x: clipX, y: clipY, width: Math.min(viewportWidth - clipX, rect.width + 16), height: Math.min(viewportHeight - clipY, rect.height + 16) };
+      entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
+      if (clip.width > 2 && clip.height > 2) await page.screenshot({ path: join(output, entry.crop), clip }).catch(() => { entry.crop = ''; });
+    } else {
+      entry.rect = control.rect;
     }
-    const rect = await locator.evaluate(element => { const target = ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) ? (element.closest('label') || element) : element; const r = target.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }).catch(() => control.rect);
-    entry.rect = rect;
-    if (rect.width < 2 || rect.height < 2) { entry.collapsed = true; record.controls.push(entry); continue; }
-    const clipX = Math.max(0, rect.x - 8), clipY = Math.max(0, rect.y - 8);
-    const clip = { x: clipX, y: clipY, width: Math.min(viewportWidth - clipX, rect.width + 16), height: Math.min(viewportHeight - clipY, rect.height + 16) };
-    entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
-    if (clip.width > 2 && clip.height > 2) await page.screenshot({ path: join(output, entry.crop), clip }).catch(() => { entry.crop = ''; });
     const label = [control.accessibleName, control.testid, control.text].filter(Boolean).join(' ');
     const isInput = control.tag === 'input' || control.tag === 'textarea' || control.tag === 'select' || control.kind === 'combobox';
-    const external = control.href && /^https?:/i.test(control.href);
-    entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : GUARDED.test(label) ? 'guarded' : 'safe';
+    const external = Boolean(control.href);
+    entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : GUARDED.test(label) ? 'guarded' : entry.present && navigation.has(control.testid) && control.tag === 'button' ? 'safe' : 'observation';
     entry.clicked = false;
-    if (entry.risk === 'safe' || entry.risk === 'guarded') {
+    if (entry.risk === 'safe') {
       if (clicks >= maxClicksPerState) entry.risk = 'budget';
       else {
         clicks += 1;
@@ -350,9 +378,9 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
         const nextSig = signature(after);
         if (entry.clicked && entry.outcome !== 'none' && entry.outcome !== 'error' && state.depth < maxDepth && !visited.has(nextSig)) {
           queue.push({ id: state.id + '>' + (control.testid || control.accessibleName || control.index), label: (control.accessibleName || control.testid || '控件') + ' → ' + state.label,
-            steps: [...state.steps, { css: control.css, name: control.accessibleName || control.testid }], depth: state.depth + 1, parent: stateIndex });
+            steps: [...state.steps, { testid: control.testid, name: control.accessibleName || control.testid }], depth: state.depth + 1, parent: stateIndex });
         }
-        await ensure(state);
+        record.incomplete = !await ensure(state);
       }
     }
     const { dims, score } = scoreControl(entry, entry.clicked);
@@ -360,7 +388,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     record.controls.push(entry);
     if (entry.clicked && entry.outcome === 'silent-network') issues.push({ severity: 2, kind: 'silent-network', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '发出了 ' + entry.requests + ' 个请求但界面没有任何可见变化' });
     if (entry.clicked && entry.outcome === 'none' && !entry.noopExpected) issues.push({ severity: 3, kind: 'dead-click', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '点击后界面没有任何可见变化' });
-    if (entry.clicked && entry.clickError) issues.push({ severity: 3, kind: 'click-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.clickError });
+    if (entry.clickError) issues.push({ severity: 3, kind: 'click-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.clickError });
     if (entry.hit !== 'clear' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
     if (Math.min(entry.rect.width, entry.rect.height) < 24) issues.push({ severity: 2, kind: 'small-target', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: Math.round(Math.min(entry.rect.width, entry.rect.height)) + 'px' });
     if (!entry.accessibleName && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'no-name', state: stateIndex, control: entry.index, name: entry.testid || entry.css, detail: '没有可读名称' });
@@ -369,6 +397,10 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (entry.clicked && entry.latency !== null && entry.latency > 400) issues.push({ severity: 2, kind: 'slow-feedback', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.latency + 'ms 才有可见反馈' });
     if (entry.apiErrors?.length) issues.push({ severity: 3, kind: 'api-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.apiErrors.map(item => item.status + ' ' + item.url).join('; ') });
     if (entry.outcome === 'dialog' && entry.escapeClosed === false) issues.push({ severity: 2, kind: 'escape-ignored', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '弹层不响应 Escape' });
+    if (record.incomplete) {
+      issues.push({ severity: 2, kind: 'replay-failed', state: stateIndex, control: entry.index, detail: '页面状态已经变化，停止本页操作' });
+      break;
+    }
   }
 }
 
@@ -378,10 +410,11 @@ await new Promise(done => remote.close(done));
 
 const all = states.flatMap(state => state.controls);
 const clicked = all.filter(control => control.clicked);
+const scored = all.filter(control => Number.isFinite(control.score));
 const summary = {
   output, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, controls: all.length, clicked: clicked.length,
   deadClicks: clicked.filter(control => control.outcome === 'none' && !control.noopExpected).length,
-  averageScore: all.length ? Math.round(all.reduce((sum, control) => sum + (control.score || 0), 0) / all.length) : 0,
+  averageScore: scored.length ? Math.round(scored.reduce((sum, control) => sum + control.score, 0) / scored.length) : 0,
   pageErrors, consoleErrors: [...new Set(consoleErrors)].slice(0, 20), apiErrors: [...new Set(apiErrors.map(item => item.status + ' ' + item.url))].slice(0, 20),
 };
 await writeFile(join(output, 'report.json'), JSON.stringify({ summary, states, issues }, null, 2));

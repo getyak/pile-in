@@ -9,6 +9,7 @@ const root = resolve(process.env.AGENTROOM_EVIDENCE_DIR || 'output/playwright/re
 await mkdir(root, { recursive: true });
 const output = await mkdtemp(join(root, 'run-'));
 const server = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, staticDir: resolve(process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist'),
+  friendsOrigin: '', friendsFetch: async () => { throw new Error('Friends network disabled in synthetic acceptance'); },
   discoverLocalAgents: async () => ({ agents: [] }), codexCommand: '/missing-refresh-acceptance-cli', assistantManager: false, autoGroupNetwork: false });
 await server.listen();
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -57,6 +58,12 @@ try {
   await expect(status).toHaveText('工作区已刷新。');
   await expect(page.getByTestId('im-error')).toHaveCount(0);
   expect(requests).toBe(3);
+  await page.getByTestId('im-nav-plugins').click();
+  await expect(page.getByTestId('im-plugins')).toBeVisible();
+  await refresh.click();
+  await expect.poll(() => requests).toBe(4);
+  await expect(status).toHaveText('工作区已刷新。');
+  await expect(status).toBeInViewport();
   expect(errors).toEqual([]);
   console.log('PASS refresh feedback: ' + output);
 } finally {

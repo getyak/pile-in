@@ -1,6 +1,6 @@
 // Static button contract check: every <button> in the client sources must declare its type,
 // and an icon-only button must carry a readable name. Reports findings; --strict exits non-zero.
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 
 const roots = ['apps/personal/src', 'apps/desktop/src/renderer'].map(path => resolve(path));
@@ -43,7 +43,7 @@ for (const root of roots) {
       const line = source.slice(0, match.index).split('\n').length;
       const where = relative(resolve('.'), file) + ':' + line;
       const inner = source.slice(end + 1, source.indexOf('</button>', end) < 0 ? end + 1 : source.indexOf('</button>', end));
-      if (!/\btype=/.test(tag)) findings.push({ kind: 'missing-type', where, snippet: tag.replace(/\s+/g, ' ').slice(0, 120) });
+      if (!/\stype\s*=/.test(tag)) findings.push({ kind: 'missing-type', where, snippet: tag.replace(/\s+/g, ' ').slice(0, 120) });
       const withoutTags = inner.replace(/<[^>]*>/g, '');
       const expressions = [...withoutTags.matchAll(/\{[^{}]*\}/g)].map(item => item[0]);
       const literals = withoutTags.replace(/\{[^{}]*\}/g, '');
@@ -59,7 +59,9 @@ for (const root of roots) {
 
 const counts = findings.reduce((sum, finding) => { sum[finding.kind] = (sum[finding.kind] || 0) + 1; return sum; }, {});
 const report = { buttons, unclassified, findings: findings.length, counts, items: findings };
-await import('node:fs/promises').then(fs => fs.writeFile(resolve('output/button-contract.json'), JSON.stringify(report, null, 2)).catch(() => {}));
+const output = resolve(process.env.AGENTROOM_EVIDENCE_DIR || 'output');
+await mkdir(output, { recursive: true });
+await writeFile(join(output, 'button-contract.json'), JSON.stringify(report, null, 2));
 console.log(JSON.stringify({ buttons, unclassified, findings: findings.length, counts }, null, 2));
 for (const finding of findings.slice(0, 60)) console.log(finding.kind + '\t' + finding.where + '\t' + finding.snippet);
 if (strict && findings.length) process.exit(1);

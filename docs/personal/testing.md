@@ -81,6 +81,8 @@ node dev/agentroom-acceptance.mjs --native
 
 ## 按钮审计
 
-构建 personal 后运行 `node dev/button-audit.mjs`。脚本用隔离的合成工作区启动 personal 服务，在 1440×900 视口遍历每个可达界面，枚举全部可点击控件并逐个截图，对安全控件真实点击，记录反馈时延、状态变化、遮挡、命中面积、可读名称、键盘可达与焦点环，输出 `report.json`、`report.md` 和带截图的 `index.html`（默认写入 `output/playwright/button-audit/`）。删除、发送、授权一类控件只截图不点击。范围可用 `--max-states`、`--max-clicks`、`--max-controls`、`--depth`、`--viewport`、`--dir` 调整。它不接触任何真实账号。
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。脚本按预算枚举可见控件，只点击名单中具有唯一 test ID 的导航按钮。其他控件仅记录观察结果。页面无法恢复时停止该页的操作并报告 `replay-failed`。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
 
-`node dev/button-contract.mjs` 做静态检查：统计 `<button>` 是否声明 `type`、图标按钮是否带可读名称、是否使用内联样式。它只报告，不修改源码。
+脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
+
+`node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。

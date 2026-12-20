@@ -25,6 +25,7 @@ const remote = http.createServer(async (request, response) => {
 await new Promise(done => remote.listen(0, '127.0.0.1', done));
 
 const server = await createPersonalServer({ dataDir: join(output, 'data'), port: 0, staticDir: resolve(process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist'),
+  friendsOrigin: '', friendsFetch: async () => { throw new Error('Friends network disabled in synthetic acceptance'); },
   discoverLocalAgents: async () => ({ agents: [] }), codexCommand: '/missing-hit-area-cli', assistantManager: false, autoGroupNetwork: false });
 await server.listen();
 const base = `http://127.0.0.1:${server.address().port}`;
