@@ -1,4 +1,4 @@
-import { MessageTools } from "./MessageTools";
+import { dismissOnMessageMove, MessageTools } from "./MessageTools";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { SmilePlus } from "lucide-react";
@@ -44,28 +44,55 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
   const [portal, setPortal] = useState<HTMLElement>();
   const [open, setOpen] = useState(false);
 
+  // A long message's midpoint may be offscreen. From the context menu,
+  // anchor to the selected command before the menu returns to the bubble.
+  const [command, setCommand] = useState<{ current: { getBoundingClientRect(): DOMRect } }>();
+  const scrolledAway = useRef(false);
   useEffect(() => {
-    if (!open || !portal?.matches(".message-tools-panel")) return;
-    const close = () => setOpen(false);
-    portal.addEventListener("beforetoggle", close);
-    return () => portal.removeEventListener("beforetoggle", close);
-  }, [open, portal]);
+    const slot = trigger.current?.closest(".im-message-actions");
+    if (!open || !slot) return;
+    const close = () => {
+      scrolledAway.current = true;
+      setOpen(false);
+    };
+    if (command) {
+      const controller = new AbortController();
+      dismissOnMessageMove(slot, close, controller.signal);
+      return () => controller.abort();
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry && !entry.isIntersecting) close();
+    });
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, [open, command]);
 
   function changeOpen(next: boolean) {
     if (next) {
+      scrolledAway.current = false;
       const button = trigger.current;
-      setPortal(button?.closest<HTMLElement>(".message-tools-panel") ?? button?.closest<HTMLElement>("dialog[open]") ?? button?.closest<HTMLElement>(".im-app") ?? undefined);
+      const rect = button?.closest(".message-tools-panel:popover-open") && button.getBoundingClientRect();
+      setCommand(rect ? { current: { getBoundingClientRect: () => rect } } : undefined);
+      setPortal(button?.closest<HTMLElement>("dialog[open]") ?? button?.closest<HTMLElement>(".im-app") ?? undefined);
     }
     setOpen(next);
   }
 
   return <Popover.Root open={open} onOpenChange={changeOpen}>
+    {command && <Popover.Anchor virtualRef={command} />}
     <Popover.Trigger ref={trigger} className="im-reaction-trigger" type="button" aria-label={t("chatmedia.reaction.action.respond")}
       title={t("chatmedia.reaction.action.respond")} data-testid={`${scope}-react-${messageId}`}>
       <SmilePlus size={15} aria-hidden="true" />
     </Popover.Trigger>
     <Popover.Portal container={portal}>
       <Popover.Content className="im-reaction-popover" aria-label={t("chatmedia.reaction.group.label")} side="top" sideOffset={7}
+        onCloseAutoFocus={event => {
+          if (scrolledAway.current) event.preventDefault();
+          else if (command) {
+            event.preventDefault();
+            if (document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
+          }
+        }}
         collisionPadding={10} collisionBoundary={portal?.tagName === "DIALOG" ? portal : undefined}
         data-testid={`${scope}-react-picker-${messageId}`} onKeyDown={event => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
@@ -85,7 +112,6 @@ export function MessageReactionPicker({ scope, messageId, disabled, selected, on
             onClick={async () => {
               if (await onSelect(emoji) === false) return;
               setOpen(false);
-              if (portal?.matches(".message-tools-panel:popover-open")) portal.hidePopover();
             }}>
             <ReactionIcon emoji={emoji} />
           </button>; })}

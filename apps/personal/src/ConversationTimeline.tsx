@@ -324,6 +324,8 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       </span> : <button className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
       actions={!preview && <MessageTools>
         <ReplyAction onReply={() => onReply(message)} />
+        <MessageReactionPicker scope="im" messageId={message.id} disabled={busy === message.id}
+          selected={selected} onSelect={emoji => chooseReaction(emoji, !selected(emoji))} />
         <CopyMessageButton messageId={message.id} text={message.text} onError={onError} />
         {onPin && <ChatPinButton pinned={thread.pinnedMessageIds?.includes(message.id) ?? false}
           disabled={pinBusy} onClick={() => onPin(message.id, !thread.pinnedMessageIds?.includes(message.id))} />}
@@ -333,8 +335,6 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
         {onTormieDraft && message.text.trim() && message.text.length <= 30_000 - tormieNoteDraftPrefix.length && !/^\/tormie(?=\s|$)/.test(message.text) && !message.tormieNoteSaved &&
           <button type="button" className="im-icon" aria-label={t("timeline.action.saveToTormie")} title={t("timeline.action.saveToTormie")}
             data-testid="im-draft-tormie-note" onClick={() => onTormieDraft(tormieNoteDraftPrefix + message.text)}><NotebookPen size={15} /></button>}
-        <MessageReactionPicker scope="im" messageId={message.id} disabled={busy === message.id}
-          selected={selected} onSelect={emoji => chooseReaction(emoji, !selected(emoji))} />
       </MessageTools>}
       reactions={!preview && <MessageReactionChips scope="im" messageId={message.id} disabled={busy === message.id}
         actors={reactions.map(reaction => ({ emoji: reaction.emoji, own: reaction.contactId === viewerId,

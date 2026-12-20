@@ -15,7 +15,7 @@ function preview(target: FriendReplyTarget) {
 export function FriendReplyButton({ disabled, onReply }: { disabled: boolean; onReply: () => void }) {
   useI18n();
   return <button type="button" className="friends-reply-action" disabled={disabled} aria-label={t("timeline.action.reply")}
-    title={t("timeline.action.reply")} data-testid="friends-reply-message" onClick={onReply}><Reply size={15} /></button>;
+    title={t("timeline.action.reply")} data-reply data-testid="friends-reply-message" onClick={onReply}><Reply size={15} /></button>;
 }
 
 export function FriendReplyQuote({ target, author, onJump }: { target?: FriendReplyTarget; author?: string; onJump: (id: string) => void }) {

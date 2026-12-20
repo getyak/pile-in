@@ -1,93 +1,134 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
-import { Ellipsis } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { useI18n } from "./use-i18n";
 import "./message-tools.css";
 
-// Auto popovers share a single top-layer slot and dismiss on Escape or outside click.
-// Keep actions mounted so dialogs and in-flight reactions survive dismissal.
+const messageRow = ".im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message";
+
+// Tab can bring a message into view before its queued scroll event arrives.
+// Only dismiss a pointer-anchored surface if the message actually moved.
+export function dismissOnMessageMove(slot: Element, close: () => void, signal: AbortSignal) {
+  const origin = slot.getBoundingClientRect();
+  const options = { capture: true, signal };
+  window.addEventListener("scroll", () => {
+    const rect = slot.getBoundingClientRect();
+    if (rect.top !== origin.top || rect.left !== origin.left) close();
+  }, options);
+  window.addEventListener("resize", close, options);
+}
+
+// The same buttons serve both surfaces. Keep the inline slot in place while
+// the browser moves the controls to the top layer for a secondary click.
+function openMenu(menu: HTMLElement, x: number, y: number) {
+  if (!menu.matches(":popover-open")) {
+    document.querySelector<HTMLElement>(".message-tools-panel:popover-open")?.hidePopover();
+    menu.showPopover();
+  }
+  const left = x + menu.offsetWidth + 6 <= innerWidth ? x : x - menu.offsetWidth;
+  const top = Math.min(y, innerHeight - menu.offsetHeight - 6);
+  menu.style.left = Math.max(6, left) + "px";
+  menu.style.top = Math.max(6, top) + "px";
+  menu.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
+}
+
 export function MessageTools({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const id = useId();
   const panel = useRef<HTMLDivElement>(null);
-  const label = t("message.actions");
-  const listeners = useRef<AbortController | null>(null);
-  const keyboard = useRef<AbortController | null>(null);
-  useEffect(() => () => {
-    listeners.current?.abort();
-    keyboard.current?.abort();
+  useEffect(() => {
+    const menu = panel.current!;
+    const row = menu.closest<HTMLElement>(messageRow);
+    if (!row) return;
+    const slot = menu.parentElement!;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const contextTarget = (target: EventTarget | null): target is Element => target instanceof Element &&
+      target.closest(messageRow) === row && !target.closest("a, input, textarea, [contenteditable=true], video, audio") &&
+      !!menu.querySelector("button");
+    // WebKit can select a word between pointerdown and contextmenu. Only an
+    // existing text selection should keep the native selection menu.
+    let selected = false;
+    let hold: number | undefined;
+    const cancelHold = () => window.clearTimeout(hold);
+    row.addEventListener("pointerdown", event => {
+      cancelHold();
+      const selection = window.getSelection();
+      selected = !!selection && !selection.isCollapsed && selection.containsNode(row, true);
+      if (selected || event.pointerType !== "touch" || !event.isPrimary || !contextTarget(event.target) ||
+        event.target.closest("button")) return;
+      hold = window.setTimeout(() => openMenu(menu, event.clientX, event.clientY), 450);
+    }, options);
+    row.addEventListener("pointerup", cancelHold, options);
+    row.addEventListener("pointercancel", cancelHold, options);
+    row.addEventListener("contextmenu", event => {
+      cancelHold();
+      if (selected || event.defaultPrevented || !contextTarget(event.target)) return;
+      event.preventDefault();
+      openMenu(menu, event.clientX, event.clientY);
+    }, options);
+    row.addEventListener("keydown", event => {
+      if (!(event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) || !contextTarget(event.target)) return;
+      event.preventDefault();
+      const rect = menu.parentElement!.getBoundingClientRect();
+      openMenu(menu, rect.left, rect.bottom);
+    }, options);
+    const clearKeyboard = () => {
+      delete slot.dataset.keyboard;
+      window.removeEventListener("pointermove", clearKeyboard);
+    };
+    menu.addEventListener("focusin", event => {
+      if (!(event.target instanceof Element) || !event.target.matches(":focus-visible")) return;
+      slot.dataset.keyboard = "";
+      window.addEventListener("pointermove", clearKeyboard, { once: true });
+    }, options);
+    menu.addEventListener("focusout", event => {
+      clearKeyboard();
+      const next = event.relatedTarget;
+      if (next instanceof Element && !next.contains(menu) && !menu.contains(next)) menu.hidePopover();
+    }, options);
+    // WebKit light-dismisses an auto popover on the very pointerup that
+    // finishes a secondary click or touch hold. Dismiss on the next press.
+    let dismissal: AbortController | undefined;
+    menu.addEventListener("beforetoggle", event => {
+      dismissal?.abort();
+      if (event.newState !== "open") return;
+      dismissal = new AbortController();
+      dismissOnMessageMove(slot, () => menu.hidePopover(), dismissal.signal);
+      const capture = { capture: true, signal: dismissal.signal };
+      const previous = document.activeElement;
+      window.addEventListener("keydown", e => {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        menu.hidePopover();
+        if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+      }, capture);
+      window.addEventListener("pointerdown", e => {
+        if (e.target instanceof Node && !menu.contains(e.target)) menu.hidePopover();
+      }, capture);
+    }, options);
+    return () => {
+      cancelHold();
+      clearKeyboard();
+      dismissal?.abort();
+      controller.abort();
+    };
   }, []);
 
-  // Escape returns keyboard focus to the dots. Let the next pointer movement
-  // reveal a different message without stealing that focus.
-  function focusTrigger(button: HTMLButtonElement) {
-    if (!button.matches(":focus-visible")) return;
-    button.dataset.keyboard = "";
-    const controller = new AbortController();
-    keyboard.current = controller;
-    window.addEventListener("pointermove", () => { delete button.dataset.keyboard; },
-      { once: true, signal: controller.signal });
-  }
-
-  function toggle(trigger: HTMLButtonElement) {
-    const menu = panel.current;
-    if (!menu) return;
-    if (menu.matches(":popover-open")) return menu.hidePopover();
-    trigger.focus({ preventScroll: true });
-    menu.showPopover({ source: trigger });
-    const rect = trigger.getBoundingClientRect();
-    const mine = trigger.closest(".outgoing, .web-user-message, .mine");
-    const width = menu.offsetWidth, height = menu.offsetHeight;
-    const side = mine ? rect.left - width - 3 : rect.right + 3;
-    const fits = side >= 6 && side + width <= innerWidth - 6;
-    const left = fits ? side : rect.left + (rect.width - width) / 2;
-    const top = fits ? rect.top + (rect.height - height) / 2
-      : rect.top >= height + 12 ? rect.top - height - 6 : rect.bottom + 6;
-    menu.style.left = Math.max(6, Math.min(left, innerWidth - width - 6)) + "px";
-    menu.style.top = Math.max(6, Math.min(top, innerHeight - height - 6)) + "px";
-
-    // Never leave a floating control attached to a message that has scrolled away.
-    const controller = new AbortController();
-    listeners.current = controller;
-    const options = { capture: true, signal: controller.signal };
-    const viewportWidth = innerWidth, viewportHeight = innerHeight;
-    const dismiss = () => {
-      const current = trigger.getBoundingClientRect();
-      if (current.top !== rect.top || current.left !== rect.left || innerWidth !== viewportWidth || innerHeight !== viewportHeight) {
-        menu.hidePopover();
-      }
-    };
-    window.addEventListener("scroll", dismiss, options);
-    window.addEventListener("resize", dismiss, options);
-    menu.addEventListener("beforetoggle", () => controller.abort(), options);
-    menu.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
-  }
-
-  return <div className="im-message-actions" data-testid="im-message-actions"
-    onBlur={event => {
-      // WebKit focuses the containing message on pointer down inside a button.
-      // Closing at that point would remove the action before its click arrives.
-      const next = event.relatedTarget;
-      if (next instanceof Element && !next.contains(event.currentTarget) && !event.currentTarget.contains(next)) {
-        panel.current?.hidePopover();
-      }
-    }}>
-    <button type="button" className="message-tools-trigger" popoverTarget={id}
-      onFocus={event => focusTrigger(event.currentTarget)}
-      onBlur={event => {
-        keyboard.current?.abort();
-        delete event.currentTarget.dataset.keyboard;
+  return <div className="im-message-actions" data-testid="im-message-actions">
+    <div ref={panel} className="message-tools-panel" data-testid="message-tools-panel" role="group"
+      popover="manual" aria-label={t("message.actions")}
+      onKeyDown={event => {
+        const menu = event.currentTarget;
+        if (!menu.matches(":popover-open") || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const buttons = [...menu.querySelectorAll<HTMLButtonElement>(":scope > button:enabled")];
+        const index = buttons.findIndex(button => button === event.target);
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (index + step + buttons.length) % buttons.length;
+        buttons[next]?.focus();
       }}
-      onClick={event => { event.preventDefault(); toggle(event.currentTarget); }}
-      data-testid="message-tools-trigger" aria-label={label} title={label}>
-      <Ellipsis size={15} strokeWidth={2.4} aria-hidden="true" />
-    </button>
-    <div ref={panel} id={id} className="message-tools-panel" data-testid="message-tools-panel" role="group"
-      popover="auto" aria-label={label}
       onClick={event => {
         const button = (event.target as Element).closest("button");
-        if (button && button.parentElement === event.currentTarget && !button.matches(".im-reaction-trigger")) {
-          event.currentTarget.hidePopover();
-        }
+        if (button?.parentElement === event.currentTarget) event.currentTarget.hidePopover();
       }}>
       {children}
     </div>

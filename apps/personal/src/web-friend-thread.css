@@ -125,7 +125,7 @@ button.web-peer-identity:hover { background: var(--web-hover); }
 .web-peer-stack {
   position: relative;
   width: fit-content;
-  max-width: min(72%, calc(100% - 40px));
+  max-width: min(72%, calc(100% - 80px));
   min-width: 0;
 }
 /* Bubbles follow the Mac chat: a neutral gray for others, the owner's fill for me. */

@@ -1,63 +1,48 @@
-/* One quiet entry point per bubble. Keep the whole gap hit-testable on the way to the dots. */
+/* One slot, with a second circle only when the chat supports both actions. */
 .im-message-actions {
+  --tools-size: 26px;
   --tools-ink: var(--im-muted, var(--web-muted, #697080));
-  --tools-size: 30px;
   flex: none;
   align-self: center;
   display: flex;
-  color: var(--tools-ink);
-}
-.im-message-actions:not(:has(.message-tools-panel > button)) { display: none; }
-.im-message-actions > .message-tools-trigger {
-  display: grid;
-  place-items: center;
   width: var(--tools-size);
   height: var(--tools-size);
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  color: inherit;
-  background: radial-gradient(circle closest-side, color-mix(in srgb, currentColor 8%, transparent) 74%, transparent 80%);
-  cursor: pointer;
+  box-sizing: content-box;
   opacity: 0;
   pointer-events: none;
 }
-.im-message-actions > .message-tools-trigger:is(:hover, :focus-visible),
-.im-message-actions:has(:popover-open) > .message-tools-trigger {
-  color: var(--im-blue, var(--web-accent, Highlight));
-  background-color: color-mix(in srgb, currentColor 6%, transparent);
+.im-message-actions:not(:has(.message-tools-panel > button)) { display: none; }
+.im-message-actions:has([data-reply]):has(.im-reaction-trigger) { width: calc(2 * var(--tools-size) + 2px); }
+@media (pointer: coarse) {
+  .im-message-actions { --tools-size: 36px; }
 }
 
-/* A mouse click can leave focus on a previous article. Only keyboard focus on the
-   trigger itself competes with hover, and an open panel takes precedence over both. */
-body:not(:has(.message-tools-panel:popover-open, .message-tools-trigger:is([data-keyboard], [data-tapped])))
-  :is(.im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message):hover .message-tools-trigger,
-body:not(:has(.message-tools-panel:popover-open, .message-tools-trigger[data-tapped])) .im-message-actions > .message-tools-trigger[data-keyboard],
-body:not(:has(.message-tools-panel:popover-open)) .im-message-actions > .message-tools-trigger[data-tapped],
-.im-message-actions:has(> .message-tools-panel:popover-open) > .message-tools-trigger {
+/* An open menu or picker owns the row, then touch/keyboard, then hover. */
+body:not(:has(.message-tools-panel:popover-open, .im-reaction-trigger[data-state="open"], .im-message-actions:is([data-keyboard], [data-tapped])))
+  :is(.im-message, .web-message, .im-peer-message, .web-peer-message, .friends-message):hover .im-message-actions,
+body:not(:has(.message-tools-panel:popover-open, .im-reaction-trigger[data-state="open"], .im-message-actions[data-tapped])) .im-message-actions[data-keyboard],
+body:not(:has(.message-tools-panel:popover-open, .im-reaction-trigger[data-state="open"])) .im-message-actions[data-tapped],
+.im-message-actions:has(> .message-tools-panel:popover-open),
+body:not(:has(.message-tools-panel:popover-open)) .im-message-actions:has(.im-reaction-trigger[data-state="open"]) {
   opacity: 1;
   pointer-events: auto;
 }
 
 .im-message-actions > .message-tools-panel {
-  position: fixed;
+  display: flex;
+  position: static;
   inset: auto;
   margin: 0;
-  padding: 4px;
-  width: max-content;
-  max-width: calc(100vw - 12px);
+  padding: 0;
+  border: 0;
+  gap: 2px;
   overflow: visible;
-  border-radius: 20px;
-  border: 1px solid var(--im-line, var(--web-line, #8883));
-  box-shadow: 0 3px 15px #17243e17;
-  background: var(--im-paper, var(--web-panel, Canvas));
+  background: transparent;
   color: var(--tools-ink);
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 1px;
 }
-.message-tools-panel:popover-open { display: flex; }
-.im-message-actions .message-tools-panel > button {
+.im-message-actions .message-tools-panel:not(:popover-open) > :not([data-reply], .im-reaction-trigger, [data-copy]),
+.im-message-actions .message-tools-panel:not(:popover-open):has([data-reply], .im-reaction-trigger) > [data-copy] { display: none; }
+.im-message-actions .message-tools-panel:not(:popover-open) > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -68,19 +53,53 @@ body:not(:has(.message-tools-panel:popover-open)) .im-message-actions > .message
   border: 0;
   border-radius: 50%;
   color: inherit;
-  background: transparent;
+  background: color-mix(in srgb, currentColor 7%, transparent);
   cursor: pointer;
 }
-.im-message-actions .message-tools-panel > button:is(:hover, :focus-visible, [data-state="open"]) {
+.im-message-actions .message-tools-panel > button:enabled:is(:hover, :focus-visible, [data-state="open"]) {
   color: var(--im-blue, var(--web-accent, Highlight));
-  background: color-mix(in srgb, currentColor 9%, transparent);
-}
-@media (pointer: coarse) {
-  .im-message-actions { --tools-size: 36px; }
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 
-/* Flex rows reserve the slot even while hidden. Compact layouts already size the
-   message element to its content, so dock the slot just outside that element. */
+.im-message-actions > .message-tools-panel:popover-open {
+  position: fixed;
+  flex-direction: column;
+  padding: 5px;
+  width: max-content;
+  min-width: min(158px, 90vw);
+  max-width: calc(100vw - 14px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  border-radius: 14px;
+  border: 1px solid var(--im-line, var(--web-line, #8883));
+  box-shadow: 0 4px 22px #17243e21;
+  background: var(--im-paper, var(--web-panel, Canvas));
+  color: var(--im-ink, var(--web-ink, CanvasText));
+}
+.im-message-actions .message-tools-panel:popover-open > button {
+  transition: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin: 0;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  width: 100%;
+  height: auto;
+  min-height: max(32px, var(--tools-size));
+  padding: 5px 10px;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 450;
+  border-radius: 9px;
+  background: transparent;
+  flex: none;
+}
+.message-tools-panel:popover-open > button::after { content: attr(aria-label); }
+.message-tools-panel:popover-open > time { margin: 4px 10px; }
+
+/* The gap to a docked control also belongs to the message. */
 .im-message.outgoing > .im-message-actions { order: -1; }
 :is(.web-message, .friends-message, .web-peer-stack) > .im-message-actions {
   position: absolute;
@@ -94,7 +113,8 @@ body:not(:has(.message-tools-panel:popover-open)) .im-message-actions > .message
   right: 100%;
   padding-inline: 0 3px;
 }
-.friends-message:has(> .im-message-actions) { position: relative; max-width: min(85%, calc(100% - 40px)); }
-.agent-conversation .web-message:has(> .im-message-actions) { max-width: min(680px, calc(100% - 40px)); }
+.friends-message:has(> .im-message-actions) { position: relative; max-width: min(85%, calc(100% - 80px)); }
+.agent-conversation .web-message:has(> .im-message-actions) { max-width: min(680px, calc(100% - 80px)); }
 .agent-conversation .web-owned-outgoing:has(.im-message-actions) { max-width: min(86%, calc(100% - 40px)); }
 .agent-conversation .web-owned-outgoing > .web-user-message:has(> .im-message-actions) { max-width: 100%; }
+.web-owned-chat-timeline .web-message.web-agent-reply:has(> .im-message-actions) { max-width: min(680px, calc(100% - 40px)); }

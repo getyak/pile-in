@@ -299,16 +299,15 @@ try {
   for (const [message, other, mine] of [[delivered, answer, true], [answer, delivered, false]]) {
     await other.focus();
     await message.hover();
-    const trigger = message.getByTestId('message-tools-trigger');
+    const trigger = message.getByTestId('im-message-actions');
     await expect(trigger).toHaveCSS('opacity', '1');
-    await expect(other.getByTestId('message-tools-trigger')).toHaveCSS('opacity', '0');
+    await expect(other.getByTestId('im-message-actions')).toHaveCSS('opacity', '0');
     const bubble = await message.boundingBox();
     const button = await trigger.boundingBox();
     assert.ok(mine ? button.x + button.width <= bubble.x : button.x >= bubble.x + bubble.width);
     assert.ok(Math.abs(button.y + button.height / 2 - bubble.y - bubble.height / 2) <= 1);
     if (evidenceDir) await pane.screenshot({ path: resolve(evidenceDir, mine ? 'sent-tools.png' : 'reply-tools.png') });
   }
-  await answer.getByTestId('message-tools-trigger').click();
   await answer.getByTestId('im-reply-message').click();
   await expect(composer).toBeFocused();
   await pane.getByTestId('im-cancel-reply').click();
