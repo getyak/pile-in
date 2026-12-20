@@ -108,7 +108,7 @@ try{
    await expect(page.getByTestId('im-message').filter({ hasText: text })).toBeVisible();
   }
   const original = page.getByTestId('im-message').filter({ hasText: '先发的消息' });
-  await original.hover();
+  await original.click({ button: 'right' });
   await original.getByTestId('im-message-pin').click();
   const pins = page.getByTestId('im-chat-pins');
   await expect(pins).toHaveAttribute('aria-expanded', 'false');
@@ -117,7 +117,7 @@ try{
   await page.getByTestId('im-chat-pins-item').filter({ hasText: '先发的消息' }).click();
   await expect(original).toBeFocused();
   await expect(page.getByTestId('im-message-content')).toContainText(['先发的消息', '后发的消息']);
-  await original.hover();
+  await original.click({ button: 'right' });
   await original.getByTestId('im-message-pin').click();
   await expect(pins).toHaveCount(0);
   check('local group pins survive reload, jump to the original, preserve order, and can be removed');

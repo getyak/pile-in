@@ -198,6 +198,7 @@ try {
   groupOwnerPage.on('pageerror', error => errors.push(error.message));
   await groupOwnerPage.goto(groupRoute);
   const ownerRow = groupOwnerPage.getByTestId('friends-group-message').and(groupOwnerPage.locator(`[data-friend-message-id="${grouped.id}"]`));
+  await ownerRow.click({ button: 'right' });
   await ownerRow.getByTestId('im-message-pin').press('Enter');
   await expect(groupOwnerPage.getByTestId('friends-group-pins')).toContainText('置顶消息 · 1');
 

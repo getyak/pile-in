@@ -149,8 +149,10 @@ export class Feedback {
 
   activity(owner) {
     // Registration alerts belong to the administrator, not to their support conversation.
-    return this.db.prepare("SELECT created_at FROM pile_feedback WHERE owner=? AND state<>'registration' ORDER BY seq DESC LIMIT 1")
-      .get(owner)?.created_at ?? 0;
+    const last = this.db.prepare(`SELECT created_at, substr(coalesce(nullif(reply,''),text),1,160) AS body,
+      length(coalesce(reply,'')) AS replied FROM pile_feedback WHERE owner=? AND state<>'registration' ORDER BY seq DESC LIMIT 1`).get(owner);
+    return last ? { feedbackAt: last.created_at, feedbackPreview: { kind: 'text', text: last.body, mine: !last.replied } }
+      : { feedbackAt: 0 };
   }
 
   view(owner) {

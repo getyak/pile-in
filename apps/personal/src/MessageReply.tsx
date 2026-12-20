@@ -6,7 +6,7 @@ export type ReplyTarget = { id: string; name: string; text: string };
 export function ReplyAction({ onReply }: { onReply(): void }) {
   const { t } = useI18n();
   return <button type="button" className="im-icon" aria-label={t("timeline.action.reply")}
-    title={t("timeline.action.reply")} data-testid="im-reply-message" onClick={onReply}><Reply size={15} /></button>;
+    title={t("timeline.action.reply")} data-reply data-testid="im-reply-message" onClick={onReply}><Reply size={15} /></button>;
 }
 
 export function ReplyPreview({ name, text, cancel }: { name: string; text: string; cancel(): void }) {

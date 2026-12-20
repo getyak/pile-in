@@ -12,8 +12,10 @@ export function ChatBubble({ className = "", author, incoming, label, testId, co
   return <article className={`im-message ${className} ${incoming ? "incoming" : "outgoing"} ${group ? "im-group-message" : ""} ${streaming ? "im-streaming" : ""}`}
     aria-label={label} data-author={author} data-testid={testId} data-contact-id={contactId} data-message-id={messageId} tabIndex={-1}>
     {avatar}
-    {reactions ? <div className="im-bubble-stack">{bubble}{reactions}</div> : bubble}
-    {actions}
+    {reactions ? <div className="im-bubble-stack">
+      <div className="im-bubble-line">{bubble}{actions}</div>
+      {reactions}
+    </div> : <>{bubble}{actions}</>}
   </article>;
 }
 
@@ -25,7 +27,7 @@ export function CopyMessageButton({ text, messageId, onError, onCopied }: { text
       onCopied?.();
     } catch { onError(t("message.copy.failed")); }
   };
-  return <>{messageId && <SelectMessage id={messageId} />}<button className="im-icon" type="button" data-testid="im-message-copy" aria-label={t("message.copy.label")} title={t("message.copy.label")} onClick={() => void copy()}><Copy size={14} aria-hidden="true" /></button></>;
+  return <>{messageId && <SelectMessage id={messageId} />}<button className="im-icon" type="button" data-copy data-testid="im-message-copy" aria-label={t("message.copy.label")} title={t("message.copy.label")} onClick={() => void copy()}><Copy size={14} aria-hidden="true" /></button></>;
 }
 
 export function ChatSendButton({ disabled, sending, label, testId = "im-send" }: {

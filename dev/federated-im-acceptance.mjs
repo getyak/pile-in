@@ -518,11 +518,10 @@ async function reactionMessage(page) {
 async function verifyDirectMessageLayout(row, outgoing) {
   const avatar = await row.getByTestId('im-avatar').boundingBox();
   const bubble = await row.getByTestId('matrix-message-text').boundingBox();
-  const reply = await row.getByTestId('matrix-reply').boundingBox();
-  const reaction = await row.getByTestId(`matrix-react-${await row.getAttribute('data-message-id')}`).boundingBox();
+  const reply = await row.getByTestId('im-message-actions').boundingBox();
   const quoteNode = row.getByTestId('matrix-message-quote');
   const quote = await quoteNode.count() ? await quoteNode.boundingBox() : null;
-  assert(avatar && bubble && reply && reaction, 'The portrait, bubble and controls have layout boxes');
+  assert(avatar && bubble && reply, 'The portrait, bubble and controls have layout boxes');
   if (quote) {
     assert(avatar.y <= quote.y && quote.y < bubble.y, 'The portrait starts at the top of the quoted reply');
   } else {
@@ -532,10 +531,10 @@ async function verifyDirectMessageLayout(row, outgoing) {
     'The desktop reply button fits beside the bubble');
   assert(outgoing ? reply.x + reply.width <= bubble.x : reply.x >= bubble.x + bubble.width,
     'The reply button sits on the side facing the center of the chat');
-  assert(Math.abs(reaction.x - reply.x - reply.width) <= 6, 'The reply and reaction buttons stay together');
 }
 
 async function setReaction(page, message, emoji, keyboard = false) {
+  await message.row.hover();
   if (keyboard) {
     await message.trigger.focus();
     await message.trigger.press('Enter');
@@ -612,7 +611,7 @@ async function verifyQuoteReceived(page, account, senderMxid) {
     });
   });
   try {
-    await quotedRow.hover();
+    await quotedRow.click({ button: 'right' });
     await quotedRow.getByTestId('im-message-copy').click();
     await page.getByTestId('matrix-copy-status').getByText('已复制消息', { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.acceptanceClipboard), quoteReplyText);
@@ -818,9 +817,9 @@ async function exercise(stage, { a, b, evaluationId }) {
       await verifyDirectMessageLayout(message.row, true);
       await page.getByTestId('matrix-composer').hover();
       await page.getByTestId('matrix-composer').focus();
-      assert.equal(await message.trigger.evaluate(el => getComputedStyle(el).opacity), '0', 'Reaction picker should be concealed before hover');
+      assert.equal(await message.row.getByTestId('im-message-actions').evaluate(el => getComputedStyle(el).opacity), '0', 'Reaction picker should be concealed before hover');
       await message.row.hover();
-      assert.equal(await message.trigger.evaluate(el => getComputedStyle(el).opacity), '1', 'Hover should reveal the reaction picker');
+      assert.equal(await message.row.getByTestId('im-message-actions').evaluate(el => getComputedStyle(el).opacity), '1', 'Hover should reveal quick actions');
       await setReaction(page, message, '👍');
       await message.chip('👍').waitFor();
       assert.equal(await message.chip('👍').getAttribute('aria-pressed'), 'true');

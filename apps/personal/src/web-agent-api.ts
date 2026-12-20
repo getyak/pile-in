@@ -48,6 +48,7 @@ export type OwnedWorkspaceThread = {
 };
 
 export type OwnedThreadIndexEntry = {
+  preview?: import("./inbox-preview").InboxPreview | null;
   accountKind?: "scout" | "agent" | "group" | "pair" | "human";
   historyVersion?: string;
   id: string;

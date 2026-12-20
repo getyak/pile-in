@@ -399,6 +399,9 @@ test('an owner can read the same share history across signed-in devices without 
   assert.equal((await lookup(card.id)).acceptedAt, acceptedAt);
   await f.ok('card-send', { token: card.token, clientId: randomUUID(), text: 'private message excluded from history' }, opened.auth);
   assert.equal((await lookup(card.id)).status, 'awaiting_approval');
+  const inboxCard = async () => (await f.ok('card-received', { actorCode: recipient.profile.code, scope: 'conversations' },
+    recipient.auth)).invitations.find(row => row.id === card.id);
+  assert.equal((await inboxCard()).preview, undefined);
   const request = (await f.ok('card-inbox', {}, owner.auth)).requests.find(item => item.cardId === card.id);
   await f.ok('card-decide', { conversationId: request.id, requestId: request.requestId, decision: 'once' }, owner.auth);
   assert.deepEqual(await lookup(card.id), {
@@ -408,6 +411,8 @@ test('an owner can read the same share history across signed-in devices without 
   });
   const source = (await f.ok('card-list', { management: true }, owner.auth)).cards.find(item => item.id === card.id);
   assert.equal(source.management.status, 'authorized');
+  assert.equal((await inboxCard()).preview.text, 'private message excluded from history');
+  assert.equal((await inboxCard()).preview.mine, true);
   assert.equal(source.url, card.url);
   const guest = await f.open(visitor);
   await f.ok('card-send', { token: visitor.token, clientId: randomUUID(), text: 'guest question' }, guest.auth);
@@ -528,6 +533,7 @@ test('a share deadline stops new claims and late delivery while an authorized re
   assert.equal((await f.raw('card-send', { ...fields, text: 'After expiry', clientId: randomUUID() }, view.auth)).status, 403);
   const incoming = (await f.ok('card-received', { actorCode: recipient.profile.code, scope: 'conversations' }, recipient.auth)).invitations[0];
   assert.equal(incoming.status, 'expired');
+  assert.equal(incoming.preview, undefined);
   assert.equal(incoming.conversationId, opened.conversation.id);
   assert.equal((await f.ok('card-list', {}, owner.auth)).cards.find(item => item.id === card.id).expired, true);
   const database = new DatabaseSync(f.databasePath, { readOnly: true });

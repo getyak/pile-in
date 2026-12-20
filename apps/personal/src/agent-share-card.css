@@ -60,16 +60,10 @@
 .agent-share-status button { min-height: 44px; }
 .agent-share-message-receipt { display: block; margin-top: 4px; opacity: .8; }
 .agent-share-shell .agent-share-chat { display: flex; }
-.agent-share-message-group .im-message-actions:focus-within { opacity: 1; }
 .agent-share-shell .im-composer-area { background: var(--im-paper); }
-@media (hover: none) {
-  .agent-share-message-group .im-message.incoming { grid-template-columns: 31px minmax(0, 1fr); }
-  .agent-share-message-group .im-message.incoming .im-message-actions { grid-column: 2; }
-}
 @media (max-width: 680px) {
   .im-app.agent-share-shell { grid-template-columns: minmax(0, 1fr); }
   .agent-share-shell .agent-share-inbox { display: none; }
-  .agent-share-message-group .im-message-actions { position: static; }
   .agent-share-shell .im-conversation-header { padding-inline: 12px; }
 }
 @media (max-width: 430px) {

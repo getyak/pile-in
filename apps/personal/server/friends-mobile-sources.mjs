@@ -1,9 +1,10 @@
-import { AccountIM, accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
+import { AccountIM, historyPreview, accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { randomBytes } from 'node:crypto';
 import { readSharedAppearance } from './peer-avatars.mjs';
 import { APIError, digest } from './store.mjs';
 import { t } from './i18n.mjs';
 
+const emptyHistory = digest('');
 const proofLifetime = 60_000;
 const discoveryOnlineWindow = 100_000;
 const sourceIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
@@ -22,7 +23,8 @@ const visibleThreads = `
     CASE WHEN thread.history_version IS NULL THEN thread.read_sequence ELSE COALESCE(tail.replies,0) END AS read_sequence,
     CASE WHEN thread.history_version IS NULL THEN thread.read_baseline
       ELSE min(COALESCE(thread.read_baseline,0),COALESCE(tail.replies,0)) END AS read_baseline,
-    COALESCE(tail.hash,thread.history_version) AS history_version
+    COALESCE(tail.hash,thread.history_version) AS history_version,
+    CASE WHEN thread.account_kind IS NULL THEN tail.payload END AS preview_payload
   FROM mobile_source_thread_indexes index_state JOIN mobile_source_threads thread
     ON thread.owner=index_state.owner AND thread.source_id=index_state.source_id AND thread.generation=index_state.active
   LEFT JOIN workspace_history tail ON tail.rowid=(
@@ -115,6 +117,9 @@ export class FriendsMobileSources {
         FOREIGN KEY(owner,source_id) REFERENCES mobile_sources(owner,source_id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS mobile_source_thread_order ON mobile_source_threads(owner,updated_at DESC,source_id DESC,thread_id DESC);
+      CREATE TABLE IF NOT EXISTS mobile_source_migrations (
+        name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL
+      );
     `);
     const columns = db.prepare('PRAGMA table_info(mobile_sources)').all();
     if (!columns.some(column => column.name === 'publisher_device')) {
@@ -130,6 +135,42 @@ export class FriendsMobileSources {
     if (!threadColumns.includes('audience')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN audience TEXT');
     this.im = new AccountIM(db);
     if (!threadColumns.includes('read_baseline')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN read_baseline INTEGER');
+    this.migrateActivity();
+  }
+
+  // Rows written before activity updates followed accepted sends and committed
+  // history may carry a stale ordering key. Reconcile them once without moving
+  // any key backwards, then rely on the write paths to keep it current.
+  migrateActivity() {
+    const name = 'thread-activity-v1';
+    if (this.db.prepare('SELECT 1 FROM mobile_source_migrations WHERE name=?').get(name)) return;
+    const rows = this.db.prepare(`SELECT t.owner,t.source_id,t.thread_id,t.agent_id,t.generation,
+      t.account_kind,t.updated_at FROM mobile_source_threads t JOIN mobile_source_thread_indexes i
+      ON i.owner=t.owner AND i.source_id=t.source_id AND i.active=t.generation
+      WHERE t.history_version IS NOT NULL`).all();
+    const committed = this.db.prepare(`SELECT payload FROM workspace_history
+      WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND staged=0
+      ORDER BY position DESC LIMIT 1`);
+    const update = this.db.prepare(`UPDATE mobile_source_threads SET updated_at=?
+      WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND generation=? AND updated_at<?`);
+    for (const row of rows) {
+      let activity = row.updated_at;
+      const tail = committed.get(row.owner, row.source_id, row.thread_id, row.agent_id);
+      if (tail) {
+        const at = Date.parse(JSON.parse(tail.payload).createdAt);
+        if (Number.isFinite(at) && at > activity) activity = at;
+      }
+      if (row.account_kind) {
+        const [source, thread] = row.agent_id === scoutAgent
+          ? [accountSource, scoutThread] : [row.source_id, row.thread_id];
+        const central = this.im.summary(row.owner, source, thread).updatedAt;
+        if (central > activity) activity = central;
+      }
+      if (activity > row.updated_at) {
+        update.run(activity, row.owner, row.source_id, row.thread_id, row.agent_id, row.generation, activity);
+      }
+    }
+    this.db.prepare('INSERT INTO mobile_source_migrations(name,applied_at) VALUES (?,?)').run(name, this.clock());
   }
 
   mint(sessionToken, sourceOrigin) {
@@ -357,6 +398,16 @@ export class FriendsMobileSources {
     return Boolean(this.indexedThread(owner, sourceId, threadId));
   }
 
+  // Sources that own at least one addressable workspace conversation. The
+  // account-wide Scout thread belongs to the synthetic account source and
+  // becomes addressable as soon as one executor publishes it.
+  preferenceSources(owner) {
+    const sources = this.db.prepare('SELECT source_id FROM mobile_source_thread_indexes WHERE owner=? AND active IS NOT NULL ORDER BY source_id')
+      .all(owner).map(row => row.source_id);
+    if (this.hasThread(owner, accountSource, scoutThread)) sources.push(accountSource);
+    return sources;
+  }
+
   threadReadSequence(owner, sourceId, threadId) {
     if (sourceId === accountSource || this.im.route(owner, sourceId, threadId)) return this.im.summary(owner, sourceId, threadId).readSequence;
     return this.indexedThread(owner, sourceId, threadId)?.read_sequence ?? undefined;
@@ -389,13 +440,15 @@ export class FriendsMobileSources {
       const source = sourcesById.get(row.source_id);
       const appearance = source.agents.find(agent => agent.id === row.agent_id)?.appearance;
       const central = row.account_kind && this.im.summary(owner, source.id, row.thread_id);
+      const preview = central ? central.preview : historyPreview(row.preview_payload);
       return { sourceId: source.id, sourceName: source.name, online: source.webChat.online,
         id: row.thread_id, agentId: row.agent_id, title: row.title, updatedAt: row.updated_at,
         ...(row.history_version && { historyVersion: row.history_version }),
         ...(appearance && { appearance }),
         ...(row.read_sequence !== null && { readSequence: row.read_sequence, readBaseline: Math.min(row.read_baseline ?? 0, row.read_sequence) }),
         ...(central && { ...central, accountKind: row.account_kind, updatedAt: Math.max(central.updatedAt, row.updated_at),
-          readBaseline: Math.min(central.readSequence, row.read_baseline ?? 0) }) };
+          readBaseline: Math.min(central.readSequence, row.read_baseline ?? 0) }),
+        preview: preview ?? (row.history_version === emptyHistory ? null : undefined) };
     });
     const last = rows[49];
     const scout = !before && this.im.scout(owner, sourcesById.get(accountSource)?.webChat?.online ?? false);

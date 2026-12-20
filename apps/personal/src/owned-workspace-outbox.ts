@@ -94,7 +94,7 @@ export function requestOwnedWorkspaceCancel(row: OwnedWorkspaceSend, storage?: O
 
 export function clearOwnedWorkspaceRow(row: OwnedWorkspaceOutboxRow, storage?: OutboxStorage) {
   const saved = current(row, storage);
-  if (saved && (saved.state === "delivered" || saved.state === "unavailable")) return update(saved, storage, true);
+  if (saved && (saved.state === "delivered" || saved.state === "unavailable" || saved.state === "unknown")) return update(saved, storage, true);
   return false;
 }
 

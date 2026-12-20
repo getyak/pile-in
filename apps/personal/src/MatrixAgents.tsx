@@ -1,3 +1,4 @@
+import { MessageTools } from "./MessageTools";
 import { ChatHistory } from "./ChatHistory";
 import { MessageActions, turnRows } from "./MessageActions";
 import type { Contact } from "./types";
@@ -585,7 +586,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
       </div>}
       {calls.map(call => <div className="matrix-agent-turn" key={call.id} data-testid="matrix-agent-call-result">
         <ChatBubble incoming={false} label={t("card.message.yours")} testId="im-message" messageId={call.id}
-          actions={<div className="im-message-actions"><CopyMessageButton messageId={call.id + "/question"} text={call.purpose} onError={setCopyError} /></div>}>
+          actions={<MessageTools><CopyMessageButton messageId={call.id + "/question"} text={call.purpose} onError={setCopyError} /></MessageTools>}>
           <RichText text={call.purpose} />
         </ChatBubble>
         {call.state !== "succeeded" && <p className="matrix-agent-delivery" data-approval-state={call.state ?? undefined} role="status">
@@ -594,7 +595,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
         {call.result && <ChatBubble incoming label={t("matrixagents.chat.replyLabel", { name: call.agentName })} testId="im-message" messageId={`${call.id}-reply`} contactId={targetKey}
           avatar={<button type="button" className="im-peer-message-contact" data-testid="matrix-agent-message-profile"
             aria-label={t("matrixagents.chat.viewProfile", { name: call.agentName })} aria-haspopup="dialog" onClick={event => setProfileAnchor(event.currentTarget)}>{portrait}</button>}
-          actions={<div className="im-message-actions"><CopyMessageButton messageId={call.id + "/reply"} text={call.result} onError={setCopyError} onCopied={() => setCopyError("")} /></div>}>
+          actions={<MessageTools><CopyMessageButton messageId={call.id + "/reply"} text={call.result} onError={setCopyError} onCopied={() => setCopyError("")} /></MessageTools>}>
           <strong className="matrix-agent-result-author" data-testid="matrix-agent-result-author">{call.agentName}</strong>
           <div data-testid="matrix-agent-result-text"><RichText text={call.result} /></div>
           {call.projectSave ? <small className="im-field-hint" data-testid="matrix-agent-project-receipt">

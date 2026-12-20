@@ -27,6 +27,8 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   const rows = [
+    { id: 'thr_group', sourceId: 'workspace_local', agentId: 'group', accountKind: 'group', title: '周末计划' },
+    { id: 'thr_agent', sourceId: 'workspace_local', agentId: 'local', accountKind: 'agent', title: '资料助手' },
     { id: 'thr_codex', agentId: 'agent_codex', title: 'Codex', appearance: { color: 'violet', icon: 'auto', avatar: null, avatarAgent: 'codex' } },
     { id: 'thr_synced', agentId: 'agent_synced', title: 'Offline Agent', historyVersion: 'synced' },
     { id: 'thr_claude', agentId: 'agent_claude', title: 'Claude Code' },
@@ -37,6 +39,15 @@ try {
     const requests = new Map();
     const sent = new Map();
     const replyReadTimeout = { status: 504, body: { error: { code: 'friends_timeout', message: '好友服务响应超时，请重试。' } } };
+    const approval = (id, threadId, pending = false) => ({
+      id, threadId, threadTitle: rows.find(row => row.id === threadId).title, version: 1, title: '读取网页',
+      contact: { id: 'local', name: '资料助手', kind: 'agent', color: 'blue' }, choices: [],
+      webPermission: { tool: 'web_fetch', canRemember: false }, createdAt: id === 'map' ? '2026-01-01T01:12:23Z' : id === 'route' ? '2026-01-01T01:16:43Z' : '2026-01-01T01:20:00Z',
+      preview: { arguments: { url: 'https://' + id + '.example.test/path?view=full' } },
+      state: pending ? 'pending' : 'decided', decision: pending ? null : { choice: 'approve', basis: 'web_auto' },
+    });
+    const approvals = [approval('map', 'thr_group'), approval('route', 'thr_group'), approval('weather', 'thr_group', true),
+      approval('notes', 'thr_agent', true)];
     window.ownedChatRequests = [];
     window.completedReplySubmissions = [];
     window.completedReplyReads = [];
@@ -50,12 +61,19 @@ try {
           workspace: { onboardingCompleted: true, displayName: '测试工作区' }, threads: [], connections: [], memories: [], settings: {},
         });
         if (path === '/api/contacts') return ok({ contacts: [] });
-        if (path === '/api/approvals') return ok({ approvals: [] });
+        if (path === '/api/approvals') return ok({ approvals });
+        const request = approvals.find(item => path === '/api/decisions/' + item.id);
+        if (request && body.choice === 'reject') {
+          Object.assign(request, { state: 'decided', decision: { choice: 'reject' } });
+          return ok({});
+        }
         if (path === '/api/friends' && method === 'GET') return ok({
           enabled: true, origin: 'https://friends.example.test', auth: { signedIn: true }, relationships: [],
           profile: { code: actorCode, name: '工作区测试' }, localOwnedWorkspaceId: 'workspace_local',
           ownedAgentThreads: { snapshot: 'test', threads: rows.map((row, index) => ({
-            ...row, sourceId, sourceName: '测试 MacBook', online: !row.historyVersion, updatedAt: Date.now() - index,
+            sourceId, ...row, sourceName: '测试 MacBook', online: !row.historyVersion, updatedAt: Date.now() - index,
+            preview: { kind: 'text', mine: row.id === 'thr_group', at: Date.now() - index,
+              text: row.id === 'thr_group' ? '那就从木桥折返。再帮我看看天气。' : row.id === 'thr_synced' ? 'Latest reply' : row.title + ' 的历史消息' },
           })) },
         });
         if (path === '/api/friends' && body?.action === 'owned-history-read') {
@@ -102,6 +120,13 @@ try {
             const createdAt = new Date().toISOString();
             const text = (row.id === 'thr_codex' && window.fixtureCodexHistoryText) || row.title + ' 的历史消息';
             const messages = [{ id: row.id + '_history', role: 'assistant', text, createdAt }];
+            if (row.id === 'thr_group') {
+              const chat = ['周六想去湖边散步。', '湖边有两条步道，南门可以直接到湖畔。', '从南门出发，帮我看看怎么走。', '从南门出发，沿湖走到观景台大约要半个小时。', '路上有补水点吗？',
+                '游客中心和码头旁边各有一个。', '把集合地点定在游客中心吧。', '好。沿湖步道有两段在修，建议从东侧绕行。',
+                '能不能把路线缩短一点？', '可以从木桥折返，全程约三公里。', '那就从木桥折返。再帮我看看天气。'];
+              messages.splice(0, 1, ...chat.map((text, index) => ({ id: 'walk-' + index, text, createdAt,
+                role: index % 2 ? 'assistant' : 'user' })));
+            }
             if (sent.has(row.id)) {
               const outgoing = sent.get(row.id);
               const executionState = window.fixtureExecutionState ?? 'waiting-login';
@@ -129,6 +154,82 @@ try {
   const main = page.getByTestId('im-main');
   const pane = main.getByTestId('web-owned-workspace-chat');
   const row = id => page.getByTestId('im-owned-chat-workspace_book-' + id);
+  const menu = pane.getByTestId('web-chat-organization-menu');
+  const openHistory = pane.getByTestId('im-chat-approval-history-open');
+  const history = page.getByTestId('im-chat-approval-history');
+  const capture = async name => {
+    if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await page.screenshot({ path: resolve(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, name) });
+  };
+  const groupRow = page.getByTestId('im-owned-chat-workspace_local-thr_group');
+  await expect(groupRow.getByTestId('im-chat-preview')).toContainText('你：那就从木桥折返');
+  await expect(row('thr_synced').getByTestId('im-chat-preview')).toContainText('Latest reply');
+  await expect(row('thr_synced')).not.toContainText('测试 MacBook');
+  await page.getByTestId('im-filter-toggle').click();
+  await capture('source-filter.png');
+  await page.getByTestId('im-filter-device-workspace_local').click();
+  await page.getByTestId('im-filter-toggle').click();
+  await page.getByTestId('im-filter-group').click();
+  await expect(groupRow).toBeVisible();
+  await expect(row('thr_synced')).toHaveCount(0);
+  await expect(page.getByTestId('im-owned-chat-workspace_local-thr_agent')).toHaveCount(0);
+  await page.getByTestId('im-filter-device-clear').click();
+  await page.getByTestId('im-filter-clear').click();
+  await groupRow.click();
+  const groupMessages = pane.getByTestId('web-owned-chat-message');
+  await expect(groupMessages).toHaveCount(11);
+  await expect(pane.getByTestId('personal-decision')).toHaveCount(1);
+  await expect(pane.getByTestId('personal-decision-scope')).toHaveText('https://weather.example.test/path?view=full');
+  await pane.getByTestId('personal-decision-reject').click();
+  await expect(pane.getByTestId('im-inline-decision')).toHaveCount(0);
+  await expect(history).toHaveCount(0);
+  const draft = pane.getByTestId('web-owned-chat-input');
+  await draft.fill('周六上午出发');
+  await groupMessages.last().scrollIntoViewIfNeeded();
+  await capture('group-chat.png');
+  await groupMessages.first().scrollIntoViewIfNeeded();
+  await expect(groupMessages.first()).toBeInViewport({ ratio: 1 });
+  const position = await groupMessages.first().boundingBox();
+  await menu.click();
+  await expect(openHistory).toContainText('3');
+  await capture('group-menu.png');
+  await openHistory.click();
+  await expect(history.getByTestId('personal-decision')).toHaveCount(3);
+  await expect(history.getByTestId('personal-decision-reject')).toHaveCount(0);
+  await expect(history.getByTestId('im-chat-approval-host')).toHaveText(['map.example.test', 'route.example.test', 'weather.example.test']);
+  await expect(history.getByTestId('personal-decision-preview').first()).toBeHidden();
+  await capture('group-history.png');
+  await history.getByTestId('personal-decision-preview-open').first().click();
+  await expect(history.getByTestId('personal-decision-preview').first()).toContainText('https://map.example.test/path?view=full');
+  await page.keyboard.press('Escape');
+  await expect(history).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  await expect(draft).toHaveValue('周六上午出发');
+  assert.deepEqual(await groupMessages.first().boundingBox(), position);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await menu.click();
+  await openHistory.click();
+  await expect(history).toBeInViewport();
+  await history.getByTestId('personal-decision-preview-open').first().click();
+  const modal = await page.getByTestId('personal-modal').boundingBox();
+  assert.ok(modal && modal.y > 0 && Math.abs(modal.x * 2 + modal.width - 390) < 1);
+  await capture('group-narrow-preview.png');
+  assert.ok(await history.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight > node.clientHeight));
+  await history.getByTestId('im-chat-approval-record').last().scrollIntoViewIfNeeded();
+  await capture('group-narrow.png');
+  await page.getByTestId('personal-modal-close').click();
+  await page.setViewportSize({ width: 1200, height: 770 });
+  await page.getByTestId('im-owned-chat-workspace_local-thr_agent').click();
+  await expect(pane.getByTestId('personal-decision-scope')).toHaveText('https://notes.example.test/path?view=full');
+  await menu.click();
+  await expect(pane.getByTestId('im-execution-thread')).toBeVisible();
+  await expect(openHistory).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await pane.getByTestId('personal-decision-reject').click();
+  await expect(pane.getByTestId('im-inline-decision')).toHaveCount(0);
+  await menu.click();
+  await openHistory.click();
+  await expect(history.getByTestId('im-chat-approval-host')).toHaveText(['notes.example.test']);
+  await page.getByTestId('personal-modal-close').click();
   await row('thr_synced').click();
   await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Latest reply');
   await pane.getByTestId('web-owned-history-older').click();
@@ -180,7 +281,8 @@ try {
   await page.evaluate(() => { window.resumeMacBook = true; });
   await row('thr_claude').click();
   const delivered = pane.getByTestId('web-owned-chat-message').filter({ hasText: '只发到 Claude 的测试消息' });
-  await expect(delivered).toHaveCount(1);
+  // Delivery can span both the 4s outbox poll and the following 3.5s history refresh.
+  await expect(delivered).toHaveCount(1, { timeout: 10_000 });
   await expect(delivered.getByTestId('web-owned-chat-execution')).toHaveCount(0);
   await expect(receipt).toHaveAttribute('data-status', 'delivered');
   await receipt.getByTestId('message-delivery-detail-toggle').click();
@@ -210,6 +312,22 @@ try {
   await expect(pane.getByTestId('web-owned-chat-message').filter({ hasText: '只回复一次' })).toHaveCount(1, { timeout: 10_000 });
   await expect(delivered).toHaveCount(1);
   await expect(activity).toHaveCount(0);
+  const answer = pane.getByTestId('web-owned-chat-message').filter({ hasText: '只回复一次' });
+  for (const [message, other, mine] of [[delivered, answer, true], [answer, delivered, false]]) {
+    await other.focus();
+    await message.hover();
+    const trigger = message.getByTestId('im-message-actions');
+    await expect(trigger).toHaveCSS('opacity', '1');
+    await expect(other.getByTestId('im-message-actions')).toHaveCSS('opacity', '0');
+    const bubble = await message.boundingBox();
+    const button = await trigger.boundingBox();
+    assert.ok(mine ? button.x + button.width <= bubble.x : button.x >= bubble.x + bubble.width);
+    assert.ok(Math.abs(button.y + button.height / 2 - bubble.y - bubble.height / 2) <= 1);
+    if (evidenceDir) await pane.screenshot({ path: resolve(evidenceDir, mine ? 'sent-tools.png' : 'reply-tools.png') });
+  }
+  await answer.getByTestId('im-reply-message').click();
+  await expect(composer).toBeFocused();
+  await pane.getByTestId('im-cancel-reply').click();
   await expect.poll(() => page.evaluate(() => window.completedReplySubmissions.length)).toBeGreaterThanOrEqual(2);
   const replySubmissions = await page.evaluate(() => window.completedReplySubmissions.slice(0, 2));
   assert.equal(replySubmissions[1], replySubmissions[0], 'Recover the relay admission with the same client ID');

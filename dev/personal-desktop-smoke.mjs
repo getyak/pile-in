@@ -247,7 +247,7 @@ try {
       // Keep the real window hidden. Chromium still requires document focus for copy.
       await session.send("Emulation.setFocusEmulationEnabled", { enabled: true });
       const message = page.getByTestId("im-message").filter({ hasText: probe }).first();
-      await message.hover();
+      await message.click({ button: 'right' });
       await message.getByTestId("im-message-copy").click();
       await expect.poll(() => application.evaluate(async ({ clipboard }, probe) => await clipboard.readText() === probe, probe)).toBe(true);
       verify(await page.evaluate(() => navigator.clipboard.readText().then(() => false, e => e.name === "NotAllowedError")),
