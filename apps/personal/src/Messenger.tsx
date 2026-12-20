@@ -2294,10 +2294,12 @@ function Messenger() {
           }} />}
         {screen === "chats" && receivedIndex.error && <p className="im-list-note" role="alert">{receivedIndex.error}</p>}
         {screen === "chats" && receivedIndex.hasMore && <button type="button" className="im-secondary im-chat-archive-toggle"
-          data-testid="im-shared-conversations-more" onClick={receivedIndex.loadMore}>{translate("webworkspace.more.shared")}</button>}
+          data-testid="im-shared-conversations-more" aria-busy={receivedIndex.loading || undefined} aria-disabled={receivedIndex.loading || undefined}
+          onClick={receivedIndex.loadMore}>{translate("webworkspace.more.shared")}</button>}
         {screen === "chats" && ownedThreadIndex.error && <p className="im-list-note" role="alert">{ownedThreadIndex.error}</p>}
         {screen === "chats" && ownedThreadIndex.hasMore && <button type="button" className="im-secondary im-chat-archive-toggle"
-          data-testid="im-owned-conversations-more" onClick={ownedThreadIndex.loadMore}>{translate("webworkspace.more.workspace")}</button>}
+          data-testid="im-owned-conversations-more" aria-busy={ownedThreadIndex.loading || undefined} aria-disabled={ownedThreadIndex.loading || undefined}
+          onClick={ownedThreadIndex.loadMore}>{translate("webworkspace.more.workspace")}</button>}
         {agentPage && !search && !hasLabelFilter && <button type="button" className="im-chat-row" data-testid="im-agent-invitations" onClick={() => openDirectory("agents")}>
           <span className="im-avatar im-avatar-group" aria-hidden="true"><Link2 size={19} /></span>
           <span className="im-row-copy"><strong>{translate("messenger.newChat.inviteAgent")}</strong><small>{translate("requests.heading.invitations")}</small></span>

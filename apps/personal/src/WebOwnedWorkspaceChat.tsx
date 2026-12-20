@@ -532,7 +532,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
     </form>
     {historyOpen && approvalHistory?.renderDialog(() => setHistoryOpen(false))}
     {excerptDialog && excerptTargets && <WebAgentExcerpt actorCode={actorCode} sourceId={sourceId} agentId={agentId}
-      {...excerptDialog} conversations={excerptTargets.chats} hasMore={excerptTargets.hasMore} onMore={excerptTargets.loadMore}
+      {...excerptDialog} conversations={excerptTargets.chats} hasMore={excerptTargets.hasMore} loading={excerptTargets.loading} onMore={excerptTargets.loadMore}
       onBegin={beginExcerpt} onFinished={finishExcerpt}
       onClose={() => {
         setExcerptDialog(undefined);
