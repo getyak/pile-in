@@ -35,12 +35,15 @@ try {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     const fixture = window.groupRetryFixture = { statusCalls: 0, friendsReads: 0, armed: false, hold: null, release: null, fail: false };
     const account = { mxid: '@owner:example.test', deviceId: 'DEVICE1', managed: false, homeserver: 'https://example.test', displayName: '小雨', identityReady: true };
-    const managed = new URL(location.href).searchParams.has('managed');
+    const params = new URL(location.href).searchParams;
+    let managed = params.has('managed');
     const watchers = new Set();
     const snapshot = { state: 'ready', account, rooms: [], notice: '' };
     const friends = { enabled: true, relationships: [], origin: 'https://app.pilein.im', profile: { code: 'owner', name: '小雨' },
       auth: { signedIn: true }, communityRoomId: '!community:example.test', communityUserId: '@owner:example.test' };
     fixture.switchIdentity = () => {
+      managed = false;
+      friends.managedMatrix = false;
       friends.profile = { code: 'next', name: '新账号' };
       friends.communityRoomId = '!next:example.test';
       for (const listener of watchers) listener({ friendsAccountChanged: true });
@@ -51,6 +54,8 @@ try {
       matrix: async command => {
         if (command.action === 'connect-managed') {
           fixture.attempts = (fixture.attempts ?? 0) + 1;
+          if (params.has('managedOffline')) return { ...snapshot, state: 'offline' };
+          if (params.has('holdManaged')) await new Promise(resolve => { fixture.releaseManaged = resolve; });
           throw new Error('synthetic managed sign-in failed');
         }
         if (command.action === 'status') {
@@ -110,6 +115,14 @@ try {
   await expect(retry).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByTestId('im-group-retry-progress')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.groupRetryFixture.statusCalls)).toBe(baseline + 1);
+
+  // Leaving this conversation must not release the same identity's in-flight request.
+  await page.getByTestId('im-nav-contacts').click();
+  await expect(row).toHaveCount(0);
+  await page.getByTestId('im-nav-chats').click();
+  await page.getByTestId('im-community').click();
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  console.log('PASS same-account retry stays busy across navigation');
 
   // A second press while the first one runs starts nothing new. The button only declares
   // itself unavailable, so the press is forced past the actionability check a pointer
@@ -185,6 +198,25 @@ try {
   await expect.poll(() => page.evaluate(() => window.groupRetryFixture.attempts)).toBe(attempts + 1);
   await expect(row).toHaveAttribute('data-state', 'failed');
   console.log('PASS managed failures are visible and retryable');
+
+  await page.goto(base + '/?managed=1&managedOffline=1');
+  await page.getByTestId('im-community').click();
+  await expect(row).toHaveAttribute('data-state', 'failed');
+  console.log('PASS a managed connection returning offline reports failure');
+
+  await page.goto(base + '/?managed=1&holdManaged=1');
+  await page.getByTestId('im-community').click();
+  await expect(row).toHaveAttribute('data-state', 'connecting');
+  await expect.poll(() => page.evaluate(() => Boolean(window.groupRetryFixture.releaseManaged))).toBe(true);
+  await page.evaluate(() => window.groupRetryFixture.switchIdentity());
+  await expect(row).toHaveCount(0);
+  await page.getByTestId('im-community').click();
+  await expect(row).toHaveAttribute('data-state', 'idle');
+  await expect(retry).toBeEnabled();
+  await page.evaluate(() => window.groupRetryFixture.releaseManaged());
+  await retry.click();
+  await expect(row).toHaveAttribute('data-state', 'done');
+  console.log('PASS a pending managed sign-in cannot block or update the next identity');
 
   expect(errors).toEqual([]);
   console.log('PASS group connection retry reports progress, ignores a second press and shows a failure: ' + output);

@@ -168,31 +168,19 @@ function Workspace() {
 }
 
 
-// A new account, device or community gets its own pending request and feedback timer.
-function CommunityConnection({ connecting, failed, retry }: {
+function CommunityConnection({ connecting, failed, retry, feedback }: {
   connecting: boolean; failed: boolean; retry(): Promise<"idle" | "failed" | "done">;
+  feedback: ReturnType<typeof useActionFeedback>;
 }) {
   const { t } = useI18n();
-  const feedback = useActionFeedback();
-  // A refusal has to stay on the row until the next press. The shared pending action
-  // resets itself after a moment, which is right for a success and wrong for a failure.
-  const [refused, setRefused] = useState(false);
   const busy = feedback.state === "busy";
-  const state = connecting ? "connecting" : (refused || failed) && !busy ? "failed" : feedback.state;
+  const state = connecting ? "connecting" : failed && !busy ? "failed" : feedback.state;
   return <div className="friends-row" role="status" data-testid="im-group-connection" data-state={state}>
     {!connecting && <>
       {t(state === "failed" ? "messenger.modal.matrixFailed" : "messenger.modal.matrixNotConnected")}
       <button type="button" className="friends-button" data-testid="im-group-retry"
         aria-busy={busy || undefined} aria-disabled={busy || undefined}
-        onClick={() => {
-          setRefused(false);
-          // The pending action resolves without the result, so the refusal is recorded here.
-          void feedback.run(async () => {
-            const result = await retry();
-            if (result === "failed") setRefused(true);
-            return result;
-          }).catch(() => { setRefused(true); });
-        }}>{t("common.retry")}</button>
+        onClick={() => void feedback.run(retry).catch(() => {})}>{t("common.retry")}</button>
     </>}
     {(connecting || busy) && <Loader2 size={16} className="working" data-testid="im-group-retry-progress"
       aria-label={t("messenger.modal.matrixConnecting")} />}
@@ -367,7 +355,13 @@ function Messenger() {
   const [preferences, setPreferences] = useState<boolean | "account">(false), [newChat, setNewChat] = useState(false);
   const managedMatrixProfile = matrix.enabled && friendsState?.managedMatrix && friendsState.auth?.signedIn
     ? friendsState.profile?.code : undefined;
-  const managedMatrix = useManagedMatrix(matrix.act, managedMatrixProfile, matrix.snapshot?.state === "signed-out");
+  const managedScope = managedMatrixProfile && JSON.stringify([friendsState?.origin, managedMatrixProfile, browserAuthEpoch]);
+  const managedMatrix = useManagedMatrix(matrix.act, managedScope, matrix.snapshot?.state === "signed-out");
+  // Keep a pending read across navigation, but never share it with another identity or room.
+  const groupRetry = useActionFeedback(2400, {
+    scope: JSON.stringify([communityOwner, browserAuthEpoch, friendsState?.communityUserId, matrixAccount?.mxid, matrixAccount?.deviceId]),
+    keepFailure: true,
+  });
   const [details, setDetails] = useState(false);
   const [playOpen, setPlayOpen] = useState(false);
   useEffect(() => {
@@ -2473,9 +2467,9 @@ function Messenger() {
           <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={() => { setMatrixRoomId(null); setMobileDetail(false); }}><ArrowLeft size={21} /></IconButton>
           {focusControl}<Avatar group size="small" /><div className="im-header-copy"><strong>{translate("timeline.officialGroupName")}</strong></div>
         </header>
-        <CommunityConnection key={JSON.stringify([communityOwner, browserAuthEpoch, friendsState?.communityUserId, matrixAccount?.mxid, matrixAccount?.deviceId])}
+        <CommunityConnection feedback={groupRetry}
           connecting={managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting"}
-          failed={Boolean(!matrixAccount && managedMatrixProfile && managedMatrix.progress === "failed")}
+          failed={matrix.snapshot?.state === "offline" || Boolean(!matrixAccount && managedMatrixProfile && managedMatrix.progress === "failed")}
           retry={async () => {
             if (matrixAccount && !matchesCommunityAccount) { setPreferences("account"); return "idle"; }
             if (!matrixAccount && managedMatrixProfile) { await managedMatrix.connect(); return "idle"; }

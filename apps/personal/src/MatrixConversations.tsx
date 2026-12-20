@@ -1,3 +1,4 @@
+import { useActionFeedback } from "./use-action-feedback";
 import { MessageTools } from "./MessageTools";
 import { communityHost } from "./community-host";
 import { isSharedAgentHarness } from "../server/local-harness.mjs";
@@ -117,27 +118,21 @@ export function useMatrix(bridge?: PersonalDesktopBridge) {
     agentConversations: agentInbox && agentInbox.mxid === snapshot?.account?.mxid ? agentInbox.rows : [] };
 }
 
-export function useManagedMatrix(act: MatrixAction, profileCode: string | undefined, autoConnect: boolean) {
+export function useManagedMatrix(act: MatrixAction, accountScope: string | undefined, autoConnect: boolean) {
   const attempted = useRef<string | undefined>(undefined);
-  const connecting = useRef<Promise<void> | undefined>(undefined);
-  const [progress, setProgress] = useState<"idle" | "connecting" | "failed">("idle");
-  const connect = useCallback(() => {
-    if (connecting.current) return connecting.current;
-    setProgress("connecting");
-    const request = act({ action: "connect-managed" }).then(() => setProgress("idle"), failure => {
-      setProgress("failed");
-      throw failure;
-    }).finally(() => { connecting.current = undefined; });
-    connecting.current = request;
-    return request;
-  }, [act]);
-  const pauseAutoConnect = () => { attempted.current = profileCode; };
+  const { state, run } = useActionFeedback(2400, { scope: accountScope, keepFailure: true });
+  const progress = state === "busy" ? "connecting" : state === "failed" ? "failed" : "idle";
+  const connect = useCallback(() => run(async () => {
+    const result = await act({ action: "connect-managed" });
+    return result.state === "offline" || result.state === "signed-out" ? "failed" : "idle";
+  }), [act, run]);
+  const pauseAutoConnect = () => { attempted.current = accountScope; };
   useEffect(() => {
-    if (!profileCode) { attempted.current = undefined; return; }
-    if (!autoConnect || progress === "connecting" || attempted.current === profileCode) return;
-    attempted.current = profileCode;
+    if (!accountScope) { attempted.current = undefined; return; }
+    if (!autoConnect || progress === "connecting" || attempted.current === accountScope) return;
+    attempted.current = accountScope;
     void connect().catch(() => { /* The Friends panel offers a retry. */ });
-  }, [autoConnect, connect, profileCode, progress]);
+  }, [autoConnect, connect, accountScope, progress]);
   return { connect, progress, pauseAutoConnect };
 }
 
