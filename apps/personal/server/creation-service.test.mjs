@@ -594,6 +594,23 @@ test('a confirmed normal stop remains cancelled after the executor rejection is 
   const execution = f.service.runtime.execute(f.store.require('thread', ctx.threadId), f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId), controller.signal);
   await ready; f.service.runtime.control(work.id, { action: 'stop', clientId: 'confirmed-normal-stop' }); await execution;
   assert.equal(f.store.require('collaboration', work.id).status, 'cancelled');
+  const stopped = f.store.require('thread', ctx.threadId), run = stopped.runs.find(item => item.id === ctx.runId);
+  assert.equal(run.status, 'cancelled'); assert.notEqual(run.cancelPending, true); assert.ok(!run.requiresReconciliation && !run.stopUnconfirmed);
+  assert.match(stopped.summary, /本机助手已停止/); assert.equal(stopped.events.at(-1).type, 'cancelled');
+});
+
+test('an unconfirmed collaboration stop clears cancelPending and surfaces the unknown state', async t => {
+  const f = fixture(t), work = proposedWork(f, f.group.id), ctx = f.begin(work.id), controller = new AbortController(); let entered;
+  const ready = new Promise(resolve => { entered = resolve; });
+  f.service.options.cancelRun = () => controller.abort();
+  f.service.options.executeLocalAgent = async input => { entered(); return new Promise((_resolve, reject) => input.signal.addEventListener('abort', () => reject(Object.assign(new Error('停止尚未确认'), { code: 'stop_unconfirmed' })), { once: true })); };
+  const execution = f.service.runtime.execute(f.store.require('thread', ctx.threadId), f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId), controller.signal);
+  await ready; f.service.runtime.control(work.id, { action: 'stop', clientId: 'unconfirmed-stop' }); await execution;
+  const run = f.store.require('thread', ctx.threadId).runs.find(item => item.id === ctx.runId), thread = f.store.require('thread', ctx.threadId);
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  assert.equal(run.status, 'unknown'); assert.equal(run.stopUnconfirmed, true); assert.equal(run.requiresReconciliation, true);
+  assert.notEqual(run.cancelPending, true);
+  assert.equal(thread.status, 'unknown'); assert.match(thread.summary, /停止尚未确认/);
 });
 
 test('website work keeps the old Finder and shared version until native checks accept the final output', t => {
