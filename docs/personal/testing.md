@@ -71,6 +71,8 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
 
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/messenger-retry-progress-acceptance.mjs` 用本地好友服务登录合成身份，并让浏览器桥替身转发请求、挂起账号读取与补充撤回。它检查账号重试期间的 `aria-busy`、`aria-disabled` 与「正在同步」提示、再次激活不发起第二个请求、失败后恢复可重试、成功后提示消失；以及撤回期间同样的进度与去重、完成后草稿恢复且控件消失。群聊连接重试（`im-group-retry`）只在桌面端的社区房间里出现，仍由 `dev/desktop-directory-acceptance.mjs` 与社区验收覆盖。
+
 ## 发现、连接和聊天工具
 
 构建 personal 后运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/discovery-browser-eval.mjs`。如果前端构建使用外置输出目录，再设 `AGENTROOM_DISCOVERY_STATIC_DIR=<构建目录>`。Eval 用隔离工作区与回环服务验证本机一键进聊、中英文能力搜索、只读预览与确认、A2A 重复连接复用和显式发送回包、MCP 当前聊天权限与草稿、设备凭据与列表变化、390px 暗色布局及事件流关闭。输出包含各项断言、截图和调用计数。GitHub CI 运行同一份脚本。

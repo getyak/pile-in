@@ -233,6 +233,7 @@ function Messenger() {
   const [libraryRefreshKey, setLibraryRefreshKey] = useState(0);
   const refreshLibrary = useCallback(() => setLibraryRefreshKey(key => key + 1), []);
   const refreshFeedback = useActionFeedback();
+  const accountRetry = useActionFeedback();
   const libraryVisible = useRef(false);
   libraryVisible.current = screen === "library";
   const [materialId, setMaterialId] = useState<string | null>(() => new URL(location.href).searchParams.get("material"));
@@ -1313,18 +1314,23 @@ function Messenger() {
     }
   };
   const submitComposer = () => (appendTarget && appendMode !== "reply" ? sendAppend() : send());
-  const withdrawSupplement = async (messageId: string) => {
+  const withdrawFeedback = useActionFeedback();
+  const [withdrawingId, setWithdrawingId] = useState("");
+  const withdrawSupplement = (messageId: string) => {
     const target = appendTarget;
-    if (!target) return;
-    setError("");
-    try {
+    // A second activation while the withdrawal runs must not send a second request.
+    if (!target || withdrawingId) return;
+    setWithdrawingId(messageId);
+    void withdrawFeedback.run(async () => {
+      setError("");
       const result = await api<{ withdrawn: { text: string; replyTo: string | null; attachments: { name: string; text: string }[] } }>(
         `/threads/${target.threadId}/withdraw`, { clientId: key(), messageId });
       const current = draftRef.current;
       editDraft({ text: result.withdrawn.text, replyTo: result.withdrawn.replyTo || current.replyTo,
         attachments: [...current.attachments, ...result.withdrawn.attachments].slice(0, 5) });
       await refresh();
-    } catch (cause) { setError(errorText(cause)); }
+      return "done";
+    }).catch(cause => setError(errorText(cause))).finally(() => setWithdrawingId(""));
   };
   const openOriginalTask = async () => {
     const runId = appendOptions?.original.runId, target = appendTarget;
@@ -2182,9 +2188,14 @@ function Messenger() {
           {translate("webworkspace.owned.syncFailed")}</div>}
         {(directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
           <div className="im-list-note" role="status" data-testid="im-account-sync">
-            {translate(friendsOffline ? "contacts.desktop.offline" : "contacts.desktop.syncing")}
+            {translate(friendsOffline && accountRetry.state !== "busy" ? "contacts.desktop.offline" : "contacts.desktop.syncing")}
             {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
-              onClick={() => void refreshFriends({ fresh: true })}>{translate("contacts.desktop.retry")}</button>}
+              aria-busy={accountRetry.state === "busy" || undefined} aria-disabled={accountRetry.state === "busy" || undefined}
+              onClick={() => void accountRetry.run(async () => {
+                // The account read reports a failure in its snapshot instead of rejecting.
+                await refreshFriends({ fresh: true });
+                return getFriendsSnapshot().error ? "failed" : "done";
+              }).catch(() => {})}>{translate("contacts.desktop.retry")}</button>}
           </div>}
         {screen === "chats" && <ConversationList sourceId={sourceFilter.id} localSourceId={friendsState?.localOwnedWorkspaceId} directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => !localAccountThreads.has(item.id) && (search.trim() || !item.taskTeam?.finishedAt))} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
           search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
@@ -2530,7 +2541,8 @@ function Messenger() {
             {appendOptions && appendOptions.withdraw.length > 0 && <div data-testid="im-append-withdraw">
               {appendOptions.withdraw.map(item => <button key={item.messageId} type="button" className="im-text-button"
                 data-testid={`im-append-withdraw-${item.messageId}`} title={item.text}
-                onClick={() => void withdrawSupplement(item.messageId)}>{translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
+                aria-busy={withdrawingId === item.messageId || undefined} aria-disabled={withdrawingId ? true : undefined}
+                onClick={() => withdrawSupplement(item.messageId)}>{translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
             </div>}
           </div>}
           {replyMessage && <ReplyPreview text={replyMessage.text} cancel={() => editDraft({ replyTo: undefined })}
