@@ -104,6 +104,8 @@ export type Message = {
 };
 export type Run = {
   scheduleDraftId?: string;
+  scheduleDraftIds?: string[];
+  agentSchedule?: { planId?: string; trigger: "timer" | "manual" | "preview"; goal: { text: string; title?: string } };
   toolReceipt?: { calls: Record<string, { count: number; last: string }> };
   directoryDispatch?: { at: string; revision: number; name: string };
   directoryBlocked?: string;

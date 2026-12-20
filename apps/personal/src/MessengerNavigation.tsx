@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { dateTimeFormat } from "@agentstudio/i18n";
 import { createPortal } from "react-dom";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Bot, Check, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Bot, CalendarClock, Check, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import "./pinned-conversations.css";
 import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { contactPresenceBadge } from "./contact-presence";
@@ -47,8 +47,8 @@ function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) 
   return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={t("nav.unread", { count })}>{count > 99 ? "99+" : count}</span> : null;
 }
 
-export function NavigationRail({ page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, updateControl }: {
-  page: MessengerScreen; owner: string; ownerContact?: Contact; pending: number; unread?: number; friendsUnread?: boolean;
+export function NavigationRail({ onPlans, page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, updateControl }: {
+  onPlans?: () => void; page: MessengerScreen; owner: string; ownerContact?: Contact; pending: number; unread?: number; friendsUnread?: boolean;
   onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; updateControl?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -69,7 +69,10 @@ export function NavigationRail({ page, owner, ownerContact, pending, unread = 0,
           {id === "approvals" && pending > 0 && <b data-testid="im-approval-count">{pending > 99 ? "99+" : pending}</b>}
         </span>
       </button>;
-    })}</div>
+    })}
+      {onPlans && <button type="button" className="im-nav-item" title={t("agentprofile.plan.center")} aria-label={t("agentprofile.plan.center")}
+        data-testid="im-nav-plans" onClick={onPlans}><span><CalendarClock size={21} strokeWidth={1.7} /></span></button>}
+    </div>
     <div className="im-rail-bottom">{updateControl}<button className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" onClick={onRefresh}><RefreshCw size={18} /></button><button className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;
 }

@@ -250,3 +250,44 @@ test('changing to an incompatible backend still allows owner to pause and revoke
   assert.equal(paused.state, 'paused');
   assert.equal(paused.scheduler.allowTools, false);
 });
+
+for (const mode of ['daily', 'once', 'weekdays', 'interval', 'autonomous']) {
+  test('preview preserves ' + mode + ' schedule, quota and recovery', async t => {
+    const f = await setup(t);
+    f.at('2026-12-21T00:00:00Z');
+    save(f, { mode, timeZone: 'Asia/Singapore', time: '08:30', at: '2026-12-21T00:30:00Z', intervalMinutes: 30, maxRunsPerDay: 1, allowTools: true });
+    const initial = f.service.get('agent_codex');
+    const result = f.service.runNow('agent_codex', { version: initial.version, preview: true });
+    const { threadId, runId } = result;
+    const thread = f.store.require('thread', threadId), run = thread.runs.at(-1);
+    assert.equal(run.agentSchedule.allowTools, false);
+    assert.equal(f.service.beforeRun(thread, run), true);
+    assert.equal(result.control.nextRunAt, initial.nextRunAt);
+    f.store.updateThread(threadId, item => { item.runs.at(-1).status = mode === 'interval' ? 'failed' : 'completed'; });
+    f.service.afterRun(threadId, runId);
+    f.restart();
+    const [plan] = f.service.overview();
+    assert.equal(plan.nextRunAt, initial.nextRunAt);
+    assert.equal(plan.state, 'scheduled');
+    assert.equal(plan.runsToday, 0);
+    assert.equal(plan.recentRuns[0].trigger, 'preview');
+    assert.throws(() => f.service.runNow('agent_codex', { version: initial.version, preview: true }), e => e.code === 'daily_limit');
+    f.advance(30);
+    await f.service.tick();
+    assert.equal(f.store.require('thread', threadId).runs.at(-1).agentSchedule.trigger, 'timer');
+  });
+}
+
+test('plan title, stale approvals and cross-plan isolation', async t => {
+  const f = await setup(t);
+  const initial = f.service.get('agent_codex');
+  const add = (planId, title) => f.service.save('agent_codex', { planId, version: 0,
+    goal: { text: 'Read', title, status: 'paused' }, scheduler: initial.scheduler }, true);
+  const a = add('plan_one', 'Read notes');
+  add('plan_two', 'Discuss notes');
+  assert.throws(() => add('plan_long', 'X'.repeat(81)));
+  const approval = { ...a, goal: { ...a.goal, status: 'active' }, scheduler: { ...a.scheduler, enabled: true } };
+  f.service.save('agent_codex', approval);
+  assert.throws(() => f.service.save('agent_codex', approval), e => e.code === 'version_conflict');
+  assert.deepEqual(f.service.overview().map(item => [item.goal.title, item.draft]).sort(), [['Discuss notes', true], ['Read notes', false]]);
+});
