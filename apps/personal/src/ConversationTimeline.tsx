@@ -30,10 +30,10 @@ import { activeLocale, dateTimeFormat, numberFormat, t } from "@agentstudio/i18n
 import { useI18n } from "./use-i18n";
 import type { Approval, Artifact, Attachment, Contact, Decision, Message, NoteStatistics, Run, Thread } from "./types";
 import type { PersonalServiceId } from "./desktop-contract";
+import { isActiveRunStatus } from "../server/run-phase.mjs";
 
 const date = (value: string) => dateTimeFormat(activeLocale(), { month: "long", day: "numeric" }).format(new Date(value));
 const runningStatuses = ["running", "verifying"];
-const pendingStatuses = ["queued", ...runningStatuses];
 const attentionStatuses = ["blocked", "failed", "unknown", "cancelled"];
 const tormieNoteDraftPrefix = "/tormie create\n";
 
@@ -212,7 +212,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
       : running ? run.progress?.phase === "thinking" ? t("timeline.run.thinking") : run.progress?.text || run.progress?.phase === "writing" ? t("timeline.run.replying") : t("timeline.run.preparingReply")
       : run.status === "completed" ? t("timeline.run.completed") : runLabel(run);
     const label = [thread.kind === "group" && (contact?.name || (run.groupTask && t("timeline.run.assistant"))), groupStageLabel(run, thread.runs), text].filter(Boolean).join(" · ");
-    const active = pendingStatuses.includes(run.status) || run.status === "needs_input";
+    const active = isActiveRunStatus(run.status);
     const noteReview = ownerControls && viewerId === "self" && thread.kind === "direct" &&
       run.status === "blocked" && run.remoteStatus === "input-required" && run.tormieNoteReview;
     const canDismissNote = ownerControls && viewerId === "self" && thread.kind === "direct" &&

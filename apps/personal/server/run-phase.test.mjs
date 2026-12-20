@@ -95,14 +95,35 @@ test('active, live and open run status sets derive from the shared statuses', ()
 test('production code does not hand-maintain active, live or open run status sets outside run-phase.mjs', async () => {
   const targets = [RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES];
   const sameSet = (values, target) => values.length === target.length && new Set(values).size === target.length && target.every(value => values.includes(value));
+  const declarationsFor = source => new Map([...source.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*\[([^\[\]]*)\]/g)].map(match => [match[1], match[2]]));
+  // Resolve quoted array literals that may spread other same-file literal constants; anything else returns null.
+  const literalValues = (inner, declarations, seen = new Set()) => {
+    const clean = inner.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+    const values = [];
+    for (const piece of clean.split(',')) {
+      const item = piece.trim();
+      if (!item) continue;
+      if (item.startsWith('...')) {
+        const name = item.slice(3).trim();
+        const declared = declarations.get(name);
+        if (!declared || seen.has(name)) return null;
+        const expanded = literalValues(declared, declarations, new Set([...seen, name]));
+        if (!expanded) return null;
+        values.push(...expanded);
+      } else if (/^(['"])[^'"\\]+\1$/.test(item)) values.push(item.slice(1, -1));
+      else return null;
+    }
+    return values;
+  };
   const offenders = [];
   for (const dir of ['server', 'src']) {
     for (const path of await productionFiles(join(personalRoot, dir))) {
       if (path === canonicalPhaseModule) continue;
       const source = await readFile(path, 'utf8');
-      for (const match of source.matchAll(/\[((?:\s*['"][^'"]+['"]\s*,?)+)\]/g)) {
-        const values = [...match[1].matchAll(/['"]([^'"]+)['"]/g)].map(entry => entry[1]);
-        if (targets.some(target => sameSet(values, target))) offenders.push(`${relative(personalRoot, path)}: ${values.join(', ')}`);
+      const declarations = declarationsFor(source);
+      for (const match of source.matchAll(/\[([^\[\]]*)\]/g)) {
+        const values = literalValues(match[1], declarations);
+        if (values && targets.some(target => sameSet(values, target))) offenders.push(`${relative(personalRoot, path)}: ${values.join(', ')}`);
       }
     }
   }
