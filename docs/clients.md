@@ -367,6 +367,7 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Readable MCP tool name / readback plan | `personal-decision-tool`, `personal-decision-readback` |
 | Readable argument list / long argument value: expand / collapse (one pair per value longer than 240 characters) | `personal-decision-scope`, `personal-decision-value-expand`, `personal-decision-value-collapse` |
 | Inline decision (same `data-decision-id` as inbox) | `im-inline-decision` |
+| Repeat authorization disclosure | `personal-decision-reuse-summary` |
 | Exact conversation authorization / status / revoke | `personal-decision-approve-conversation`, `personal-decision-grant`, `personal-decision-revoke` |
 | Original application instruction / real native opener when available | `personal-decision-original`, `personal-decision-open-original` |
 | Reader / save / font / save receipt | `personal-reader`, `personal-reader-download`, `personal-reader-font`, `personal-save-receipt` |

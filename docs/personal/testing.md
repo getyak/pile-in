@@ -75,6 +75,10 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/web-settings-reload-acceptance.mjs` 检查重载按钮的忙碌提示与焦点，模拟保存冲突并挂起重载，验证期间不能继续编辑或提交表单。
 
+## 最小命中面积
+
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/hit-area-followup-acceptance.mjs` 检查计划中心搜索框 `im-plan-search`、审批来源的原会话链接 `im-approval-source-chat` 和复用授权的折叠标题 `personal-decision-reuse-summary`。三者的可点击区域宽高都应至少为 24 CSS 像素。折叠标题保留列表标记，展开只显示复用选项，不触发批准。
+
 ## 发现、连接和聊天工具
 
 构建 personal 后运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/discovery-browser-eval.mjs`。如果前端构建使用外置输出目录，再设 `AGENTROOM_DISCOVERY_STATIC_DIR=<构建目录>`。Eval 用隔离工作区与回环服务验证本机一键进聊、中英文能力搜索、只读预览与确认、A2A 重复连接复用和显式发送回包、MCP 当前聊天权限与草稿、设备凭据与列表变化、390px 暗色布局及事件流关闭。输出包含各项断言、截图和调用计数。GitHub CI 运行同一份脚本。
