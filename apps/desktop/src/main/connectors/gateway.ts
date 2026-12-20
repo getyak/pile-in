@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { PROTOCOL_VERSION, type AgentInfo, type InboundMessage } from "./protocol";
 import { NotSentError, UnknownApprovalError, type Connector, type Emitter, type GatewayService } from "./types";
+import { isLoopbackHost } from "../../../../personal/src/loopback.mjs";
 
 export type GatewayInput = { endpoint: string; value: string };
 export type GatewayData = { base: string; key: string; model: string };
@@ -13,7 +14,7 @@ function normalize(input: GatewayInput) {
       !/^https?:\/\/[^/?#\\@\s]+(?:\/[A-Za-z0-9._~-]+)*\/?$/i.test(raw) || /\/\.{1,2}(?:\/|$)/.test(raw)) throw Error("gateway.address");
   let url: URL;
   try { url = new URL(raw); } catch { throw Error("gateway.address"); }
-  if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) throw Error("gateway.address");
+  if (url.protocol !== "https:" && !isLoopbackHost(url.hostname)) throw Error("gateway.address");
   const base = url.href.replace(/\/$/, "").replace(/\/v1$/, "");
   return { base, key };
 }
