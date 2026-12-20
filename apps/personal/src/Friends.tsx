@@ -176,15 +176,13 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
   const { error: accountError } = useFriendsAccount();
   const offline = Boolean(accountError);
   const [readFailure, setReadFailure] = useState<unknown>();
-  const [attempt, setAttempt] = useState(0);
-  const retryRead = useCallback(() => setAttempt(value => value + 1), []);
+  const reloadProfile = useRef<() => Promise<void>>(undefined);
+  const retryRead = useCallback(() => reloadProfile.current?.(), []);
   const [copyNotice, setCopyNotice] = useState("");
   useEffect(() => {
     let current = true;
-    let refreshing = false;
-    const load = async () => {
-      if (refreshing) return;
-      refreshing = true;
+    let pending: Promise<void> | undefined;
+    const read = async () => {
       try {
         if (social) {
           const { socialProfile } = await act<{ socialProfile: SocialProfile }>("profile-view", { code: person.code, actorCode: viewer.code });
@@ -197,12 +195,14 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
         if (current) setReadFailure(undefined);
       } catch (failure) {
         if (current) { setCard(undefined); setAgents(undefined); setReadFailure(failure); }
-      } finally { refreshing = false; }
+      }
     };
+    const load = () => pending ??= read().finally(() => { pending = undefined; });
+    reloadProfile.current = load;
     void load();
     const timer = social ? window.setInterval(() => void load(), 15000) : undefined;
-    return () => { current = false; window.clearInterval(timer); };
-  }, [person.code, viewer.code, revision, social, friendVersion, attempt, offline]);
+    return () => { current = false; reloadProfile.current = undefined; window.clearInterval(timer); };
+  }, [person.code, viewer.code, revision, social, friendVersion, offline]);
   const card = useMemo(() => {
     if (!loaded) return;
     if (friendVersion !== undefined && loaded.friendVersion === friendVersion) return loaded.profile;

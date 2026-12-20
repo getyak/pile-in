@@ -28,7 +28,11 @@ const checkProgress = async (testId, pattern) => {
   let release;
   const hold = new Promise(resolve => { release = resolve; });
   let requests = 0;
+  await button.evaluate(button => button.addEventListener('click', () => {
+    window.progressClicked = true;
+  }, { capture: true, once: true }));
   await page.route(pattern, async route => {
+    if (!await page.evaluate(() => window.progressClicked)) return route.continue();
     requests++;
     await hold;
     await route.continue();
@@ -38,6 +42,10 @@ const checkProgress = async (testId, pattern) => {
     await expect.poll(() => requests).toBeGreaterThan(0);
     await expect(button).toHaveAttribute('aria-busy', 'true');
     await expect(button).toBeDisabled();
+    if (testId === 'friends-retry') {
+      await page.clock.fastForward(1000);
+      await expect(button).toBeDisabled();
+    }
   } finally {
     release();
   }
@@ -56,6 +64,7 @@ try {
   await page.getByTestId('im-settings').click();
   await checkProgress('personal-mcp-access-refresh', '**/api/mcp/access');
 
+  await page.clock.install();
   await page.goto(base + '/web.html');
   await expect(page.getByTestId('web-sign-in')).toBeVisible();
   await checkProgress('friends-retry', '**/api/friends');

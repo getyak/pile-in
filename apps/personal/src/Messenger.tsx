@@ -294,7 +294,10 @@ function Messenger() {
   }, []);
   const [draft, setDraftState] = useState<Draft>(() => selected ? drafts.read(selected) : emptyDraft());
   const draftRef = useRef(draft); draftRef.current = draft;
-  const [error, setError] = useState(""), [draftWarning, setDraftWarning] = useState(false);
+  const [banner, setBanner] = useState({ message: "", refresh: false });
+  const error = banner.message;
+  const setError = useCallback((message: string) => setBanner({ message, refresh: false }), []);
+  const [draftWarning, setDraftWarning] = useState(false);
   const [showArchive, setShowArchive] = useState(false);
   useEffect(() => { setShowArchive(false); }, [screen, conversationOrganization.actorCode]);
   const [search, setSearch] = useState(""), [filter, setFilter] = useState("all");
@@ -585,7 +588,6 @@ function Messenger() {
     visibleSequence > (conversationReading.read(workspaceReadKey)?.sequence ?? 0)
     ? { id: lastAgentReply.id, key: workspaceReadKey, sequence: visibleSequence } : undefined,
   readTimeline, conversationReading.observe, messageLimit, conversationReading.revision);
-  const lastRefreshError = useRef<string>("");
   const refreshWorkspace = useCallback(async (waitForDetails = true): Promise<"idle" | "done" | "failed"> => {
     lastFullRefresh.current = Date.now();
     const sequence = ++syncing.current;
@@ -594,8 +596,7 @@ function Messenger() {
     const reportRefreshError = (error: unknown) => {
       failed = true;
       if (current() && !workspaceConnectionFailed(error)) {
-        lastRefreshError.current = errorText(error);
-        setError(lastRefreshError.current);
+        setBanner({ message: errorText(error), refresh: true });
       }
     };
     // Decorative provider identity must never hold up conversations or approvals.
@@ -1468,14 +1469,12 @@ function Messenger() {
   const refreshContacts = async () => {
     try {
       await refreshFeedback.run(async () => {
-        const previous = lastRefreshError.current;
-        if (previous) setError(current => current === previous ? "" : current);
+        setBanner(current => current.refresh ? { message: "", refresh: false } : current);
         await api("/integrations/refresh", {});
         return refreshWorkspace();
       });
     } catch (e) {
-      lastRefreshError.current = errorText(e);
-      setError(lastRefreshError.current);
+      setBanner({ message: errorText(e), refresh: true });
     }
   };
   const startNotes = () => { setNewChat(false); openThread("new"); requestAnimationFrame(() => input.current?.focus()); };

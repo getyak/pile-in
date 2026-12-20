@@ -410,11 +410,14 @@ await new Promise(done => remote.close(done));
 
 const all = states.flatMap(state => state.controls);
 const clicked = all.filter(control => control.clicked);
-const scored = all.filter(control => Number.isFinite(control.score));
+const averageScore = items => {
+  const scored = items.filter(control => Number.isFinite(control.score));
+  return scored.length ? Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length) : 0;
+};
 const summary = {
   output, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, controls: all.length, clicked: clicked.length,
   deadClicks: clicked.filter(control => control.outcome === 'none' && !control.noopExpected).length,
-  averageScore: scored.length ? Math.round(scored.reduce((sum, control) => sum + control.score, 0) / scored.length) : 0,
+  averageScore: averageScore(all),
   pageErrors, consoleErrors: [...new Set(consoleErrors)].slice(0, 20), apiErrors: [...new Set(apiErrors.map(item => item.status + ' ' + item.url))].slice(0, 20),
 };
 await writeFile(join(output, 'report.json'), JSON.stringify({ summary, states, issues }, null, 2));
@@ -424,7 +427,7 @@ markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOSt
 markdown.push('| 界面 | 控件 | 点击 | 无反馈 | 平均分 |', '|---|---|---|---|---|');
 for (const state of states) {
   const items = state.controls; const clickedItems = items.filter(control => control.clicked);
-  const average = items.length ? Math.round(items.reduce((sum, control) => sum + (control.score || 0), 0) / items.length) : 0;
+  const average = averageScore(items);
   markdown.push('| ' + state.index + ' ' + state.label + ' | ' + items.length + ' | ' + clickedItems.length + ' | ' + clickedItems.filter(control => control.outcome === 'none' && !control.noopExpected).length + ' | ' + average + ' |');
 }
 markdown.push('', '## 问题清单（按严重度）', '', '| 级别 | 类型 | 界面 | 控件 | 详情 |', '|---|---|---|---|---|');

@@ -304,6 +304,41 @@ try {
   await main.getByTestId('friends-peer-profile-back').click();
   console.log('PASS a shared rate limit on the account and open profile keeps one actionable error');
 
+  // A profile-only retry must remain busy until the profile read itself resolves.
+  let releaseProfile;
+  const holdProfile = new Promise(resolve => { releaseProfile = resolve; });
+  let retried = false;
+  const profileFailure = async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || !['profile-view', 'profile-agents'].includes(request.postDataJSON()?.action)) {
+      return route.fallback();
+    }
+    if (!await page.evaluate(() => window.profileRetryClicked)) {
+      return route.fulfill({ status: 429, json: { error: { code: 'friends_busy', message: 'Profile busy' } } });
+    }
+    retried = true;
+    await holdProfile;
+    return route.fallback();
+  };
+  await page.route(endpoint, profileFailure);
+  try {
+    await chat.getByTestId('friends-chat-contact').click();
+    const retry = main.getByTestId('friends-read-error').getByTestId('friends-retry');
+    await retry.evaluate(button => button.addEventListener('click', () => {
+      window.profileRetryClicked = true;
+    }, { capture: true, once: true }));
+    await retry.click();
+    await expect.poll(() => retried).toBe(true);
+    await expect(retry).toBeDisabled();
+    await expect(retry).toHaveAttribute('aria-busy', 'true');
+  } finally {
+    releaseProfile();
+    await page.unroute(endpoint, profileFailure);
+  }
+  await expect(main.getByTestId('friends-read-error')).toHaveCount(0);
+  await main.getByTestId('friends-peer-profile-back').click();
+  console.log('PASS profile retry waits for the pending card read');
+
   await page.getByTestId('im-nav-contacts').click();
   await page.getByTestId('im-search').fill('小林');
   await page.getByTestId(`im-tagged-friend-${peer.code}`).click();
