@@ -38,7 +38,7 @@ try {
 
   // Positive: one control per kind the audit used to misreport.
   const positives = [['[data-testid="im-skip"]', 'skip link'], ['[data-testid="im-nav-chats"]', 'rail button'],
-    ['[data-testid="im-search"]', 'search field'], ['[data-testid="contact-label-filter-toggle"]', 'summary']];
+    ['[data-testid="im-search"]', 'search field']];
   const controls = [];
   for (const [selector, label] of positives) {
     const index = controls.length + 1;
@@ -47,6 +47,14 @@ try {
   }
   await measureFocusRings(page, controls);
   for (const control of controls) check(control.label + ' shows a ring', control.focusRing, true);
+
+  await page.getByTestId('im-nav-discover').click();
+  const summary = page.getByTestId('discovery-more-methods');
+  await summary.waitFor();
+  await summary.evaluate(element => element.setAttribute('data-audit-id', '4'));
+  const disclosure = [{ index: 4, focusable: true }];
+  await measureFocusRings(page, disclosure);
+  check('summary shows a ring', disclosure[0].focusRing, true);
 
   // Negative: a control whose only focus style is the global one, with that rule taken away,
   // inside a wrapper that draws nothing on :focus-within. Focus must then change nothing.
