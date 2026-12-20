@@ -145,6 +145,8 @@ node dev/agentroom-acceptance.mjs --native
 
 `node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。
 
+名称检查只在源码能证明按钮不渲染任何可读文字时才记 `check-accessible-name`：没有 `aria-label`、`aria-labelledby`、`title`，并且子节点全是纯图标、`aria-hidden` 内容、空 `alt` 或空元素。标签来自本检查无法解析的值（组件、函数调用、非常规标识符）时记 `unverified-accessible-name`，只报告、不阻断；这些按钮是否真有可读名称由审计在浏览器里实测，问题类型是 `no-name`。`dev/button-contract.test.mjs` 覆盖这两类判定，并断言客户端源码里没有可证明无名称的按钮；`AGENTROOM_BUTTON_CONTRACT_ROOTS` 可以把扫描根目录换成夹具目录。
+
 ## 键盘焦点
 
 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/pin-focus-acceptance.mjs` 在浏览器用 Tab 键检查置顶会话。键盘焦点比选中状态多一层外圈。脚本分别检查鼠标选中、键盘聚焦以及其余磁贴。

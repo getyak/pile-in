@@ -1,13 +1,23 @@
 // Static button contract check: every <button> in the client sources must declare its type,
-// and an icon-only button must carry a readable name. Reports findings; --strict exits non-zero.
+// and a button that provably renders no readable name must carry aria-label, aria-labelledby
+// or title. A button whose label comes from a value this check cannot resolve is reported as
+// unverified-accessible-name instead, so the blocking finding only ever names a real defect.
+// Reports findings; --strict exits non-zero.
 import { createRequire } from 'node:module';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 
 const { parseSync, Visitor } = createRequire(new URL('../apps/personal/package.json', import.meta.url))('vite');
-const roots = ['apps/personal/src', 'apps/desktop/src/renderer'].map(path => resolve(path));
+const roots = (process.env.AGENTROOM_BUTTON_CONTRACT_ROOTS || 'apps/personal/src,apps/desktop/src/renderer')
+  .split(',').map(path => resolve(path.trim())).filter(Boolean);
 const strict = process.argv.includes('--strict');
 const KIND_CLASSES = ['im-primary', 'im-secondary', 'im-text-button', 'im-icon', 'im-nav-item', 'im-chat-row', 'im-owner', 'im-tab', 'im-chip', 'im-menu-item'];
+const READABLE = /[\p{L}\p{N}]/u;
+const NAME_LIKE = /(?:name|title|label|text|summary|status|message)$/i;
+// A self-closing component is an icon only when every prop is presentational and at least one
+// of them says so. Anything else may render text, so the check stays out of the way.
+const ICON_PROPS = new Set(['size', 'strokeWidth', 'stroke', 'color', 'fill', 'className', 'style', 'weight', 'absoluteStrokeWidth', 'rotate', 'width', 'height', 'aria-hidden']);
+const ICON_MARKERS = new Set(['size', 'strokeWidth', 'className', 'aria-hidden', 'width', 'height']);
 
 async function* walk(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -17,23 +27,65 @@ async function* walk(dir) {
   }
 }
 
-// Only inspect JSX children, never the text of tags, event handlers or comments.
-// A value supplied by a component or expression may need browser verification.
-function hasLabel(node) {
-  if (!node) return false;
+// 'yes' renders readable text, 'no' renders none, 'unknown' needs browser verification.
+// Only JSX children count, never the text of tags, event handlers or comments.
+function combine(states) {
+  if (states.includes('yes')) return 'yes';
+  return states.includes('unknown') ? 'unknown' : 'no';
+}
+
+function staticText(node) {
+  if (!node) return null;
+  if (node.type === 'Literal') return String(node.value ?? '');
+  if (node.type === 'JSXExpressionContainer') return staticText(node.expression);
+  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis.map(part => part.value.raw).join('');
+  return null;
+}
+
+function elementState(node) {
+  const tag = node.openingElement;
+  const name = tag.name.type === 'JSXIdentifier' ? tag.name.name : '';
+  const attributes = new Map(tag.attributes.filter(item => item.type === 'JSXAttribute')
+    .map(item => [item.name.name, item.value]));
+  // A hidden subtree contributes nothing to the accessible name.
+  if (staticText(attributes.get('aria-hidden')) === 'true') return 'no';
+  for (const key of ['alt', 'aria-label']) {
+    if (!attributes.has(key)) continue;
+    const text = staticText(attributes.get(key));
+    if (text === null) return 'unknown';
+    if (READABLE.test(text)) return 'yes';
+  }
+  if (node.children.length) return combine(node.children.map(labelState));
+  if (/^[A-Z]/.test(name)) {
+    const props = [...attributes.keys()];
+    return props.length && props.every(prop => ICON_PROPS.has(prop)) && props.some(prop => ICON_MARKERS.has(prop)) ? 'no' : 'unknown';
+  }
+  return 'no';
+}
+
+function labelState(node) {
+  if (!node) return 'no';
   switch (node.type) {
     case 'JSXText':
-    case 'Literal': return /[\p{L}\p{N}]/u.test(String(node.value ?? ''));
-    case 'JSXFragment':
-    case 'JSXElement': return node.children.some(hasLabel);
-    case 'JSXExpressionContainer': return hasLabel(node.expression);
-    case 'TemplateLiteral': return node.quasis.some(part => part.value.raw.trim()) || node.expressions.some(hasLabel);
-    case 'ConditionalExpression': return hasLabel(node.consequent) || hasLabel(node.alternate);
-    case 'LogicalExpression': return hasLabel(node.right) || (node.operator !== '&&' && hasLabel(node.left));
-    case 'Identifier': return /(?:name|title|label|text|summary|status|message)$/i.test(node.name);
-    case 'MemberExpression': return hasLabel(node.property);
-    case 'CallExpression': return ['t', 'translate'].includes(node.callee.name);
-    default: return false;
+    case 'Literal': return READABLE.test(String(node.value ?? '')) ? 'yes' : 'no';
+    case 'ParenthesizedExpression': return labelState(node.expression);
+    case 'JSXFragment': return combine(node.children.map(labelState));
+    case 'JSXElement': return elementState(node);
+    case 'JSXExpressionContainer': return labelState(node.expression);
+    case 'TemplateLiteral':
+      if (node.quasis.some(part => READABLE.test(part.value.raw))) return 'yes';
+      return combine(node.expressions.map(labelState));
+    case 'ConditionalExpression': return combine([labelState(node.consequent), labelState(node.alternate)]);
+    case 'LogicalExpression':
+      // a && b renders only b; a || b renders either side.
+      return node.operator === '&&' ? labelState(node.right) : combine([labelState(node.left), labelState(node.right)]);
+    case 'Identifier': return NAME_LIKE.test(node.name) ? 'yes' : 'unknown';
+    case 'MemberExpression':
+      if (node.computed || node.property.type !== 'Identifier') return 'unknown';
+      return NAME_LIKE.test(node.property.name) ? 'yes' : 'unknown';
+    case 'CallExpression': return ['t', 'translate'].includes(node.callee.name) ? 'yes' : 'unknown';
+    case 'BinaryExpression': return combine([labelState(node.left), labelState(node.right)]);
+    default: return 'unknown';
   }
 }
 
@@ -56,7 +108,10 @@ for (const root of roots) {
         const flag = kind => findings.push({ kind, where, snippet });
         if (!attributes.has('type')) flag('missing-type');
         const named = ['aria-label', 'aria-labelledby', 'title'].some(name => attributes.has(name));
-        if (!named && !node.children.some(hasLabel)) flag('check-accessible-name');
+        if (!named) {
+          const states = node.children.map(labelState);
+          if (!states.includes('yes')) flag(states.every(state => state === 'no') ? 'check-accessible-name' : 'unverified-accessible-name');
+        }
         if (attributes.has('style')) flag('inline-style');
         const className = attributes.get('className')?.value;
         if (typeof className === 'string' && className && !KIND_CLASSES.some(kind => className.includes(kind))) unclassified += 1;
