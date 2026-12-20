@@ -164,6 +164,15 @@ export class OwnedWorkspaceSendQueue {
       .run(at, source.owner, source.source_id, target.clientId);
   }
 
+  // A queued send returns to the activity the thread had before the earliest
+  // still-pending send accepted, so canceling a chain restores one baseline.
+  baselineActivity(source, target) {
+    const row = this.db.prepare(`SELECT min(prior_activity) AS prior FROM owned_workspace_sends
+      WHERE owner=? AND source_id=? AND agent_id=? AND thread_id=? AND state='queued' AND prior_activity IS NOT NULL`)
+      .get(source.owner, source.source_id, target.agentId, target.threadId);
+    return Number.isFinite(row?.prior) ? row.prior : null;
+  }
+
   cancel(source, target, row, sourceOnline, now) {
     if (row) {
       // A source may have saved the original message and lost its acknowledgement.

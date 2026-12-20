@@ -127,7 +127,12 @@ export class AccountIM {
     const { owner, source_id: executor, thread_id: localThread } = route;
     const [source, thread] = conversation(executor, localThread, agent);
     const remaining = this.summary(owner, source, thread).updatedAt;
+    // Rows written before prior_activity existed have no baseline to restore.
+    // Keeping the acceptance time is consistent with the detail view; writing
+    // zero would move the conversation to 1970.
+    if (!Number.isFinite(prior) && remaining === 0) return;
     const at = Math.max(remaining, Number.isFinite(prior) ? prior : 0);
+    if (at <= 0) return;
     this.db.prepare(`UPDATE mobile_source_threads SET updated_at=?
       WHERE owner=? AND source_id=? AND thread_id=? AND agent_id=? AND generation=? AND updated_at>?`)
       .run(at, route.owner, route.source_id, route.thread_id, route.agent_id, route.generation, at);
