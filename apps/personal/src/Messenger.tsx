@@ -168,13 +168,33 @@ function Workspace() {
 }
 
 
+// A new account, device or community gets its own pending request and feedback timer.
+function CommunityConnection({ connecting, failed, retry }: {
+  connecting: boolean; failed: boolean; retry(): Promise<"idle" | "failed" | "done">;
+}) {
+  const { t } = useI18n();
+  const feedback = useActionFeedback();
+  const busy = feedback.state === "busy";
+  const state = connecting ? "connecting" : failed && !busy ? "failed" : feedback.state;
+  return <div className="friends-row" role="status" data-testid="im-group-connection" data-state={state}>
+    {!connecting && <>
+      {t(state === "failed" ? "messenger.modal.matrixFailed" : "messenger.modal.matrixNotConnected")}
+      <button type="button" className="friends-button" data-testid="im-group-retry"
+        aria-busy={busy || undefined} aria-disabled={busy || undefined}
+        onClick={() => void feedback.run(retry).catch(() => {})}>{t("common.retry")}</button>
+    </>}
+    {(connecting || busy) && <Loader2 size={16} className="working" data-testid="im-group-retry-progress"
+      aria-label={t("messenger.modal.matrixConnecting")} />}
+  </div>;
+}
+
 function Messenger() {
   const desktop = desktopBridge();
   // The inbox labels follow the active language, so its memo has to depend on it.
   const { locale, t: translate } = useI18n();
   const labels = useContactLabels();
   const hasLabelFilter = Boolean(labels?.active.length);
-  const { state: accountState, error: friendsError, refresh: refreshFriends, getSnapshot: getFriendsSnapshot } = useFriendsAccount();
+  const { state: accountState, error: friendsError, refresh: refreshFriends, getSnapshot: getFriendsSnapshot, browserAuthEpoch } = useFriendsAccount();
   const friendsState = accountState ?? undefined;
   const communityId = supportsFeedback(true, friendsState?.origin) ? friendsState?.communityRoomId : undefined;
   const communityOwner = communityId && friendsState?.profile?.code
@@ -241,7 +261,6 @@ function Messenger() {
   const refreshLibrary = useCallback(() => setLibraryRefreshKey(key => key + 1), []);
   const refreshFeedback = useActionFeedback();
   const accountRetry = useActionFeedback();
-  const groupRetry = useActionFeedback();
   const libraryVisible = useRef(false);
   libraryVisible.current = screen === "library";
   const [materialId, setMaterialId] = useState<string | null>(() => new URL(location.href).searchParams.get("material"));
@@ -2443,31 +2462,21 @@ function Messenger() {
           <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={() => { setMatrixRoomId(null); setMobileDetail(false); }}><ArrowLeft size={21} /></IconButton>
           {focusControl}<Avatar group size="small" /><div className="im-header-copy"><strong>{translate("timeline.officialGroupName")}</strong></div>
         </header>
-        <div className="friends-row" role="status" data-testid="im-group-connection"
-          data-state={managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting" ? "connecting" : groupRetry.state}>
-          {managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting"
-            ? <Loader2 size={16} className="working" aria-label={translate("messenger.modal.matrixConnecting")} />
-            : <>
-              {translate(groupRetry.state === "failed" ? "messenger.modal.matrixFailed" : "messenger.modal.matrixNotConnected")}
-              <button type="button" className="friends-button" data-testid="im-group-retry"
-                aria-busy={groupRetry.state === "busy" || undefined} aria-disabled={groupRetry.state === "busy" || undefined}
-                onClick={() => {
-                  if (matrixAccount && !matchesCommunityAccount) { setPreferences("account"); return; }
-                  if (!matrixAccount && managedMatrixProfile) { void managedMatrix.connect().catch(() => {}); return; }
-                  // The account read and the room status both have to land before this row
-                  // can say anything new, so the press reports its progress and its failure
-                  // instead of disappearing into two swallowed rejections.
-                  void groupRetry.run(async () => {
-                    // The account read reports a failure in its snapshot instead of rejecting.
-                    await refreshFriends({ fresh: true });
-                    if (getFriendsSnapshot().error) return "failed";
-                    await matrix.act({ action: "status" });
-                    return "done";
-                  }).catch(() => {});
-                }}>{translate("common.retry")}</button>
-              {groupRetry.state === "busy" && <Loader2 size={16} className="working" aria-label={translate("messenger.modal.matrixConnecting")} />}
-            </>}
-        </div>
+        <CommunityConnection key={JSON.stringify([communityOwner, browserAuthEpoch, friendsState?.communityUserId, matrixAccount?.mxid, matrixAccount?.deviceId])}
+          connecting={managedMatrix.progress === "connecting" || matrix.snapshot?.state === "connecting"}
+          failed={Boolean(!matrixAccount && managedMatrixProfile && managedMatrix.progress === "failed")}
+          retry={async () => {
+            if (matrixAccount && !matchesCommunityAccount) { setPreferences("account"); return "idle"; }
+            if (!matrixAccount && managedMatrixProfile) { await managedMatrix.connect(); return "idle"; }
+            // Either service may recover independently. Wait for both reads before enabling a second press.
+            const [account, status] = await Promise.allSettled([refreshFriends({ fresh: true }), matrix.act({ action: "status" })]);
+            const latest = getFriendsSnapshot();
+            if (browserAuthEpoch !== latest.browserAuthEpoch || latest.state?.profile?.code !== friendsState?.profile?.code ||
+                latest.state?.origin !== friendsState?.origin || latest.state?.communityRoomId !== communityId) return "idle";
+            if (account.status === "rejected" || latest.error || status.status === "rejected" || status.value.state === "offline") return "failed";
+            if (!account.value || status.value.state === "connecting") return "idle";
+            return status.value.state === "ready" ? "done" : "failed";
+          }} />
       </> : screen === "chats" && matrixRoomId ? <MatrixChat key={JSON.stringify([matrix.snapshot?.account?.mxid, matrix.snapshot?.account?.deviceId, matrixRoomId])} roomId={matrixRoomId}
         official={matchesCommunityAccount && communityId === matrixRoomId || welcomeRoom?.roomId === matrixRoomId}
         room={activeMatrixRoom} mxid={matrix.snapshot?.account?.mxid} deviceId={matrix.snapshot?.account?.deviceId} identityReady={matrix.snapshot?.account?.identityReady}

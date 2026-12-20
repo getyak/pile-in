@@ -34,21 +34,42 @@ try {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     const fixture = window.groupRetryFixture = { statusCalls: 0, armed: false, hold: null, release: null, fail: false };
     const account = { mxid: '@owner:example.test', deviceId: 'DEVICE1', managed: false, homeserver: 'https://example.test', displayName: '小雨', identityReady: true };
+    const managed = new URL(location.href).searchParams.has('managed');
+    const watchers = new Set();
     const snapshot = { state: 'ready', account, rooms: [], notice: '' };
     const friends = { enabled: true, relationships: [], origin: 'https://app.pilein.im', profile: { code: 'owner', name: '小雨' },
       auth: { signedIn: true }, communityRoomId: '!community:example.test', communityUserId: '@owner:example.test' };
+    fixture.switchIdentity = () => {
+      friends.profile = { code: 'next', name: '新账号' };
+      friends.communityRoomId = '!next:example.test';
+      for (const listener of watchers) listener({ friendsAccountChanged: true });
+    };
+    friends.managedMatrix = managed;
     window.agentStudioPersonal = {
       platform: 'darwin', version: 'fixture',
       matrix: async command => {
+        if (command.action === 'connect-managed') {
+          fixture.attempts = (fixture.attempts ?? 0) + 1;
+          throw new Error('synthetic managed sign-in failed');
+        }
         if (command.action === 'status') {
           fixture.statusCalls += 1;
           if (fixture.armed && fixture.hold) await fixture.hold;
           if (fixture.fail) throw new Error('the room status is unavailable');
         }
-        return snapshot;
+        if (managed) return { state: 'signed-out', rooms: [], notice: '' };
+        return fixture.offline ? { ...snapshot, state: 'offline' } : snapshot;
       },
       request: async ({ path }) => {
-        if (path === '/api/friends') return { status: 200, body: friends };
+        if (path === '/api/friends') {
+          if (fixture.failFriends) return { status: 403, body: { error: { code: 'not_authorized' } } };
+          const body = { ...friends };
+          if (fixture.holdFriends) {
+            fixture.holdFriends = false;
+            await new Promise(resolve => { fixture.releaseFriends = resolve; });
+          }
+          return { status: 200, body };
+        }
         if (path.startsWith('/api/bootstrap')) return { status: 200, body: { threads: [], connections: [], memories: [], settings: { defaultMode: 'local' }, workspace: { onboardingCompleted: true } } };
         if (path === '/api/contacts') return { status: 200, body: { contacts: [] } };
         if (path === '/api/approvals') return { status: 200, body: { approvals: [] } };
@@ -57,7 +78,7 @@ try {
         return { status: 200, body: { enabled: false, relationships: [] } };
       },
       onCommand: () => () => {},
-      onChanged: () => () => {},
+      onChanged: listener => { watchers.add(listener); return () => watchers.delete(listener); },
       onMatrixChanged: () => () => {},
     };
   });
@@ -83,7 +104,8 @@ try {
   await retry.click();
   await expect(row).toHaveAttribute('data-state', 'busy');
   await expect(retry).toHaveAttribute('aria-busy', 'true');
-  await expect(row.locator('.working')).toBeVisible();
+  await expect(retry).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByTestId('im-group-retry-progress')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.groupRetryFixture.statusCalls)).toBe(baseline + 1);
 
   // A second press while the first one runs starts nothing new. The button only declares
@@ -108,6 +130,53 @@ try {
   await expect(retry).not.toHaveAttribute('aria-busy', 'true');
   const failedText = (await row.innerText()).trim();
   expect(failedText, 'the row still reads as if nothing happened').not.toBe(idleText);
+
+  // A resolved offline snapshot is still a failed connection.
+  await page.evaluate(() => { const f = window.groupRetryFixture; f.fail = false; f.offline = true; });
+  await retry.click();
+  await expect.poll(() => page.evaluate(() => window.groupRetryFixture.statusCalls)).toBe(baseline + 3);
+  await expect(row).toHaveAttribute('data-state', 'failed');
+  console.log('PASS offline status is reported as failed');
+
+  // One unavailable service must not prevent an independent read of the room.
+  await page.evaluate(() => {
+    const f = window.groupRetryFixture; f.offline = false; f.failFriends = true;
+    f.hold = new Promise(resolve => { f.release = resolve; });
+  });
+  await retry.click();
+  await expect.poll(() => page.evaluate(() => window.groupRetryFixture.statusCalls)).toBe(baseline + 4);
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  await page.evaluate(() => { const f = window.groupRetryFixture; f.hold = null; f.release(); });
+  await expect(row).toHaveAttribute('data-state', 'failed');
+  console.log('PASS the Matrix read runs even when the Friends service fails');
+
+  // An obsolete account read must not start a status request for the replacement account.
+  await page.evaluate(() => { const f = window.groupRetryFixture; f.failFriends = false; f.holdFriends = true; });
+  await retry.click();
+  await expect.poll(() => page.evaluate(() => Boolean(window.groupRetryFixture.releaseFriends))).toBe(true);
+  const beforeSwitch = await page.evaluate(() => window.groupRetryFixture.statusCalls);
+  await page.evaluate(() => window.groupRetryFixture.switchIdentity());
+  await expect(row).toHaveCount(0);
+  await page.getByTestId('im-community').click();
+  await expect(row).toHaveAttribute('data-state', 'idle');
+  await page.evaluate(async () => {
+    window.groupRetryFixture.releaseFriends();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  expect(await page.evaluate(() => window.groupRetryFixture.statusCalls)).toBe(beforeSwitch);
+  await retry.click();
+  await expect(row).toHaveAttribute('data-state', 'done');
+  expect(await page.evaluate(() => window.groupRetryFixture.statusCalls)).toBe(beforeSwitch + 1);
+  console.log('PASS switching account drops the old read and allows an independent retry');
+
+  await page.goto(base + '/?managed=1');
+  await page.getByTestId('im-community').click();
+  await expect(row).toHaveAttribute('data-state', 'failed');
+  const attempts = await page.evaluate(() => window.groupRetryFixture.attempts);
+  await retry.click();
+  await expect.poll(() => page.evaluate(() => window.groupRetryFixture.attempts)).toBe(attempts + 1);
+  await expect(row).toHaveAttribute('data-state', 'failed');
+  console.log('PASS managed failures are visible and retryable');
 
   expect(errors).toEqual([]);
   console.log('PASS group connection retry reports progress, ignores a second press and shows a failure: ' + output);
