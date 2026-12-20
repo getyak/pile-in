@@ -35,7 +35,8 @@ const LabelContext = createContext<{
   active: string[];
   focusRequest?: { agents: boolean };
   loadError: boolean;
-  reload: () => Promise<void>;
+  retrying: boolean;
+  retry: () => void;
   setMatrixLabelNames: (names?: MatrixLabelNames) => void;
   matches: (target?: string, sharedLabels?: string[]) => boolean;
   change: (action: LabelAction) => Promise<void>;
@@ -51,8 +52,11 @@ export function ContactLabelsProvider({ children }: { children: ReactNode }) {
   const [focusRequest, setFocusRequest] = useState<{ agents: boolean }>();
   const [loadError, setLoadError] = useState(false);
   const [matrixLabelNames, setMatrixLabelNames] = useState<MatrixLabelNames>();
+  const latest = useRef(empty);
   const accept = useCallback((next: LabelSnapshot) => {
-    setSnapshot(current => next.revision >= current.revision ? next : current);
+    if (next.revision < latest.current.revision) return;
+    latest.current = next;
+    setSnapshot(next);
     setLoadError(false);
   }, []);
   // One read at a time. A retry, a window focus and a reconnect all join the read
@@ -64,15 +68,22 @@ export function ContactLabelsProvider({ children }: { children: ReactNode }) {
   const reload = useCallback(() => {
     again.current = true;
     return reading.current ?? (reading.current = (async () => {
-      while (again.current) {
+      while (live.current && again.current) {
         again.current = false;
+        const atStart = latest.current;
         try {
           const next = await api<LabelSnapshot>("/contact-labels");
-          if (live.current) accept(next);
-        } catch { if (live.current) setLoadError(true); }
+          // Keep the focused notice mounted until the last requested read settles.
+          if (live.current && !again.current) accept(next);
+        } catch {
+          // A successful write already supplied a newer snapshot.
+          if (live.current && !again.current && latest.current === atStart) setLoadError(true);
+        }
       }
     })().finally(() => { reading.current = undefined; }));
   }, [accept]);
+  const [retrying, start] = usePendingAction();
+  const retry = useCallback(() => start(reload), [start, reload]);
 
   useEffect(() => {
     live.current = true;
@@ -125,7 +136,7 @@ export function ContactLabelsProvider({ children }: { children: ReactNode }) {
     return active.every(id => assigned?.includes(id) || shared.has(filterKeys.get(id) ?? ""));
   };
 
-  return <LabelContext.Provider value={{ snapshot, filterLabels, active, focusRequest, loadError, reload, setMatrixLabelNames, matches, change, focus, toggle, clear: () => setSelected([]) }}>
+  return <LabelContext.Provider value={{ snapshot, filterLabels, active, focusRequest, loadError, retrying, retry, setMatrixLabelNames, matches, change, focus, toggle, clear: () => setSelected([]) }}>
     {children}
   </LabelContext.Provider>;
 }
@@ -143,12 +154,14 @@ export function useMatrixContactLabelNames(scope: string | undefined, rooms: rea
   }, [scope, serialized, setNames]);
 }
 
-function LabelLoadNotice({ reload }: { reload: () => Promise<void> }) {
+function LabelLoadNotice() {
   useI18n();
-  const [retrying, start] = usePendingAction();
+  const labels = useContactLabels();
+  if (!labels?.loadError) return null;
+  const { retrying, retry } = labels;
   return <div className="contact-label-management-row" role="status">
     <span>{t("contactprefs.labels.loadFailed")}</span>
-    <button type="button" onClick={() => start(reload)} data-testid="contact-label-retry"
+    <button type="button" onClick={retry} data-testid="contact-label-retry"
       aria-disabled={retrying || undefined} aria-busy={retrying || undefined}>{t("common.retry")}</button>
   </div>;
 }
@@ -166,7 +179,7 @@ export function ContactLabels({ target, synced, agents = false }: {
   const editorId = useId();
   useI18n();
   if (!context || !target) return null;
-  const { snapshot, change, focus, loadError, reload, filterLabels } = context;
+  const { snapshot, change, focus, filterLabels } = context;
   const awaitingLegacy = Boolean(synced && synced.labels === undefined && snapshot.revision < 0);
   const legacy = snapshot.labels.filter(label => snapshot.assignments[target]?.includes(label.id));
   const names = synced?.labels ?? legacy.map(label => label.name);
@@ -214,7 +227,7 @@ export function ContactLabels({ target, synced, agents = false }: {
         aria-controls={editorId} aria-expanded={open} data-testid="contact-label-edit"><Plus size={13} aria-hidden="true" />{t("requests.filter.label")}</button>
     </div>
     {open && <div className="contact-label-panel" id={editorId} data-testid="contact-label-editor">
-      {loadError && <LabelLoadNotice reload={reload} />}
+      <LabelLoadNotice />
       <form className="contact-label-form" onSubmit={add}>
         <input aria-label={t("contactprefs.labels.searchPlaceholder")} placeholder={t("contactprefs.labels.searchPlaceholder")} maxLength={48} value={query}
           onChange={event => setQuery(event.target.value)} data-testid="contact-label-input" />
@@ -246,7 +259,7 @@ export function ContactLabelFilters() {
   const [error, setError] = useState("");
   useI18n();
   if (!context) return null;
-  const { snapshot, filterLabels, active, change, toggle, clear, loadError, reload } = context;
+  const { snapshot, filterLabels, active, change, toggle, clear, loadError } = context;
   const visibleLabels = manage ? snapshot.labels : filterLabels;
   const affected = removing && Object.values(snapshot.assignments).filter(ids => ids.includes(removing.id)).length;
   const update = async (action: LabelAction) => {
@@ -264,7 +277,7 @@ export function ContactLabelFilters() {
     <details className="contact-label-menu">
       <summary data-testid="contact-label-filter-toggle"><Tag size={14} aria-hidden="true" />{t("requests.filter.label")}{active.length ? ` · ${active.length}` : ""}</summary>
       <div className="contact-label-panel">
-        {loadError && <LabelLoadNotice reload={reload} />}
+        <LabelLoadNotice />
         {visibleLabels.length ? <div className="contact-label-choices">
           {visibleLabels.map(label => <div className="contact-label-management-row" key={label.id}>
             {manage ? <>

@@ -27,11 +27,23 @@ let reads = 0;
 let hold = false;
 let outcome = 'fail';
 let release;
+let nextRead;
+const followUp = Promise.withResolvers();
+const stale = Promise.withResolvers();
 const held = new Promise(resolve => { release = resolve; });
 await page.route(url => new URL(url).pathname === '/api/contact-labels', async route => {
-  if (route.request().method() !== 'GET') return route.fallback();
+  if (route.request().method() === 'POST') {
+    expect(route.request().postDataJSON()).toEqual({ action: 'rename', labelId: 'label-1', name: '改名' });
+    return route.fulfill({ json: { revision: 2, labels: [{ id: 'label-1', name: '改名' }], assignments: {} } });
+  }
   reads++;
-  if (hold) await held;
+  const gate = nextRead;
+  nextRead = undefined;
+  if (hold) {
+    await held;
+    return route.fulfill({ json: { revision: 1, labels: [], assignments: {} } });
+  }
+  if (gate) await gate.promise;
   return route.fulfill(outcome === 'ok'
     ? { status: 200, contentType: 'application/json', body: JSON.stringify({ revision: 1, labels: [{ id: 'label-1', name: '同事' }], assignments: {} }) }
     : { status: 500, contentType: 'application/json', body: JSON.stringify({ error: { code: 'labels_unavailable', message: '验收：标签读取失败' } }) });
@@ -63,6 +75,11 @@ try {
   await page.keyboard.press('Space');
   expect(reads).toBe(during);
 
+  await page.getByTestId('im-nav-chats').click();
+  await page.getByTestId('im-nav-contacts').click();
+  await page.getByTestId('contact-label-filter-toggle').click();
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  await retry.focus();
   // A change during an older read needs exactly one fresh read, not one per event.
   await page.evaluate(() => {
     window.dispatchEvent(new Event('focus'));
@@ -70,9 +87,14 @@ try {
   });
   expect(reads).toBe(during);
 
+  // This older success cannot dismiss the focused notice while its follow-up is open.
+  nextRead = followUp;
   hold = false;
   release();
   await expect.poll(() => reads).toBe(during + 1);
+  await expect(retry).toBeFocused();
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  followUp.resolve();
   await expect(retry).not.toHaveAttribute('aria-busy', 'true');
   await expect(retry).not.toHaveAttribute('aria-disabled', 'true');
   // The read failed again, so the notice stays and the keyboard user keeps their place.
@@ -88,10 +110,28 @@ try {
   await expect(page.getByTestId('contact-label-manage')).toBeVisible();
   await page.screenshot({ path: join(output, 'retry-recovered.png') });
 
+  // A successful write supersedes a late failure from the preceding focus read.
+  nextRead = stale;
+  outcome = 'fail';
+  const beforeWrite = reads;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => reads).toBe(beforeWrite + 1);
+  await page.getByTestId('contact-label-manage').click();
+  await page.getByTestId('contact-label-rename-label-1').click();
+  await page.getByTestId('contact-label-new-name').fill('改名');
+  await page.getByTestId('contact-label-save-name').click();
+  await expect(page.getByTestId('contact-label-new-name')).toHaveCount(0);
+  const failed = page.waitForResponse(response => response.url() === base + '/api/contact-labels' && response.status() === 500);
+  stale.resolve();
+  await (await failed).finished();
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  expect(await retry.count()).toBe(0);
   expect(errors).toEqual([]);
   console.log('PASS contact label retry progress follows the read: ' + output);
 } finally {
   release();
+  followUp.resolve();
+  stale.resolve();
   await browser.close();
   await server.close();
 }
