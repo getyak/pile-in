@@ -645,12 +645,13 @@ export async function createPersonalServer(options = {}) {
     const localStopping = run.mode === 'codex' && ['running', 'verifying'].includes(run.status);
     const conversation = run.mode === 'codex' && store.get('conversation_input', run.id);
     const uncertain = run.mode === 'connection' && ['sending', 'delivered', 'unknown'].includes(run.deliveryState);
-    const conversationUncertain = !localStopping && Boolean(conversation && !['prepared', 'not_sent'].includes(conversation.state));
+    const conversationUncertain = !localStopping && Boolean(conversation && ['sending', 'result_received', 'unknown'].includes(conversation.state));
     const unconfirmed = uncertain || conversationUncertain;
     if (uncertain && store.interruptWebRead(thread, run, 'cancelled')) return;
     run.status = 'cancelled'; run.finishedAt = now(); thread.status = 'cancelled';
     thread.summary = conversationUncertain ? `已请求停止；${t('servererrors.conversationReconcileRequired')}` : uncertain ? '已停止本机等待；远端执行未获取消确认，请在远端核查' : '任务已取消';
     run.requiresReconciliation = !dismissNote && unconfirmed;
+    if (conversationUncertain && run.contextDispatch?.receiptState === 'sending') run.contextDispatch.receiptState = 'unknown';
     if (dismissNote) {
       run.tormieNoteDismissedAt = run.finishedAt;
       run.verificationState = 'not_provided';

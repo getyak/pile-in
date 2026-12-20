@@ -321,7 +321,7 @@ export class CollaborationRuntime {
       if (!signal.aborted && (stop.signal.aborted || deadline?.aborted) && !uncertain) { this.finish(thread.id, run.id, {}); return; }
       if (step.status !== 'cancelled') step.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked';
       step.error = error.message; delete step.activeRunId; work.status = uncertain ? 'unknown' : signal.aborted && ['cancelled', 'cancelling'].includes(work.status) ? 'cancelled' : 'blocked'; this.store.put('collaboration', work);
-      this.store.updateThread(thread.id, item => { const accepted = item.runs.find(candidate => candidate.id === run.id); accepted.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked'; accepted.error = error.message; accepted.finishedAt = now(); accepted.cancelPending = false; if (uncertain) { accepted.stopUnconfirmed = true; accepted.requiresReconciliation = true; } });
+      this.store.updateThread(thread.id, item => { const accepted = item.runs.find(candidate => candidate.id === run.id); accepted.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked'; accepted.error = error.message; accepted.finishedAt = now(); accepted.cancelPending = false; if (uncertain) { accepted.stopUnconfirmed = true; accepted.requiresReconciliation = true; } else if (signal.aborted) { item.summary = '本机助手已停止，本次执行已取消'; this.store.event(item, 'cancelled', item.summary, { runId: run.id }); } });
       this.service.notify({ threadId: thread.id });
     } finally { session?.close(); this.activeExecutions.delete(run.id); }
   }

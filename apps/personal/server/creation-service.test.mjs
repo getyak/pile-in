@@ -594,6 +594,9 @@ test('a confirmed normal stop remains cancelled after the executor rejection is 
   const execution = f.service.runtime.execute(f.store.require('thread', ctx.threadId), f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId), controller.signal);
   await ready; f.service.runtime.control(work.id, { action: 'stop', clientId: 'confirmed-normal-stop' }); await execution;
   assert.equal(f.store.require('collaboration', work.id).status, 'cancelled');
+  const stopped = f.store.require('thread', ctx.threadId), run = stopped.runs.find(item => item.id === ctx.runId);
+  assert.equal(run.status, 'cancelled'); assert.notEqual(run.cancelPending, true); assert.ok(!run.requiresReconciliation && !run.stopUnconfirmed);
+  assert.match(stopped.summary, /本机助手已停止/); assert.equal(stopped.events.at(-1).type, 'cancelled');
 });
 
 test('an unconfirmed collaboration stop clears cancelPending and surfaces the unknown state', async t => {

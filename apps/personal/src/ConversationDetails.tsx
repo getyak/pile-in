@@ -100,7 +100,7 @@ export function ConversationDetails({ thread, directoryFailureIds, contacts, con
       <section><h3><History size={17} />{t("runs.details.runs")}<span>{thread.runs.length}</span></h3>
         {thread.runs.map(run => {
           const state = workspaceMessages.has(run.messageId) ? localWorkspaceRunActivity(run) : undefined;
-          const action = !directoryFailureIds?.includes(run.id) && ["blocked", "failed", "unknown"].includes(run.status) ? runRecovery(run) : null;
+          const action = !directoryFailureIds?.includes(run.id) && (["blocked", "failed", "unknown"].includes(run.status) || (run.status === "cancelled" && run.requiresReconciliation)) ? runRecovery(run) : null;
           const recovery = state === "needs-check" && action?.action === "retry" ? null : action;
           const label = state ? agentActivityPresentation(state, run.contactSnapshot?.name || t("runs.details.agentFallback")).label : runLabel(run);
           return <div key={run.id} className="im-execution-record" data-testid="im-execution-record">

@@ -97,6 +97,7 @@ test('startup store recovery of a running preparation is released by onboarding 
  assert.equal(recovered.status, 'interrupted');
  assert.equal(run.status, 'blocked'); assert.equal(run.error, '角色准备中断，未自动重试');
  assert.ok(!f.store.unresolved(run)); assert.equal(thread.status, 'blocked');
+ assert.equal(thread.summary, '角色准备中断，未自动重试'); assert.equal(thread.events.at(-1).type, 'blocked');
 });
 
 test('HTTP onboarding uses the existing queue, stays out of chats, and adopts exactly once', async t => {
