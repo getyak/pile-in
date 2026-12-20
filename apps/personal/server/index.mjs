@@ -50,9 +50,10 @@ import { RemoteNodes } from './remote-nodes.mjs';
 import { DesktopSharing } from './desktop-sharing.mjs';
 import { GroupSharing } from './group-sharing.mjs';
 import { FriendsClient } from './friends-client.mjs';
-import { directImageBodyLimit, directImagePath } from './friends-service.mjs';
+import { directImageBodyLimit, directImagePath, profileScopedActions, profileScopedDecisions } from './friends-service.mjs';
 import { FriendsAgentHost } from './friends-agent-host.mjs';
 import { AgentCardHost } from './agent-card-host.mjs';
+import { localAgentCardActions } from './agent-card-sharing.mjs';
 import { FederatedAgentHost } from './federated-agent-host.mjs';
 import { MatrixOwnAgentRuns } from './matrix-own-agent.mjs';
 import { nativeContactPhoto } from './native-agent-card-portrait.mjs';
@@ -928,17 +929,14 @@ export async function createPersonalServer(options = {}) {
             return json(response, 200, localFriendState(result));
           }
           if (body.action === 'profile-agent-visibility') invalid(t('servercore.friends.visibilityFromLocal'));
+          const scopedDecision = profileScopedDecisions[body.action]?.has(body.decision);
           if (expectedProfileCode !== undefined && (typeof expectedProfileCode !== 'string' ||
-              !((body.action === 'respond' && ['accept', 'decline', 'withdraw'].includes(body.decision)) ||
-                (body.action === 'group-answer' && ['join', 'decline'].includes(body.decision)) ||
-                ['send', 'group-create', 'group-send', 'auth-logout', 'invite', 'revoke', 'lookup', 'request', 'join', 'lookup-email', 'set-email-discovery', 'contact-preferences-set', 'card-list', 'card-revoke', 'card-renew']
-                  .includes(body.action)))) invalid(t('servercore.friends.accountRequest'));
+              !(scopedDecision || profileScopedActions.has(body.action)))) invalid(t('servercore.friends.accountRequest'));
 
           if (['desktop-directory-publish', 'watch', 'group-agent-add', 'group-agent-remove', 'group-agent-appearance', 'group-work', 'group-claim', 'group-finish', 'group-reply-status', 'group-dining-search', 'group-share-excerpt'].includes(body.action)) invalid(t('servercore.friends.groupLocalAuthorization'));
           if (body.action === 'group-answer' && body.decision === 'leave') friendsAgentHost.leaveGroup(body.groupId);
           const readsContactShares = body.action === 'card-owned-shares' && typeof body.recipientCode === 'string';
-          if (String(body.action).startsWith('card-') && !readsContactShares && !['card-create', 'card-list', 'card-inbox', 'card-decide', 'card-revoke', 'card-renew',
-            'card-received', 'card-received-answer', 'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw'].includes(body.action)) invalid(t('servercore.friends.cardOnlyAction'));
+          if (String(body.action).startsWith('card-') && !readsContactShares && !localAgentCardActions.has(body.action)) invalid(t('servercore.friends.cardOnlyAction'));
           const result = body.action === 'card-create' ? await agentCardHost.create(body) : expectedProfileCode === undefined ? await friends.act(body) : await friends.actForProfile(body, expectedProfileCode);
           if (['card-decide', 'card-revoke'].includes(body.action)) {
             agentCardHost.kick();
