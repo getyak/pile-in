@@ -4146,9 +4146,9 @@ final class RoomStore {
             finishReceipt(key)
             return true
         case .accepted:
-            if receipts[key]?.agentText?.accepted != true || receipts[key]?.agentText?.terminal == true {
-                receipts[key]?.agentText?.accepted = true
-                receipts[key]?.agentText?.terminal = false
+            if receipts[key]?.agentText?.accepted != state.accepted || receipts[key]?.agentText?.terminal != state.terminal {
+                receipts[key]?.agentText?.accepted = state.accepted
+                receipts[key]?.agentText?.terminal = state.terminal
                 try RoomKeychain.save(receipts, key: "receipts")
             }
             return true
@@ -4164,9 +4164,9 @@ final class RoomStore {
             receipts = next
             return false
         case .checkOnSource:
-            if receipts[key]?.agentText?.accepted != false || receipts[key]?.agentText?.terminal != true {
-                receipts[key]?.agentText?.accepted = false
-                receipts[key]?.agentText?.terminal = true
+            if receipts[key]?.agentText?.accepted != state.accepted || receipts[key]?.agentText?.terminal != state.terminal {
+                receipts[key]?.agentText?.accepted = state.accepted
+                receipts[key]?.agentText?.terminal = state.terminal
                 try RoomKeychain.save(receipts, key: "receipts")
             }
             return false
