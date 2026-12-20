@@ -40,6 +40,19 @@ const navigation = new Set([
   'personal-jump-agents', 'personal-jump-tools', 'personal-jump-mac', 'personal-jump-servers',
   'im-plugins-all', 'im-plugins-history', 'im-plugins-saved',
 ]);
+// Reviewed controls that only read the isolated synthetic workspace or open a
+// panel. A reviewed ID overrides the label heuristics below, because a name like
+// "连接与设置" is safe to press even though it reads like a guarded action; a
+// destructive name still wins.
+const reviewedIds = new Set([
+  'im-new', 'im-welcome-start', 'im-me-add-agent', 'im-agent-invitations',
+  'im-owned-conversations-more', 'personal-add-mcp', 'im-plugins-add-custom',
+]);
+const reviewedPrefixes = ['personal-tab-', 'im-plan-filter-', 'im-filter-', 'im-chat-thr_'];
+const reviewed = testid => Boolean(testid) && (navigation.has(testid) || reviewedIds.has(testid) || reviewedPrefixes.some(prefix => testid.startsWith(prefix)));
+// Opening a conversation rewrites the URL and the read state, so the page can no
+// longer be restored for the controls that follow. Press those last.
+const stateChanging = testid => typeof testid === 'string' && (testid.startsWith('im-chat-thr_') || testid === 'im-owned-conversations-more');
 const BLOCKED = /(删除|移除|清空|撤销|退出|登出|注销|拉黑|屏蔽|发送|提交|确认|批准|拒绝|允许|同意|驳回|通过|执行|安装|授权|购买|支付|升级|重启|重置|delete|remove|revoke|log ?out|sign ?out|send|submit|confirm|approve|reject|install|authorize|pay|upgrade|restart|reset|leave|block|disconnect|unlink)/i;
 const GUARDED = /(保存|新建|创建|添加|加入|邀请|连接|绑定|导入|采用|启用|开启|关闭|禁用|分享|共享|复制|save|create|new|add|join|invite|connect|bind|import|apply|enable|disable|share|copy|置顶|归档|archive|mute|静音)/i;
 
@@ -228,7 +241,7 @@ const enter = async state => {
   await page.goto(base + (state.path || '/'), { waitUntil: 'domcontentloaded' });
   await page.getByTestId('im-app').waitFor({ timeout: 20_000 });
   for (const step of state.steps) {
-    if (!navigation.has(step.testid)) return false;
+    if (!reviewed(step.testid)) return false;
     try { await page.getByTestId(step.testid).click({ timeout: 4000 }); }
     catch { return false; }
     await settle();
@@ -270,7 +283,7 @@ const scoreControl = (control, clicked) => {
   const min = Math.min(control.rect.width, control.rect.height);
   const dims = {
     size: min >= 44 ? 5 : min >= 36 ? 4 : min >= 28 ? 3 : min >= 20 ? 2 : 1,
-    hit: control.hit === 'clear' ? 5 : control.hit === 'partial' ? 2 : 1,
+    hit: control.hit === 'clear' || control.hit === 'hover-revealed' ? 5 : control.hit === 'partial' ? 2 : 1,
     name: !control.accessibleName ? 1 : control.accessibleName.length < 2 ? 2 : control.iconOnly && control.nameSource === 'text' ? 3 : control.nameSource === 'aria' || control.nameSource === 'text' ? 5 : 4,
     ...(!control.focusable || control.focusRing != null ? { keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3 } : {}),
   };
@@ -303,7 +316,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   await measureFocusRings(page, controls);
   await annotate(controls, stateFile);
   let clicks = 0;
-  for (const control of controls) {
+  for (const control of [...controls].sort((a, b) => Number(stateChanging(a.testid)) - Number(stateChanging(b.testid)))) {
     if (controlCount >= maxControls) break;
     controlCount += 1;
     const entry = { ...control, state: stateIndex };
@@ -317,6 +330,22 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
       const rect = await locator.evaluate(element => { const target = ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) ? (element.closest('label') || element) : element; const r = target.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }).catch(() => control.rect);
       entry.rect = rect;
       if (rect.width < 2 || rect.height < 2) { entry.collapsed = true; record.controls.push(entry); continue; }
+      // Hit was sampled before scrolling, and a control revealed on hover is covered
+      // while the pointer rests elsewhere. Move the pointer there and measure again.
+      if (control.hit !== 'clear') {
+        await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2).catch(() => {});
+        await settle();
+        const revealed = await locator.evaluate(element => {
+          const box = element.getBoundingClientRect();
+          const samples = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([fx, fy]) => {
+            const top = document.elementFromPoint(box.left + box.width * fx, box.top + box.height * fy);
+            return !top || top === element || element.contains(top);
+          });
+          return samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
+        }).catch(() => null);
+        if (revealed === 'clear') entry.hit = 'hover-revealed';
+        else if (revealed) entry.hit = revealed;
+      }
       const clipX = Math.max(0, rect.x - 8), clipY = Math.max(0, rect.y - 8);
       const clip = { x: clipX, y: clipY, width: Math.min(viewportWidth - clipX, rect.width + 16), height: Math.min(viewportHeight - clipY, rect.height + 16) };
       entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
@@ -327,7 +356,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     const label = [control.accessibleName, control.testid, control.text].filter(Boolean).join(' ');
     const isInput = control.tag === 'input' || control.tag === 'textarea' || control.tag === 'select' || control.kind === 'combobox';
     const external = Boolean(control.href);
-    entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : GUARDED.test(label) ? 'guarded' : entry.present && navigation.has(control.testid) && control.tag === 'button' ? 'safe' : 'observation';
+    entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : entry.present && reviewed(control.testid) && control.tag === 'button' ? 'safe' : GUARDED.test(label) ? 'guarded' : 'observation';
     entry.clicked = false;
     if (entry.risk === 'safe') {
       if (clicks >= maxClicksPerState) entry.risk = 'budget';
@@ -366,16 +395,17 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
           queue.push({ id: state.id + '>' + (control.testid || control.accessibleName || control.index), label: (control.accessibleName || control.testid || '控件') + ' → ' + state.label,
             steps: [...state.steps, { testid: control.testid, name: control.accessibleName || control.testid }], depth: state.depth + 1, parent: stateIndex });
         }
-        record.incomplete = !await ensure(state);
+        if (stateChanging(control.testid)) record.mutated = true;
+        else record.incomplete = !await ensure(state);
       }
     }
     const { dims, score } = scoreControl(entry, entry.clicked);
     entry.dims = dims; entry.score = score;
     record.controls.push(entry);
-    if (entry.clicked && entry.outcome === 'silent-network') issues.push({ severity: 2, kind: 'silent-network', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '发出了 ' + entry.requests + ' 个请求但界面没有任何可见变化' });
+    if (entry.clicked && entry.outcome === 'silent-network' && !entry.noopExpected) issues.push({ severity: 2, kind: 'silent-network', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '发出了 ' + entry.requests + ' 个请求但界面没有任何可见变化' });
     if (entry.clicked && entry.outcome === 'none' && !entry.noopExpected) issues.push({ severity: 3, kind: 'dead-click', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '点击后界面没有任何可见变化' });
     if (entry.clickError) issues.push({ severity: 3, kind: 'click-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.clickError });
-    if (entry.hit !== 'clear' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
+    if (entry.hit !== 'clear' && entry.hit !== 'hover-revealed' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
     if (Math.min(entry.rect.width, entry.rect.height) < 24) issues.push({ severity: 2, kind: 'small-target', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: Math.round(Math.min(entry.rect.width, entry.rect.height)) + 'px' });
     if (!entry.accessibleName && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'no-name', state: stateIndex, control: entry.index, name: entry.testid || entry.css, detail: '没有可读名称' });
     if (!entry.focusable && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'not-focusable', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '键盘无法聚焦' });
@@ -387,7 +417,9 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
       issues.push({ severity: 2, kind: 'replay-failed', state: stateIndex, control: entry.index, detail: '页面状态已经变化，停止本页操作' });
       break;
     }
+    if (record.mutated) break;
   }
+  record.controls.sort((a, b) => a.index - b.index);
 }
 
 await browser.close();
