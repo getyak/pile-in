@@ -8,6 +8,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
 import { measureFocusRings } from './focus-ring.mjs';
+import { armFeedbackProbe, feedbackProbeSettled, installFeedbackProbe, readFeedbackProbe } from './feedback-probe.mjs';
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
 const { chromium } = require('@playwright/test');
@@ -18,6 +19,7 @@ const maxStates = Number(args['max-states'] || 24);
 const maxDepth = Number(args.depth || 2);
 const maxClicksPerState = Number(args['max-clicks'] || 20);
 const maxControls = Number(args['max-controls'] || 400);
+const feedbackWindow = Number(args['feedback-window'] || 1000);
 const root = resolve(String(args.dir || process.env.AGENTROOM_EVIDENCE_DIR || 'output/playwright/button-audit'));
 await mkdir(root, { recursive: true });
 const output = await mkdtemp(join(root, 'run-'));
@@ -214,11 +216,7 @@ page.on('request', () => { requestCount += 1; });
 page.on('pageerror', error => pageErrors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 200)); });
 page.on('response', response => { if (response.status() >= 400) apiErrors.push({ url: response.url().replace(base, ''), status: response.status() }); });
-await page.addInitScript(() => {
-  const audit = (window.__audit = { t0: 0, first: null, count: 0 });
-  new MutationObserver(() => { audit.count += 1; if (audit.t0 && audit.first === null) audit.first = performance.now() - audit.t0; })
-    .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-});
+await page.addInitScript(installFeedbackProbe);
 
 // Bound the observation window for transient animation and mutation timing.
 const settle = () => page.waitForTimeout(280);
@@ -335,15 +333,16 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
         const before = await snapshot();
         const apiBefore = apiErrors.length;
         const requestsBefore = requestCount;
-        await page.evaluate(() => { window.__audit.t0 = performance.now(); window.__audit.first = null; window.__audit.count = 0; });
+        await page.evaluate(armFeedbackProbe);
         const started = Date.now();
         let clickError = '';
         try { await locator.click({ timeout: 4000 }); entry.clicked = true; } catch (error) { clickError = error.message.split('\n')[0]; }
         const duration = Date.now() - started;
+        if (entry.clicked) await page.waitForFunction(feedbackProbeSettled, null, { timeout: feedbackWindow }).catch(() => {});
         await settle();
         const after = await snapshot();
-        const timing = await page.evaluate(() => ({ first: window.__audit.first, count: window.__audit.count }));
-        entry.duration = duration; entry.latency = timing.first === null ? null : Math.round(timing.first); entry.mutations = timing.count;
+        const timing = await page.evaluate(readFeedbackProbe);
+        entry.duration = duration; entry.latency = timing.latency; entry.preClick = timing.preClick; entry.mutations = timing.mutations;
         entry.clickError = clickError;
         entry.requests = requestCount - requestsBefore;
         entry.outcome = clickError ? 'error' : after.dialogs.length > before.dialogs.length ? 'dialog' : after.url !== before.url ? 'route' : after.stateHash !== before.stateHash ? 'content' : after.text !== before.text ? 'text' : after.scrollKey !== before.scrollKey ? 'scroll' : entry.requests > 0 ? 'silent-network' : 'none';
@@ -424,7 +423,7 @@ for (const state of states) {
   html.push('<img src="' + escapeHtml(state.file) + '" alt="' + escapeHtml(state.label) + '">');
   html.push('<table><tr><th>#</th><th>截图</th><th>名称</th><th>类型</th><th>尺寸</th><th>命中</th><th>键盘</th><th>反馈</th><th>分数</th></tr>');
   for (const control of state.controls) {
-    const feedback = control.clicked ? (control.outcome === 'none' ? '<span class="bad">无变化</span>' : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · ' + control.latency + 'ms')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
+    const feedback = control.clicked ? (control.outcome === 'none' ? '<span class="bad">无变化</span>' : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · ' + control.latency + 'ms') + (control.preClick > 100 ? ' <small>（点击前等待 ' + control.preClick + 'ms）</small>' : '')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
     html.push('<tr><td>' + control.index + '</td><td>' + (control.crop ? '<img class="crop" src="' + escapeHtml(control.crop) + '">' : '') + '</td><td>' + escapeHtml(control.accessibleName || control.testid || '(无名称)') + '<br><small>' + escapeHtml(control.testid) + '</small></td><td>' + escapeHtml(control.kind) + '</td><td>' + Math.round(control.rect.width) + '×' + Math.round(control.rect.height) + '</td><td>' + escapeHtml(control.hit) + '</td><td>' + (control.focusable ? (control.focusRing === false ? '<span class="bad">可聚焦·无焦点环</span>' : control.focusRing ? '可聚焦·有焦点环' : '可聚焦·未测量') : '<span class="bad">不可聚焦</span>') + '</td><td>' + feedback + '</td><td>' + (control.score ?? '') + '</td></tr>');
   }
   html.push('</table>');
