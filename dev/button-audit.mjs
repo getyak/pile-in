@@ -146,7 +146,7 @@ const ENUMERATE = () => {
     }
     return parts.join(' > ');
   };
-  const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+  window.__auditReset();
   const layers = [...document.querySelectorAll('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"], .im-menu, .im-popover')].filter(visible);
   const modal = layers.length ? layers[layers.length - 1] : null;
   const results = [];
@@ -157,16 +157,8 @@ const ENUMERATE = () => {
     if (modal && !modal.contains(element)) { background += 1; continue; }
     const rect = target.getBoundingClientRect();
     const style = getComputedStyle(element);
-    const labelledBy = element.getAttribute('aria-labelledby');
-    const aria = clean(element.getAttribute('aria-label') || (labelledBy && document.getElementById(labelledBy)?.textContent));
-    const text = clean(element.innerText).slice(0, 80);
-    const title = clean(element.getAttribute('title'));
-    const placeholder = clean(element.getAttribute('placeholder'));
-    const alt = clean(element.querySelector('img[alt]')?.getAttribute('alt'));
-    const value = typeof element.value === 'string' ? clean(element.value).slice(0, 40) : '';
-    const labelText = element.labels && element.labels.length ? clean([...element.labels].map(label => label.innerText).join(' ')) : (element.closest('label') ? clean(element.closest('label').innerText) : '');
-    const sources = [['aria', aria], ['label', labelText], ['text', text], ['alt', alt], ['title', title], ['placeholder', placeholder], ['value', value]];
-    const [nameSource, accessibleName] = sources.find(([, candidate]) => candidate) || ['', ''];
+    const { nameSource, accessibleName, text, title, placeholder } = window.__auditName(element);
+    if (!element.dataset.testid) window.__auditRemember(results.length + 1, element);
     // A control its scroll container clips out of view is offscreen, not occluded.
     const hit = window.__auditHit(element).hit;
     const previous = document.activeElement;
@@ -315,7 +307,7 @@ const scoreControl = (control, clicked) => {
   const dims = {
     size: min >= 44 ? 5 : min >= 36 ? 4 : min >= 28 ? 3 : min >= 20 ? 2 : 1,
     // An offscreen control has no hit area to judge, so it is left unscored.
-    ...(control.hit === 'offscreen' ? {} : { hit: control.hit === 'clear' || control.hit === 'hover-revealed' || control.hit === 'focus-revealed' ? 5 : control.hit === 'partial' ? 2 : 1 }),
+    ...(control.hit === 'offscreen' || control.hit === 'unmeasured' ? {} : { hit: control.hit === 'clear' || control.hit === 'hover-revealed' || control.hit === 'focus-revealed' ? 5 : control.hit === 'partial' ? 2 : 1 }),
     name: !control.accessibleName ? 1 : control.accessibleName.length < 2 ? 2 : control.iconOnly && control.nameSource === 'text' ? 3 : control.nameSource === 'aria' || control.nameSource === 'text' ? 5 : 4,
     ...(!control.focusable || control.focusRing != null ? { keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3 } : {}),
   };
@@ -361,13 +353,20 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   const last = controls.find(control => !control.disabled && fixtureChats.has(control.testid))
     ?? controls.find(control => !control.disabled && stateChanging(control.testid));
   const ordered = last ? [...controls.filter(control => control !== last), last] : controls;
+  // Remeasure the original nodes before a click can navigate away from this document.
+  for (const control of ordered.slice(0, maxControls - controlCount)) {
+    if (!control.testid) {
+      const result = await page.evaluate(index => window.__auditRecheck(index), control.index);
+      Object.assign(control, result);
+    }
+  }
   for (const control of ordered) {
     if (controlCount >= maxControls) break;
     controlCount += 1;
     const entry = { ...control, state: stateIndex };
     const locator = control.testid ? page.getByTestId(control.testid) : null;
-    entry.present = Boolean(locator && await locator.count() === 1);
-    if (entry.present) {
+    if (locator) entry.present = await locator.count() === 1;
+    if (locator && entry.present) {
       // Measure a control where a user would see it: bring anything its scroll
       // container clips into view first, then read the position and the hit again.
       if (await locator.evaluate(element => window.__auditNeedsScroll(element)).catch(() => false)) {
@@ -439,7 +438,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     const label = [control.accessibleName, control.testid, control.text].filter(Boolean).join(' ');
     const isInput = control.tag === 'input' || control.tag === 'textarea' || control.tag === 'select' || control.kind === 'combobox';
     const external = Boolean(control.href);
-    const candidate = entry.present && reviewed(control.testid) && control.tag === 'button'
+    const candidate = locator && entry.present && reviewed(control.testid) && control.tag === 'button'
       && (!stateChanging(control.testid) || control === last);
     entry.risk = control.disabled ? 'disabled' : external ? 'external' : isInput ? 'input' : BLOCKED.test(label) ? 'blocked' : candidate && await canActivate(locator) ? 'safe' : GUARDED.test(label) ? 'guarded' : 'observation';
     entry.clicked = false;
@@ -492,7 +491,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (entry.clicked && entry.outcome === 'silent-network' && !entry.noopExpected) issues.push({ severity: 2, kind: 'silent-network', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '发出了 ' + entry.requests + ' 个请求但界面没有任何可见变化' });
     if (entry.clicked && entry.outcome === 'none' && !entry.noopExpected) issues.push({ severity: 3, kind: 'dead-click', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '点击后界面没有任何可见变化' });
     if (entry.clickError) issues.push({ severity: 3, kind: 'click-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.clickError });
-    if (entry.hit !== 'clear' && entry.hit !== 'hover-revealed' && entry.hit !== 'focus-revealed' && entry.hit !== 'offscreen' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
+    if (['covered', 'partial'].includes(entry.hit) && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
     if (entry.present && entry.hit === 'offscreen' && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'offscreen', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '滚动后仍不在任何可见区域内' });
     if (Math.min(entry.rect.width, entry.rect.height) < 24) issues.push({ severity: 2, kind: 'small-target', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: Math.round(Math.min(entry.rect.width, entry.rect.height)) + 'px' });
     if (!entry.accessibleName && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'no-name', state: stateIndex, control: entry.index, name: entry.testid || entry.css, detail: '没有可读名称' });
