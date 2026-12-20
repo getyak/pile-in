@@ -39,7 +39,7 @@ test('directory exposes adopted public identities, not instructions, bindings or
   assert.deepEqual(result.contacts.map(c => c.id).sort(), ['friend', 'planner', 'self', 'writer']);
   assert.equal(result.contacts.find(c => c.id === 'friend').availability, 'local_only');
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE_INSTRUCTIONS|binding|credential/);
-  assert.equal(CHAT_TOOLS.length, 9);
+  assert.equal(CHAT_TOOLS.length, 11);
 });
 
 test('guest and legacy group identities stay out of global discovery and invitations', t => {
