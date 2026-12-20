@@ -251,12 +251,13 @@ export class CollaborationRuntime {
     delete step.activeRunId;
     const cancelling = work.status === 'cancelling';
     this.store.put('collaboration', work);
+    const stopped = cancelling && ['cancelled', 'blocked'].includes(step.status);
     this.store.updateThread(threadId, item => {
       const accepted = item.runs.find(candidate => candidate.id === runId);
-      accepted.status = ['completed', 'waiting_dependency', 'waiting_permission'].includes(step.status) ? 'completed' : step.status === 'cancelled' ? 'cancelled' : 'blocked'; accepted.finishedAt = now(); accepted.cancelPending = false; delete accepted.progress;
+      accepted.status = stopped ? 'cancelled' : ['completed', 'waiting_dependency', 'waiting_permission'].includes(step.status) ? 'completed' : step.status === 'cancelled' ? 'cancelled' : 'blocked'; accepted.finishedAt = now(); accepted.cancelPending = false; delete accepted.progress;
       accepted.chosenExecutor = run.localAgentId; accepted.executionIdentity = result.identity; accepted.verificationState = step.status === 'completed' ? 'verified' : 'not_started';
       if (step.error) accepted.error = step.error;
-      if (cancelling && step.status === 'cancelled') {
+      if (stopped) {
         item.summary = '本机助手已停止，本次执行已取消';
         this.store.event(item, 'cancelled', item.summary, { runId, workId: work.id, stepId: step.id });
       } else {
