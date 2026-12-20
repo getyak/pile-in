@@ -1,10 +1,11 @@
 import { APIError, digest, connectionIdentity } from './store.mjs';
 import { shareableIdentityPaths } from './federated-agent-directory.mjs';
 import { t } from './i18n.mjs';
+import { CLI_AGENT_NAMES } from './local-agent-ids.mjs';
 
 // Only local identifiers cross the utility boundary. Never include the provider URL or credentials.
 export function forkRuntimes(store) {
-  const cli = Object.entries({ codex: 'Codex', claude: 'Claude Code', pi: 'Pi' }).flatMap(([id, name]) => {
+  const cli = Object.entries(CLI_AGENT_NAMES).flatMap(([id, name]) => {
     const contact = store.get('contact', 'agent_' + id);
     return contact?.kind === 'agent' && contact.binding?.type === 'local' && contact.binding.localAgentId === id &&
       contact.availability === 'ready' && contact.profile?.agentId === id ? [{ id, name }] : [];

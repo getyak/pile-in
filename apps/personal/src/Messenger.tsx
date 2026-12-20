@@ -34,6 +34,7 @@ import { DecisionView, Modal, Preferences, Reader } from "./ConversationPanels";
 import { WorkspaceWelcome } from "./WorkspaceTools";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
 import { isProcessingRunStatus } from "../server/run-phase.mjs";
+import { isBuiltInAgentId, isCliAgentId } from "../server/local-agent-ids.mjs";
 import { OfficialWelcomeInvitation, useOfficialWelcome, WorkspaceGuide } from "./WorkspaceGuide";
 import { RoomieChat } from "./RoomieChat";
 import { NativeAgent } from "./NativeAgent";
@@ -494,7 +495,7 @@ function Messenger() {
     pendingClientId ? { clientId: pendingClientId, ...pendingTimeline } : undefined) : [], [orderedThread, pendingClientId, pendingTimeline]);
   const seenPublication = useRef<{ threadId: string; row?: ConversationRow } | undefined>(undefined);
   const workspaceContact = thread?.kind === "direct" && !thread.purpose && !thread.sharedAgent && directContact?.kind === "agent" && !directContact.systemRole && directContact.added !== false &&
-    directContact.binding?.type === "local" && ["codex", "claude", "pi", "dsh"].includes(directContact.binding.localAgentId) ? directContact : undefined;
+    directContact.binding?.type === "local" && isBuiltInAgentId(directContact.binding.localAgentId) ? directContact : undefined;
   const approvalAgent = contacts.find(c => c.id === approvalAgentId);
   const shareCard = contacts.find(item => item.id === shareCardId);
   const openAgentSharing = (id: string) => { setProfileId(null); setShareCardId(id); };
@@ -1501,7 +1502,7 @@ function Messenger() {
   const ownMatrixAgents = addressBook.filter(contact => {
     const runtime = contact.binding?.type === "local" ? contact.binding.localAgentId : undefined;
     return contact.kind === "agent" && !contact.systemRole && contact.availability === "ready" &&
-      runtime && ["codex", "claude", "pi"].includes(runtime) &&
+      runtime && isCliAgentId(runtime) &&
       contact.profile?.agentId === runtime && (contact.profile.runtime?.protocol ?? "cli") === "cli" &&
       contact.execution?.agentId === runtime && (contact.execution.runtime?.protocol ?? "cli") === "cli";
   });

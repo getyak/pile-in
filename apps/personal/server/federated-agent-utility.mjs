@@ -5,6 +5,7 @@ import { hasControlCharacters } from './message-control.mjs';
 import { randomUUID } from 'node:crypto';
 import { readCallGroup } from './agent-call-permissions.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
+import { isCliAgentId } from './local-agent-ids.mjs';
 import { piGuestBindings } from './pi-isolation.mjs';
 import { resolveExecution } from './agent-profiles.mjs';
 import { canonical } from './decisions.mjs';
@@ -679,7 +680,7 @@ export class FederatedAgentUtility {
         (hasDirectory && (typeof input.workingProjectId !== 'string' || !/^project_[a-f0-9-]{36}$/.test(input.workingProjectId))) || !localRequestId(input.requestId) || !token(input.publicationId) ||
         typeof input.targetKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.targetKey) || typeof input.name !== 'string' ||
         typeof input.templateKey !== 'string' || !/^[a-f0-9]{64}$/.test(input.templateKey) ||
-        !input.name.trim() || input.name.length > 80 || /[\u0000-\u001f\u007f]/u.test(input.name) || typeof input.localAgentId !== 'string' || !/^(codex|claude|pi|model_[a-f0-9-]{36})$/.test(input.localAgentId) ||
+        !input.name.trim() || input.name.length > 80 || /[\u0000-\u001f\u007f]/u.test(input.name) || typeof input.localAgentId !== 'string' || !(isCliAgentId(input.localAgentId) || /^model_[a-f0-9-]{36}$/.test(input.localAgentId)) ||
         !Array.isArray(input.files) || !input.files.length || input.files.length > shareableIdentityPaths.length) throw invalid();
     if (hasDirectory && input.localAgentId.startsWith('model_')) throw invalid();
     const seen = new Set();

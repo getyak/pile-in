@@ -29,6 +29,7 @@ import { agentWorkspaceContext } from './agent-workspaces.mjs';
 import { hasIMPolicy, strictParticipation, participationDecision, audienceForRun, acknowledgeInput, addReaction, REACTIONS } from './im-participation.mjs';
 import { t } from './i18n.mjs';
 import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { CLI_AGENT_NAMES, isCliAgentId } from './local-agent-ids.mjs';
 
 const chatMessageEligible = (thread, run) => (!thread.purpose || thread.sharedAgent) && run.contactSnapshot && !run.collaboration && !run.agentSchedule && run.mode === 'connection';
 
@@ -132,7 +133,7 @@ export function threadContext(store, thread, run, creation) {
     return { ...shared, currentMessageId: run.messageId, agentIdentity: run.contactSnapshot, responsePolicy: run.responsePolicy, imPolicy: run.imPolicy, attention: run.conversationSnapshot?.attention };
   }
   // Native group tools enrich ordinary local chats; remote actions and setup/schedule runs keep their own accepted context.
-  const groupContext = run.mode === 'codex' && ['codex', 'claude', 'pi'].includes(run.localAgentId) && run.contactId && !run.collaboration && !run.agentSchedule && !thread.purpose && creation?.options.groupTools ? creation.options.groupTools.info({ threadId: thread.id, runId: run.id, contactId: run.contactId }, thread.id) : null;
+  const groupContext = run.mode === 'codex' && isCliAgentId(run.localAgentId) && run.contactId && !run.collaboration && !run.agentSchedule && !thread.purpose && creation?.options.groupTools ? creation.options.groupTools.info({ threadId: thread.id, runId: run.id, contactId: run.contactId }, thread.id) : null;
   const chatTools = creation?.options.chatTools;
   const visibleMessages = readableMessages(thread, run, creation);
   const scopedRemote = thread.taskTeam && run.mode === 'connection';
@@ -1178,7 +1179,7 @@ export class PersonalWorker {
       const routed = this.store.require('thread', threadId);
       return this.executeRemote(routed, routed.runs.find((item) => item.id === runId), signal);
     }
-    this.change(threadId, runId, (_item, selected) => { selected.chosenExecutor = selected.mode === 'local' ? 'local' : (selected.localAgentId || 'codex'); selected.routingReason = selected.mode === 'local' ? '用户明确选择本地确定性整理' : `使用已选择的本机 ${run.contactSnapshot?.name || ({ codex: 'Codex', claude: 'Claude Code', pi: 'Pi' })[selected.localAgentId] || selected.localAgentId || 'Codex'}`; });
+    this.change(threadId, runId, (_item, selected) => { selected.chosenExecutor = selected.mode === 'local' ? 'local' : (selected.localAgentId || 'codex'); selected.routingReason = selected.mode === 'local' ? '用户明确选择本地确定性整理' : `使用已选择的本机 ${run.contactSnapshot?.name || (isCliAgentId(selected.localAgentId) ? CLI_AGENT_NAMES[selected.localAgentId] : undefined) || selected.localAgentId || 'Codex'}`; });
     let body, session, conversation;
     const creation = this.options.creationService;
     const sourceTools = thread.purpose !== 'device_request' || thread.sharedAgent;
@@ -1186,8 +1187,8 @@ export class PersonalWorker {
     const localChat = run.contactSnapshot && !run.agentSchedule && !run.workspaceTrigger && run.mode === 'codex' && (dsh || !this.options.codexArgs) && run.executionSnapshot?.runtime?.protocol !== 'acp';
     const useTools = !thread.taskTeam && sourceTools && creation && localChat && (dsh || isSharedAgentHarness(run.localAgentId));
     const acpTools = acpChat(thread, run) && run.contactSnapshot && run.mode === 'codex' && !this.options.codexArgs && this.options.chatTools;
-    const useChatTools = acpTools || (!thread.purpose || thread.sharedAgent) && this.options.chatTools && localChat && ['codex', 'claude', 'pi'].includes(run.localAgentId);
-    const useMCPTools = sourceTools && this.options.mcpAccess && (acpTools || localChat && ['codex', 'claude', 'pi'].includes(run.localAgentId));
+    const useChatTools = acpTools || (!thread.purpose || thread.sharedAgent) && this.options.chatTools && localChat && isCliAgentId(run.localAgentId);
+    const useMCPTools = sourceTools && this.options.mcpAccess && (acpTools || localChat && isCliAgentId(run.localAgentId));
     const progress = event => this.progress(threadId, runId, thread.kind === 'group' || (hasIMPolicy(run) && event.text?.trimStart().startsWith('{')) || run.agentSchedule?.mode === 'autonomous' ? { ...event, text: '' } : event);
     try {
       if (run.artifactHandoff && !useTools) throw new APIError(409, 'artifact_handoff_unavailable', t('serverrun.run.artifactHandoffUnavailable'));

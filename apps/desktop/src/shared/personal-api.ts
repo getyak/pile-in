@@ -1,5 +1,6 @@
 import { matrixMediaLimit } from "../../../personal/src/matrix-contract";
 import { friendImageBodyLimit } from "../../../personal/src/friend-image-contract";
+import { CLI_AGENT_ID_PATTERN } from "../../../personal/server/local-agent-ids.mjs";
 import type { PersonalDesktopBridge, DesktopCommand } from "@agentstudio/personal/desktop-contract";
 import type { NativeIntegrationRequest } from "@agentstudio/personal/desktop-contract";
 export type { PersonalDesktopBridge as AgentStudioPersonal, DesktopMethod } from "@agentstudio/personal/desktop-contract";
@@ -134,7 +135,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     /^\/api\/integrations\/(refresh|preview|connect)$/,
     /^\/api\/nodes\/(preview|connect)$/,
     new RegExp(`^/api/nodes/${opaqueId}/check$`),
-    /^\/api\/integrations\/local\/(codex|claude|pi)$/,
+    new RegExp("^/api/integrations/local/(" + CLI_AGENT_ID_PATTERN + ")$"),
     /^\/api\/integrations\/local\/pi\/identity$/,
     new RegExp(`^/api/threads/${opaqueId}/(messages|read|retry|reconcile|cancel|withdraw)$`),
     new RegExp(`^/api/decisions/${opaqueId}$`),

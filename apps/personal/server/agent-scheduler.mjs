@@ -3,6 +3,7 @@ import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest, id } from './store.mjs';
 import { controlCharacterCode, hasControlCharacters, stripControlCharacters } from './message-control.mjs';
 import { isActiveRunStatus } from './run-phase.mjs';
+import { isBuiltInAgentId } from './local-agent-ids.mjs';
 
 const MINUTE = 60_000;
 const fail = (message, code = 'bad_request', status = 400) => { throw new APIError(status, code, message); };
@@ -99,7 +100,7 @@ export class AgentScheduler {
     const local = contact.binding?.type === 'local';
     const supportsACP = local && contact.execution?.runtime?.protocol === 'acp';
     const autonomousSupported = contact.kind === 'agent' && local && (supportsACP ||
-      ['codex', 'claude', 'pi', 'dsh'].includes(contact.binding.localAgentId));
+      isBuiltInAgentId(contact.binding.localAgentId));
     const supported = contact.kind === 'agent' && (autonomousSupported || connection?.type === 'a2a');
     return { contact, supported, autonomousSupported,
       unsupportedReason: supported ? '' : contact.kind === 'human' ? '人类联系人没有 Agent 调度器' : '工具连接需要明确的聊天后端，暂不支持自动调度' };

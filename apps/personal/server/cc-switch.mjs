@@ -2,8 +2,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { KNOWN_CLI_AGENT_IDS, KNOWN_CLI_AGENT_NAMES } from './local-agent-ids.mjs';
 
-const CLIENTS = [['codex', 'Codex'], ['claude', 'Claude Code'], ['pi', 'Pi'], ['gemini', 'Gemini CLI'], ['opencode', 'OpenCode']];
+const CLIENTS = KNOWN_CLI_AGENT_IDS.map(id => [id, KNOWN_CLI_AGENT_NAMES[id]]);
 const TABLES = ['providers', 'mcp_servers', 'skills', 'prompts', 'profiles'];
 const empty = status => ({ status, clients: [], profiles: null });
 export const ccSwitchNotFound = () => empty('not_found');
