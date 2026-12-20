@@ -338,15 +338,17 @@ export class CollaborationRuntime {
       this.store.put('collaboration', work);
       if (!['unknown', 'completed', 'cancelled', 'cancelling', 'waiting_preview', 'waiting_local_changes'].includes(work.status)) this.enqueueNext(work.id);
       if (work.status === 'waiting_local_changes') this.resumeAfterLocal(work.artifactId);
-      if (work.reconcileProjectionPending === true) {
-        const thread = this.store.require('thread', work.threadId);
+      let current = this.store.require('collaboration', work.id);
+      if (current.reconcileProjectionPending === true) {
+        const thread = this.store.require('thread', current.threadId);
         const adopted = [...thread.runs].reverse().find(run => run.reconciliation?.source === 'owner_confirmed_stopped' && run.reconciliation?.choice === 'adopt_saved'
-          && work.steps.some(step => step.status === 'completed' && step.runIds.includes(run.id)));
-        if (adopted) work.reconcileProjectionPending = { runId: adopted.id };
-        else delete work.reconcileProjectionPending;
-        this.store.put('collaboration', work);
+          && run.collaboration?.workId === current.id && current.steps.some(step => step.status === 'completed' && step.runIds.at(-1) === run.id));
+        if (adopted) current.reconcileProjectionPending = { runId: adopted.id };
+        else delete current.reconcileProjectionPending;
+        this.store.put('collaboration', current);
       }
-      if (work.reconcileProjectionPending?.runId) this.projectReconciledAdoption(work.id, work.threadId, work.reconcileProjectionPending.runId);
+      current = this.store.require('collaboration', work.id);
+      if (current.reconcileProjectionPending?.runId) this.projectReconciledAdoption(current.id, current.threadId, current.reconcileProjectionPending.runId);
     }
   }
   requestPreview(work) {

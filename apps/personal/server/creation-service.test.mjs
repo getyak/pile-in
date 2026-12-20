@@ -743,6 +743,17 @@ test('crash recovery completes a reconciled adoption projection that never ran',
   assert.equal(f.store.require('collaboration', work.id).reconcileProjectionPending, undefined);
   const legacyRecovery = f.store.require('thread', ctx.threadId).events.slice(beforeLegacy).filter(event => event.type === 'recovery');
   assert.equal(legacyRecovery.length, 1); assert.equal(legacyRecovery[0].runId, ctx.runId); assert.equal(legacyRecovery[0].text, '所有者已确认停止并采用已保存的贡献，本轮创作已完成');
+  // A crash before the legacy build's post-transaction enqueueNext persisted queued + true.
+  const queued = { ...f.store.require('collaboration', work.id), status: 'queued', reconcileProjectionPending: true };
+  delete queued.finishedAt; delete queued.finalRevisionId; delete queued.finalChecks;
+  f.store.put('collaboration', queued);
+  const beforeQueued = f.store.require('thread', ctx.threadId).events.length;
+  f.service.runtime.recover();
+  const recoveredQueued = f.store.require('collaboration', work.id);
+  assert.equal(recoveredQueued.status, 'completed');
+  assert.equal(recoveredQueued.reconcileProjectionPending, undefined);
+  const queuedRecovery = f.store.require('thread', ctx.threadId).events.slice(beforeQueued).filter(event => event.type === 'recovery');
+  assert.equal(queuedRecovery.length, 1); assert.equal(queuedRecovery[0].runId, ctx.runId); assert.equal(queuedRecovery[0].text, '所有者已确认停止并采用已保存的贡献，本轮创作已完成');
 });
 
 test('an unconfirmed collaboration stop clears cancelPending and surfaces the unknown state', async t => {
