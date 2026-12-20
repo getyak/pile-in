@@ -8,9 +8,23 @@ import { isOfficialDeepSeek, webSettings, webChoices } from './web-tools.mjs';
 const invalid = () => { throw new APIError(400, 'invalid_web_settings', '请检查联网服务和密钥设置。'); };
 const conflict = () => { throw new APIError(409, 'version_conflict', '联网设置已更改，请刷新后重试。'); };
 
+// The settings transaction retires old keys. Only unlink them after commit.
+// A cleanup failure must not turn a successful save into a stale-version retry.
+export function cleanRetiredWebKeys(store) {
+  const active = webSettings(store).keyProfile?.credentialRef;
+  for (const { id } of store.list('retired_web_key')) {
+    if (id === active) continue;
+    try {
+      store.vault.remove(id);
+      store.delete('retired_web_key', id);
+    } catch { /* Retry on startup or the next save. */ }
+  }
+}
+
 export function webSettingsView(store) {
   const { version, search, fetch, sourceId, keyProfile } = webSettings(store);
   return { version, search, fetch, sourceId, hasKey: Boolean(keyProfile), choices: webChoices,
+    cleanupPending: store.list('retired_web_key').length > 0,
     profiles: store.list('dsh_profile').filter(isOfficialDeepSeek).map(({ id, model }) => ({ id, model })) };
 }
 
@@ -44,6 +58,7 @@ export async function saveWebSettings(store, input, signal) {
   try {
     store.transaction(() => {
       store.put('web_settings', next);
+      if (previous.keyProfile && keyChanged) store.put('retired_web_key', { id: previous.keyProfile.credentialRef });
       // Close obsolete prompts so an Agent waiting for a decision can resume.
       // A claimed read is never repeated or relabelled as unsent.
       for (const thread of store.threadsWithPendingWebReads()) {
@@ -67,6 +82,6 @@ export async function saveWebSettings(store, input, signal) {
     if (key) store.vault.remove(next.keyProfile.credentialRef);
     throw error;
   }
-  if (previous.keyProfile && keyChanged) store.vault.remove(previous.keyProfile.credentialRef);
+  cleanRetiredWebKeys(store);
   return webSettingsView(store);
 }

@@ -10,6 +10,7 @@ type Settings = {
   fetch: string;
   sourceId: string | null;
   hasKey: boolean;
+  cleanupPending: boolean;
   profiles: { id: string; model: string }[];
   choices: { search: string[]; fetch: string[] };
 };
@@ -119,6 +120,7 @@ export function WebSettings() {
         {reader === "local" && <p>{t("preferences.webLocalHint")}</p>}
       </fieldset>
       <p>{t("preferences.webScope")}</p>
+      {settings.cleanupPending && <p role="alert">{t("preferences.webCleanup")}</p>}
       <div className="web-setting-actions">
         <button type="submit" className="integration-button" data-testid="web-settings-save"
           disabled={busy || !dirty || needsKey}>{busy ? t("common.loading") : t("common.save")}</button>

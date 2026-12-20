@@ -1,4 +1,4 @@
-import { saveWebSettings, webSettingsView } from './web-settings.mjs';
+import { cleanRetiredWebKeys, saveWebSettings, webSettingsView } from './web-settings.mjs';
 import { webApprovalPlugin } from './web-approval.mjs';
 import { previewFork, forkAgent } from './agent-forks.mjs';
 import { LocalAgentRegistration } from './local-agent-registration.mjs';
@@ -234,6 +234,7 @@ export async function createPersonalServer(options = {}) {
     }
   } catch { mobileStatus = 'invalid_configuration'; }
   const store = new PersonalStore(dataDir, { connectorFree: options.connectorFree });
+  cleanRetiredWebKeys(store);
   const friendCardSetting = 'friend-profile-agent-source';
   const friendCardId = (source, contactId) => digest(JSON.stringify([source, contactId]));
   const canPublishFriendCard = contact => contact.kind === 'agent' && !contact.systemRole && !contact.externalGuest &&

@@ -522,7 +522,26 @@ test('web tools honor group scopes, named filters, revocation, and shared chat e
   assert.deepEqual(names(chat), []);
 });
 
-test('web tools keep custom and authenticated presets private, with explicit cross-model selection and stale offer rejection', async t => {
+test('web settings commit removal even when the vault needs a cleanup retry', async t => {
+  const { saveWebSettings, cleanRetiredWebKeys } = await import('./web-settings.mjs');
+  const { webSettings } = await import('./web-tools.mjs');
+  const { store } = await fixture(t);
+  const profile = { id: 'web_search_key', type: 'web', provider: 'deepseek', url: 'https://api.deepseek.com/v1' };
+  profile.credentialRef = store.vault.create('synthetic-search-key', profile);
+  store.put('web_settings', { ...webSettings(store), keyProfile: profile });
+  const remove = t.mock.method(store.vault, 'remove', () => { throw Error('temporary file error'); });
+  const result = await saveWebSettings(store, { version: 0, search: 'auto', fetch: 'auto', removeKey: true });
+  assert.equal(result.hasKey, false);
+  assert.equal(result.cleanupPending, true);
+  assert.equal(result.version, 1);
+  assert.equal(JSON.stringify(result).includes(profile.credentialRef), false);
+  remove.mock.restore();
+  cleanRetiredWebKeys(store);
+  assert.deepEqual(store.list('retired_web_key'), []);
+  assert.throws(() => store.vault.authorization(profile));
+});
+
+test('web tools keep custom and authenticated presets private, with explicit ACP selection and stale offer rejection', async t => {
   const { webSettings } = await import('./web-tools.mjs');
   const { saveWebSettings } = await import('./web-settings.mjs');
   const f = await fixture(t);
@@ -532,6 +551,9 @@ test('web tools keep custom and authenticated presets private, with explicit cro
   chat.members.pop();
   const [run] = chat.runs;
   run.participantMemberships = chat.members;
+  run.localAgentId = 'acp_demo';
+  run.executionSnapshot = { runtime: { protocol: 'acp', agentId: run.localAgentId } };
+  f.store.put('contact', { ...f.store.require('contact', 'planner'), binding: { type: 'local', localAgentId: run.localAgentId } });
   f.store.put('thread', chat);
   const connection = f.store.require('connection', 'trip');
   f.access.options.webPreset = { url: connection.url };
