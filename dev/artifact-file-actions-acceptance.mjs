@@ -1,7 +1,7 @@
 // A desktop file action keeps its menu open and reports progress until the
 // desktop settles, starts nothing on a second activation, and closes with the
-// result, the cancellation or the failure. The bridge is a renderer stub: the
-// Electron IPC itself stays covered by the desktop artifact-files tests.
+// result, the cancellation or the failure. This exercises a renderer stub.
+// Desktop unit tests exercise the file helper separately.
 import { createRequire } from 'node:module';
 import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
@@ -93,6 +93,8 @@ try {
     };
   });
   await page.getByTestId('artifact-tab-files').click();
+  const revisionId = await page.getByTestId('artifact-revision-select').inputValue();
+  expect(revisionId).toBeTruthy();
   const trigger = page.getByTestId('artifact-file-actions');
   const reveal = page.getByTestId('artifact-reveal'), exportItem = page.getByTestId('artifact-export'), status = page.getByTestId('artifact-file-action-status');
   await expect(trigger).toBeVisible();
@@ -128,10 +130,15 @@ try {
   await reveal.click();
   await expect(reveal).toHaveAttribute('aria-busy', 'true');
   await expect(status).toContainText('正在打开 Finder');
+  const history = page.getByTestId('artifact-tab-history');
+  await history.click();
+  await expect(reveal).toBeVisible();
+  await expect(history).toBeFocused();
   await settle({ cancelled: false });
   await expect(reveal).toBeHidden();
-  await expect(page.getByTestId('artifact-share-notice')).toContainText('已在 Finder 中显示');
-  check('showing the file in Finder reports its own result');
+  await expect(history).toBeFocused();
+  await expect(page.getByTestId('artifact-share-notice')).toContainText('已请求在 Finder 中显示本地文件夹');
+  check('the reveal receipt acknowledges the request without moving focus back from another tab');
 
   // A cancelled directory chooser is the person's own decision: close quietly.
   await openMenu();
@@ -156,8 +163,9 @@ try {
   await reveal.click();
   await expect(reveal).toHaveAttribute('aria-busy', 'true');
   await settle({ cancelled: false });
-  await expect(page.getByTestId('artifact-share-notice')).toContainText('已在 Finder 中显示');
-  expect(await callCount()).toBe(5);
+  await expect(page.getByTestId('artifact-share-notice')).toContainText('已请求在 Finder 中显示本地文件夹');
+  const calls = await page.evaluate(() => window.__fileActions.calls.map(record => record.input));
+  expect(calls).toEqual(['export', 'reveal', 'export', 'export', 'reveal'].map(kind => ({ kind, artifactId, revisionId })));
   check('the next file action works after a failure');
 
   expect(errors).toEqual([]);
