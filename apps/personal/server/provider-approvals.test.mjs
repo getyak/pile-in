@@ -118,8 +118,18 @@ test('stale provider delivery flags do not project a locally cancelled approval 
   const f=await approvalFixture(t);const thread=f.thread();const decision=thread.decisions[0];
   decision.state='cancelled';decision.version+=1;f.store.put('thread',thread);
   f.setCards([{...f.cards()[0],deliveryState}]);await f.sync.tick();
-  assert.equal(f.thread().decisions[0].state,'cancelled',deliveryState);
+  const current=f.thread().decisions[0];
+  assert.equal(current.state,'cancelled',deliveryState);assert.equal(current.deliveryState,'not_sent',deliveryState);
+  assert.equal(current.decision,null);assert.equal(f.thread().decisions.length,1);
  }
+});
+
+test('a provider response reference keeps a cancelled approval unknown',async t=>{
+ const f=await approvalFixture(t);const thread=f.thread();const decision=thread.decisions[0];
+ decision.state='cancelled';decision.version+=1;f.store.put('thread',thread);
+ f.setCards([{...f.cards()[0],deliveryState:'unknown',responseRequestId:'provider_response_1'}]);await f.sync.tick();
+ const current=f.thread().decisions[0];
+ assert.equal(current.state,'unknown');assert.equal(current.deliveryState,'unknown');assert.equal(current.decision,null);
 });
 
 test('original-app-only classification follows authority rather than an answered card provenance',async t=>{
