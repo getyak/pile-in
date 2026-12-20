@@ -10,6 +10,7 @@ import { createPersonalServer } from '../apps/personal/server/index.mjs';
 import { installAuditHit } from './audit-hit.mjs';
 import { measureFocusRings } from './focus-ring.mjs';
 import { armFeedbackProbe, feedbackProbeSettled, installFeedbackProbe, readFeedbackProbe } from './feedback-probe.mjs';
+import { scoreControl } from './button-audit-score.mjs';
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
 const { chromium } = require('@playwright/test');
@@ -302,24 +303,6 @@ const states = [], visited = new Set(), issues = [], duplicates = [], screens = 
 const queue = [{ id: 'root', label: '会话列表', steps: [], depth: 0 }];
 let controlCount = 0;
 
-const scoreControl = (control, clicked) => {
-  const min = Math.min(control.rect.width, control.rect.height);
-  const dims = {
-    size: min >= 44 ? 5 : min >= 36 ? 4 : min >= 28 ? 3 : min >= 20 ? 2 : 1,
-    // An offscreen control has no hit area to judge, so it is left unscored.
-    ...(control.hit === 'offscreen' || control.hit === 'unmeasured' ? {} : { hit: control.hit === 'clear' || control.hit === 'hover-revealed' || control.hit === 'focus-revealed' ? 5 : control.hit === 'partial' ? 2 : 1 }),
-    name: !control.accessibleName ? 1 : control.accessibleName.length < 2 ? 2 : control.iconOnly && control.nameSource === 'text' ? 3 : control.nameSource === 'aria' || control.nameSource === 'text' ? 5 : 4,
-    ...(!control.focusable || control.focusRing != null ? { keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3 } : {}),
-  };
-  // A control that already declares itself current must not change anything when it is pressed again, so that click has no feedback to score.
-  const expectedNoop = clicked && control.outcome === 'none' && control.noopExpected;
-  if (clicked && !expectedNoop) dims.feedback = control.outcome === 'none' ? 1 : control.latency === null ? 3 : control.latency <= 120 ? 5 : control.latency <= 400 ? 4 : control.latency <= 1000 ? 3 : 2;
-  const weights = { size: 0.2, hit: 0.2, name: 0.2, keyboard: 0.15, feedback: 0.25 };
-  const total = Object.keys(dims).reduce((sum, key) => sum + dims[key] * weights[key], 0);
-  const weight = Object.keys(dims).reduce((sum, key) => sum + weights[key], 0);
-  return { dims, score: Math.round((total / weight) * 20) };
-};
-
 while (queue.length && states.length < maxStates && controlCount < maxControls) {
   const state = queue.shift();
   if (!await enter(state)) {
@@ -556,7 +539,7 @@ for (const state of states) {
   html.push('<table><tr><th>#</th><th>截图</th><th>名称</th><th>类型</th><th>尺寸</th><th>命中</th><th>键盘</th><th>反馈</th><th>分数</th></tr>');
   for (const control of state.controls) {
     const feedback = control.clicked ? (control.outcome === 'none' ? (control.noopExpected ? '已是当前项' : '<span class="bad">无变化</span>') : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · 首次 DOM 变化 ' + control.latency + 'ms') + (control.preClick > 100 ? ' <small>（点击前等待 ' + control.preClick + 'ms）</small>' : '')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
-    html.push('<tr><td>' + control.index + '</td><td>' + (control.crop ? '<img class="crop" src="' + escapeHtml(control.crop) + '">' : '') + '</td><td>' + escapeHtml(control.accessibleName || control.testid || '(无名称)') + '<br><small>' + escapeHtml(control.testid) + '</small></td><td>' + escapeHtml(control.kind) + '</td><td>' + Math.round(control.rect.width) + '×' + Math.round(control.rect.height) + '</td><td>' + escapeHtml(control.hit) + '</td><td>' + (control.focusable ? (control.focusRing === false ? '<span class="bad">可聚焦·无焦点环</span>' : control.focusRing ? '可聚焦·有焦点环' : '可聚焦·未测量') : '<span class="bad">不可聚焦</span>') + '</td><td>' + feedback + '</td><td>' + (control.score ?? '') + '</td></tr>');
+    html.push('<tr><td>' + control.index + '</td><td>' + (control.crop ? '<img class="crop" src="' + escapeHtml(control.crop) + '">' : '') + '</td><td>' + escapeHtml(control.accessibleName || control.testid || '(无名称)') + '<br><small>' + escapeHtml(control.testid) + '</small></td><td>' + escapeHtml(control.kind) + '</td><td>' + Math.round(control.rect.width) + '×' + Math.round(control.rect.height) + '</td><td>' + escapeHtml(control.hit) + '</td><td>' + (control.disabled && !control.focusable ? '已禁用' : control.focusable ? (control.focusRing === false ? '<span class="bad">可聚焦·无焦点环</span>' : control.focusRing ? '可聚焦·有焦点环' : '可聚焦·未测量') : '<span class="bad">不可聚焦</span>') + '</td><td>' + feedback + '</td><td>' + (control.score ?? '') + '</td></tr>');
   }
   html.push('</table>');
 }

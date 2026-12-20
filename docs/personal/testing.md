@@ -125,6 +125,8 @@ node dev/agentroom-acceptance.mjs --native
 
 焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。
 
+评分规则单独放在 `dev/button-audit-score.mjs`，由 `dev/button-audit.mjs` 引用，`node --test dev/button-audit-score.test.mjs` 覆盖。尺寸、命中、名称、键盘与反馈按权重计分，没有数据的维度不参与加权。可读名称来自 `aria-label`/`aria-labelledby`、关联 `<label>` 或控件自身文本时计满分，`alt`、`title`、`placeholder`、`value` 只是兜底，低一档。已禁用的控件按设计无法聚焦，不计键盘维度，问题清单也不把它算作不可聚焦；仍然可聚焦的 `aria-disabled` 控件照常计键盘分。
+
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
 
 按钮审计用 `dev/feedback-probe.mjs` 记录页面收到点击到首次 DOM 变化的时间。后台更新也可能产生 DOM 变化，纯 CSS 反馈可能没有记录。需结合点击前后的界面和请求结果判断。Playwright 点击前的等待单独记为 `preClick`。观察窗口由 `--feedback-window` 指定，单位为毫秒，默认 1000，取值为 1 至 2147483647 的整数。只统计窗口内的变化，超时后没有延迟数据。`node dev/feedback-probe-acceptance.mjs` 覆盖延迟、即时、键盘激活、无变化和超出窗口的情况。
