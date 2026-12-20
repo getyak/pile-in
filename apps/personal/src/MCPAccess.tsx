@@ -336,7 +336,7 @@ export function MCPAccess({ threadId, refreshToken, query, history, targetId }: 
     <div hidden={Boolean(history)}>
     <div className="integration-section-heading">
       <h3>{t("mcp.title")}</h3>
-      <button className="text-button" type="button" data-testid="personal-mcp-access-refresh" disabled={loading} onClick={() => void refresh()}><RefreshCw size={14} />{t("mcp.refresh")}</button>
+      <button className="text-button" type="button" data-testid="personal-mcp-access-refresh" disabled={loading} aria-busy={loading || undefined} onClick={() => void refresh()}><RefreshCw size={14} className={loading ? "working" : undefined} />{t("mcp.refresh")}</button>
     </div>
     <p className="integration-intro">{t("mcp.intro")}</p>
     </div>

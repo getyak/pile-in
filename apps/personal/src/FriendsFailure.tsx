@@ -34,10 +34,12 @@ export function FriendsFailure({ message, error, step, origin, retry, retryLabel
   message: string; retry?: () => void; retryLabel?: string; testId?: string;
 }) {
   const { t } = useI18n();
+  const [retrying, setRetrying] = useState(false);
   return <div className="friends-error friends-failure" data-testid={testId}>
     <p role="alert">{message}</p>
     <div className="friends-actions">
-      {retry && <button type="button" className="friends-text" data-testid="friends-retry" onClick={retry}>{retryLabel ?? t("common.retry")}</button>}
+      {retry && <button type="button" className="friends-text" data-testid="friends-retry" disabled={retrying} aria-busy={retrying || undefined}
+        onClick={() => { setRetrying(true); try { retry(); } finally { window.setTimeout(() => setRetrying(false), 600); } }}>{retryLabel ?? t("common.retry")}</button>}
       <FriendsDiagnostic error={error} step={step} origin={origin} />
     </div>
   </div>;
@@ -84,7 +86,7 @@ export function FriendsSyncStatus({ readFailure, retryRead, step }: {
   };
   return <div className="friends-sync" data-testid="friends-sync">
     <span role="status"><CloudOff size={14} aria-hidden="true" />{t("contacts.presence.reconnecting")}</span>
-    <button type="button" className="friends-text" disabled={busy} data-testid="friends-retry" onClick={() => void retry()}>{t("common.retry")}</button>
+    <button type="button" className="friends-text" disabled={busy} aria-busy={busy || undefined} data-testid="friends-retry" onClick={() => void retry()}>{t("common.retry")}</button>
     <details>
       <summary data-testid="friends-sync-details" aria-label={t("friendsign.action.copyDiagnostic")}><Ellipsis size={16} aria-hidden="true" /></summary>
       <FriendsDiagnostic error={accountDown ? failure : readFailure} origin={state?.origin || location.origin}
