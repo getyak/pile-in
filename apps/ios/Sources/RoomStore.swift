@@ -2436,7 +2436,7 @@ final class RoomStore {
                 renderedAgentReadTails[id] = nil
             }
             if let receipt = receipts["message/" + id], receipt.agentText?.durable == true,
-               details.contains(where: { $0.role == "user" && $0.outgoingClientId == receipt.requestId }) {
+               details.contains(where: { $0.confirmsAgentReceipt(receipt.requestId) }) {
                 finishReceipt("message/" + id)
             }
             persistLocalTimeline(chat, account: current)
@@ -6606,7 +6606,9 @@ final class RoomStore {
                                outgoingClientID: mine ? (item.outgoingClientId ?? (item.id == thread.sentMessageId ? outgoingClientID : nil)) : nil,
                                trackableRun: mine ? runsByMessage[item.id] : nil, textAttachments: item.textAttachments,
                                pairedReactions: thread.supportsReactions == true && ["user", "assistant"].contains(item.role) ? item.reactions ?? [] : nil,
-                               ownedAgentReplyID: item.role == "assistant" ? thread.agentId : nil)
+                               ownedAgentReplyID: item.role == "assistant" ? thread.agentId : nil,
+                               queued: item.queued, executionState: item.executionState,
+                               replyRetryRunId: item.replyRetryRunId)
         }
     }
 

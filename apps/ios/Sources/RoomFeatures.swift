@@ -976,6 +976,11 @@ struct RoomChatView: View {
                             } else {
                                 messageRow(entry.message, previous: entry.previous, previousTime: entry.previousTime,
                                            next: entry.next, offersExcerpt: offersExcerpt, scroll: scroll)
+                                if chat.kind == .agent, let status = entry.message.ownedWorkspaceStatus {
+                                    Text(status).font(.footnote).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .trailing)
+                                        .accessibilityIdentifier("room-agent-delivery-state")
+                                }
                                 if chat.kind != .agent, entry.message.id == tailID {
                                     Color.clear.frame(height: 1)
                                         .onScrollVisibilityChange(threshold: 0.5) { visible in
@@ -1078,15 +1083,16 @@ struct RoomChatView: View {
     }
 
     private func timelineRows(pendingText: [RoomStore.PendingFriendsText]) -> [TimelineRow] {
+        let pendingAgent = store.pendingAgentMessage(in: chat)
         var previous: RoomMessage?
         var previousTime: Date?
-        var rows = messages.map { message in
+        var rows = messages.filter { !$0.hidesForPendingAgentReceipt(pendingAgent?.outgoingClientID) }.map { message in
             let entry = TimelineRow(message: message, previous: previous, previousTime: previousTime)
             previous = message
             if let date = message.time { previousTime = date }
             return entry
         }
-        if let preview = store.pendingAgentMessage(in: chat), !rows.contains(where: { $0.id == preview.timelineID }) {
+        if let preview = pendingAgent, !rows.contains(where: { $0.id == preview.timelineID }) {
             rows.append(TimelineRow(message: preview, previous: previous, previousTime: previousTime,
                                     waitingForAgentReceipt: true))
         }

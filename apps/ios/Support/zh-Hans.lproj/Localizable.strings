@@ -929,6 +929,12 @@
 "Renewal requested" = "已申请续期";
 "Request renewal" = "申请续期";
 "Queued for Mac" = "已排队，等待 Mac 接收";
+"Waiting for sign-in" = "等待登录";
+"Waiting to be handled" = "等待处理";
+"Waiting for confirmation" = "等待确认";
+"Confirming stop" = "正在确认停止";
+"The reply failed" = "回复失败";
+"The result needs to be checked" = "结果待核对";
 "Select text" = "选择文字";
 "Select messages" = "多选消息";
 

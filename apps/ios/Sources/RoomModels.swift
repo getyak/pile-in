@@ -576,6 +576,9 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
     var sharedRequestWithdrawn = false
     var friendWebLink: URL? = nil
     var friendMedia: [RoomFriendMediaFile]? = nil
+    var queued: Bool? = nil
+    var executionState: String? = nil
+    var replyRetryRunId: String? = nil
 
     var timelineID: String { outgoingClientID.map { "outgoing/" + $0.lowercased() } ?? id }
 
@@ -593,6 +596,55 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
 
     func hasSameAuthor(as other: RoomMessage) -> Bool {
         isMine == other.isMine && sender == other.sender && senderId == other.senderId && isAgent == other.isAgent
+    }
+
+    /// A queued server echo of this device's pending agent message stays hidden in
+    /// favor of the local pending row; a committed row replaces that row.
+    func hidesForPendingAgentReceipt(_ requestID: String?) -> Bool {
+        guard isMine, queued == true, let requestID, let outgoingClientID else { return false }
+        return outgoingClientID == requestID
+    }
+
+    /// The synced delivery or execution condition for an owned workspace message.
+    var ownedWorkspaceStatus: String? {
+        guard isMine else { return nil }
+        return RoomOwnedWorkspaceState(queued: queued, executionState: executionState)?.label
+    }
+}
+
+enum RoomOwnedWorkspaceState: Equatable, Sendable {
+    case waitingLogin, waitingAgent, waitingInput, running, verifying, stopping, stopped, failed, needsCheck, queued
+
+    init?(queued: Bool?, executionState: String?) {
+        switch executionState {
+        case "waiting-login": self = .waitingLogin
+        case "waiting-agent": self = .waitingAgent
+        case "waiting-input": self = .waitingInput
+        case "running": self = .running
+        case "verifying": self = .verifying
+        case "stopping": self = .stopping
+        case "stopped": self = .stopped
+        case "failed": self = .failed
+        case "needs-check": self = .needsCheck
+        default:
+            guard queued == true else { return nil }
+            self = .queued
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .waitingLogin: return String(localized: "Waiting for sign-in")
+        case .waitingAgent: return String(localized: "Waiting to be handled")
+        case .waitingInput: return String(localized: "Waiting for confirmation")
+        case .running: return String(localized: "Running")
+        case .verifying: return String(localized: "Verifying")
+        case .stopping: return String(localized: "Confirming stop")
+        case .stopped: return String(localized: "Cancelled")
+        case .failed: return String(localized: "The reply failed")
+        case .needsCheck: return String(localized: "The result needs to be checked")
+        case .queued: return String(localized: "Queued for Mac")
+        }
     }
 }
 
@@ -1601,7 +1653,13 @@ struct SourceState: Decodable, Sendable {
 
             let reactions: [RoomFriendReaction]?
             let outgoingClientId: String?
-            private enum CodingKeys: String, CodingKey { case id, role, text, createdAt, textAttachments, reactions, outgoingClientId }
+            let queued: Bool?
+            let executionState: String?
+            let replyRetryRunId: String?
+            private enum CodingKeys: String, CodingKey {
+                case id, role, text, createdAt, textAttachments, reactions, outgoingClientId
+                case queued, executionState, replyRetryRunId
+            }
 
             init(from decoder: any Decoder) throws {
                 let value = try decoder.container(keyedBy: CodingKeys.self)
@@ -1611,8 +1669,23 @@ struct SourceState: Decodable, Sendable {
                 createdAt = try value.decodeIfPresent(Date.self, forKey: .createdAt)
                 reactions = try value.decodeIfPresent([RoomFriendReaction].self, forKey: .reactions)
                 outgoingClientId = try value.decodeIfPresent(String.self, forKey: .outgoingClientId)
+                queued = try value.decodeIfPresent(Bool.self, forKey: .queued)
+                executionState = try value.decodeIfPresent(String.self, forKey: .executionState)
+                replyRetryRunId = try value.decodeIfPresent(String.self, forKey: .replyRetryRunId)
                 let attachments = try? value.decode([RoomOwnedTextAttachmentSummary].self, forKey: .textAttachments)
                 textAttachments = Array((attachments ?? []).prefix(20).filter(\.isValid))
+            }
+
+            /// A synced row resolves the local send receipt only after the source commits it.
+            /// A row marked queued confirms server acceptance only and may also describe a
+            /// failed or unverified acceptance.
+            func confirmsAgentReceipt(_ requestID: String) -> Bool {
+                role == "user" && outgoingClientId == requestID && queued != true
+            }
+
+            /// A queued echo duplicates the local pending row and must not replace its state.
+            func echoesPendingAgentMessage(_ requestID: String) -> Bool {
+                role == "user" && outgoingClientId == requestID && queued == true
             }
         }
 
