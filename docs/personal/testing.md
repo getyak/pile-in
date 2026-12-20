@@ -101,7 +101,7 @@ node dev/agentroom-acceptance.mjs --native
 
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
 
-反馈延迟由 `dev/feedback-probe.mjs` 测量：从页面实际收到的点击事件计时到第一次可见变化。Playwright 点击前的滚动与稳定性等待单独记为 `preClick`，点击之前发生的变化不计入反馈。点击后最多等待 `--feedback-window`（默认 1000ms）观察首个变化，超出窗口记为无延迟数据。`node dev/feedback-probe-acceptance.mjs` 验证延迟反馈、即时反馈、键盘激活和无反馈四种情况，并确认审计脚本使用同一探针。
+按钮审计用 `dev/feedback-probe.mjs` 记录页面收到点击到首次 DOM 变化的时间。后台更新也可能产生 DOM 变化，纯 CSS 反馈可能没有记录。需结合点击前后的界面和请求结果判断。Playwright 点击前的等待单独记为 `preClick`。观察窗口由 `--feedback-window` 指定，单位为毫秒，默认 1000，取值为 1 至 2147483647 的整数。只统计窗口内的变化，超时后没有延迟数据。`node dev/feedback-probe-acceptance.mjs` 覆盖延迟、即时、键盘激活、无变化和超出窗口的情况。
 
 `node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。
 

@@ -19,7 +19,10 @@ const maxStates = Number(args['max-states'] || 24);
 const maxDepth = Number(args.depth || 2);
 const maxClicksPerState = Number(args['max-clicks'] || 20);
 const maxControls = Number(args['max-controls'] || 400);
-const feedbackWindow = Number(args['feedback-window'] || 1000);
+const feedbackWindow = Number(args['feedback-window'] ?? 1000);
+if (args['feedback-window'] === true || !Number.isInteger(feedbackWindow) || feedbackWindow < 1 || feedbackWindow > 2147483647) {
+  throw new Error('--feedback-window must be a positive integer in milliseconds up to 2147483647');
+}
 const root = resolve(String(args.dir || process.env.AGENTROOM_EVIDENCE_DIR || 'output/playwright/button-audit'));
 await mkdir(root, { recursive: true });
 const output = await mkdtemp(join(root, 'run-'));
@@ -333,12 +336,15 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
         const before = await snapshot();
         const apiBefore = apiErrors.length;
         const requestsBefore = requestCount;
-        await page.evaluate(armFeedbackProbe);
+        await page.evaluate(armFeedbackProbe, feedbackWindow);
         const started = Date.now();
         let clickError = '';
         try { await locator.click({ timeout: 4000 }); entry.clicked = true; } catch (error) { clickError = error.message.split('\n')[0]; }
         const duration = Date.now() - started;
-        if (entry.clicked) await page.waitForFunction(feedbackProbeSettled, null, { timeout: feedbackWindow }).catch(() => {});
+        if (entry.clicked) {
+          try { await page.waitForFunction(feedbackProbeSettled, null, { timeout: feedbackWindow }); }
+          catch (error) { if (error.name !== 'TimeoutError') throw error; }
+        }
         await settle();
         const after = await snapshot();
         const timing = await page.evaluate(readFeedbackProbe);
@@ -374,7 +380,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (!entry.accessibleName && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'no-name', state: stateIndex, control: entry.index, name: entry.testid || entry.css, detail: '没有可读名称' });
     if (!entry.focusable && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'not-focusable', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '键盘无法聚焦' });
     if (entry.focusable && entry.focusRing === false) issues.push({ severity: 1, kind: 'no-focus-ring', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '聚焦时没有可见焦点环' });
-    if (entry.clicked && entry.latency !== null && entry.latency > 400) issues.push({ severity: 2, kind: 'slow-feedback', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.latency + 'ms 才有可见反馈' });
+    if (entry.clicked && entry.latency !== null && entry.latency > 400) issues.push({ severity: 2, kind: 'slow-feedback', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.latency + 'ms 后检测到首次 DOM 变化' });
     if (entry.apiErrors?.length) issues.push({ severity: 3, kind: 'api-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.apiErrors.map(item => item.status + ' ' + item.url).join('; ') });
     if (entry.outcome === 'dialog' && entry.escapeClosed === false) issues.push({ severity: 2, kind: 'escape-ignored', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '弹层不响应 Escape' });
     if (record.incomplete) {
@@ -395,7 +401,7 @@ const averageScore = items => {
   return scored.length ? Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length) : 0;
 };
 const summary = {
-  output, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, controls: all.length, clicked: clicked.length,
+  output, feedbackWindow, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, controls: all.length, clicked: clicked.length,
   deadClicks: clicked.filter(control => control.outcome === 'none' && !control.noopExpected).length,
   averageScore: averageScore(all),
   pageErrors, consoleErrors: [...new Set(consoleErrors)].slice(0, 20), apiErrors: [...new Set(apiErrors.map(item => item.status + ' ' + item.url))].slice(0, 20),
@@ -423,7 +429,7 @@ for (const state of states) {
   html.push('<img src="' + escapeHtml(state.file) + '" alt="' + escapeHtml(state.label) + '">');
   html.push('<table><tr><th>#</th><th>截图</th><th>名称</th><th>类型</th><th>尺寸</th><th>命中</th><th>键盘</th><th>反馈</th><th>分数</th></tr>');
   for (const control of state.controls) {
-    const feedback = control.clicked ? (control.outcome === 'none' ? '<span class="bad">无变化</span>' : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · ' + control.latency + 'ms') + (control.preClick > 100 ? ' <small>（点击前等待 ' + control.preClick + 'ms）</small>' : '')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
+    const feedback = control.clicked ? (control.outcome === 'none' ? '<span class="bad">无变化</span>' : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · 首次 DOM 变化 ' + control.latency + 'ms') + (control.preClick > 100 ? ' <small>（点击前等待 ' + control.preClick + 'ms）</small>' : '')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
     html.push('<tr><td>' + control.index + '</td><td>' + (control.crop ? '<img class="crop" src="' + escapeHtml(control.crop) + '">' : '') + '</td><td>' + escapeHtml(control.accessibleName || control.testid || '(无名称)') + '<br><small>' + escapeHtml(control.testid) + '</small></td><td>' + escapeHtml(control.kind) + '</td><td>' + Math.round(control.rect.width) + '×' + Math.round(control.rect.height) + '</td><td>' + escapeHtml(control.hit) + '</td><td>' + (control.focusable ? (control.focusRing === false ? '<span class="bad">可聚焦·无焦点环</span>' : control.focusRing ? '可聚焦·有焦点环' : '可聚焦·未测量') : '<span class="bad">不可聚焦</span>') + '</td><td>' + feedback + '</td><td>' + (control.score ?? '') + '</td></tr>');
   }
   html.push('</table>');

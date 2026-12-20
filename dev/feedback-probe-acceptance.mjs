@@ -57,6 +57,17 @@ try {
   expect(slow.mutations, 'slow mutations').toBeGreaterThan(0);
   console.log('PASS delayed feedback is timed from the click: ' + JSON.stringify(slow));
 
+  // Wait for the late mutation itself. Reading the result later must not
+  // expand the click's measurement window to include it.
+  await page.getByTestId('out').evaluate(node => { node.textContent = ''; });
+  await page.evaluate(armFeedbackProbe, 100);
+  await page.getByTestId('slow').click();
+  await expect(page.getByTestId('out')).toHaveText('slow feedback');
+  const late = await page.evaluate(readFeedbackProbe);
+  expect(late.latency, 'outside the observation window').toBeNull();
+  expect(late.mutations, 'late mutations').toBe(0);
+  console.log('PASS late changes are excluded even when results are read after settling');
+
   const fast = await measure('fast');
   expect(fast.preClick, 'fast preClick').not.toBeNull();
   expect(fast.latency, 'fast latency').not.toBeNull();
