@@ -34,7 +34,7 @@ function DirectoryIdentity({ id, name, avatar, onIdentity, children }: Pick<Fede
   useI18n();
   const portrait = <Avatar contact={{ id, kind: "agent", name, color: avatar?.palette ?? "teal", avatar }} size="small" />;
   return <span className="friends-directory-identity">
-    {onIdentity ? <button className="im-icon" type="button" aria-label={t("federated.action.viewIdentity", { name })} data-testid="matrix-agent-identity-open" onClick={onIdentity}>{portrait}</button> :
+    {onIdentity ? <button className="im-icon" type="button" aria-label={t("federated.action.viewIdentity", { name })} title={t("federated.action.viewIdentity", { name })} data-testid="matrix-agent-identity-open" onClick={onIdentity}>{portrait}</button> :
       <span className="friends-directory-portrait" aria-hidden="true">{portrait}</span>}
     <span><span className="agent-title-with-origin"><strong dir="auto">{name}</strong></span><small className="friends-directory-facts">{children}</small></span>
   </span>;

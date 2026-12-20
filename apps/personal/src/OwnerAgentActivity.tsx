@@ -180,7 +180,7 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
   return <>
     <header className="im-header owner-activity-header" data-testid="owner-agent-activity">
       <button type="button" ref={backRef} className="im-icon owner-activity-back"
-        aria-label={selected ? t("owneractivity.action.backToSharing") : initialConversationId ? t("owneractivity.action.backToChat") : t("owneractivity.action.backToProfile")} data-testid="owner-agent-activity-back"
+        aria-label={selected ? t("owneractivity.action.backToSharing") : initialConversationId ? t("owneractivity.action.backToChat") : t("owneractivity.action.backToProfile")} title={selected ? t("owneractivity.action.backToSharing") : initialConversationId ? t("owneractivity.action.backToChat") : t("owneractivity.action.backToProfile")} data-testid="owner-agent-activity-back"
         onClick={() => selected ? open() : onBack()}><ArrowLeft size={19} aria-hidden="true" /></button>
       {toolbar}
       <div className="im-header-copy">

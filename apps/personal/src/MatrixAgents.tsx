@@ -541,7 +541,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   return <MessageActions scope={JSON.stringify([roomId, targetKey])}
     rows={turnRows(calls.map(call => ({ id: call.id, text: call.purpose, reply: call.result })))}>
     <header className="im-header im-conversation-header">
-      <button className="im-icon" type="button" aria-label={groupRoomId ? t("matrixagents.chat.backToGroup") : t("matrixagents.chat.backToFriend")} data-testid="matrix-agent-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
+      <button className="im-icon" type="button" aria-label={groupRoomId ? t("matrixagents.chat.backToGroup") : t("matrixagents.chat.backToFriend")} title={groupRoomId ? t("matrixagents.chat.backToGroup") : t("matrixagents.chat.backToFriend")} data-testid="matrix-agent-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
       <ConversationIdentity name={contact.name} portrait={portrait} testId="matrix-agent-profile-open"
         status={groupRoomId ? `${groupTitle ?? t("matrixconversations.agent.groupLabel")}${t("connections.run.separator")}${t("matrixagents.group.privateCall")}` : ownerLabel}
         className="im-chat-contact-trigger" onOpen={setProfileAnchor} />

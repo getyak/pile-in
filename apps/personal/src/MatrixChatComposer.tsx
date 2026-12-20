@@ -330,7 +330,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
   return <div className="im-composer-area matrix-chat-composer-area">
     {replyTo && <div className="im-composer-reply is-quote" data-testid="matrix-composer-quote" data-reply-to={replyTo}>
       <span><strong>{t("matrixchat.reply.label", { name: replySenderName })}</strong><small>{original?.text?.slice(0, 120) || t("timeline.reply.unavailable")}</small></span>
-      <button type="button" className="im-icon" data-testid="matrix-cancel-reply" aria-label={t("matrixchat.reply.cancel")} onClick={() => {
+      <button type="button" className="im-icon" data-testid="matrix-cancel-reply" aria-label={t("matrixchat.reply.cancel")} title={t("matrixchat.reply.cancel")} onClick={() => {
         setQueuedCard(undefined); save({ replyTo: undefined, replyAgent: undefined }); input.current?.focus();
       }}><X size={16} aria-hidden="true" /></button>
     </div>}
@@ -430,7 +430,7 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
               <small className="matrix-chat-context-option">{t("matrixchat.context.groupProactive")}</small>}
             {agentId && <div className="matrix-chat-mention-selected" data-testid="matrix-mention-selected">
               {agentCard ? <MatrixAgentCard card={agentCard} context={profileContext} mention /> : <span>@{agent?.name || t("matrixchat.context.agentUnavailable")}</span>}
-              <button className="im-icon" type="button" aria-label={t("matrixchat.context.removeAgent", { name: agent?.name || "Agent" })} data-testid="matrix-mention-remove"
+              <button className="im-icon" type="button" aria-label={t("matrixchat.context.removeAgent", { name: agent?.name || "Agent" })} title={t("matrixchat.context.removeAgent", { name: agent?.name || "Agent" })} data-testid="matrix-mention-remove"
                 onClick={() => { if (smartAgentId) removeCard(); else { save({ agentId: undefined, includeHistory: undefined }); input.current?.focus(); } }}><X size={13} /></button>
             </div>}
             {smartAgentId && <div className="matrix-chat-context-option" data-testid="matrix-mention-question">
