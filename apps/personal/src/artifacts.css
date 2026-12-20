@@ -146,6 +146,9 @@
   box-shadow: 0 6px 24px rgb(25 30 43 / 12%);
 }
 .artifact-file-actions > .library-view-action { justify-content: flex-start; }
+.artifact-file-actions > .library-view-action[aria-disabled="true"]:not(:disabled) { cursor: default; opacity: .6; }
+.artifact-file-actions > .library-view-action[aria-busy="true"] { color: var(--im-ink); opacity: 1; }
+.artifact-file-action-status { margin: 3px 9px 2px; color: var(--im-muted); font-size: 12px; }
 .artifact-view-bar {
   display: flex;
   flex: none;

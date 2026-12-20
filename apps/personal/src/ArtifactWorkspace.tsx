@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { ArrowLeft, Bot, ChevronDown, CornerUpLeft, Download, Ellipsis, FolderOpen, Share2 } from 'lucide-react';
+import { ArrowLeft, Bot, ChevronDown, CornerUpLeft, Download, Ellipsis, FolderOpen, RefreshCw, Share2 } from 'lucide-react';
 import { activeLocale, dateTimeFormat, t, type MessageId } from '@agentstudio/i18n';
 import { api, key } from './api';
 import { desktopBridge } from './native';
@@ -27,6 +27,8 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false);
   const [permissionId, setPermissionId] = useState<string | null>(null);
   const [collaboration, setCollaboration] = useState<Collaboration | null>(null);
+  const [fileActionsOpen, setFileActionsOpen] = useState(false), [fileAction, setFileAction] = useState<'reveal' | 'export' | null>(null);
+  const runningFileAction = useRef<'reveal' | 'export' | null>(null);
   const desktop = desktopBridge();
   const load = useCallback(async () => { setDetail(await api<ArtifactDetail>(`/library/artifacts/${artifactId}`)); }, [artifactId]);
   useEffect(() => { let live = true; void load().catch(e => live && setError(e.message)); const unsubscribe = desktop?.onChanged(() => { if (live) void load().catch(e => setError(e.message)); }); return () => { live = false; unsubscribe?.(); }; }, [load, desktop]);
@@ -62,7 +64,17 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
     try { const next = await api<{ headRevisionId: string }>(`/library/artifacts/${artifactId}/change`, { ...body, expectedVersion: artifact.version, clientId: key() }); await load(); if (next.headRevisionId) setRevision(next.headRevisionId); setEditing(false); await onChanged(); }
     catch (error) { setError((error as Error).message); } finally { setBusy(false); }
   };
-  const native = async (kind: 'reveal' | 'export') => { setError(''); try { const result = await desktop?.artifactAction?.({ kind, artifactId, revisionId }); if (result?.path) setNotice(t('artifactworkspace.notice.exported', { path: result.path })); } catch (error) { setError((error as Error).message); } };
+  // A file action keeps its menu open while the desktop works, so the click is never left without feedback.
+  const native = async (kind: 'reveal' | 'export') => {
+    if (runningFileAction.current) return;
+    runningFileAction.current = kind; setFileAction(kind); setError(''); setNotice('');
+    try {
+      const result = await desktop?.artifactAction?.({ kind, artifactId, revisionId });
+      if (result?.path) setNotice(t('artifactworkspace.notice.exported', { path: result.path }));
+      else if (kind === 'reveal' && result && !result.cancelled) setNotice(t('artifactworkspace.notice.revealed'));
+    } catch (error) { setError((error as Error).message); }
+    finally { runningFileAction.current = null; setFileAction(null); setFileActionsOpen(false); }
+  };
   const name = (id: string) => id === 'self' ? t('creation.scope.you') : contacts.find(c => c.id === id)?.name || id;
   const collaborationVersion = detail?.revisions.findIndex(item => item.id === collaboration?.revisionId) ?? -1;
   const status = artifact?.status === 'archived' ? t('chatlist.archive.showArchived') : revision && artifact?.acceptedRevisionId === revisionId ? t('artifactworkspace.status.accepted') : '';
@@ -92,17 +104,18 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
           onClick={() => setCollaboration({ kind: 'share', revisionId })}>
           <Share2 size={16} aria-hidden="true" /><span>{t('artifactworkspace.action.share')}</span>
         </button>}
-        {desktop?.artifactAction && <Popover.Root>
+        {desktop?.artifactAction && <Popover.Root open={fileActionsOpen} onOpenChange={open => { if (!open && runningFileAction.current) return; setFileActionsOpen(open); }}>
           <Popover.Trigger type="button" className="library-view-action" aria-label={t('artifactworkspace.action.fileActions')} title={t('artifactworkspace.action.fileActions')} data-testid="artifact-file-actions">
             <Ellipsis size={19} aria-hidden="true" />
           </Popover.Trigger>
-          <Popover.Content className="artifact-file-actions" align="end" sideOffset={6} collisionPadding={10} aria-label={t('artifactworkspace.action.fileActions')}>
-            <Popover.Close className="library-view-action" data-testid="artifact-reveal" onClick={() => void native('reveal')}>
-              <FolderOpen size={16} aria-hidden="true" />{t('artifactworkspace.action.reveal')}
-            </Popover.Close>
-            <Popover.Close className="library-view-action" disabled={!revisionId} data-testid="artifact-export" onClick={() => void native('export')}>
-              <Download size={16} aria-hidden="true" />{t('artifactworkspace.action.export')}
-            </Popover.Close>
+          <Popover.Content className="artifact-file-actions" align="end" sideOffset={6} collisionPadding={10} aria-label={t('artifactworkspace.action.fileActions')} aria-busy={fileAction ? true : undefined}>
+            <button type="button" className="library-view-action" data-testid="artifact-reveal" aria-busy={fileAction === 'reveal' || undefined} aria-disabled={fileAction ? true : undefined} onClick={() => void native('reveal')}>
+              {fileAction === 'reveal' ? <RefreshCw size={16} className="working" aria-hidden="true" /> : <FolderOpen size={16} aria-hidden="true" />}{t('artifactworkspace.action.reveal')}
+            </button>
+            <button type="button" className="library-view-action" disabled={!revisionId} data-testid="artifact-export" aria-busy={fileAction === 'export' || undefined} aria-disabled={fileAction || !revisionId ? true : undefined} onClick={() => void native('export')}>
+              {fileAction === 'export' ? <RefreshCw size={16} className="working" aria-hidden="true" /> : <Download size={16} aria-hidden="true" />}{t('artifactworkspace.action.export')}
+            </button>
+            {fileAction && <p className="artifact-file-action-status" role="status" data-testid="artifact-file-action-status">{fileAction === 'reveal' ? t('artifactworkspace.action.revealing') : t('artifactworkspace.action.exporting')}</p>}
           </Popover.Content>
         </Popover.Root>}
       </div>
@@ -123,7 +136,7 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
       </label>}
     </div>
     {invalidRevision && <p className="artifact-notice im-error" role="alert">{t('artifactworkspace.error.versionMissingNotice')}</p>}
-    {error && <p className="artifact-notice im-error" role="alert">{error}</p>}
+    {error && <p className="artifact-notice im-error" role="alert" data-testid="artifact-workspace-error">{error}</p>}
     {notice && <p className="artifact-notice" role="status" data-testid="artifact-share-notice">{notice}</p>}
     {artifact && ['blocked_by_local_changes', 'unknown'].includes(artifact.materializationState) && <div className="artifact-local-warning" data-testid="artifact-local-warning"><strong>{t('artifactworkspace.warning.localTitle')}</strong><p>{t('artifactworkspace.warning.localBody')}</p><button type="button" className="im-secondary" disabled={busy} onClick={() => void mutate({ action: 'import-local' })}>{t('artifactworkspace.action.importLocal')}</button><button type="button" className="im-text-button" disabled={busy} onClick={async () => { setBusy(true); try { await api(`/library/artifacts/${artifactId}/resolve-local`, { action: 'preserve-and-update', clientId: key() }); await load(); } catch (error) { setError((error as Error).message); } finally { setBusy(false); } }}>{t('artifactworkspace.action.keepCopy')}</button></div>}
     <div className={`artifact-content artifact-${tab}`}>
