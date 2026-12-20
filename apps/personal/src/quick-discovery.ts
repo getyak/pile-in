@@ -1,3 +1,5 @@
+import { isLoopbackHost } from "./loopback.mjs";
+
 export type DirectorySkill = { label: string; keywords: readonly string[] };
 export type DirectoryAgent = {
   id: string;
@@ -63,7 +65,7 @@ function safeURL(value: string, device = false) {
   try {
     const url = new URL(value);
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) return;
-    if (!device && url.protocol === "http:" && !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return;
+    if (!device && url.protocol === "http:" && !isLoopbackHost(url.hostname)) return;
     return url.href;
   } catch { return; }
 }

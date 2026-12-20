@@ -15,6 +15,7 @@ import { useI18n } from "./use-i18n";
 import type { AgentPickerTarget } from "./LocalAgentPicker";
 import type { Artifact, Attachment, Bootstrap, Decision, Run } from "./types";
 import { WebApprovalCard } from "./WebPermissions";
+import { isLoopbackHost } from "./loopback.mjs";
 import "./preferences.css";
 
 type PreferenceTab = "web" | "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
@@ -568,7 +569,7 @@ export function DecisionView({
   const localService = (() => {
     try {
       const endpoint = new URL(readable?.endpoint || "");
-      return ["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname) && /^\/a2a\/[A-Za-z0-9_-]+$/.test(endpoint.pathname);
+      return isLoopbackHost(endpoint.hostname) && /^\/a2a\/[A-Za-z0-9_-]+$/.test(endpoint.pathname);
     } catch { return false; }
   })();
   return (
