@@ -4,7 +4,7 @@ const test = process.platform === 'win32'
   ? (name, fn) => nodeTest(name, { skip: 'installer fixtures need POSIX executables, links and process groups' }, fn)
   : nodeTest;
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, stat, access, readdir, symlink, rename } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, stat, access, readdir, symlink, rename, realpath } from 'node:fs/promises';
 import { join, dirname, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn as realSpawn, execFileSync } from 'node:child_process';
@@ -62,7 +62,8 @@ async function fixture({
   spawn,
   bytes,
   url,
-  installTimeoutMs
+  installTimeoutMs,
+  symlinkDataDir = false
 } = {}) {
   await mkdir(ROOT, {
     recursive: true
@@ -73,6 +74,11 @@ async function fixture({
   await mkdir(bin, {
     recursive: true
   });
+  const dataDir = join(root, 'personal');
+  if (symlinkDataDir) {
+    await mkdir(join(root, 'personal-real'));
+    await symlink(join(root, 'personal-real'), dataDir);
+  }
   const calls = [],
     events = new EventEmitter();
   let enabled = network;
@@ -89,7 +95,7 @@ async function fixture({
     throw Error('unexpected URL');
   };
   const options = {
-    dataDir: join(root, 'personal'),
+    dataDir,
     platform: 'darwin',
     arch: 'arm64',
     home,
@@ -263,6 +269,26 @@ test('desktop PATH finds npm under the pnpm bin subdirectory and passes it to in
     const op = await f.manager.start({ agentId: 'gemini', action: 'install', clientId: 'pnpm-path' });
     assert.equal((await f.wait(op.id)).state, 'succeeded');
     assert.ok(i.stats.calls[0].options.env.PATH.split(delimiter).includes(pnpmBin));
+  } finally {
+    await f.manager.close();
+  }
+});
+
+test('managed install resolves a data directory reached through a symlinked ancestor', async () => {
+  const i = installer();
+  const f = await fixture({
+    spawn: i.spawn,
+    symlinkDataDir: true
+  });
+  try {
+    await f.executable('npm');
+    await f.manager.snapshot({ refresh: true });
+    const op = await f.manager.start({ agentId: 'gemini', action: 'install', clientId: 'symlink-path' });
+    assert.equal((await f.wait(op.id)).state, 'succeeded');
+    const launch = await f.manager.launch('gemini');
+    assert.equal(launch.version, '3.0.0');
+    await access(launch.command);
+    assert.equal(i.stats.calls[0].args.at(-1), '@google/gemini-cli@3.0.0');
   } finally {
     await f.manager.close();
   }
@@ -851,7 +877,7 @@ test('system-installed ACP adapter can be discovered without managed installatio
       entry = s.entries.find(item => item.id === 'acp_qwen-acp');
     assert.equal(entry.installed, true);
     assert.equal(entry.source, 'system');
-    assert.equal(entry.path, path);
+    assert.equal(entry.path, await realpath(path));
     const launch = await f.manager.launch('acp_qwen-acp');
     assert.deepEqual(launch.args, ['--acp']);
     assert.equal(launch.version, '2.0.0');
@@ -1399,7 +1425,7 @@ test('npm installs use stable owned HOME and cache without inherited assistant c
     });
     assert.equal((await f.wait(op.id)).state, 'succeeded');
     const env = i.stats.calls[0].options.env;
-    const owned = join(f.root, 'personal', 'assistants', 'installers');
+    const owned = await realpath(join(f.root, 'personal', 'assistants', 'installers'));
     assert.equal(env.HOME, join(owned, 'home'));
     assert.equal(env.npm_config_cache, join(owned, 'cache'));
     assert.equal(env.npm_config_userconfig, join(owned, 'npmrc'));
