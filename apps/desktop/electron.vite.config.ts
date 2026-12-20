@@ -85,7 +85,8 @@ export default defineConfig({
           }] : [],
           publicDir: false,
           logLevel: "warn",
-          resolve: { conditions: ["node", "import"], ...(dshRuntimeFiles.has(file) && { mainFields: ["main"] }) },
+          // DSH time imports the Node default export from rrule. Its browser ESM entry has only named exports.
+          resolve: { conditions: ["node", "import"], ...((dshRuntimeFiles.has(file) || file === "integration-sdks.mjs") && { mainFields: ["main"] }) },
           build: {
             outDir: output,
             emptyOutDir: false,

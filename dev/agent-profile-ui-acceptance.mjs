@@ -59,6 +59,7 @@ let contacts = [person('agent_codex', { name: '本机助手', discovered: true }
 const thread = (id, kind, memberIds) => ({ id, kind, memberIds, title: kind === 'group' ? '合成讨论室' : '研究伙伴', status: 'completed', summary: '', version: 1, createdAt: now, updatedAt: now, lastMessage: null, messages: Array.from({ length: 30 }, (_, index) => ({ id: `msg_${id}_${index}`, role: index % 2 ? 'assistant' : 'user', text: `合成消息 ${index + 1}。\n\n这段内容只用于验证打开设置后保留阅读位置和未发送草稿。`, createdAt: now, contactId: index % 2 ? 'researcher' : 'self' })), runs: [], artifacts: [], decisions: [], events: [] });
 const threads = { thr_direct: thread('thr_direct', 'direct', ['self', 'researcher']), thr_group: thread('thr_group', 'group', ['self', 'researcher', 'remote', 'unavailable', 'tool', 'human']) };
 const controls = Object.fromEntries(contacts.filter(contact => contact.kind === 'agent').map(contact => [contact.id, { contactId: contact.id, version: 1, goal: { text: '', status: 'paused' }, scheduler: { enabled: false, mode: 'interval', intervalMinutes: 60, time: '09:00', timeZone: 'Asia/Shanghai', maxRunsPerDay: 4 }, supported: !['unavailable', 'tool'].includes(contact.id), autonomousSupported: !['remote', 'unavailable', 'tool'].includes(contact.id), unsupportedReason: contact.id === 'unavailable' ? '连接已移除，目标仍可保存在本机。' : contact.id === 'tool' ? '工具操作需要逐项确认，暂不支持自动调度。' : '', state: 'idle', nextRunAt: null, runsToday: 0, recentRuns: [] }]));
+const planId = 'plan_review';
 const receipts = new Map();
 const souls = new Map();
 const localProfileAgents = new Map();
@@ -182,7 +183,7 @@ try {
         const result = { control: structuredClone(control), threadId: 'thr_direct', runId };
         receipts.set(body.clientId, result); return fulfill(result);
       }
-      Object.assign(control, { version: control.version + 1, goal: body.goal, scheduler: body.scheduler, state: body.goal.status === 'paused' ? 'paused' : body.scheduler.enabled ? 'scheduled' : 'idle', nextRunAt: body.scheduler.enabled && body.goal.status === 'active' ? new Date(Date.now() + 3600000).toISOString() : null });
+      Object.assign(control, { draft: false, version: control.version + 1, goal: body.goal, scheduler: body.scheduler, state: body.goal.status === 'paused' ? 'paused' : body.scheduler.enabled ? 'scheduled' : 'idle', nextRunAt: body.scheduler.enabled && body.goal.status === 'active' ? new Date(Date.now() + 3600000).toISOString() : null });
       receipts.set(body.clientId, structuredClone(control));
       if (dropNextSave) { dropNextSave = false; return route.abort('failed'); }
       return fulfill(control);
@@ -227,6 +228,9 @@ try {
   await expect(page.getByTestId('im-agent-schedule-enabled')).not.toBeChecked();
   check('quiet chat header opens contextual settings with scheduling off by default');
 
+  Object.assign(threads.thr_direct.messages.at(-1), { runId: 'draft_run', text: '我已拟好每周的阅读回顾，确认后就会开始。' });
+  threads.thr_direct.runs.push({ id: 'draft_run', mode: 'codex', localAgentId: 'codex', contactId: 'researcher',
+    messageId: threads.thr_direct.messages.at(-2).id, status: 'completed', scheduleDraftId: planId, createdAt: now, finishedAt: now });
   await page.getByTestId('im-agent-goal').fill('每次整理一项项目待办，并记录结果。');
   await page.getByTestId('im-agent-schedule-enabled').check();
   await page.getByTestId('im-agent-schedule-mode').selectOption('daily');
@@ -306,6 +310,21 @@ try {
   await expect(page.getByTestId('im-agent-goal')).toHaveValue(originalGoal);
   check('independent plan selection keeps time and background permissions separate');
   await page.getByTestId('personal-modal-close').last().click();
+
+  const draft = { ...controls.researcher.plans[0], planId, draft: true, state: 'paused', nextRunAt: null,
+    goal: { text: '每周整理本周的阅读笔记，列出还没解决的问题。', status: 'paused' },
+    scheduler: { ...controls.researcher.scheduler, mode: 'interval', intervalMinutes: 10080, enabled: false, allowTools: false } };
+  controls.researcher.plans.push(draft);
+  await page.getByTestId('im-plan-review').click();
+  await expect(page.getByTestId('im-agent-goal')).toHaveValue(draft.goal.text);
+  await expect(page.getByTestId('im-plan-tools')).not.toBeChecked();
+  await page.getByTestId('im-agent-goal').fill('每周整理阅读笔记，附上原文链接。');
+  await page.getByTestId('im-plan-enable').click();
+  await expect(page.getByTestId('im-agent-notice')).toContainText('已保存');
+  assert.equal(draft.scheduler.enabled, true);
+  assert.equal(draft.goal.text, '每周整理阅读笔记，附上原文链接。');
+  await page.getByTestId('personal-modal-close').last().click();
+  check('review from a chat opens the exact draft for editing and explicit activation');
 
   await page.getByTestId('im-chat-thr_group').click();
   await page.getByTestId('im-message-input').fill('群聊中的未发送草稿');

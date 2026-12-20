@@ -228,10 +228,10 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
       {contact.kind === "agent" && <section className="im-agent-runs" id="im-agent-runs" hidden={!runsOpen}>
         {loading && !control && <p className="im-agent-loading" role="status"><Loader2 size={16} className="working" />{t("agentprofile.status.loadingControl")}</p>}
         {control && settings && <form className="im-form im-agent-control" data-testid="im-agent-control" onSubmit={event => { event.preventDefault(); if (!control.draft) void save(); }}>
-          {control.supported && savedPlans.length > 0 && <section className="im-agent-section im-plan-picker">
+          {savedPlans.length > 0 && <section className="im-agent-section im-plan-picker">
             <div className="im-agent-section-heading"><h3>{t("agentprofile.schedule.plans")}</h3>
               {dirty ? <button type="button" className="im-text-button" disabled={Boolean(busy)} onClick={() => selectPlan(control)}>{t("agentprofile.schedule.discard")}</button>
-                : <button type="button" className="im-text-button" disabled={Boolean(busy) || !control.version} data-testid="im-plan-add" onClick={() => selectPlan({
+                : <button type="button" className="im-text-button" disabled={Boolean(busy) || !control.version || !control.supported} data-testid="im-plan-add" onClick={() => selectPlan({
                   ...control, planId: "plan_" + key(), version: 0, draft: false, state: "idle", nextRunAt: null, lastReason: "", recentRuns: [],
                   goal: { text: "", status: "paused" }, scheduler: { enabled: false, mode: "daily", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, time: "09:00", intervalMinutes: 60, maxRunsPerDay: 4, allowTools: false },
                 })}>＋ {t("agentprofile.schedule.add")}</button>}

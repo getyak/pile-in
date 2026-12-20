@@ -205,7 +205,7 @@ export class AgentScheduler {
         typeof scheduler.timeZone !== 'string' || scheduler.timeZone.length > 100 || !Number.isInteger(scheduler.maxRunsPerDay) || scheduler.maxRunsPerDay < 1 || scheduler.maxRunsPerDay > 24) fail(t('serveractions.scheduleRange'));
     try { localParts(this.clock(), scheduler.timeZone); } catch { fail(t('serveractions.timeZone')); }
     if (scheduler.allowTools !== undefined && typeof scheduler.allowTools !== 'boolean') fail(t('serveractions.scheduleRange'));
-    if (scheduler.allowTools && !capability.autonomousSupported) fail(t('serveractions.scheduleMode'));
+    if (scheduler.allowTools && !capability.autonomousSupported && (scheduler.enabled || goal.status === 'active')) fail(t('serveractions.scheduleMode'));
     if (scheduler.mode === 'once' && (typeof scheduler.at !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(scheduler.at) || !Number.isFinite(Date.parse(scheduler.at)) ||
         ((scheduler.enabled || draft) && Date.parse(scheduler.at) <= +this.clock()))) fail(t('agentprofile.schedule.future'));
     if (scheduler.enabled && !capability.supported) fail(capability.unsupportedReason);
@@ -214,6 +214,7 @@ export class AgentScheduler {
     if (scheduler.enabled && this.runs(contactId).some(run => this.store.unresolved(run) || run.requiresReconciliation)) fail(t('serveractions.verifyTask'), 'unknown_execution', 409);
     if (scheduler.enabled && capability.contact.availability !== 'ready') fail(t('serveractions.scheduleLogin'), 'agent_unavailable', 409);
     const normalized = Object.fromEntries(Object.keys(defaults()).map(key => [key, scheduler[key] ?? defaults()[key]]));
+    if (!capability.autonomousSupported) normalized.allowTools = false;
     if (scheduler.mode === 'once') normalized.at = new Date(scheduler.at).toISOString();
     const record = { ...previous, contactId, planId, draft, version: previous.version + 1, goal: { text: goal.text.trim(), status: goal.status }, scheduler: normalized,
       nextRunAt: normalized.enabled ? nextTime(this.clock(), normalized) : null,
