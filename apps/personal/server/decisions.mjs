@@ -134,7 +134,11 @@ export class Decisions {
           run.status = 'cancelled'; run.finishedAt = now(); run.error = '后续授权已撤销，这次操作没有派发'; revoked = true;
         }
         this.store.refreshThread(thread);
-        if (revoked) { thread.summary = '后续授权已撤销，这次操作没有派发'; this.store.event(thread, 'decision', thread.summary, { decisionId }); }
+        if (revoked) {
+          const summary = '后续授权已撤销，这次操作没有派发';
+          this.store.event(thread, 'decision', summary, { decisionId });
+          if (!thread.runs.some(run => this.store.unresolved(run))) thread.summary = summary;
+        }
         thread.updatedAt = now(); return this.store.put('thread', thread);
       }
       if (command.action !== undefined) fail('bad_request', t('serverchat.decisions.unsupportedAction'), 400);
@@ -188,8 +192,8 @@ export class Decisions {
       thread.status = run.status; thread.summary = summary;
       this.store.event(thread, 'decision', summary, { runId: run.id, decisionId });
       this.store.refreshThread(thread);
-      // refreshThread uses generic queue wording; an approval keeps its own durable outcome.
-      if (command.choice === 'approve' && thread.status === 'queued') thread.summary = summary;
+      // refreshThread uses generic queue wording when the thread stays queued; a recorded decision keeps its own durable outcome there while stopping/unresolved warnings win.
+      if (thread.status === 'queued') thread.summary = summary;
       thread.updatedAt = now(); return this.store.put('thread', thread);
     });
     const liveChoice = this.acpPending.get(decisionId);
