@@ -47,6 +47,12 @@ const accountAgentCardActions = new Set([
   'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw', 'card-owned-shares',
   'card-access-requests',
 ]);
+// Card actions the local desktop endpoint forwards itself. `card-owned-shares` is
+// accepted there too when the request names a recipientCode.
+export const localAgentCardActions = new Set([
+  'card-create', 'card-list', 'card-inbox', 'card-decide', 'card-revoke', 'card-renew',
+  'card-received', 'card-received-answer', 'card-sent-requests', 'card-sent-request-open', 'card-sent-request-withdraw',
+]);
 const sentRequestStatuses = new Set(['pending', 'approved', 'denied', 'withdrawn', 'expired']);
 
 const hour = 3600_000;

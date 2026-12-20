@@ -89,7 +89,21 @@ const directContacts = `WITH contacts(peer) AS (
 const preferenceTable = key => key.startsWith('service/') ? 'friend_service_preferences'
   : /^(device|directory|directory-shared|directory-connection|directory-person)\//.test(key)
   ? 'friend_list_preferences' : 'friend_conversation_preferences';
-const actionFields = {
+// Local desktop requests that must name the signed-in profile they expect.
+// Kept beside actionFields so each action is classified in one place.
+export const profileScopedActions = new Set([
+  'send', 'group-create', 'group-send', 'auth-logout', 'invite', 'revoke', 'lookup', 'request', 'join', 'lookup-email',
+  'set-email-discovery', 'contact-preferences-set', 'card-list', 'card-revoke', 'card-renew',
+]);
+export const profileScopedDecisions = {
+  respond: new Set(['accept', 'decline', 'withdraw']),
+  'group-answer': new Set(['join', 'decline']),
+};
+// Own-property lookup keeps action names like `constructor` or `toString` from
+// reaching Set.prototype methods through the prototype chain.
+export const isProfileScopedRequest = (action, decision) => profileScopedActions.has(action) ||
+  (Object.hasOwn(profileScopedDecisions, action) && profileScopedDecisions[action].has(decision));
+export const actionFields = {
   'safety-report': ['actorCode', 'messageId', 'code', 'groupId'],
   'safety-block': ['actorCode', 'code'], 'safety-unblock': ['actorCode', 'code'],
   'safety-list': ['actorCode'], 'account-delete-request': ['actorCode', 'confirmation'],
