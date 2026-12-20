@@ -380,7 +380,7 @@ export function Discovery({ data, onTools, contacts, threads, query, onQuery, in
         <section className="discovery-section" aria-label={t("discovery.page.section.publicAgents")}>
           <div className="discovery-section-heading"><h2>{t("catalog.public")} <small>{cards.length}</small></h2><a data-testid="discovery-public-directory" href="https://boternity.com/a2a-index" target="_blank" rel="noreferrer">{t("discovery.page.section.publicDirectory")} <ArrowUpRight size={13} /></a></div>
           {!search && <div className="discovery-actions discovery-shortcuts">
-            {(["catalog.image", "catalog.web", "catalog.flights"] as const).map(id => <button key={id} type="button" className="im-secondary" onClick={() => changeQuery(t(id))}>{t(id)}</button>)}
+            {(["catalog.image", "catalog.web", "catalog.flights"] as const).map(id => <button key={id} type="button" className="im-secondary" data-testid={`discovery-shortcut-${id}`} onClick={() => changeQuery(t(id))}>{t(id)}</button>)}
           </div>}
           <div className="discovery-cards">{cards.map(({ entry, skills }) => <button type="button" key={entry.id} data-testid={`discovery-result-${entry.id}`}
             className="discovery-card" data-agent={entry.id} disabled={saving.current} aria-pressed={target?.kind === "url" && target.url === entry.url}
