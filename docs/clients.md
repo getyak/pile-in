@@ -373,7 +373,7 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Reader / save / font / save receipt | `personal-reader`, `personal-reader-download`, `personal-reader-font`, `personal-save-receipt` |
 | Modal / close / tabs | `personal-modal`, `personal-modal-close`, `personal-tab-connections`, `personal-tab-memory`, `personal-tab-about` |
 | Web access on the executing device | `personal-tab-web`, `web-settings`, `web-settings-{search,source,key,fetch,save,saved,reload}` |
-| Preferences content / connection jumps | `personal-preference-panel`, `personal-jump-mac`, `personal-jump-agents`, `personal-jump-servers`, `personal-jump-tools`, `personal-connections-heading-tools`, `personal-connections-section-add-agent`, `personal-connections-section-tools` |
+| Preferences content / connection jumps (a jump button declares `aria-current="location"` for the section it last jumped to) | `personal-preference-panel`, `personal-jump-mac`, `personal-jump-agents`, `personal-jump-servers`, `personal-jump-tools`, `personal-connections-heading-tools`, `personal-connections-section-add-agent`, `personal-connections-section-tools` |
 | Discover directory and method list | `discovery-public-directory`, `discovery-more-methods` |
 | Agent sources / jump targets | `personal-add-agent-local`, `personal-add-agent-directory`, `personal-jump-services`, `personal-connections-heading-add-agent`, `personal-connections-heading-remote` |
 | Typed and automatic connection entry / recorded run fact | `personal-add-a2a`, `personal-add-mcp`, `personal-own-service`, `personal-own-service-authorize` (the automatic form cannot authorize in a browser, so the address moves to the typed MCP form), `personal-connection-run-fact` |
