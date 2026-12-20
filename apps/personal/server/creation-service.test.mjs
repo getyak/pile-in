@@ -623,9 +623,12 @@ test('a stop requested just before a normal executor finish clears cancelPending
   const finished = f.store.require('collaboration', work.id);
   assert.equal(finished.status, 'cancelled');
   assert.ok(finished.steps.every(step => step.stoppedStatus === undefined));
-  const stoppedRun = f.store.require('thread', ctx.threadId).runs.find(run => run.id === ctx.runId);
-  assert.equal(stoppedRun.status, 'cancelled'); assert.notEqual(stoppedRun.cancelPending, true);
+  const stoppedThread = f.store.require('thread', ctx.threadId);
+  const stoppedRun = stoppedThread.runs.find(run => run.id === ctx.runId);
+  assert.equal(stoppedRun.status, 'cancelled'); assert.equal(stoppedRun.cancelPending, false);
   assert.ok(!stoppedRun.requiresReconciliation && !stoppedRun.stopUnconfirmed);
+  assert.equal(stoppedThread.summary, '本机助手已停止，本次执行已取消');
+  assert.equal(stoppedThread.events.at(-1).type, 'cancelled');
 });
 
 test('adopting a saved step updates a waiting_permission sibling message and cancels its pending request', async t => {

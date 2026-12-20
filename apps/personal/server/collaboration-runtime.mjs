@@ -249,13 +249,19 @@ export class CollaborationRuntime {
       else { step.status = 'blocked'; step.error = '助手已返回，但没有完成实际贡献与步骤确认；成果和工作副本已保留'; }
     }
     delete step.activeRunId;
+    const cancelling = work.status === 'cancelling';
     this.store.put('collaboration', work);
     this.store.updateThread(threadId, item => {
       const accepted = item.runs.find(candidate => candidate.id === runId);
       accepted.status = ['completed', 'waiting_dependency', 'waiting_permission'].includes(step.status) ? 'completed' : step.status === 'cancelled' ? 'cancelled' : 'blocked'; accepted.finishedAt = now(); accepted.cancelPending = false; delete accepted.progress;
       accepted.chosenExecutor = run.localAgentId; accepted.executionIdentity = result.identity; accepted.verificationState = step.status === 'completed' ? 'verified' : 'not_started';
       if (step.error) accepted.error = step.error;
-      this.store.event(item, 'collaboration', `${run.contactSnapshot.name}：${step.status === 'completed' ? '已完成共创步骤' : step.status === 'waiting_permission' ? '等待权限决定，工作副本已保留' : step.status === 'waiting_dependency' ? '正在等待依赖，执行槽已释放' : '共创步骤需要处理'}`, { runId, workId: work.id, stepId: step.id });
+      if (cancelling && step.status === 'cancelled') {
+        item.summary = '本机助手已停止，本次执行已取消';
+        this.store.event(item, 'cancelled', item.summary, { runId, workId: work.id, stepId: step.id });
+      } else {
+        this.store.event(item, 'collaboration', `${run.contactSnapshot.name}：${step.status === 'completed' ? '已完成共创步骤' : step.status === 'waiting_permission' ? '等待权限决定，工作副本已保留' : step.status === 'waiting_dependency' ? '正在等待依赖，执行槽已释放' : '共创步骤需要处理'}`, { runId, workId: work.id, stepId: step.id });
+      }
     });
     if (work.status === 'cancelling') { work.status = 'cancelled'; for (const item of work.steps) delete item.stoppedStatus; this.store.put('collaboration', work); }
     this.enqueueNext(work.id); this.service.notify({ threadId }); return this.store.require('collaboration', work.id);
