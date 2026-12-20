@@ -390,7 +390,7 @@ export class MCPAccess {
       // A label may have been pasted from a connection form. Omit unsafe
       // values without turning an explicit allowlist into an unrestricted grant.
       const label = this.store.vault.redactString(connection.name || '');
-      const name = /:\/\/|www\.|\b(?:bearer|basic)\s|(?:token|secret|password|key|authorization)\s*[:=]/i.test(label) ? 'MCP' : label;
+      const name = /:\/\/|www\.|\b(?:bearer|basic)\s|=|(?:token|secret|password|key|authorization|cookie|credential)\s*:/i.test(label) ? 'MCP' : label;
       const granted = policy.toolNames || [];
       const toolNames = granted.filter(tool => /^[\w.-]{1,128}$/.test(tool) && this.store.vault.redactString(tool) === tool);
       if (toolNames.length !== granted.length) truncated = true;

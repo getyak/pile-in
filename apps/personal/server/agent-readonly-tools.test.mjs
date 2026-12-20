@@ -226,6 +226,8 @@ test('service labels omit embedded endpoints and secrets without widening grants
   };
   add('a', 'Docs https://tools.example/mcp?key=PRIVATE', ['https://tools.example/mcp?token=PRIVATE']);
   add('b', 'Bearer PRIVATE', ['valid', 'key=PRIVATE']);
+  add('c', 'Cookie: session=PRIVATE', []);
+  add('d', 'credential=PRIVATE', []);
   const visible = f.call('planner', 'list_my_services');
   assert.doesNotMatch(JSON.stringify(visible), /PRIVATE|tools\.example/);
   assert.equal(visible.services[0].allTools, false);
