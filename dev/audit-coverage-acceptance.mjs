@@ -24,6 +24,9 @@ const missing = [
 ].filter(([, found]) => !found).map(([name]) => name);
 if (missing.length) throw new Error('the audit never reached: ' + missing.join(', '));
 
+const dead = clicked.filter(control => control.outcome === 'none' && !control.noopExpected);
+if (dead.length) throw new Error('dead clicks: ' + dead.map(control => control.testid || control.accessibleName).join(', '));
+
 const failures = report.issues.filter(issue => ['click-error', 'replay-failed', 'silent-network', 'dead-click'].includes(issue.kind));
 if (failures.length) throw new Error('audit interaction failures: ' + JSON.stringify(failures));
 const observedChats = new Set(report.states.flatMap(state => state.controls.map(control => control.testid)));
