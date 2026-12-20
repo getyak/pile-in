@@ -86,17 +86,21 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
   </Popover.Root>;
 }
 
-export function WebApprovalCard({ decision, busy, onDecide }: {
+export function WebApprovalCard({ decision, busy, onDecide, inHistory }: {
+  inHistory?: boolean;
   decision: Decision; busy: boolean; onDecide: (choice: string) => void;
 }) {
   const { t } = useI18n();
   const { tool, canRemember, duration } = decision.webPermission!;
   const preview = typeof decision.preview === "string" ? decision.preview : JSON.stringify(decision.preview, null, 2);
   let target: unknown;
+  let host: string | undefined;
   try {
     const details = JSON.parse(preview);
     const args = details.params?.arguments ?? details.arguments;
-    target = args?.url ?? args?.urls?.[0] ?? args?.query;
+    const url = args?.url ?? args?.urls?.[0];
+    target = url ?? args?.query;
+    if (inHistory && typeof url === "string") host = new URL(url).hostname;
   } catch { /* Show the complete preview if the summary cannot be read. */ }
   const pending = decision.state === "pending";
   const automatic = decision.decision?.basis?.startsWith("web_");
@@ -113,7 +117,8 @@ export function WebApprovalCard({ decision, busy, onDecide }: {
       <p>{tool === "web_search" ? t("approvals.web.charge") : tool === "web_fetch" ? t("approvals.web.anonymous") : t("approvals.web.exa")}</p>
       {typeof target === "string" && <bdi data-testid="personal-decision-scope">{target}</bdi>}
     </>}
-    <details open={typeof target !== "string" || undefined}>
+    {host && <bdi data-testid="im-chat-approval-host">{host}</bdi>}
+    <details open={(!inHistory && typeof target !== "string") || undefined}>
       <summary data-testid="personal-decision-preview-open">{t("approvals.decision.previewFull")}</summary>
       <pre data-testid="personal-decision-preview" tabIndex={0}>{preview}</pre>
     </details>

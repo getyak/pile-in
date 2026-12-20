@@ -493,6 +493,7 @@ function DecisionValue({ value }: { value: unknown }) {
 
 export function DecisionView({
   decision,
+  inHistory,
   onDecide,
   busy,
   onOpenOriginal,
@@ -500,6 +501,7 @@ export function DecisionView({
   onEditTaskTeam,
 }: {
   decision: Decision;
+  inHistory?: boolean;
   onDecide: (choice: string) => void;
   busy: boolean;
   onOpenOriginal?: () => void;
@@ -507,7 +509,7 @@ export function DecisionView({
   onEditTaskTeam?: () => void;
 }) {
   useI18n();
-  if (decision.webPermission) return <WebApprovalCard decision={decision} onDecide={onDecide} busy={busy} />;
+  if (decision.webPermission) return <WebApprovalCard decision={decision} inHistory={inHistory} onDecide={onDecide} busy={busy} />;
   const pending = decision.state === "pending";
   const provider = decision.kind === "provider_approval";
   const localPermission = decision.kind === "acp_permission";
