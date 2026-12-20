@@ -89,6 +89,8 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/conversations-more-progress-acceptance.mjs` 在本地好友服务用合成账号打开 Web 会话列表，并把共享会话与自有工作区的下一页读取换成可控响应。它只挂起点击后的分页读取，检查 `web-shared-conversations-more` 与 `web-owned-conversations-more` 在读取期间声明 `aria-busy` 与 `aria-disabled` 且保持挂载，重复点击、Enter 或空格都不发起第二次分页读取，释放后进度清除；分页读取失败时按钮恢复可用、已加载的行保留并显示 `web-shared-conversations-error`，重试两类列表的失败页时逐页核对游标、行数和读取次数。另覆盖读完末页后的版本刷新失败、末页按钮消失时的键盘焦点，以及用户已主动离开按钮的情况。脚本不调用任何模型，也不写 GitHub。
 
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/group-collab-progress-acceptance.mjs` 打开群协作面板，并挂起 `group-publish` 与 `group-rules-save` 的请求。测试时钟前进 13 秒后按钮仍报告 `aria-busy` 与 `aria-disabled`；同一任务内重复激活、再次点击、Enter 或空格都不会发起第二个请求。释放后进度清除并保留键盘焦点。发布失败后错误与按钮保留，重试可成功发布；保存规则成功后同一按钮仍保持焦点，失败后可再次重试。
+
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/artifact-file-actions-acceptance.mjs` 用合成文档作品打开作品工作区，并在渲染端放置桌面桥替身（`request` 转发到本地服务，`artifactAction` 返回可控的 Promise）。它检查导出期间菜单保持打开、运行项 `aria-busy`、另一项 `aria-disabled`、`artifact-file-action-status` 报告进度，以及再次激活、激活另一项、Esc 和菜单外点击既不发起第二个动作也不关闭菜单。运行项保持自己的墨色、不可用项不显示悬停底色，进度节点常驻且空闲时没有文字。动作结束后菜单关闭。如果焦点仍在菜单中，焦点回到触发按钮。如果用户已切换到其他标签或在菜单外按过，保留用户选择的焦点。导出显示目标路径，取消后不显示成功提示，失败时显示错误。Finder 回执仅确认已发出显示本地文件夹的请求。浏览器检查动作类型、作品和版本参数。`apps/desktop/test/artifact-files.node.test.ts` 单独测试文件操作函数，以上检查均未启动 Electron IPC 或真实 Finder。
 
 `apps/personal/src/use-pending-action.ts` 让好友重试、标签重试、计划、Agent 工具、Roomie 和 Web 设置在请求期间保留键盘焦点，并阻止重复触发。计划变更通知会让未完成的旧读取失效，连续通知只追加一次读取。`dev/refresh-progress-acceptance.mjs` 同时检查这个场景。

@@ -105,6 +105,7 @@ jobs:
           node dev/artifact-file-actions-acceptance.mjs
           node dev/messenger-retry-progress-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-refresh" node dev/friends-refresh-progress-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/group-collab-progress" node dev/group-collab-progress-acceptance.mjs
           node dev/group-connection-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/contact-label-retry" node dev/contact-label-retry-acceptance.mjs
           node dev/control-testids-acceptance.mjs
@@ -156,6 +157,7 @@ jobs:
             output/playwright/group-avatars/
             output/playwright/agent-profile-ui/
             ${{ runner.temp }}/friend-agent-roster/
+            ${{ runner.temp }}/group-collab-progress/
             ${{ runner.temp }}/discovery-eval/
             output/playwright/local-agent-cards/
             output/playwright/platform-agent-cards/
