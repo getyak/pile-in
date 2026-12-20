@@ -71,7 +71,7 @@ const planFields = {
 };
 const management = [
   tool('schedule_propose', 'Draft a future follow-up for this Agent when the owner wants one. Inactive until the owner enables it in Plans. Never promise it is active.', planFields, ['goal', 'mode']),
-  tool('schedule_list', 'List plans for this Agent in this private chat.', {}),
+  tool('schedule_list', 'Get the host time, local time zone and plans for this Agent in this private chat.', {}),
   tool('schedule_get', 'Read one of your plans.', { planId: string }, ['planId']),
   tool('schedule_update', 'Revise an unapproved draft only. Owner controls active plans.', { ...planFields, planId: string, version: { type: 'integer' } }, ['planId','version','goal','mode']),
 ];
@@ -124,7 +124,7 @@ export class AgentScheduler {
       ({ planId, version, goal, state, draft, scheduler, nextRunAt });
     if (name === 'schedule_list') {
       const primary = this.catalog(contact.id);
-      return { plans: [primary, ...primary.plans].filter(item => item.version).map(summary) };
+      return { now: this.clock().toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, plans: [primary, ...primary.plans].filter(item => item.version).map(summary) };
     }
     if (name === 'schedule_get') {
       const plan = this.get(contact.id, input.planId);
