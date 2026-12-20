@@ -1,4 +1,5 @@
 import { PlanCenter } from "./PlanCenter";
+import { useActionFeedback } from "./use-action-feedback";
 import { lastLocalReply, useLocalReplyChecks } from "./local-agent-registration";
 import { groupPortraits } from "./MatrixGroupInfo";
 import { useInboxSourceFilter } from "./InboxSourceFilter";
@@ -231,6 +232,7 @@ function Messenger() {
   const [libraryHasItems, setLibraryHasItems] = useState(false);
   const [libraryRefreshKey, setLibraryRefreshKey] = useState(0);
   const refreshLibrary = useCallback(() => setLibraryRefreshKey(key => key + 1), []);
+  const refreshFeedback = useActionFeedback();
   const libraryVisible = useRef(false);
   libraryVisible.current = screen === "library";
   const [materialId, setMaterialId] = useState<string | null>(() => new URL(location.href).searchParams.get("material"));
@@ -1451,7 +1453,10 @@ function Messenger() {
   useEffect(() => desktop?.onChanged(event => {
     if (event?.openAgentCardApprovals) switchScreen("approvals");
   }), [desktop, switchScreen]);
-  const refreshContacts = async () => { try { await api("/integrations/refresh", {}); await refresh(); } catch (e) { setError(errorText(e)); } };
+  const refreshContacts = async () => {
+    try { await refreshFeedback.run(async () => { await api("/integrations/refresh", {}); await refresh(); }); }
+    catch (e) { setError(errorText(e)); }
+  };
   const startNotes = () => { setNewChat(false); openThread("new"); requestAnimationFrame(() => input.current?.focus()); };
   const reconnect = async () => {
     setBusy("reconnect");
@@ -2122,7 +2127,7 @@ function Messenger() {
         Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
         localThreads.some(item => !localAccountThreads.has(item.id) && !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
-      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
+      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
       setDraftWarning(true);
@@ -2144,6 +2149,7 @@ function Messenger() {
       </div>}
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
+        {refreshFeedback.state !== "idle" && <p className="im-list-note" role="status" data-testid="im-refresh-status">{refreshFeedback.state === "busy" ? translate("messenger.refresh.busy") : translate("messenger.refresh.done")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
         {accountState?.accountSyncFailed && <div className="im-list-note" role="status" data-testid="im-account-history-error">
           {translate("webworkspace.owned.syncFailed")}</div>}
