@@ -126,6 +126,13 @@ const read = <T,>(name: string, fallback: T): T => {
 const write = (name: string, value: unknown) => {
   try { localStorage.setItem(`agentstudio.messenger.${name}`, JSON.stringify(value)); return true; } catch { return false; }
 };
+// Keep only the replay identity. A response can be lost after the task has already removed the entry.
+type Withdrawal = { threadId: string; messageId: string; clientId: string };
+function pendingWithdrawal(storageKey: string) {
+  const value = read<Withdrawal | null>(storageKey, null);
+  return value && typeof value.threadId === "string" && /^thr_[\w-]+$/.test(value.threadId) &&
+    typeof value.messageId === "string" && value.messageId && typeof value.clientId === "string" && value.clientId ? value : undefined;
+}
 // Offline cache is for identity and navigation. Rehydrate local account
 // metadata and reply evidence exclusively from the running workspace.
 const cachedContact = (contact: Contact): Contact => contact.binding?.type === "local" || contact.chatBackend?.type === "local"
@@ -1050,6 +1057,7 @@ function Messenger() {
   const [appendChoice, setAppendChoice] = useState<{ scope: string; kind: "queue" | "reply" }>();
   const [appendInFlight, setAppendInFlight] = useState(false);
   const appendClaim = useRef<AppendClaim | undefined>(undefined);
+  const [withdrawalEpoch, refreshWithdrawals] = useState(0);
   // Legacy local notes don't have a membership record and cannot accept task supplements.
   const appendThreadId = thread?.id === selected && thread.memberIds?.includes("self") ? thread.id : undefined;
   useEffect(() => {
@@ -1059,7 +1067,7 @@ function Messenger() {
       .then(value => { if (live) setAppendResult({ source: appendThreadId, options: value }); })
       .catch(() => { if (live) setAppendResult(undefined); });
     return () => { live = false; };
-  }, [appendThreadId, thread?.updatedAt]);
+  }, [appendThreadId, thread?.updatedAt, withdrawalEpoch]);
   const appendOptions = appendResult && appendResult.source === appendThreadId ? appendResult.options : undefined;
   const appendTarget = appendOptions?.target;
   // A task in another conversation must never become the recipient merely because its options arrived.
@@ -1296,6 +1304,8 @@ function Messenger() {
     // The claim is taken before anything leaves, so a second click cannot dispatch the same words twice.
     const claim = claimAppend(appendClaim.current, { threadId: target.threadId, clientId: key() });
     if (!claim) return;
+    const delivery = accountDraft.enabled && text ? accountDraft.captureDelivery() : undefined;
+    const sendingView = viewEpoch.current;
     appendClaim.current = claim;
     sendingRef.current = true; setSendingScope({ threadId: id, clientId: claim.clientId }); setAppendInFlight(true);
     setError("");
@@ -1303,9 +1313,13 @@ function Messenger() {
       await api<Thread>(`/threads/${target.threadId}/messages`, { clientId: key(), text: appendText(text, target.handler?.handle),
         ...(snapshot.attachments.length ? { attachments: snapshot.attachments.map(attachment => attachment.media ? { mediaId: attachment.media.id } : attachment) } : {}),
         ...(target.threadId === id && snapshot.replyTo ? { replyTo: snapshot.replyTo } : {}) });
-      editDraft({ text: "", attachments: [], ...(target.threadId === id ? { replyTo: undefined } : {}) });
+      if (delivery?.receipt) accountDraft.clearSent(delivery);
+      const current = currentId.current === id ? draftRef.current : drafts.read(id);
+      if (current === snapshot) persistDraft(id, { ...current, text: "", forwardedText: undefined, attachments: [],
+        ...(target.threadId === id ? { replyTo: undefined } : {}), revision: current.revision + 1 });
       await refresh();
     } catch (cause) {
+      if (currentId.current !== id || viewEpoch.current !== sendingView) return;
       // A definite rejection delivered nothing; anything else may have, so the draft stays and the task is checked before resending.
       const rejected = cause instanceof RequestError && cause.status >= 400 && cause.status < 500;
       setError(rejected ? errorText(cause) : translate("messenger.error.append.keptDraft", { reason: errorText(cause) }));
@@ -1316,21 +1330,58 @@ function Messenger() {
   const submitComposer = () => (appendTarget && appendMode !== "reply" ? sendAppend() : send());
   const withdrawFeedback = useActionFeedback();
   const [withdrawingId, setWithdrawingId] = useState("");
-  const withdrawSupplement = (messageId: string) => {
-    const target = appendTarget;
-    // A second activation while the withdrawal runs must not send a second request.
-    if (!target || withdrawingId) return;
-    setWithdrawingId(messageId);
+  const withdrawalKey = appendThreadId && "withdraw." + JSON.stringify([friendDraftScope(friendsState), appendThreadId]);
+  const recovery = useMemo(() => withdrawalKey ? pendingWithdrawal(withdrawalKey) : undefined, [withdrawalKey, withdrawalEpoch]);
+  const canRestore = !composerText && !draft.text && !draft.attachments.length && !draft.replyTo && !draft.pending &&
+    !draft.recoveryError && !draft.artifactHandoff && !draft.workspaceFiles?.length && !accountDraft.changedOnAnotherDevice &&
+    !sending && !appendInFlight && !uploadingAttachments.includes(appendThreadId || "");
+  const editor = useRef({ withdrawalKey, canRestore, accountDraft });
+  editor.current = { withdrawalKey, canRestore, accountDraft };
+  const withdrawSupplement = (messageId?: string) => {
+    const source = appendThreadId, storageKey = withdrawalKey;
+    if (!source || !storageKey || withdrawingId || (recovery && (messageId || !canRestore))) return;
+    const request = recovery ?? (appendTarget && messageId ? { threadId: appendTarget.threadId, messageId, clientId: key() } : undefined);
+    if (!request) return;
+    const snapshot = draftRef.current, epoch = viewEpoch.current, session = getFriendsSnapshot().browserAuthEpoch;
+    const generation = accountDraft.captureDelivery().generation;
+    const sameView = () => mounted.current && viewEpoch.current === epoch && currentId.current === source &&
+      editor.current.withdrawalKey === storageKey && getFriendsSnapshot().browserAuthEpoch === session;
+    const ownsReceipt = () => pendingWithdrawal(storageKey)?.clientId === request.clientId;
     void withdrawFeedback.run(async () => {
+      const pending = pendingWithdrawal(storageKey);
+      if (pending?.clientId !== recovery?.clientId || !sameView()) return "idle";
+      if (!write(storageKey, request)) { setDraftWarning(true); return "failed"; }
+      setWithdrawingId(request.messageId);
       setError("");
-      const result = await api<{ withdrawn: { text: string; replyTo: string | null; attachments: { name: string; text: string }[] } }>(
-        `/threads/${target.threadId}/withdraw`, { clientId: key(), messageId });
-      const current = draftRef.current;
-      editDraft({ text: result.withdrawn.text, replyTo: result.withdrawn.replyTo || current.replyTo,
-        attachments: [...current.attachments, ...result.withdrawn.attachments].slice(0, 5) });
-      await refresh();
-      return "done";
-    }).catch(cause => setError(errorText(cause))).finally(() => setWithdrawingId(""));
+      try {
+        const result = await api<{ withdrawn: { text: string; replyTo: string | null; attachments: { name: string; text: string }[] } }>(
+          `/threads/${encodeURIComponent(request.threadId)}/withdraw`, { clientId: request.clientId, messageId: request.messageId });
+        // The task may be in another thread. Its withdrawal need not change the source's updatedAt.
+        setAppendResult(prev => prev?.options.target?.threadId === request.threadId ? { ...prev, options: {
+          ...prev.options, withdraw: prev.options.withdraw.filter(item => item.messageId !== request.messageId),
+        } } : prev);
+        const current = editor.current;
+        if (sameView() && ownsReceipt() && canRestore && current.canRestore && draftRef.current === snapshot &&
+            !sendingRef.current && !attachmentUploads.current.has(source) &&
+            generation === current.accountDraft.captureDelivery().generation) {
+          const { text, replyTo, attachments } = result.withdrawn;
+          const saved = persistDraft(source, { ...snapshot, text: current.accountDraft.enabled ? "" : text, attachments,
+            replyTo: request.threadId === source ? replyTo ?? undefined : undefined, revision: snapshot.revision + 1 }, true);
+          if (saved) {
+            if (current.accountDraft.enabled) current.accountDraft.edit(text);
+            write(storageKey, null);
+          }
+        }
+        await refresh();
+        return "done";
+      } catch (cause) {
+        if (cause instanceof RequestError && [400, 404, 409, 422].includes(cause.status) && ownsReceipt()) write(storageKey, null);
+        if (sameView()) setError(errorText(cause));
+        return "failed";
+      } finally {
+        setWithdrawingId("");
+      }
+    }).finally(() => refreshWithdrawals(value => value + 1));
   };
   const openOriginalTask = async () => {
     const runId = appendOptions?.original.runId, target = appendTarget;
@@ -2541,10 +2592,13 @@ function Messenger() {
             {appendOptions && appendOptions.withdraw.length > 0 && <div data-testid="im-append-withdraw">
               {appendOptions.withdraw.map(item => <button key={item.messageId} type="button" className="im-text-button"
                 data-testid={`im-append-withdraw-${item.messageId}`} title={item.text}
-                aria-busy={withdrawingId === item.messageId || undefined} aria-disabled={withdrawingId ? true : undefined}
+                aria-busy={withdrawingId === item.messageId || undefined} aria-disabled={withdrawingId || recovery ? true : undefined}
                 onClick={() => withdrawSupplement(item.messageId)}>{translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
             </div>}
           </div>}
+          {recovery && <button type="button" className="im-text-button" data-testid="im-append-restore"
+            disabled={!canRestore || Boolean(withdrawingId) || !connected} aria-busy={withdrawingId === recovery.messageId || undefined}
+            onClick={() => withdrawSupplement()}>{translate(canRestore ? "messenger.composer.restoreSupplement" : "messenger.composer.finishDraft")}</button>}
           {replyMessage && <ReplyPreview text={replyMessage.text} cancel={() => editDraft({ replyTo: undefined })}
             name={replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant")} />}
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}

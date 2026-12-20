@@ -1,4 +1,4 @@
-// The account retry, the group retry and the supplement withdrawal report
+// The account retry, and the supplement withdrawal report
 // progress while their request runs, start nothing on a second activation and
 // settle with a visible result. A browser bridge stands in for Electron IPC and
 // a real local Friends service signs the synthetic profile in; no model runs.
@@ -44,8 +44,17 @@ try {
     run('run_step1', 'msg_task', 'completed', { groupTask: { instruction: '写初稿', prerequisiteRunIds: [], step: 1, total: 2 } }),
     run('run_step2', 'msg_task', 'running', { groupTask: { instruction: '复核', prerequisiteRunIds: ['run_step1'], step: 2, total: 2 } }),
     run('run_supplement', 'msg_supplement', 'queued'));
+  for (const suffix of ['later', 'lost']) {
+    team.messages.push(ownerMessage('msg_' + suffix, '补充 ' + suffix));
+    team.runs.push(run('run_' + suffix, 'msg_' + suffix, 'queued'));
+  }
   server.store.put('thread', team);
-  // The team thread carries its own task team, so no origin chat is needed for the append options.
+  const origin = thread('thr_append_origin', '原会话', { kind: 'direct' });
+  origin.decisions.push({ id: 'dec_team', kind: 'chat_action', choices: [], state: 'decided', createdAt: stamp,
+    taskTeamDraft: { title: team.title, text: '做一份攻略', steps: [] },
+    result: { threadId: team.id, title: team.title, messageId: null, status: 'completed' } });
+  server.store.put('thread', origin);
+  server.store.put('thread', thread('thr_other_chat', '其他会话'));
   const email = 'retry-progress@example.test';
   const { challengeId } = await api('friends', { action: 'auth-start', email });
   const owner = await api('friends', { action: 'auth-verify', challengeId, code, name: '重试验收' });
@@ -71,9 +80,18 @@ try {
         }
         if (path === '/api/threads/thr_append_team/withdraw') {
           fixture.withdraws++;
+          if (body.messageId === 'msg_lost') (fixture.keys ??= []).push(body.clientId);
           if (fixture.holdWithdraw) await new Promise(resolve => { fixture.releaseWithdraw = resolve; });
         }
+        if (path === '/api/threads/thr_append_team/messages' && fixture.holdSend) {
+          await new Promise(resolve => { fixture.releaseSend = resolve; });
+          return { status: 200, body: {} };
+        }
         const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+        if (body?.messageId === 'msg_lost' && fixture.keys.length === 1 && response.ok) {
+          await response.json();
+          throw new Error('synthetic reply lost after commit');
+        }
         return { status: response.status, body: response.status === 204 ? null : await response.json() };
       },
     };
@@ -140,16 +158,68 @@ try {
 
   await page.evaluate(() => { const fixture = window.retryFixture; fixture.holdWithdraw = false; fixture.releaseWithdraw(); });
   await expect(page.getByTestId('im-message-input')).toHaveValue('改成三天');
-  await expect(page.getByTestId('im-append-withdraw')).toHaveCount(0);
   await expect(withdraw).toHaveCount(0);
   check('a finished withdrawal restores the draft and drops its own control');
 
+  const input = page.getByTestId('im-message-input');
+  const other = page.getByTestId('im-chat-thr_other_chat');
+  const source = page.getByTestId('im-chat-thr_append_origin');
+  const restore = page.getByTestId('im-append-restore');
+  await source.click();
+  const later = page.getByTestId('im-append-withdraw-msg_later');
+  await page.evaluate(() => { window.retryFixture.holdWithdraw = true; });
+  await later.click();
+  await expect(later).toHaveAttribute('aria-busy', 'true');
+  await input.fill('原来的草稿');
+  await other.click();
+  await input.fill('不要覆盖别的会话');
+  await page.evaluate(() => {
+    const f = window.retryFixture; f.holdWithdraw = false; f.releaseWithdraw();
+  });
+  await expect.poll(() => server.store.require('thread', team.id).messages.find(m => m.id === 'msg_later').withdrawnAt).toBeTruthy();
+  await expect(input).toHaveValue('不要覆盖别的会话');
+  await expect(restore).toHaveCount(0);
+  await source.click();
+  await expect(input).toHaveValue('原来的草稿');
+  await expect(later).toHaveCount(0);
+  await expect(restore).toBeDisabled();
+  await input.fill('');
+  await restore.click();
+  await expect(input).toHaveValue('补充 later');
+  await expect(restore).toHaveCount(0);
+  check('a late withdrawal preserves both drafts and stays recoverable only in the initiating chat');
+
+  await input.fill('');
+  const lost = page.getByTestId('im-append-withdraw-msg_lost');
+  await lost.click();
+  await expect(restore).toBeEnabled();
+  await restore.click();
+  await expect(input).toHaveValue('补充 lost');
+  await expect(lost).toHaveCount(0);
+  const keys = await page.evaluate(() => window.retryFixture.keys);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  check('retry after a lost withdrawal receipt uses the original request identity');
+
+  await page.getByTestId('im-chat-thr_append_team').click();
+  await expect(page.getByTestId('im-append-action-queue')).toHaveAttribute('aria-pressed', 'true');
+  await input.fill('待提交的补充');
+  await page.evaluate(() => { window.retryFixture.holdSend = true; });
+  await page.getByTestId('im-send').click();
+  await expect.poll(() => page.evaluate(() => Boolean(window.retryFixture.releaseSend))).toBe(true);
+  await other.click();
+  await expect(input).toHaveValue('不要覆盖别的会话');
+  await page.evaluate(() => window.retryFixture.releaseSend());
+  await expect(page.getByTestId('im-send')).toBeEnabled();
+  await expect(input).toHaveValue('不要覆盖别的会话');
+  check('a delayed append completion never clears a different chat draft');
   expect(errors).toEqual([]);
   report.status = 'passed';
 } catch (error) {
   report.status = 'failed';
   report.error = error.message;
-  if (browser) { const pages = browser.contexts().flatMap(context => context.pages()); for (const open of pages) { console.log('BODY', (await open.evaluate(() => document.body?.innerText || '')).slice(0, 600)); await open.screenshot({ path: join(output, 'failure.png') }).catch(() => {}); } }
+  if (browser) { const pages = browser.contexts().flatMap(context => context.pages()); for (const open of pages) { await open.screenshot({ path: join(output, 'failure.png') }).catch(() => {}); } }
   process.exitCode = 1;
 } finally {
   await browser?.close();
