@@ -20,40 +20,44 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, loc
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 
-// The request can finish between two polls, so watch the attribute instead of sampling it.
-const watch = testId => page.evaluate(id => {
-  const seen = (window.__busy = window.__busy || {});
-  seen[id] = false;
-  const check = () => {
-    const button = document.querySelector('[data-testid="' + id + '"]');
-    if (button && (button.getAttribute('aria-busy') === 'true' || button.querySelector('.working'))) seen[id] = true;
-  };
-  new MutationObserver(check).observe(document, { subtree: true, attributes: true, childList: true });
-  check();
-}, testId);
-const sawBusy = testId => page.evaluate(id => Boolean(window.__busy && window.__busy[id]), testId);
-
+// Hold the actual request so initial loading cannot satisfy the progress check.
+const checkProgress = async (testId, pattern) => {
+  const button = page.getByTestId(testId);
+  await expect(button).toBeEnabled();
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route(pattern, async route => {
+    requests++;
+    await hold;
+    await route.continue();
+  });
+  try {
+    await button.click();
+    await expect.poll(() => requests).toBeGreaterThan(0);
+    await expect(button).toHaveAttribute('aria-busy', 'true');
+    await expect(button).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(button).toBeEnabled();
+  await expect(button).not.toHaveAttribute('aria-busy', 'true');
+  await page.unroute(pattern);
+  console.log('PASS ' + testId);
+};
 try {
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
-
   await page.getByTestId('im-nav-plugins').click();
-  await expect(page.getByTestId('im-plugins-refresh')).toBeVisible();
-  await watch('im-plugins-refresh');
-  await page.getByTestId('im-plugins-refresh').click();
-  await page.waitForTimeout(1200);
-  if (!(await sawBusy('im-plugins-refresh'))) throw new Error('integrations refresh never reported progress');
-  console.log('PASS integrations refresh progress');
+  await checkProgress('im-plugins-refresh', '**/api/integrations/refresh');
 
   await page.goto(base);
-  await expect(page.getByTestId('im-app')).toBeVisible();
   await page.getByTestId('im-settings').click();
-  await expect(page.getByTestId('personal-mcp-access-refresh')).toBeVisible();
-  await watch('personal-mcp-access-refresh');
-  await page.getByTestId('personal-mcp-access-refresh').click();
-  await page.waitForTimeout(1200);
-  if (!(await sawBusy('personal-mcp-access-refresh'))) throw new Error('MCP access refresh never reported progress');
-  console.log('PASS MCP access refresh progress');
+  await checkProgress('personal-mcp-access-refresh', '**/api/mcp/access');
+
+  await page.goto(base + '/web.html');
+  await expect(page.getByTestId('web-sign-in')).toBeVisible();
+  await checkProgress('friends-retry', '**/api/friends');
 
   expect(errors).toEqual([]);
   console.log('PASS refresh progress buttons: ' + output);

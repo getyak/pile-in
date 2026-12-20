@@ -1010,8 +1010,8 @@ summary {
   cursor: pointer;
 }
 .decision-preview-toggle {
-  display: flex;
-  align-items: center;
+  display: list-item;
+  line-height: 24px;
   min-height: 24px;
 }
 .decision-preview {

@@ -33,7 +33,7 @@
 .discovery-row-text, .discovery-card-name > span:last-child { min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .discovery-row button, .discovery-actions button, .discovery-auth button { font-size: 12px; padding: 6px 10px; min-height: 34px; }
 .discovery-more { min-width: 0; }
-.discovery-more summary { display: inline-flex; align-items: center; min-height: 24px; cursor: pointer; width: fit-content; color: var(--im-muted); font-size: 13px; }
+.discovery-more summary { display: list-item; line-height: 24px; min-height: 24px; cursor: pointer; width: fit-content; color: var(--im-muted); font-size: 13px; }
 .discovery-more[open] > :not(summary) { margin-top: 8px; }
 .discovery-more ul { max-height: 180px; overflow-y: auto; padding-inline-start: 22px; font-size: 12px; }
 .discovery-methods { border-top: 1px solid var(--im-line); padding-top: 12px; }

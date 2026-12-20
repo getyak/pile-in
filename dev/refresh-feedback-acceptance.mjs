@@ -55,6 +55,7 @@ try {
   await page.unroute('**/api/contacts');
   await refresh.click();
   await expect(status).toHaveText('工作区已刷新。');
+  await expect(page.getByTestId('im-error')).toHaveCount(0);
   expect(requests).toBe(3);
   expect(errors).toEqual([]);
   console.log('PASS refresh feedback: ' + output);

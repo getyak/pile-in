@@ -31,7 +31,7 @@ export function FriendsDiagnostic({ error, step, origin }: Diagnostic) {
 }
 
 export function FriendsFailure({ message, error, step, origin, retry, retryLabel, testId = "friends-error" }: Diagnostic & {
-  message: string; retry?: () => void; retryLabel?: string; testId?: string;
+  message: string; retry?: () => Promise<unknown> | void; retryLabel?: string; testId?: string;
 }) {
   const { t } = useI18n();
   const [retrying, setRetrying] = useState(false);
@@ -39,7 +39,10 @@ export function FriendsFailure({ message, error, step, origin, retry, retryLabel
     <p role="alert">{message}</p>
     <div className="friends-actions">
       {retry && <button type="button" className="friends-text" data-testid="friends-retry" disabled={retrying} aria-busy={retrying || undefined}
-        onClick={() => { setRetrying(true); try { retry(); } finally { window.setTimeout(() => setRetrying(false), 600); } }}>{retryLabel ?? t("common.retry")}</button>}
+        onClick={async () => {
+          setRetrying(true);
+          try { await retry(); } finally { setRetrying(false); }
+        }}>{retryLabel ?? t("common.retry")}</button>}
       <FriendsDiagnostic error={error} step={step} origin={origin} />
     </div>
   </div>;
@@ -76,7 +79,7 @@ export function FriendsSyncStatus({ readFailure, retryRead, step }: {
   if (readFailure && !readDown) return <FriendsFailure
     message={readFailure instanceof Error ? readFailure.message : t("friendsign.error.unhandled")}
     step={readStep} origin={state?.origin} error={readFailure}
-    retry={() => void retryRead()} testId="friends-read-error" />;
+    retry={retryRead} testId="friends-read-error" />;
   if (!disconnected || !visible) return null;
   const retry = async () => {
     setBusy(true);

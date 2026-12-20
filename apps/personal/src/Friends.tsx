@@ -1352,10 +1352,10 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
     Boolean((sharedContactCode || inviteToken) && failure?.error instanceof RequestError && failure.error.code === "friends_request_changed");
   const retrySearch = failure?.retryQuery === query.trim() && !busy;
   const retryFailure = () => {
-    if (retrySearch) { void search(); return; }
+    if (retrySearch) return search();
     setFailure(undefined);
     if (retryShare) setShareRetry(attempt => attempt + 1);
-    else void refresh({ fresh: true });
+    else return refresh({ fresh: true });
   };
   const errorPanel = failureMessage && <FriendsFailure message={failureMessage}
     error={failure?.error ?? accountFailure ?? friendsUnconfigured()} step={t(failure?.step ?? "friends.step.readAccount")}

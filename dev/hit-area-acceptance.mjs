@@ -34,48 +34,50 @@ server.store.put('setting', { id: 'workspace-onboarding', completed: true });
 server.store.put('contact', { id: 'agent_codex', kind: 'agent', name: 'Codex', handle: 'codex', color: 'blue', description: '', instructions: '', version: 1,
   added: true, discovered: false, availability: 'ready', binding: { type: 'local', localAgentId: 'codex' } });
 server.store.put('connection', { id: 'synthetic_tools', type: 'mcp', name: '合成笔记工具', url: `http://127.0.0.1:${remote.address().port}/mcp` });
-await fetch(base + '/api/threads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+const chat = await fetch(base + '/api/threads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
   text: '命中面积验收。', mode: 'connection', connectionId: 'synthetic_tools', clientId: 'hit-area',
-  action: { toolName: 'write_note', arguments: { text: 'hit area' } } }) });
+  action: { toolName: 'write_note', arguments: { text: 'hit area' } } }) }).then(response => response.json());
 
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
-const smallest = selector => page.evaluate(target => {
-  const nodes = [...document.querySelectorAll(target)].filter(node => node.getBoundingClientRect().width > 1);
-  if (!nodes.length) return null;
-  return Math.min(...nodes.map(node => Math.min(node.getBoundingClientRect().width, node.getBoundingClientRect().height)));
-}, selector);
-const expectAtLeast = async (label, selector) => {
-  const value = await smallest(selector);
-  if (value === null) throw new Error('no visible element for ' + selector);
-  if (value < 24) throw new Error(label + ' is ' + Math.round(value) + 'px, below 24px');
+const expectAtLeast = async (label, testId) => {
+  const controls = page.getByTestId(testId);
+  await expect(controls.first()).toBeVisible();
+  const value = await controls.evaluateAll(nodes => Math.min(...nodes.map(node => {
+    const { width, height } = node.getBoundingClientRect();
+    return width > 1 ? Math.min(width, height) : Infinity;
+  })));
+  expect(Number.isFinite(value)).toBe(true);
+  expect(value, label).toBeGreaterThanOrEqual(24);
   console.log('PASS ' + label + ' ' + Math.round(value) + 'px');
 };
 try {
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
 
+  await page.getByTestId('im-chat-' + chat.id).hover();
+  await page.getByTestId('im-pin-' + chat.id).click();
+  await expect(page.getByTestId('im-pinned').getByTestId('im-pin-' + chat.id)).toHaveAttribute('aria-pressed', 'true');
+  await expectAtLeast('pinned conversation toggle', 'im-pin-' + chat.id);
+
   await page.getByTestId('im-profile').click();
-  await expect(page.locator('.im-my-visibility').first()).toBeVisible();
-  await expectAtLeast('profile visibility switch', '.im-my-visibility');
+  await expectAtLeast('profile visibility switch', /^im-me-agent-visibility-/);
   await page.keyboard.press('Escape');
 
   await page.getByTestId('im-nav-discover').click();
-  await expect(page.locator('.discovery-section-heading a').first()).toBeVisible();
-  await expectAtLeast('discover directory link', '.discovery-section-heading a');
-  await expectAtLeast('discover more methods', '.discovery-more summary');
+  await expectAtLeast('discover directory link', 'discovery-public-directory');
+  await expectAtLeast('discover more methods', 'discovery-more-methods');
+  await expect(page.getByTestId('discovery-more-methods')).toHaveCSS('display', 'list-item');
 
   await page.getByTestId('im-nav-plugins').click();
-  await expect(page.locator('.plugin-site').first()).toBeVisible();
-  await expectAtLeast('integration site link', '.plugin-site');
-  await expectAtLeast('integration group action', '.directory-label button');
+  await expectAtLeast('integration site link', /^personal-preset-website-/);
+  await expectAtLeast('integration group action', /^im-plugins-(more-|add-custom)/);
 
   await page.getByTestId('im-nav-approvals').click();
-  await expect(page.getByTestId('personal-decision-preview-open')).toBeVisible();
-  await expectAtLeast('approval preview toggle', '.decision-preview-toggle');
-
+  await expectAtLeast('approval preview toggle', 'personal-decision-preview-open');
+  await expect(page.getByTestId('personal-decision-preview-open')).toHaveCSS('display', 'list-item');
   expect(errors).toEqual([]);
   console.log('PASS minimum hit area: ' + output);
 } finally {

@@ -585,6 +585,7 @@ function Messenger() {
     visibleSequence > (conversationReading.read(workspaceReadKey)?.sequence ?? 0)
     ? { id: lastAgentReply.id, key: workspaceReadKey, sequence: visibleSequence } : undefined,
   readTimeline, conversationReading.observe, messageLimit, conversationReading.revision);
+  const lastRefreshError = useRef<string>("");
   const refreshWorkspace = useCallback(async (waitForDetails = true): Promise<"idle" | "done" | "failed"> => {
     lastFullRefresh.current = Date.now();
     const sequence = ++syncing.current;
@@ -592,7 +593,10 @@ function Messenger() {
     let failed = false;
     const reportRefreshError = (error: unknown) => {
       failed = true;
-      if (current() && !workspaceConnectionFailed(error)) setError(errorText(error));
+      if (current() && !workspaceConnectionFailed(error)) {
+        lastRefreshError.current = errorText(error);
+        setError(lastRefreshError.current);
+      }
     };
     // Decorative provider identity must never hold up conversations or approvals.
     void desktop?.nativeIntegration?.({ kind: "services" }).then(catalog => {
@@ -1462,8 +1466,17 @@ function Messenger() {
     if (event?.openAgentCardApprovals) switchScreen("approvals");
   }), [desktop, switchScreen]);
   const refreshContacts = async () => {
-    try { await refreshFeedback.run(async () => { await api("/integrations/refresh", {}); return refreshWorkspace(); }); }
-    catch (e) { setError(errorText(e)); }
+    try {
+      await refreshFeedback.run(async () => {
+        const previous = lastRefreshError.current;
+        if (previous) setError(current => current === previous ? "" : current);
+        await api("/integrations/refresh", {});
+        return refreshWorkspace();
+      });
+    } catch (e) {
+      lastRefreshError.current = errorText(e);
+      setError(lastRefreshError.current);
+    }
   };
   const startNotes = () => { setNewChat(false); openThread("new"); requestAnimationFrame(() => input.current?.focus()); };
   const reconnect = async () => {

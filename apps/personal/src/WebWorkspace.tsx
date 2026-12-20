@@ -13,7 +13,7 @@ const WebSignedWorkspace = lazy(() => import("./WebSignedWorkspace").then(module
 export function WebWorkspace() {
   useI18n();
   const { state, error, failure, browserAuthEpoch, browserAuthPending, setState, refresh } = useFriendsAccount();
-  const refreshAccount = useCallback(() => { void refresh({ fresh: true }); }, [refresh]);
+  const refreshAccount = useCallback(() => refresh({ fresh: true }), [refresh]);
   const sessionChanged = useCallback(() => {
     setState(null);
     refreshAccount();

@@ -378,7 +378,7 @@ export function Discovery({ data, onTools, contacts, threads, query, onQuery, in
             (tab === "personal" || !cards.length), open: id => void action(id, current => onOpenConnection(id, current)) }} />}
         {tab !== "personal" && (!search || cards.length > 0 || tab === "a2a") &&
         <section className="discovery-section" aria-label={t("discovery.page.section.publicAgents")}>
-          <div className="discovery-section-heading"><h2>{t("catalog.public")} <small>{cards.length}</small></h2><a href="https://boternity.com/a2a-index" target="_blank" rel="noreferrer">{t("discovery.page.section.publicDirectory")} <ArrowUpRight size={13} /></a></div>
+          <div className="discovery-section-heading"><h2>{t("catalog.public")} <small>{cards.length}</small></h2><a data-testid="discovery-public-directory" href="https://boternity.com/a2a-index" target="_blank" rel="noreferrer">{t("discovery.page.section.publicDirectory")} <ArrowUpRight size={13} /></a></div>
           {!search && <div className="discovery-actions discovery-shortcuts">
             {(["catalog.image", "catalog.web", "catalog.flights"] as const).map(id => <button key={id} type="button" className="im-secondary" onClick={() => changeQuery(t(id))}>{t(id)}</button>)}
           </div>}
@@ -393,7 +393,7 @@ export function Discovery({ data, onTools, contacts, threads, query, onQuery, in
           {search && !cards.length && <p className="discovery-muted">{t("discovery.page.empty.public")}</p>}
         </section>}
       </>}
-      <details className="discovery-more discovery-methods"><summary>{t("discovery.page.section.moreMethods")}</summary>
+      <details className="discovery-more discovery-methods"><summary data-testid="discovery-more-methods">{t("discovery.page.section.moreMethods")}</summary>
         <div className="discovery-actions">
           <button type="button" className="im-secondary" onClick={() => onSetupLocal()}>{t("discovery.page.action.localAssistants")}</button>
           <button type="button" className="im-secondary" onClick={() => { setLinkMode(true); inputRef.current?.focus(); }}><Link size={14} />{t("discovery.page.action.pasteInvitation")}</button>

@@ -26,19 +26,24 @@ try {
   const panel = page.getByTestId('personal-preference-panel');
   const scrollTop = () => panel.evaluate(element => element.scrollTop);
 
+  const agents = page.getByTestId('personal-connections-section-add-agent');
+  const tools = page.getByTestId('personal-connections-section-tools');
+  const highlighted = /\bintegration-jump-target\b/;
   // The first target is already in view: the click must still be visible.
   await page.getByTestId('personal-jump-agents').click();
-  await expect(page.locator('.integration-section.integration-jump-target')).toHaveCount(1);
+  await expect(agents).toHaveClass(highlighted);
   await page.screenshot({ path: join(output, 'jump-agents.png') });
-  await expect(page.locator('.integration-jump-target')).toHaveCount(0, { timeout: 4000 });
+  await page.getByTestId('personal-jump-agents').click();
 
   // A target further down scrolls and highlights its own section.
   const before = await scrollTop();
   await page.getByTestId('personal-jump-tools').click();
-  await expect(page.locator('.integration-section.integration-jump-target')).toHaveCount(1);
+  await expect(tools).toHaveClass(highlighted);
+  await expect(agents).not.toHaveClass(highlighted);
   const after = await scrollTop();
   if (!(after > before)) throw new Error('jump to tools did not scroll: ' + before + ' -> ' + after);
   await page.screenshot({ path: join(output, 'jump-tools.png') });
+  await expect(tools).not.toHaveClass(highlighted);
   expect(errors).toEqual([]);
   console.log('PASS connections jump feedback: ' + output);
 } finally {
