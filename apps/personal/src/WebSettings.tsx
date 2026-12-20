@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, FileText, Search } from "lucide-react";
 import { api, RequestError } from "./api";
 import { useI18n } from "./use-i18n";
+import { usePendingAction } from "./use-pending-action";
 import "./web-settings.css";
 
 type Settings = {
@@ -26,7 +27,13 @@ export function WebSettings() {
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
-  const [attempt, refresh] = useState(0);
+  const [reloading, startReload] = usePendingAction();
+  const mounted = useRef(true);
+  const pending = useRef<Promise<void> | null>(null);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const apply = (next: Settings) => {
     setSettings(next);
     setSearch(next.search);
@@ -35,14 +42,17 @@ export function WebSettings() {
     setSecret("");
     setError("");
   };
-  useEffect(() => {
-    let active = true;
-    api<Settings>("/web-settings").then(next => { if (active) apply(next); })
-      .catch(() => { if (active) setError(t("common.error.cannotComplete")); });
-    return () => { active = false; };
-  }, [attempt, t]);
+  // One read at a time, so the reload button can report until it settles.
+  const read = useCallback(() => pending.current ??= (async () => {
+    try {
+      const next = await api<Settings>("/web-settings");
+      if (mounted.current) apply(next);
+    }
+    catch { if (mounted.current) setError(t("common.error.cannotComplete")); }
+  })().finally(() => { pending.current = null; }), [t]);
+  useEffect(() => { void read(); }, [read]);
   const save = async () => {
-    if (!settings || busy) return;
+    if (!settings || busy || pending.current) return;
     setBusy(true);
     setError("");
     try {
@@ -76,7 +86,7 @@ export function WebSettings() {
     <p>{t("preferences.webIntro")}</p>
     {!settings && !error && <p>{t("common.loading")}</p>}
     {settings && <form onChange={() => { setSaved(false); setError(""); }} onSubmit={event => { event.preventDefault(); void save(); }}>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || reloading}>
         <label className="web-setting-row">
           <span><Search size={16} />{t("preferences.webSearch")}</span>
           <select value={search} data-testid="web-settings-search" onChange={event => {
@@ -109,7 +119,7 @@ export function WebSettings() {
             {settings.hasKey && source !== "key" && <p>{t("preferences.webRemove")}</p>}
           </div>}
       </fieldset>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || reloading}>
         <label className="web-setting-row">
           <span><FileText size={16} />{t("preferences.webFetch")}</span>
           <select value={reader} data-testid="web-settings-fetch" onChange={event => setReader(event.target.value)}>
@@ -123,11 +133,12 @@ export function WebSettings() {
       {settings.cleanupPending && <p role="alert">{t("preferences.webCleanup")}</p>}
       <div className="web-setting-actions">
         <button type="submit" className="integration-button" data-testid="web-settings-save"
-          disabled={busy || !dirty || needsKey}>{busy ? t("common.loading") : t("common.save")}</button>
+          disabled={busy || reloading || !dirty || needsKey}>{busy ? t("common.loading") : t("common.save")}</button>
         {saved && <span role="status" data-testid="web-settings-saved"><Check size={15}/>{t("preferences.webSaved")}</span>}
       </div>
     </form>}
     {error && <p role="alert" className="error-text">{error} <button type="button" className="text-button"
-      data-testid="web-settings-reload" onClick={() => refresh(value => value + 1)}>{t("common.reload")}</button></p>}
+      data-testid="web-settings-reload" aria-busy={reloading || undefined} aria-disabled={reloading || undefined}
+      onClick={() => startReload(read)}>{t("common.reload")}</button></p>}
   </section>;
 }

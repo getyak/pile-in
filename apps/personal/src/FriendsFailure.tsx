@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { usePendingAction } from "./use-pending-action";
 import { CloudOff, Ellipsis } from "lucide-react";
 import { useFriendsAccount } from "./FriendsAccount";
 import { friendsConnectionFailure, friendsDiagnostic, sameFriendsFailure } from "./friends-diagnostics";
@@ -28,38 +29,6 @@ export function FriendsDiagnostic({ error, step, origin }: Diagnostic) {
       <textarea data-testid="friends-diagnostic-text" readOnly rows={5} value={manual} onFocus={event => event.currentTarget.select()} />
     </label>}
   </>;
-}
-
-// Progress belongs to the work itself: the control reports busy for exactly as
-// long as the action runs, and a second activation while that work is still in
-// flight never starts a second request. A fixed timer would clear the busy
-// state while the request is still open, and `disabled` would drop the focus
-// of a keyboard user who just activated the control.
-function usePendingAction() {
-  const [pending, setPending] = useState(false);
-  const inFlight = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  const start = useCallback((work: () => void | Promise<void>) => {
-    // The guard must be synchronous: state alone lets two clicks in one tick through.
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setPending(true);
-    void (async () => {
-      try { await work(); }
-      // Every caller reports its own failure. This owns the busy state only, and
-      // must not turn an already handled rejection into an unhandled one.
-      catch { /* Reported by the caller. */ }
-      finally {
-        inFlight.current = false;
-        if (mounted.current) setPending(false);
-      }
-    })();
-  }, []);
-  return [pending, start] as const;
 }
 
 export function FriendsFailure({ message, error, step, origin, retry, retryLabel, testId = "friends-error" }: Diagnostic & {
