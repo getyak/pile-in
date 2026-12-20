@@ -168,9 +168,9 @@ const ENUMERATE = () => {
     const [nameSource, accessibleName] = sources.find(([, candidate]) => candidate) || ['', ''];
     const samples = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([fx, fy]) => {
       const top = document.elementFromPoint(rect.left + rect.width * fx, rect.top + rect.height * fy);
-      return Boolean(top && target.contains(top));
+      return top === null ? null : target.contains(top);
     });
-    const hit = samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
+    const hit = samples[0] === null ? 'outside-viewport' : samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
     const previous = document.activeElement;
     let focusable = false;
     try { element.focus({ preventScroll: true }); focusable = document.activeElement === element; } catch { /* not focusable */ }
@@ -302,7 +302,7 @@ const scoreControl = (control, clicked) => {
   const min = Math.min(control.rect.width, control.rect.height);
   const dims = {
     size: min >= 44 ? 5 : min >= 36 ? 4 : min >= 28 ? 3 : min >= 20 ? 2 : 1,
-    hit: control.hit === 'clear' || control.hit === 'hover-revealed' ? 5 : control.hit === 'partial' ? 2 : 1,
+    ...(control.hit === 'outside-viewport' ? {} : { hit: control.hit === 'clear' || control.hit === 'hover-revealed' ? 5 : control.hit === 'partial' ? 2 : 1 }),
     name: !control.accessibleName ? 1 : control.accessibleName.length < 2 ? 2 : control.iconOnly && control.nameSource === 'text' ? 3 : control.nameSource === 'aria' || control.nameSource === 'text' ? 5 : 4,
     ...(!control.focusable || control.focusRing != null ? { keyboard: !control.focusable ? 1 : control.focusRing ? 5 : 3 } : {}),
   };
@@ -365,17 +365,19 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
           const box = target.getBoundingClientRect();
           const samples = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([fx, fy]) => {
             const top = document.elementFromPoint(box.left + box.width * fx, box.top + box.height * fy);
-            return Boolean(top && target.contains(top));
+            return top === null ? null : target.contains(top);
           });
-          return samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
+          return samples[0] === null ? 'outside-viewport' : samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered';
         }).catch(() => null);
         if (revealed === 'clear') entry.hit = scrolled ? 'clear' : 'hover-revealed';
         else if (revealed) entry.hit = revealed;
       }
       const clipX = Math.max(0, rect.x - 8), clipY = Math.max(0, rect.y - 8);
       const clip = { x: clipX, y: clipY, width: Math.min(viewportWidth - clipX, rect.width + 16), height: Math.min(viewportHeight - clipY, rect.height + 16) };
-      entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
-      if (clip.width > 2 && clip.height > 2) await page.screenshot({ path: join(output, entry.crop), clip }).catch(() => { entry.crop = ''; });
+      if (clip.width > 2 && clip.height > 2 && entry.hit !== 'outside-viewport') {
+        entry.crop = 'controls/' + stateFile + '-' + pad(control.index) + '.png';
+        await page.screenshot({ path: join(output, entry.crop), clip }).catch(() => { entry.crop = ''; });
+      }
     } else {
       entry.rect = control.rect;
     }
@@ -434,7 +436,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
     if (entry.clicked && entry.outcome === 'silent-network' && !entry.noopExpected) issues.push({ severity: 2, kind: 'silent-network', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '发出了 ' + entry.requests + ' 个请求但界面没有任何可见变化' });
     if (entry.clicked && entry.outcome === 'none' && !entry.noopExpected) issues.push({ severity: 3, kind: 'dead-click', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '点击后界面没有任何可见变化' });
     if (entry.clickError) issues.push({ severity: 3, kind: 'click-error', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: entry.clickError });
-    if (entry.hit !== 'clear' && entry.hit !== 'hover-revealed' && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
+    if (['partial', 'covered'].includes(entry.hit) && entry.risk !== 'disabled') issues.push({ severity: entry.hit === 'covered' ? 3 : 2, kind: 'occluded', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '命中点被遮挡：' + entry.hit });
     if (Math.min(entry.rect.width, entry.rect.height) < 24) issues.push({ severity: 2, kind: 'small-target', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: Math.round(Math.min(entry.rect.width, entry.rect.height)) + 'px' });
     if (!entry.accessibleName && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'no-name', state: stateIndex, control: entry.index, name: entry.testid || entry.css, detail: '没有可读名称' });
     if (!entry.focusable && entry.risk !== 'disabled') issues.push({ severity: 2, kind: 'not-focusable', state: stateIndex, control: entry.index, name: entry.accessibleName || entry.testid, detail: '键盘无法聚焦' });
