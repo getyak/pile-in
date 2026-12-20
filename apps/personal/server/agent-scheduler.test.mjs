@@ -197,3 +197,34 @@ test('a goal that carries a control character is refused before a timer can send
   }), { code: 'invalid_message_control_characters' });
   assert.equal(f.service.get('agent_codex').goal.text, previous.goal.text);
 });
+
+test('independent plans survive restart, weekdays skip weekends, and one-shot work finishes once', async t => {
+  const f = await setup(t), contact = 'agent_codex';
+  f.at('2026-11-13T10:00:00Z');
+  const weekdays = save(f, { mode: 'weekdays', timeZone: 'UTC', time: '09:00' });
+  assert.equal(weekdays.nextRunAt, '2026-11-16T09:00:00.000Z');
+  const planId = 'plan_once';
+  const input = { planId, version: 0, goal: { text: 'Check one time', status: 'active' },
+    scheduler: { ...weekdays.scheduler, mode: 'once', at: '2026-11-13T10:20:00Z', allowTools: true } };
+  assert.throws(() => f.service.save(contact, { ...input, planId: '../other' }));
+  f.service.save(contact, input);
+  f.restart();
+  f.advance(30);
+  await f.service.tick();
+  const thread = f.store.list('thread')[0], run = thread.runs[0];
+  assert.equal(run.agentSchedule.planId, planId);
+  assert.equal(f.service.toolsAllowed(thread, run), true);
+  assert.equal(f.service.toolsAllowed({ ...thread, sharedAgent: true }, run), false);
+  f.store.updateThread(thread.id, t => { t.runs[0].status = 'completed'; });
+  f.service.afterRun(thread.id, run.id);
+  f.restart();
+  await f.service.tick();
+  const catalog = f.service.catalog(contact);
+  assert.equal(catalog.plans.length, 1);
+  assert.equal(catalog.plans[0].state, 'completed');
+  assert.equal(catalog.plans[0].recentRuns.length, 1);
+  assert.equal(catalog.recentRuns.length, 0);
+  assert.equal(catalog.nextRunAt, weekdays.nextRunAt);
+  assert.equal(f.service.toolsAllowed(thread, run), false);
+  assert.throws(() => f.service.save(contact, { ...input, version: 2 }));
+});

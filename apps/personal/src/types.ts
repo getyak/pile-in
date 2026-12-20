@@ -103,6 +103,7 @@ export type Message = {
   skippedContacts?: { id: string; name: string; reason: string }[];
 };
 export type Run = {
+  scheduleDraftId?: string;
   toolReceipt?: { calls: Record<string, { count: number; last: string }> };
   directoryDispatch?: { at: string; revision: number; name: string };
   directoryBlocked?: string;

@@ -2,7 +2,7 @@ import { acpChat, isACPAgent } from './chat-tool-transport.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest, now } from './store.mjs';
 import { canonical, connectionBinding } from './decisions.mjs';
-import { WEB_TOOLS, deepseekProfile, webAction, webTarget, webCatalog, webSettings, webRevision } from './web-tools.mjs';
+import { isWebTool, WEB_TOOLS, deepseekProfile, webAction, webTarget, webCatalog, webSettings, webRevision } from './web-tools.mjs';
 import { ToolSessions } from './tool-sessions.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
 
@@ -248,8 +248,9 @@ export class MCPAccess {
       if (job?.threadId !== threadId || job.runId !== runId || job.binding.contactId !== run.contactId || run.status !== 'running') fail('mcp_access_changed', t('serveractions.federatedBinding'), 403);
       return { thread, run, contact };
     }
-    if (isACPAgent(run?.localAgentId) && !acpChat(thread, run)) fail('mcp_access_changed', t('serveractions.noChatTools'), 403);
-    if (run?.sharedGroup || this.store.list('play_room').some(room => room.threadId === threadId && room.state === 'published' && !room.closedAt) || !run || !['running', 'verifying'].includes(run.status) || run.mode !== 'codex' || run.agentSchedule || run.collaboration || (thread.purpose === 'device_request' && !thread.sharedAgent) || !local(contact) || contact.binding.localAgentId !== run.localAgentId || !thread.memberIds?.includes(run.contactId)) fail('mcp_access_changed', t('serveractions.noChatTools'), 403);
+    const scheduled = run?.agentSchedule && this.options.scheduler?.toolsAllowed(thread, run);
+    if (isACPAgent(run?.localAgentId) && !scheduled && !acpChat(thread, run)) fail('mcp_access_changed', t('serveractions.noChatTools'), 403);
+    if (run?.sharedGroup || this.store.list('play_room').some(room => room.threadId === threadId && room.state === 'published' && !room.closedAt) || !run || !['running', 'verifying'].includes(run.status) || run.mode !== 'codex' || (run.agentSchedule && !scheduled) || run.collaboration || (thread.purpose === 'device_request' && !thread.sharedAgent) || !local(contact) || contact.binding.localAgentId !== run.localAgentId || !thread.memberIds?.includes(run.contactId)) fail('mcp_access_changed', t('serveractions.noChatTools'), 403);
     if (thread.sharedAgent) this.options.assertSharedAgentRun(thread, run);
     if (!run.participantMemberships?.length || memberships(run.participantMemberships) !== memberships(thread.members)) fail('mcp_access_changed', t('serveractions.memberChanged'));
     if (this.options.canPublish?.(threadId, runId) === false) fail('mcp_access_changed', t('serveractions.materialScope'));
@@ -300,14 +301,14 @@ export class MCPAccess {
   }
   #builtinWeb(thread, run) {
     return privateChat(thread) && thread.kind === 'direct' && thread.memberIds.length === 2 &&
-      thread.memberIds.includes(run.contactId) && !thread.taskTeam && !run.sharedGroup && !run.agentSchedule &&
+      thread.memberIds.includes(run.contactId) && !thread.taskTeam && !run.sharedGroup && (!run.agentSchedule || this.options.scheduler?.toolsAllowed(thread, run)) &&
       !run.workspaceTrigger && !run.collaboration && !this.sharingIdentity(thread.id);
   }
   // A public preset can prepare an exact owner decision without granting
   // generic MCP access. Any saved policy, including a revocation, takes priority.
   #webScope(thread, run) {
     const preset = this.options.webPreset;
-    if (!preset || !privateChat(thread) || thread.taskTeam || run.sharedGroup || run.agentSchedule ||
+    if (!preset || !privateChat(thread) || thread.taskTeam || run.sharedGroup || (run.agentSchedule && !this.options.scheduler?.toolsAllowed(thread, run)) ||
         run.workspaceTrigger || run.collaboration || this.sharingIdentity(thread.id)) return null;
     const matches = this.store.list('connection').filter(c => c.type === 'mcp' && c.url === preset.url);
     const connection = matches.find(c => !c.credentialRef);
@@ -481,6 +482,10 @@ export class MCPAccess {
   assertRequest(thread, run, requireCompletedParent = false) {
     const request = this.store.get('mcp_request', run.id);
     if (!request) return false;
+    const parentRun = thread.runs.find(item => item.id === request.parentRunId);
+    if (parentRun?.agentSchedule && (!this.options.scheduler?.toolsAllowed(thread, parentRun) || parentRun.status !== 'running')) {
+      fail('mcp_access_changed', t('serveractions.requestAgain'), 403);
+    }
     if (request.web && (request.webRevision ?? 0) !== webRevision(webSettings(this.store), run.action.toolName)) {
       fail('mcp_access_changed', 'Web settings changed. Request again.', 403);
     }
@@ -526,9 +531,31 @@ export class MCPAccess {
     }
   }
   release(runId) { for (const catalog of this.store.list('mcp_catalog')) if (catalog.runId === runId) this.store.delete('mcp_catalog', catalog.id); }
-  async session(threadId, runId, signal) {
-    this.context({ threadId, runId }); await this.broker.listen();
-    const session = this.broker.open({ threadId, runId }, MCP_AGENT_TOOLS, (context, name, args, callId) => name === 'mcp_search' ? this.search(context, args) : this.request(context, args, callId), { retainResult: () => false, validate: context => this.context(context) });
+  async session(threadId, runId, signal, waitForOperation) {
+    const { thread, run } = this.context({ threadId, runId });
+    const native = run.localAgentId === 'dsh';
+    const offeredSettings = webSettings(this.store);
+    const tools = [...MCP_AGENT_TOOLS];
+    if (run.agentSchedule) {
+      tools.push(...this.webTools(thread, run));
+      if (run.agentSchedule.mode === 'autonomous') tools.push(this.options.scheduler.checkpointTool);
+    }
+    await this.broker.listen();
+    // Only one approved operation can resume a parent at a time. DSH owns its own continuation.
+    let tail = Promise.resolve();
+    const call = (context, name, args, callId) => {
+      if (name === 'mcp_search') return this.search(context, args);
+      if (name === 'schedule_checkpoint') return this.options.scheduler.checkpoint(context, args);
+      const dispatch = () => isWebTool(name) ? this.requestWeb(context, name, args, callId, offeredSettings) : this.request(context, args, callId);
+      if (native || !waitForOperation) return dispatch();
+      const result = tail.then(async () => {
+        signal.throwIfAborted();
+        return waitForOperation((await dispatch()).runId);
+      });
+      tail = result.catch(() => {});
+      return result;
+    };
+    const session = this.broker.open({ threadId, runId }, tools, call, { native, retainResult: () => false, validate: context => this.context(context) });
     const abort = () => session.close(); signal?.addEventListener('abort', abort, { once: true });
     return { ...session, close: () => { signal?.removeEventListener('abort', abort); session.close(); } };
   }

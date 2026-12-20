@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { delegationDepthOf } from '@deepseek-ai/dsh-subagent';
 import { Context } from '@deepseek-ai/cordis';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 
@@ -46,6 +47,7 @@ function remoteTool({ name, description, inputSchema }) {
       : description,
     output: { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] },
     async execute(args, exec) {
+      if (name.startsWith('schedule_') && delegationDepthOf(exec.agent) > 0) throw new Error('Only the main Agent may manage plans.');
       const id = randomUUID();
       return new Promise((resolve, reject) => {
         waiting.set(id, { resolve, reject });
@@ -90,7 +92,7 @@ function providers(profile) {
   return { [provider]: route };
 }
 
-async function run({ profile, key, tools, prompt, skills, verify, root }) {
+async function run({ profile, key, tools, prompt, skills, scheduled, verify, root }) {
   const ctx = new Context();
   // The key is scoped to this one child. No plugin which starts user commands
   // or exposes the process environment is mounted in the chat worker.
@@ -104,7 +106,7 @@ async function run({ profile, key, tools, prompt, skills, verify, root }) {
     if (!verify) await mount('session-persistence-jsonl', { root: join(root, 'sessions') });
     for (const p of ['session-data-persisted', 'session-projection', 'session-store', 'llm',
       'system-prompt', 'tools', 'tool-registry-native', 'agent', 'agent-loop']) await mount(p);
-    if (!verify) {
+    if (!verify && !scheduled) {
       await mount('session-query');
       await mount('fs-local');
       await mount('working-directory', { defaultDirectory: root });
@@ -142,7 +144,7 @@ async function run({ profile, key, tools, prompt, skills, verify, root }) {
     handle.agent.followup(userMessage(prompt));
     do {
       await handle.agent.whenIdle();
-    } while (!verify && await ctx.subagents.waitForTreeWork(handle.agent));
+    } while (!verify && !scheduled && await ctx.subagents.waitForTreeWork(handle.agent));
     const log = handle.agent.session.surface.log;
     const end = log.findLast(event => event.type === 'turn/end')?.data.reason;
     const last = log.findLast(event => event.type === 'assistant/message')?.data.message;

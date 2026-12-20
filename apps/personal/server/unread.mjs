@@ -33,7 +33,7 @@ export function notificationItems(thread, unread, now, control = () => null) {
     const needsRecovery = run.status === 'unknown' ||
       (run.requiresReconciliation && !['queued', 'running', 'verifying'].includes(run.status));
     const blockedInput = run.phase === 'planning_input' && run.status === 'blocked' && latest.get(run.contactId) === run.id;
-    const blockedGoal = run.agentSchedule && latest.get(run.contactId) === run.id && control(run.contactId);
+    const blockedGoal = run.agentSchedule && latest.get(run.contactId) === run.id && control(run.agentSchedule.planId && run.agentSchedule.planId !== 'default' ? run.contactId + ':' + run.agentSchedule.planId : run.contactId);
     const needsGoalInput = blockedGoal?.state === 'blocked' && blockedGoal.lastProcessedRunId === run.id;
     if (needsRecovery || blockedInput || needsGoalInput) {
       const needsInput = blockedInput || run.goalDecision?.goalStatus === 'needs_input';

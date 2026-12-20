@@ -583,3 +583,52 @@ test('approving a proposal the owner already built by hand does not start the sa
   assert.equal(teams.length, 2);
   await f.wait(teams[1].id, thread => thread.runs.length === 2 && thread.runs.every(run => run.status === 'completed'));
 });
+
+for (const agent of ['codex', 'claude', 'pi']) test(`${agent}: chat drafts a plan, only owner can enable it, scheduled catalog is isolated`, async t => {
+  const f = await fixture(t, { agent, execute: async ({ toolSession, prompt }) => {
+    const call = async (name, args, callId = name) => {
+      const response = await fetch(toolSession.endpoint, { method: 'POST',
+        headers: { authorization: `Bearer ${toolSession.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ name, arguments: args, callId }) });
+      const body = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(body));
+      return body.result;
+    };
+    if (toolSession.toolNames.includes('schedule_propose')) {
+      const proposal = { mode: 'weekdays', time: '09:00', timeZone: 'Asia/Shanghai', goal: 'Review open tasks' };
+      const draft = await call('schedule_propose', proposal);
+      assert.deepEqual(await call('schedule_propose', proposal), draft);
+      const { planId, version } = draft;
+      assert.equal((await call('schedule_get', { planId })).draft, true);
+      await call('schedule_update', { ...proposal, mode: 'autonomous', intervalMinutes: 15, planId, version });
+      assert.equal((await call('schedule_list', {})).plans.length, 1);
+      return { markdown: 'Ready for review' };
+    }
+    assert.match(prompt, /Review open tasks/);
+    assert(!toolSession.toolNames.includes('send_direct_message'));
+    assert(!toolSession.toolNames.includes('schedule_update'));
+    assert(toolSession.toolNames.includes('web_search'));
+    await call('mcp_search', {});
+    const receipt = await call('schedule_checkpoint', { goalStatus: 'completed', reason: 'Done' });
+    assert.equal(receipt.status, 'staged');
+    return { markdown: 'No open tasks' };
+  } });
+  const path = '/contacts/' + f.actor.id;
+  await f.api('/threads/' + f.chat.id + '/messages', { text: 'Set up the task review', clientId: key() });
+  const finished = await f.wait(f.chat.id, thread => thread.runs[0].finishedAt);
+  assert.equal(finished.runs[0].status, 'completed', finished.runs[0].error);
+  const [draft] = (await f.api(path + '/control')).body.plans;
+  assert.equal(draft.version, 2);
+  assert.equal(draft.scheduler.enabled, false);
+  assert.equal(draft.scheduler.mode, 'autonomous');
+  const { planId, version } = draft;
+  assert.equal((await f.api(path + '/run', { clientId: key(), version, planId })).status, 400);
+  const approved = await f.api(path + '/control', { clientId: key(), version, planId,
+    goal: { ...draft.goal, status: 'active' }, scheduler: { ...draft.scheduler, enabled: true, allowTools: true } });
+  const run = await f.api(path + '/run', { clientId: key(), planId, version: approved.body.version });
+  assert.equal(run.status, 202);
+  const result = await f.wait(f.chat.id, thread => thread.runs[1]?.finishedAt);
+  assert.equal(result.runs[1].status, 'completed', result.runs[1].error);
+  assert.equal(result.messages.at(-1).text, 'No open tasks');
+  assert.equal((await f.api(path + '/control')).body.plans[0].state, 'completed');
+});

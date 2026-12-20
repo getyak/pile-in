@@ -157,8 +157,18 @@ try {
     const controlMatch = path.match(/^\/contacts\/([^/]+)\/(control|run)$/);
     if (controlMatch) {
       const [, id, action] = controlMatch;
-      const control = controls[id];
-      if (request.method() === 'GET') return fulfill(control);
+      const primary = controls[id];
+      if (request.method() === 'GET') return fulfill(primary);
+      let control = primary;
+      if (body.planId && body.planId !== 'default') {
+        primary.plans ||= [];
+        control = primary.plans.find(plan => plan.planId === body.planId);
+        if (!control) {
+          const { plans, ...defaults } = primary;
+          control = { ...defaults, planId: body.planId, version: 0, recentRuns: [] };
+          primary.plans.push(control);
+        }
+      }
       if (receipts.has(body.clientId)) return fulfill(receipts.get(body.clientId));
       if (action === 'control' && conflictNextSave) {
         conflictNextSave = false; control.version += 1;
@@ -279,6 +289,22 @@ try {
   const retry = mutations.filter(item => item.path === '/contacts/researcher/control').slice(-2);
   assert.equal(retry[0].body.clientId, retry[1].body.clientId);
   check('conflicts preserve edits and ambiguous save failures reuse the original request id');
+  const originalGoal = controls.researcher.goal.text;
+  await page.getByTestId('im-plan-add').click();
+  await page.getByTestId('im-agent-goal').fill('周一至周五整理当天行程，标出冲突的安排。');
+  await page.getByTestId('im-agent-schedule-enabled').check();
+  await page.getByTestId('im-agent-schedule-mode').selectOption('once');
+  await page.getByTestId('im-plan-at').fill('2035-01-02T10:30');
+  await page.getByTestId('im-agent-schedule-mode').selectOption('weekdays');
+  await page.getByTestId('im-plan-tools').check();
+  await page.getByTestId('im-agent-save').click();
+  await expect(page.getByTestId('im-agent-notice')).toContainText('已保存');
+  assert.equal(controls.researcher.plans[0].scheduler.allowTools, true);
+  await page.getByTestId('im-agent-runs-open').evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await page.screenshot({ path: join(output, 'plans.png') });
+  await page.getByTestId('im-plan-default').click();
+  await expect(page.getByTestId('im-agent-goal')).toHaveValue(originalGoal);
+  check('independent plan selection keeps time and background permissions separate');
   await page.getByTestId('personal-modal-close').last().click();
 
   await page.getByTestId('im-chat-thr_group').click();
