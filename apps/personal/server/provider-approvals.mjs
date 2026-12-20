@@ -121,17 +121,25 @@ export class ProviderApprovals {
       this.store.put('provider_answer', { ...answer, state: 'stale' }); answer = null;
     }
     const uncertainPrior = answers.some(item => item.connectionId === source.id && item.cardId === card.id && item.decisionId !== decisionId && ['queued','sending','unknown'].includes(item.state));
-    const state = card.state === 'resolved' ? 'decided' : answer ? answer.state === 'accepted' ? 'decided' : ['queued','sending'].includes(answer.state) ? 'sending' : 'unknown' : uncertainPrior || ['sending','unknown','accepted'].includes(card.deliveryState) ? 'unknown' : 'pending';
+    const cancelledPrior = prior?.state === 'cancelled' && prior.providerRevision === card.revision
+      && (prior.providerRequestGeneration || null) === generation;
+    let state = card.state === 'resolved' ? 'decided' : answer ? answer.state === 'accepted' ? 'decided' : ['queued','sending'].includes(answer.state) ? 'sending' : 'unknown' : uncertainPrior || ['sending','unknown','accepted'].includes(card.deliveryState) ? 'unknown' : 'pending';
+    // Cancellation is local and terminal for this exact card revision: the provider keeps
+    // reporting the same pending card, so a later poll must not revive a stopped approval.
+    if (cancelledPrior && state === 'pending') state = 'cancelled';
     const boundRunId = prior?.runId || card.replyTo;
     const run = boundRunId ? thread.runs.find(item => item.id === boundRunId && item.connectionId === source.id) : null;
+    // An external resolution only records our choice when the provider confirms it
+    // came from this answer; an uncertain local attempt stays visible in deliveryState.
+    const answerProjects = Boolean(answer && (answer.state === 'accepted' || card.state !== 'resolved' || card.responseRequestId === answer.id));
     const projection = { kind: 'provider_approval', requestType: 'choice', authority: card.originalAppOnly ? 'original_app_only' : 'provider',
       id: decisionId, providerConnectionId: source.id, providerCardId: card.id, providerRevision: card.revision, providerRequestGeneration: generation,
       ...(run ? { runId: run.id } : {}), title: card.title, summary: card.originalAppOnly ? '请在 Grok Bot 中核对本机权限。处理结果会自动同步到这里。' : 'Grok Bot 的原始确认卡。仅将你选择的选项回传给这张卡。',
       preview: JSON.stringify({ service: connection.name, prompt: card.title, options: card.choices.map(item => item.label) }, null, 2), choices: card.choices,
-      state, choiceLabel: card.choiceLabel || answer?.label || null, providerSource: card.source || (answer ? 'agentroom' : null),
+      state, choiceLabel: card.choiceLabel || (answerProjects ? answer.label : null) || null, providerSource: card.source || (answer ? 'agentroom' : null),
       deliveryState: answer?.state === 'accepted' ? 'delivered' : answer?.state || (card.state === 'resolved' ? 'not_required' : card.deliveryState || 'not_sent'),
       actionState: 'not_observed', verificationState: 'not_provided',
-      decision: answer ? { choice: answer.choice, decidedAt: prior?.decision?.decidedAt || now() } : null };
+      decision: answerProjects ? { choice: answer.choice, decidedAt: prior?.decision?.decidedAt || now() } : null };
     const previous = prior && Object.fromEntries(Object.entries(prior).filter(([key]) => !['version','createdAt'].includes(key)));
     if (JSON.stringify(previous) !== JSON.stringify(projection)) {
       const decision = { ...projection, version: (prior?.version || 0) + 1, createdAt: prior?.createdAt || now() };

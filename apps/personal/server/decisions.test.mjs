@@ -86,6 +86,10 @@ test('revocation committed before claim prevents the unsent operation',async t=>
  f.decisions.respond(first.id,{action:'revoke',version:current.version,clientId:'revoke_before_claim'},owner);
  assert.throws(()=>f.decisions.executor.claim('thread','run_1','catalog_version_1'),error=>['grant_revoked','inactive_decision'].includes(error.code));
  assert.equal(f.store.list('decision_attempt').length,0);
+ const thread=f.store.require('thread','thread');
+ assert.equal(thread.runs[0].status,'cancelled');
+ assert.equal(thread.summary,'后续授权已撤销，这次操作没有派发');
+ assert.equal(thread.events.at(-1)?.text,'后续授权已撤销，这次操作没有派发');
 });
 
 test('restart retains uncertain claims and cannot create a second attempt',async t=>{
@@ -137,4 +141,22 @@ test('a catalog fetched from another identity cannot authorize the current conne
  const f=await fixture(t);const first=f.prepare();f.answer(first);
  assert.throws(()=>f.decisions.executor.claim('thread','run_1','catalog_version_1',{connectionId:'connection',url:'http://127.0.0.1:1234/mcp',credentialRef:null,credentialVersion:8,sessionId:null,protocolVersion:null}),error=>error.code==='approval_identity_changed');
  assert.equal(f.store.list('decision_attempt').length,0);
+});
+
+test('decision outcomes keep their summary after thread refresh for single and multi-run threads',async t=>{
+ for(const priorRuns of [[],[{id:'run_old',status:'completed',mode:'connection',connectionId:'connection'}]]) {
+  const f=await fixture(t);
+  if(priorRuns.length)f.store.updateThread('thread',thread=>{thread.runs.push(...priorRuns);});
+  const decision=f.prepare();f.answer(decision);
+  const thread=f.store.require('thread','thread');
+  assert.equal(thread.runs.at(-1).status,'queued');
+  assert.equal(thread.summary,'决定已记录，等待发送；尚未执行');
+  assert.equal(thread.events.at(-1)?.text,'决定已记录，等待发送；尚未执行');
+ }
+ const f=await fixture(t);const rejected=f.prepare();
+ f.decisions.respond(rejected.id,{version:rejected.version,choice:'reject',clientId:'answer_reject'},owner);
+ const thread=f.store.require('thread','thread');
+ assert.equal(thread.status,'cancelled');
+ assert.equal(thread.summary,'这次操作没有执行');
+ assert.equal(thread.events.at(-1)?.text,'这次操作没有执行');
 });

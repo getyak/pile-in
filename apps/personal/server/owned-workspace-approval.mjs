@@ -8,8 +8,10 @@ export const approvalChoices = new Set(['approve', 'reject']);
 const identifier = /^[A-Za-z0-9_-]{1,128}$/;
 export const reviewFingerprint = /^[a-f0-9]{64}$/;
 
+// providerSource only records where an answered provider card was handled; whether
+// a card must be decided in the original app is carried by authority/response.
 export const originalOnly = decision => decision.originalAppOnly === true || decision.authority === 'original_app_only'
-  || decision.providerSource === 'original' || decision.capabilities?.response === 'original_app';
+  || decision.capabilities?.response === 'original_app';
 
 export function approvalLabel(value) {
   return typeof value === 'string' && value === value.trim()
@@ -25,7 +27,7 @@ const localAgent = contact => contact?.kind === 'agent' && contact.added !== fal
 const identity = contact => ({ id: contact.id, name: contact.name, binding: contact.binding,
   chatBackend: contact.chatBackend, configuration: contact.configuration, version: contact.version });
 
-export function createOwnedRoomApprovals({ store, decisions, availableAgent, threadAgent, afterDecision = () => {} }) {
+export function createOwnedRoomApprovals({ store, decisions, availableAgent, threadAgent, afterDecision = () => {}, chatTools }) {
   function detail({ threadId, agentId, decisionId }) {
     const thread = store.get('thread', threadId);
     if (!thread || thread.sharedAgent || threadAgent(thread) !== agentId || !localAgent(availableAgent(agentId))
@@ -40,6 +42,14 @@ export function createOwnedRoomApprovals({ store, decisions, availableAgent, thr
         || Object.keys(action.input).some(key => key !== 'name' && key !== 'memberIds')) return unavailable();
     const run = thread.runs.find(item => item.id === decision.runId);
     if (!run || run.contactId !== agentId || ['cancelled', 'failed', 'unknown'].includes(run.status) || run.stopUnconfirmed) return unavailable();
+    if (!chatTools) return unavailable();
+    // Review must only be offered while the approval would still execute; otherwise
+    // the owner sees a reviewable card whose approval can only return changed.
+    try {
+      chatTools.assertSnapshot(action.source);
+      chatTools.assertReads(action.reads);
+      if (!chatTools.actionIdentitiesCurrent(action)) return unavailable();
+    } catch { return unavailable(); }
 
     const ids = [...new Set(['self', agentId, ...action.input.memberIds])].sort();
     if (ids.length < minimumRoomMembers || ids.length > maximumRoomMembers || !ids.every(id => typeof id === 'string' && identifier.test(id))
