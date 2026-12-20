@@ -121,12 +121,16 @@ export class ProviderApprovals {
       this.store.put('provider_answer', { ...answer, state: 'stale' }); answer = null;
     }
     const uncertainPrior = answers.some(item => item.connectionId === source.id && item.cardId === card.id && item.decisionId !== decisionId && ['queued','sending','unknown'].includes(item.state));
-    const cancelledPrior = prior?.state === 'cancelled' && prior.providerRevision === card.revision
-      && (prior.providerRequestGeneration || null) === generation;
+    // Cancellation is local and terminal for the request generation: a provider
+    // revision update on the same generation must not revive a stopped approval.
+    // Legacy records without a generation remain terminal only for their exact revision.
+    const cancelledPrior = prior?.state === 'cancelled' && (generation
+      ? (prior.providerRequestGeneration || null) === generation || (!prior.providerRequestGeneration && prior.providerRevision === card.revision)
+      : !prior.providerRequestGeneration && prior.providerRevision === card.revision);
     let state = card.state === 'resolved' ? 'decided' : answer ? answer.state === 'accepted' ? 'decided' : ['queued','sending'].includes(answer.state) ? 'sending' : 'unknown' : uncertainPrior || ['sending','unknown','accepted'].includes(card.deliveryState) ? 'unknown' : 'pending';
-    // Cancellation is local and terminal for this exact card revision: the provider keeps
-    // reporting the same pending card, so a later poll must not revive a stopped approval.
-    if (cancelledPrior && state === 'pending') state = 'cancelled';
+    // The provider keeps reporting the same pending card after a local stop; stale
+    // delivery flags must not turn that stopped approval back into an unknown outcome.
+    if (cancelledPrior && (state === 'pending' || (state === 'unknown' && !answer && !uncertainPrior && ['sending','unknown'].includes(card.deliveryState)))) state = 'cancelled';
     const boundRunId = prior?.runId || card.replyTo;
     const run = boundRunId ? thread.runs.find(item => item.id === boundRunId && item.connectionId === source.id) : null;
     // An external resolution only records our choice when the provider confirms it

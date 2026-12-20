@@ -97,6 +97,31 @@ test('a locally cancelled provider approval is not revived by later polls',async
  assert.ok(pending);assert.notEqual(pending.id,decision.id);
 });
 
+test('a locally cancelled provider approval stays cancelled across same-generation revision changes',async t=>{
+ const f=await approvalFixture(t);const thread=f.thread();const decision=thread.decisions[0];
+ decision.state='cancelled';decision.version+=1;f.store.put('thread',thread);
+ f.setCards([{...f.cards()[0],revision:'revision_2',title:'Updated details?'}]);await f.sync.tick();
+ const current=f.thread().decisions[0];
+ assert.equal(current.id,decision.id);assert.equal(current.state,'cancelled');assert.equal(current.decision,null);assert.equal(f.thread().decisions.length,1);
+});
+
+test('a legacy cancelled approval stays cancelled when a poll adds a request generation',async t=>{
+ const f=await approvalFixture(t,{card:{requestGeneration:undefined}});const thread=f.thread();const original=thread.decisions[0];
+ f.store.updateThread(thread.id,record=>{delete record.decisions[0].providerRequestGeneration;record.decisions[0].state='cancelled';record.decisions[0].version+=1;});
+ f.setCards([{...f.cards()[0],requestGeneration:'observed_generation',revision:'revision_1'}]);await f.sync.tick();
+ const current=f.thread().decisions[0];
+ assert.equal(current.id,original.id);assert.equal(current.state,'cancelled');assert.equal(f.thread().decisions.length,1);
+});
+
+test('stale provider delivery flags do not project a locally cancelled approval as unknown',async t=>{
+ for(const deliveryState of ['sending','unknown']){
+  const f=await approvalFixture(t);const thread=f.thread();const decision=thread.decisions[0];
+  decision.state='cancelled';decision.version+=1;f.store.put('thread',thread);
+  f.setCards([{...f.cards()[0],deliveryState}]);await f.sync.tick();
+  assert.equal(f.thread().decisions[0].state,'cancelled',deliveryState);
+ }
+});
+
 test('original-app-only classification follows authority rather than an answered card provenance',async t=>{
  const provenance=await approvalFixture(t,{card:{source:'original'}}),pending=provenance.thread().decisions[0];
  assert.equal(pending.authority,'provider');assert.equal(originalOnly(pending),false);
