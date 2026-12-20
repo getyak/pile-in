@@ -1,3 +1,4 @@
+import { useChatPlans, planName, triggerName } from "./PlanUI";
 import { MessageTools } from "./MessageTools";
 import { DshActivity } from "./NativeAgent";
 import { MessageMedia, standaloneEmoji } from "./MessageMedia";
@@ -96,6 +97,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
   continueWithResult?: (run: Run) => { action: () => void; label: string } | undefined;
 }) {
   useI18n();
+  const planCards = useChatPlans(thread, ownerControls && viewerId === "self");
   // Automatically granted calls keep their receipt in Approvals and chat details.
   const allRows = useMemo(() => (orderedRows ?? conversationRows(thread, pending)).filter(row =>
     row.type !== "decision" || !row.decision.webPermission || !row.decision.decision?.basis?.startsWith("web_")),
@@ -343,8 +345,11 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <ReplyQuote target={{ id: reply.id, name: reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend"), text: reply.text.trim() || reply.attachments?.map(file => file.name).join(", ") || "" }} jump={jumpTo} /> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
         {incoming && !preview && ownerControls && viewerId === "self" && run?.localAgentId === "dsh" && run.mode !== "connection" && <DshActivity run={run} decisions={thread.decisions} onChatTools={onChatTools}/>}
-        {incoming && !preview && ownerControls && viewerId === "self" && run?.scheduleDraftId && run.contactId &&
-          <button type="button" className="im-plan-review" data-testid="im-plan-review" onClick={() => onContact(run.contactId!, run.scheduleDraftId)}>{t("agentprofile.schedule.review")} →</button>}
+        {incoming && !preview && ownerControls && viewerId === "self" && thread.kind === "direct" && run?.agentSchedule && run.contactId &&
+          <button className="plan-source" type="button" data-testid="im-plan-source" onClick={() => onContact(run.contactId!, run.agentSchedule?.planId ?? "default")}>
+            <Clock3 size={13} /><span>{planName(run.agentSchedule.goal)}</span> · {triggerName(run.agentSchedule.trigger)}
+            {run.status === "completed" && <> · {t("timeline.run.completed")}</>}
+          </button>}
         {message.noteStatistics
           ? <NoteStatisticsCard stats={message.noteStatistics} />
           : fileOnly ? fileCards[0] : preview ? body : automaticResult ? (
@@ -400,6 +405,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
           </div>}
           {waiting && workspaceAgent && <AgentActivity state={waiting} agentName={workspaceAgent.name}
             loginCommand={workspaceLoginCommand} testId="im-workspace-agent-activity" />}
+          {planCards(row.message.id, onContact)}
           {row.lastInRun && row.run && runStatus(row.run, true)}
         </>;
       }

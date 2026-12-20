@@ -77,7 +77,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     /^\/api\/integrations$/,
     /^\/api\/agent-onboarding(?:\/context)?$/,
     new RegExp(`^/api/agent-onboarding/${opaqueId}$`),
-    /^\/api\/(contacts|approvals)$/,
+    /^\/api\/(contacts|approvals|agent-plans)$/,
     /^\/api\/agent-work$/,
     /^\/api\/contact-labels$/,
     new RegExp(`^/api/contacts/${opaqueId}$`),

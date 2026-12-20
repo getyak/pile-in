@@ -1,3 +1,4 @@
+import { PlanRow, planState, planSummary, manualLabel, triggerName, planDate } from "./PlanUI";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Clock3, FolderOpen, Link2, Loader2, Pause, Play, Settings2 } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
@@ -29,11 +30,7 @@ function localDateTime(instant: string) {
   return new Date(+date - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 type Settings = { goal: AgentGoal; scheduler: AgentSchedule };
-const stateLabelIds: Record<AgentControl["state"], MessageId> = {
-  idle: "agentprofile.state.notScheduled", scheduled: "agentprofile.state.awaitingRun", queued: "runs.delivery.queued.label", running: "agentprofile.state.makingProgress", blocked: "agentprofile.state.needsHandling", paused: "agentprofile.state.paused", completed: "agentprofile.state.goalCompleted",
-};
 const runLabelIds: Record<string, MessageId | undefined> = { queued: "runs.delivery.queued.label", running: "task.work.group.running", needs_input: "agentprofile.run.needsInput", verifying: "agentprofile.run.verifying", completed: "timeline.run.completed", failed: "connections.run.failed", cancelled: "runs.status.cancelled", blocked: "connections.run.blocked", unknown: "connections.run.unknown" };
-const stateLabel = (state: AgentControl["state"]) => t(stateLabelIds[state]);
 const runLabel = (status: string) => { const id = runLabelIds[status]; return id ? t(id) : status; };
 const settingsOf = (control: AgentControl): Settings => ({ goal: { ...control.goal }, scheduler: { ...control.scheduler } });
 const isVersionConflict = (error: unknown) => error instanceof RequestError && error.status === 409 && ["version_conflict", "conflict"].includes(error.code);
@@ -103,7 +100,7 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
   const dirtyRef = useRef(false), actionRef = useRef(false), mounted = useRef(true);
   const loadSequence = useRef(0);
   const saveRequest = useRef<{ signature: string; clientId: string } | null>(null);
-  const runRequest = useRef<{ version: number; planId?: string; clientId: string } | null>(null);
+  const runRequest = useRef<{ preview?: boolean; version: number; planId?: string; clientId: string } | null>(null);
   const dirty = Boolean(settings && control && JSON.stringify(settings) !== JSON.stringify(settingsOf(control)));
   dirtyRef.current = dirty;
 
@@ -160,21 +157,24 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
         setNotice(action === "pause" ? t("agentprofile.notice.paused") : t("agentprofile.notice.saved"));
         saveRequest.current = null; runRequest.current = null;
       }
+      window.dispatchEvent(new Event("pile-plan-change"));
       await onChanged();
     } catch (error) { if (mounted.current) { setConflict(isVersionConflict(error)); setError(describeError(error)); } }
     finally { actionRef.current = false; if (mounted.current) setBusy(""); }
   };
-  const run = async () => {
+  const run = async (preview = false) => {
     if (!control || dirty || actionRef.current) return;
     loadSequence.current += 1;
     actionRef.current = true; setBusy("run"); setError(""); setNotice("");
-    runRequest.current ||= { version: control.version, planId: control.planId, clientId: key() };
+    if (!runRequest.current || Boolean(runRequest.current.preview) !== preview || runRequest.current.version !== control.version)
+      runRequest.current = { version: control.version, planId: control.planId, clientId: key(), ...(preview ? { preview } : {}) };
     try {
       const result = await api<{ control: AgentControl; threadId: string; runId: string }>(`/contacts/${contact.id}/run`, runRequest.current);
       if (mounted.current) {
         setControl(result.control); setSettings(settingsOf(result.control)); setVersion(result.control.version); runRequest.current = null;
         setNotice(t("agentprofile.notice.runScheduled"));
       }
+      window.dispatchEvent(new Event("pile-plan-change"));
       await onChanged();
     } catch (error) { if (mounted.current) { setConflict(isVersionConflict(error)); setError(describeError(error)); } }
     finally { actionRef.current = false; if (mounted.current) setBusy(""); }
@@ -222,7 +222,7 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
       {contact.kind === "agent" && <button ref={runsToggle} type="button" className="im-agent-basic im-agent-run-link" data-testid="im-agent-runs-open"
         aria-expanded={runsOpen} aria-controls="im-agent-runs" onClick={() => setRunsOpen(open => !open)}>
         <Clock3 size={17} aria-hidden="true" />
-        <span>{t("agentprofile.section.runs")}<small>{control?.goal.text ? `${stateLabel(control.state)} · ${control.goal.text}` : t("agentprofile.section.runsHint")}</small></span>
+        <span>{t("agentprofile.section.runs")}<small>{savedPlans.length ? planSummary(savedPlans) : t("agentprofile.section.runsHint")}</small></span>
         <ChevronRight size={16} aria-hidden="true" />
       </button>}
       {contact.kind === "agent" && <section className="im-agent-runs" id="im-agent-runs" hidden={!runsOpen}>
@@ -241,13 +241,15 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
               const item = selected ? control : plan;
               return <button key={plan.planId ?? "default"} type="button" aria-pressed={selected} className="im-plan-row" data-testid={`im-plan-${plan.planId ?? "default"}`}
                 disabled={Boolean(busy) || dirty} onClick={() => selectPlan(item)}>
-                <Clock3 size={15} /><span>{item.goal.text || t("agentprofile.section.goal")}</span>
-                <small>{item.draft ? t("agentprofile.schedule.draft") : item.nextRunAt ? formatDate(item.nextRunAt, item.scheduler.timeZone) : stateLabel(item.state)}</small>
+                <PlanRow plan={item} />
               </button>;
             })}
           </section>}
-          <section className="im-agent-section"><div className="im-agent-section-heading"><h3>{t("agentprofile.section.goal")}</h3><span className={`im-agent-state ${control.state}`} data-testid="im-agent-state" role="status">{control.draft ? t("agentprofile.schedule.draft") : stateLabel(control.state)}</span></div>
-            <label className="im-agent-field">{t("agentprofile.goal.label")}<textarea rows={2} required={settings.scheduler.enabled || control.draft} maxLength={12000} placeholder={t("agentprofile.goal.placeholder")} value={settings.goal.text} disabled={Boolean(busy)} data-testid="im-agent-goal" onChange={event => change({ ...settings, goal: { ...settings.goal, text: event.target.value, ...(!settings.goal.text.trim() && !control.goal.text.trim() && settings.goal.status === "paused" && event.target.value.trim() ? { status: "active" as const } : {}) } })} /></label>
+          <section className="im-agent-section"><div className="im-agent-section-heading"><h3>{t("agentprofile.section.goal")}</h3><span className={`im-agent-state ${control.state}`} data-testid="im-agent-state" role="status">{planState(control)}</span></div>
+            <label className="im-agent-field plan-title">{t("agentprofile.plan.title")}
+              <input data-testid="im-plan-title" maxLength={80} value={settings.goal.title ?? ""} disabled={Boolean(busy)}
+                onChange={event => change({ ...settings, goal: { ...settings.goal, title: event.target.value } })} /></label>
+            <label className="im-agent-field">{t("agentprofile.goal.label")}<textarea rows={3} required={settings.scheduler.enabled || control.draft} maxLength={12000} placeholder={t("agentprofile.goal.placeholder")} value={settings.goal.text} disabled={Boolean(busy)} data-testid="im-agent-goal" onChange={event => change({ ...settings, goal: { ...settings.goal, text: event.target.value, ...(!settings.goal.text.trim() && !control.goal.text.trim() && settings.goal.status === "paused" && event.target.value.trim() ? { status: "active" as const } : {}) } })} /></label>
             <label className="im-agent-field im-agent-goal-status" hidden={control.draft}>{t("agentprofile.goal.statusLabel")}<select value={settings.goal.status} disabled={Boolean(busy)} data-testid="im-agent-goal-status" onChange={event => change({ ...settings, goal: { ...settings.goal, status: event.target.value as AgentGoal["status"] }, scheduler: { ...settings.scheduler, ...(event.target.value !== "active" ? { enabled: false } : {}) } })}><option value="active">{t("task.status.running")}</option><option value="paused">{t("agentprofile.state.paused")}</option><option value="completed">{t("timeline.run.completed")}</option></select></label>
             {(!control.supported || contact.availability !== "ready") && <p className="im-callout" data-testid="im-agent-unsupported">{control.unsupportedReason || contact.availabilityReason || (contact.availability !== "ready" ? t("agentprofile.callout.unavailable") : t("agentprofile.callout.unsupported"))}</p>}
           </section>
@@ -261,16 +263,26 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
                   onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, at: event.target.value ? new Date(event.target.value).toISOString() : undefined, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } })} />
               </label> : ["daily", "weekdays"].includes(settings.scheduler.mode) ? <div className="im-agent-field-row"><label className="im-agent-field">{t("agentprofile.schedule.dailyTime")}<input type="time" required value={settings.scheduler.time} disabled={Boolean(busy)} data-testid="im-agent-schedule-time" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, time: event.target.value } })} /></label><label className="im-agent-field">{t("agentprofile.schedule.timeZone")}<input required maxLength={80} value={settings.scheduler.timeZone} disabled={Boolean(busy)} placeholder="Asia/Shanghai" data-testid="im-agent-schedule-timezone" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, timeZone: event.target.value } })} /></label></div> : <label className="im-agent-field">{settings.scheduler.mode === "autonomous" ? t("agentprofile.schedule.firstWait") : t("agentprofile.schedule.interval")}<input type="number" required min={15} max={settings.scheduler.mode === "autonomous" ? 1440 : 10080} step={1} value={settings.scheduler.intervalMinutes || ""} disabled={Boolean(busy)} data-testid="im-agent-schedule-interval" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, intervalMinutes: Number(event.target.value) } })} /></label>}
               {settings.scheduler.mode === "autonomous" && <p className="im-field-hint" data-testid="im-agent-autonomous-hint">{t("agentprofile.schedule.autonomousHint")}</p>}
-              <label className="im-agent-field">{t("agentprofile.schedule.quota")}<input type="number" required min={1} max={24} step={1} value={settings.scheduler.maxRunsPerDay || ""} disabled={Boolean(busy)} data-testid="im-agent-schedule-limit" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, maxRunsPerDay: Number(event.target.value) } })} /></label>
+              <details className="plan-advanced" data-testid="im-plan-advanced">
+                <summary>{t("agentprofile.plan.advanced")}</summary>
+                <label className="im-agent-field">{t("agentprofile.schedule.quota")}<input type="number" required min={1} max={24} step={1} value={settings.scheduler.maxRunsPerDay || ""} disabled={Boolean(busy)} data-testid="im-agent-schedule-limit" onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, maxRunsPerDay: Number(event.target.value) } })} /></label>
+                <small>{t("agentprofile.plan.quotaHelp")}</small>
+              </details>
             </div>}
             {control.autonomousSupported && <label className="im-agent-switch im-plan-tools">
               <input type="checkbox" checked={Boolean(settings.scheduler.allowTools)} disabled={Boolean(busy)} data-testid="im-plan-tools"
                 onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, allowTools: event.target.checked } })} />
               <span>{t("agentprofile.schedule.tools")}<small>{t("agentprofile.schedule.toolsHint")}</small></span>
             </label>}
-            <div className="im-agent-next" data-testid="im-agent-next-run"><Clock3 size={15} /><span>{t("agentprofile.status.nextRun")}<strong>{control.nextRunAt ? formatDate(control.nextRunAt, control.scheduler.timeZone) : control.state === "running" ? t("agentprofile.status.afterCurrentRun") : t("agentprofile.status.notScheduled")}</strong></span><small>{t("agentprofile.status.runsToday", { count: control.runsToday })}</small></div>
+            {control.draft && !dirty && control.firstRunAt && <div className="im-agent-next"><Clock3 size={15} />
+              <span>{t("agentprofile.plan.first")}<strong>{planDate(control.firstRunAt, control.scheduler.timeZone)}</strong></span></div>}
+            {!control.draft && <div className="im-agent-next" data-testid="im-agent-next-run"><Clock3 size={15} /><span>{t("agentprofile.status.nextRun")}<strong>{control.nextRunAt ? formatDate(control.nextRunAt, control.scheduler.timeZone) : control.state === "running" ? t("agentprofile.status.afterCurrentRun") : t("agentprofile.status.notScheduled")}</strong></span><small>{t("agentprofile.status.runsToday", { count: control.runsToday })}</small></div>}
             {control.lastReason && <p className="im-field-hint" data-testid="im-agent-last-reason">{control.lastReason}</p>}
           </section>
+          {!control.draft && control.goal.status === "active" && !dirty && <div className="plan-run-hint">
+            {control.autonomousSupported && <div>{t("agentprofile.plan.testHint")}</div>}
+            {t("agentprofile.plan.manualHint")}
+          </div>}
           <div className="im-agent-actions">
             {((control.draft && settings.goal.status !== "completed") || (!dirty && control.goal.text && control.goal.status === "paused")) && control.supported && <button type="button" className="im-primary"
               disabled={Boolean(busy) || conflict || !settings.goal.text.trim() || contact.availability !== "ready"} data-testid="im-plan-enable"
@@ -279,10 +291,14 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
             {control.draft && <button type="button" className="im-secondary" data-testid="im-plan-decline" disabled={Boolean(busy) || conflict}
               onClick={() => void save({ goal: { ...control.goal, status: "completed" }, scheduler: { ...control.scheduler, enabled: false } })}>
               {t("agentprofile.schedule.decline")}</button>}
-            <button className="im-primary" type="submit" hidden={control.draft && settings.goal.status !== "completed"} disabled={Boolean(busy) || !dirty || conflict} data-testid="im-agent-save">{busy === "save" ? <Loader2 size={16} className="working" /> : <Check size={16} />}{busy === "save" ? t("contacts.saving") : t("agentprofile.action.saveSettings")}</button><button className="im-secondary" type="button" hidden={control.draft} disabled={Boolean(busy) || !control.supported || contact.availability !== "ready" || dirty || !control.goal.text.trim() || control.goal.status !== "active" || ["running", "queued"].includes(control.state) || conflict} data-testid="im-agent-run-now" onClick={() => void run()}>{busy === "run" ? <Loader2 size={15} className="working" /> : <Play size={15} />}{t("agentprofile.action.runNow")}</button>{control.goal.status === "active" && (control.scheduler.enabled || ["running", "queued", "scheduled"].includes(control.state)) && <button className="im-text-button" type="button" disabled={Boolean(busy) || dirty || conflict} data-testid="im-agent-pause" onClick={() => void save({ ...settings, goal: { ...settings.goal, status: "paused" }, scheduler: { ...settings.scheduler, enabled: false } }, "pause")}><Pause size={15} />{t("agentprofile.action.pauseFuture")}</button>}</div>
+            <button className="im-primary" type="submit" hidden={!dirty || (control.draft && settings.goal.status !== "completed")} disabled={Boolean(busy) || !dirty || conflict} data-testid="im-agent-save">{busy === "save" ? <Loader2 size={16} className="working" /> : <Check size={16} />}{busy === "save" ? t("contacts.saving") : t("agentprofile.action.saveSettings")}</button>
+            {!control.draft && control.autonomousSupported && control.goal.status === "active" && !dirty &&
+              <button type="button" className="im-secondary" disabled={Boolean(busy) || !control.supported || contact.availability !== "ready" || !control.goal.text.trim() || ["running", "queued"].includes(control.state) || conflict}
+                data-testid="im-plan-preview" onClick={() => void run(true)}>{t("agentprofile.plan.preview")}</button>}
+            <button className="im-secondary" type="button" hidden={control.draft} disabled={Boolean(busy) || !control.supported || contact.availability !== "ready" || dirty || !control.goal.text.trim() || control.goal.status !== "active" || ["running", "queued"].includes(control.state) || conflict} data-testid="im-agent-run-now" onClick={() => void run()}>{busy === "run" ? <Loader2 size={15} className="working" /> : <Play size={15} />}{manualLabel(control)}</button>{control.goal.status === "active" && (control.scheduler.enabled || ["running", "queued", "scheduled"].includes(control.state)) && <button className="im-text-button" type="button" disabled={Boolean(busy) || dirty || conflict} data-testid="im-agent-pause" onClick={() => void save({ ...settings, goal: { ...settings.goal, status: "paused" }, scheduler: { ...settings.scheduler, enabled: false } }, "pause")}><Pause size={15} />{t("agentprofile.action.pauseFuture")}</button>}</div>
           {dirty && <p className="im-field-hint" data-testid="im-agent-unsaved">{t("agentprofile.notice.unsaved")}</p>}
         </form>}
-        {control && <section className="im-agent-section im-agent-history" data-testid="im-agent-history"><h3>{t("agentprofile.section.recentRuns")}</h3>{control.recentRuns.length ? control.recentRuns.map(run => <div className="im-agent-history-item" key={run.runId} data-testid={`im-agent-run-${run.runId}`}><div><span>{runLabel(run.status)}</span><time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>{run.error && <p>{run.error}</p>}</div><button type="button" className="im-text-button" data-testid={`im-agent-run-open-${run.runId}`} onClick={() => onOpenThread(run.threadId)}>{t("matrixagentcard.action.viewChat")}<ChevronRight size={14} /></button></div>) : <p className="im-field-hint">{t("agentprofile.empty.noRuns")}</p>}</section>}
+        {control && <section className="im-agent-section im-agent-history" data-testid="im-agent-history"><h3>{t("agentprofile.section.recentRuns")}</h3>{control.recentRuns.length ? control.recentRuns.map(run => <div className="im-agent-history-item" key={run.runId} data-testid={`im-agent-run-${run.runId}`}><div><span>{run.trigger && <>{triggerName(run.trigger)} · </>}{runLabel(run.status)}</span><time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>{run.error && <p>{run.error}</p>}</div><button type="button" className="im-text-button" data-testid={`im-agent-run-open-${run.runId}`} onClick={() => onOpenThread(run.threadId)}>{t("matrixagentcard.action.viewChat")}<ChevronRight size={14} /></button></div>) : <p className="im-field-hint">{t("agentprofile.empty.noRuns")}</p>}</section>}
       </section>}
       <button type="button" className="im-agent-basic" data-testid="im-agent-basic" onClick={onEdit}><Settings2 size={17} /><span>{t("agentprofile.section.basic")}<small>{contact.kind === "agent" ? `${contact.providerName || t("agentprofile.basic.assistant")} · ${contact.binding?.type === "local" && contact.binding.localAgentId === "dsh" ? "API" : contact.execution?.model || t("agentprofile.model.default")}${contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}` : t("agentprofile.basic.contactDetails")}</small></span><ChevronRight size={16} /></button>
       {workingDirectoryPath && <WorkingDirectoryPicker directory={workingDirectory} />}

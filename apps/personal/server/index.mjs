@@ -1282,7 +1282,7 @@ export async function createPersonalServer(options = {}) {
         if (method === 'GET' && action === 'control') return json(response, 200, scheduler.catalog(contactId));
         if (method === 'POST') {
           const body = await readJSON(request);
-          if (Object.keys(body).some(key => !(action === 'control' ? ['version', 'clientId', 'goal', 'scheduler', 'planId'] : ['version', 'clientId', 'planId']).includes(key))) invalid(t('servercore.workspace.goalScheduleOptions'));
+          if (Object.keys(body).some(key => !(action === 'control' ? ['version', 'clientId', 'goal', 'scheduler', 'planId'] : ['version', 'clientId', 'planId', 'preview']).includes(key))) invalid(t('servercore.workspace.goalScheduleOptions'));
           const result = store.idempotent(`contacts:${contactId}:${action}`, body.clientId, body, () => action === 'control' ? scheduler.save(contactId, body) : scheduler.runNow(contactId, body));
           notify({ contactId }); worker.kick(); return json(response, action === 'run' ? 202 : 200, result);
         }
@@ -1322,6 +1322,7 @@ export async function createPersonalServer(options = {}) {
         return json(response, 200, result);
       }
       if (method === 'GET' && path === '/api/approvals') return json(response, 200, { approvals: decisions.read(), collaboration: creation.approvalInbox() });
+      if (method === 'GET' && path === '/api/agent-plans') return json(response, 200, { plans: scheduler.overview() });
       if (method === 'GET' && path === '/api/agent-work') {
         const threads = store.list('thread');
         const teams = threads.filter(thread => thread.taskTeam && thread.memberIds?.includes('self'));

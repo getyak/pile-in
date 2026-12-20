@@ -102,6 +102,8 @@ try {
       contact: contacts.find(person => person.id === id),
     })) });
     // The Agent work view reads its own list as soon as the approvals panel opens.
+    if (path === '/agent-plans') return fulfill({ plans: Object.values(controls).flatMap(({ plans = [], ...root }) =>
+      [root, ...plans]).filter(plan => plan.goal.text) });
     if (path === '/agent-work') return fulfill({ tasks: [], seen: [] });
     if (path === '/friends') {
       if (body?.action === 'auth-start') return fulfill({ challengeId: 'synthetic-challenge' });
@@ -179,6 +181,10 @@ try {
       if (action === 'control' && body.scheduler.enabled) assert.equal(body.goal.status, 'active');
       if (action === 'run') {
         const runId = 'run_synthetic';
+        if (body.preview) {
+          control.recentRuns.unshift({ runId: 'run_test', threadId: 'thr_direct', status: 'completed', trigger: 'preview', createdAt: now });
+          return fulfill({ control, threadId: 'thr_direct', runId: 'run_test' });
+        }
         Object.assign(control, { state: 'queued', nextRunAt: null, runsToday: control.runsToday + 1, recentRuns: [{ runId, threadId: 'thr_direct', status: 'queued', createdAt: now }] });
         const result = { control: structuredClone(control), threadId: 'thr_direct', runId };
         receipts.set(body.clientId, result); return fulfill(result);
@@ -295,6 +301,7 @@ try {
   check('conflicts preserve edits and ambiguous save failures reuse the original request id');
   const originalGoal = controls.researcher.goal.text;
   await page.getByTestId('im-plan-add').click();
+  await page.getByTestId('im-plan-title').fill('检查行程冲突');
   await page.getByTestId('im-agent-goal').fill('周一至周五整理当天行程，标出冲突的安排。');
   await page.getByTestId('im-agent-schedule-enabled').check();
   await page.getByTestId('im-agent-schedule-mode').selectOption('once');
@@ -314,8 +321,53 @@ try {
   const draft = { ...controls.researcher.plans[0], planId, draft: true, state: 'paused', nextRunAt: null,
     goal: { text: '每周整理本周的阅读笔记，列出还没解决的问题。', status: 'paused' },
     scheduler: { ...controls.researcher.scheduler, mode: 'interval', intervalMinutes: 10080, enabled: false, allowTools: false } };
-  controls.researcher.plans.push(draft);
-  await page.getByTestId('im-plan-review').click();
+  const morning = { ...draft, planId: 'plan_morning', goal: { title: '整理阅读笔记', text: '整理昨天的阅读笔记，列出两个还没有解决的问题。', status: 'paused' },
+    scheduler: { ...draft.scheduler, mode: 'daily', time: '08:30' }, firstRunAt: '2035-01-02T00:30:00Z' };
+  controls.researcher.plans.push(draft, morning);
+  draft.goal.title = '每周阅读回顾';
+  threads.thr_direct.runs.find(run => run.id === 'draft_run').scheduleDraftIds = [planId, 'plan_morning'];
+  await page.reload();
+  await expect(page.getByTestId('im-plan-card')).toHaveCount(2);
+  await page.getByTestId('im-plan-card').last().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: join(output, 'chat-plans.png') });
+  await page.getByTestId('im-plan-chat-enable').last().click();
+  await expect(page.getByTestId('im-plan-card').last()).toContainText('已启用');
+  assert.equal(morning.scheduler.enabled, true);
+  assert.equal(draft.draft, true);
+  await expect(page.getByTestId('im-agent-profile')).toHaveCount(0);
+  check('a single turn can propose two plans and inline approval activates exactly one');
+  const previousRemote = structuredClone(controls.remote);
+  controls.remote.goal = { title: '晚间总结', text: '整理项目进度', status: 'active' };
+  controls.remote.scheduler = { ...controls.remote.scheduler, enabled: true, mode: 'daily', time: '21:00' };
+  controls.remote.state = 'scheduled';
+  await page.getByTestId('im-nav-plans').click();
+  await expect(page.getByTestId('im-plan-open-remote-default')).toContainText('远端伙伴');
+  await expect(page.getByTestId('im-plan-center')).toContainText('检查行程冲突');
+  await page.screenshot({ path: join(output, 'plan-center.png') });
+  const originalSize = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.screenshot({ path: join(output, 'plan-center-small.png') });
+  assert(await page.getByTestId('im-plan-center').evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.setViewportSize(originalSize);
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
+  await page.getByTestId('im-plan-filter-draft').click();
+  await expect(page.getByTestId('im-plan-open-researcher-plan_morning')).toHaveCount(0);
+  await page.getByTestId('im-plan-filter-all').click();
+  await page.getByTestId('im-plan-search').fill('整理阅读笔记');
+  await page.getByTestId('im-plan-open-researcher-plan_morning').click();
+  await expect(page.getByTestId('im-plan-title')).toHaveValue('整理阅读笔记');
+  const slot = morning.nextRunAt;
+  await page.getByTestId('im-plan-preview').click();
+  await expect(page.getByTestId('im-agent-history')).toContainText('试运行');
+  assert.equal(morning.nextRunAt, slot);
+  assert.equal(mutations.filter(item => item.path.endsWith('/run')).at(-1).body.preview, true);
+  await page.getByTestId('personal-modal-close').last().click();
+  await page.getByTestId('personal-modal-close').last().click();
+  controls.remote = previousRemote;
+  check('plan center filters, opens the exact plan and previews it without moving the slot');
+  await page.getByTestId('im-plan-review').first().click();
+  await expect(page.getByTestId('im-agent-runs-open')).toContainText('1 份待确认');
   await expect(page.getByTestId('im-agent-goal')).toHaveValue(draft.goal.text);
   await expect(page.getByTestId('im-plan-tools')).not.toBeChecked();
   await page.getByTestId('im-agent-goal').fill('每周整理阅读笔记，附上原文链接。');
@@ -325,6 +377,25 @@ try {
   assert.equal(draft.goal.text, '每周整理阅读笔记，附上原文链接。');
   await page.getByTestId('personal-modal-close').last().click();
   check('review from a chat opens the exact draft for editing and explicit activation');
+  threads.thr_direct.runs.push({ id: 'run_result', contactId: 'researcher', mode: 'codex', status: 'completed',
+    agentSchedule: { planId: morning.planId, goal: morning.goal, trigger: 'preview' }, createdAt: now, finishedAt: now });
+  threads.thr_direct.messages.push({ id: 'result', role: 'assistant', runId: 'run_result', contactId: 'researcher', text: '今天的两个问题', createdAt: now });
+  await page.reload();
+  await expect(page.getByTestId('im-plan-source')).toContainText('试运行');
+  await page.getByTestId('im-plan-source').click();
+  await expect(page.getByTestId('im-plan-title')).toHaveValue(morning.goal.title);
+  await page.getByTestId('personal-modal-close').last().click();
+  check('result links back to the original plan with its trigger');
+  threads.thr_direct.messages.push({ id: 'silent-input', role: 'user', contactId: 'self', text: '再加一个晚间提醒', createdAt: now });
+  threads.thr_direct.runs.push({ id: 'no-answer', messageId: 'silent-input', contactId: 'researcher', mode: 'codex',
+    status: 'completed', scheduleDraftId: 'plan_silent', createdAt: now, finishedAt: now });
+  controls.researcher.plans.push({ ...morning, draft: true, planId: 'plan_silent', state: 'paused',
+    scheduler: { ...morning.scheduler, time: '21:00', enabled: false }, goal: { title: '写读书心得', text: '提醒我写一句读书心得', status: 'paused' } });
+  await page.reload();
+  await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(1);
+  await page.getByTestId('im-plan-chat-decline').click();
+  await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(0);
+  check('a silent proposal stays actionable beneath its original user message');
 
   await page.getByTestId('im-chat-thr_group').click();
   await page.getByTestId('im-message-input').fill('群聊中的未发送草稿');

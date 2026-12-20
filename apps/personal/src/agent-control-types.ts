@@ -1,4 +1,4 @@
-export type AgentGoal = { text: string; status: "active" | "paused" | "completed" };
+export type AgentGoal = { title?: string; text: string; status: "active" | "paused" | "completed" };
 export type AgentSchedule = {
   enabled: boolean;
   mode: "interval" | "daily" | "autonomous" | "once" | "weekdays";
@@ -21,9 +21,9 @@ export type AgentControl = {
   autonomousSupported: boolean;
   unsupportedReason: string;
   state: "idle" | "scheduled" | "queued" | "running" | "blocked" | "paused" | "completed";
-  nextRunAt: string | null;
+  firstRunAt?: string; nextRunAt: string | null;
   lastRunAt?: string;
   lastReason?: string;
   runsToday: number;
-  recentRuns: { runId: string; threadId: string; status: string; createdAt: string; error?: string }[];
+  recentRuns: { trigger?: "manual" | "preview" | "timer"; runId: string; threadId: string; status: string; createdAt: string; error?: string }[];
 };

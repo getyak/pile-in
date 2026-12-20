@@ -63,6 +63,7 @@ const tool = (name, description, properties, required = []) => ({
 });
 const string = { type: 'string' };
 const planFields = {
+  title: { ...string, maxLength: 80, description: 'Short action title in the owner’s language, without the schedule. Example: 整理阅读笔记' },
   goal: { ...string, description: 'What to do and how to tell when it is complete.' },
   mode: { ...string, enum: ['once', 'interval', 'daily', 'weekdays', 'autonomous'] },
   at: { ...string, description: 'For once, an ISO instant including UTC offset.' },
@@ -71,7 +72,7 @@ const planFields = {
   intervalMinutes: { type: 'integer', minimum: 15, description: 'For interval or the first autonomous check.' },
 };
 const management = [
-  tool('schedule_propose', 'Draft a future follow-up for this Agent when the owner wants one. Inactive until the owner enables it in Plans. Never promise it is active.', planFields, ['goal', 'mode']),
+  tool('schedule_propose', 'Draft a future follow-up for this Agent when the owner wants one. Include a short title. The owner can confirm the card directly in chat. Use schedule_update for revisions. Never promise it is active.', planFields, ['goal', 'mode']),
   tool('schedule_list', 'Get the host time, local time zone and plans for this Agent in this private chat.', {}),
   tool('schedule_get', 'Read one of your plans.', { planId: string }, ['planId']),
   tool('schedule_update', 'Revise an unapproved draft only. Owner controls active plans.', { ...planFields, planId: string, version: { type: 'integer' } }, ['planId','version','goal','mode']),
@@ -137,18 +138,20 @@ export class AgentScheduler {
       const planId = updating ? input.planId : id('plan');
       const previous = this.record(contact.id, planId);
       if (updating && (!previous.draft || previous.version !== input.version)) fail('Only the current draft can be changed');
-      const { goal, mode, time, timeZone, at, intervalMinutes } = input;
-      if (typeof goal !== 'string' || !goal.trim() || this.store.vault.redactString(goal) !== goal ||
+      const { title, goal, mode, time, timeZone, at, intervalMinutes } = input;
+      if (typeof goal !== 'string' || !goal.trim() || (title !== undefined && (typeof title !== 'string' || this.store.vault.redactString(title) !== title)) || this.store.vault.redactString(goal) !== goal ||
           (calendar(mode) && (!time || !timeZone)) || (mode === 'once' && !/(Z|[+-]\d\d:\d\d)$/.test(at)) ||
           (['interval','autonomous'].includes(mode) && !intervalMinutes)) fail('Specify a goal and an explicit schedule');
       const scheduler = { ...defaults(), mode, time: time ?? '09:00', timeZone: timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
         at, intervalMinutes: intervalMinutes ?? 60 };
-      const draft = this.save(contact.id, { planId, version: previous.version, goal: { text: goal, status: 'paused' }, scheduler }, true);
+      const draft = this.save(contact.id, { planId, version: previous.version, goal: { title: title ?? previous.goal.title, text: goal, status: 'paused' }, scheduler }, true);
       this.store.updateThread(context.threadId, thread => {
-        thread.runs.find(item => item.id === run.id).scheduleDraftId = planId;
+        const ownerRun = thread.runs.find(item => item.id === run.id);
+        ownerRun.scheduleDraftId = planId;
+        ownerRun.scheduleDraftIds = [...new Set([...(ownerRun.scheduleDraftIds || []), planId])];
       });
       this.options.notify?.({ threadId: context.threadId });
-      return { ...summary(draft), status: 'pending_approval', notice: 'Saved as a draft. Ask the owner to review and enable it in Agent plans.' };
+      return { ...summary(draft), status: 'pending_approval', notice: 'Saved as a draft. The owner can review and enable this draft in the chat card.' };
     });
   }
   toolsAllowed(thread, run) {
@@ -171,9 +174,28 @@ export class AgentScheduler {
   runs(contactId) {
     return this.store.list('thread').flatMap(thread => thread.runs.filter(run => run.contactId === contactId).map(run => ({ ...run, threadId: thread.id })));
   }
-  countToday(contactId, scheduler, runs = this.runs(contactId)) {
+  countToday(contactId, scheduler, runs = this.runs(contactId), preview = false) {
     const day = localParts(this.clock(), scheduler.timeZone).day;
-    return runs.filter(run => run.agentSchedule && localParts(new Date(run.agentSchedule.reservedAt || run.agentSchedule.acceptedAt), scheduler.timeZone).day === day).length;
+    // Previews have their own allowance so they cannot consume a scheduled slot.
+    return runs.filter(run => run.agentSchedule && (run.agentSchedule.trigger === 'preview') === preview && localParts(new Date(run.agentSchedule.reservedAt || run.agentSchedule.acceptedAt), scheduler.timeZone).day === day).length;
+  }
+  overview() {
+    const byContact = new Map();
+    for (const record of this.store.list('agent_control')) {
+      const contactId = record.contactId ?? record.id;
+      if (!record.goal.text || !this.store.get('contact', contactId)) continue;
+      if (!byContact.has(contactId)) byContact.set(contactId, { plans: [], runs: [] });
+      byContact.get(contactId).plans.push(record.planId ?? 'default');
+    }
+    if (!byContact.size) return [];
+    for (const thread of this.store.list('thread')) {
+      for (const run of thread.runs) if (run.agentSchedule) byContact.get(run.contactId)?.runs.push({ ...run, threadId: thread.id });
+    }
+    return [...byContact].flatMap(([id, { plans, runs }]) => {
+      const capability = this.capability(id);
+      if (capability.contact.externalGuest || capability.contact.groupLegacy || capability.contact.kind !== 'agent') return [];
+      return plans.map(planId => this.get(id, planId, runs, capability));
+    });
   }
   catalog(contactId) {
     const runs = this.runs(contactId), capability = this.capability(contactId);
@@ -189,8 +211,9 @@ export class AgentScheduler {
     const pending = recent.find(run => isActiveRunStatus(run.status) && run.agentSchedule.version === record.version);
     return { contactId, planId, draft: Boolean(record.draft), version: record.version, goal: record.goal, scheduler: record.scheduler, supported, autonomousSupported, unsupportedReason,
       state: pending ? pending.status === 'queued' ? 'queued' : 'running' : record.state, nextRunAt: record.nextRunAt,
+      ...(record.draft ? { firstRunAt: nextTime(this.clock(), record.scheduler) } : {}),
       ...(record.lastRunAt ? { lastRunAt: record.lastRunAt } : {}), ...(record.lastReason ? { lastReason: record.lastReason } : {}),
-      runsToday: this.countToday(contactId, record.scheduler, runs), recentRuns: recent.slice(0, 10).map(run => ({ runId: run.id, threadId: run.threadId, status: run.status, createdAt: run.createdAt, ...(run.error ? { error: run.error } : {}) })) };
+      runsToday: this.countToday(contactId, record.scheduler, runs), recentRuns: recent.slice(0, 10).map(run => ({ runId: run.id, trigger: run.agentSchedule.trigger, threadId: run.threadId, status: run.status, createdAt: run.createdAt, ...(run.error ? { error: run.error } : {}) })) };
   }
   save(contactId, body, draft = false) {
     const planId = body.planId ?? 'default';
@@ -199,6 +222,8 @@ export class AgentScheduler {
     const goal = body.goal, scheduler = body.scheduler;
     if (!goal || typeof goal.text !== 'string' || goal.text.length > 12000 || !['active', 'paused', 'completed'].includes(goal.status)) fail(t('serveractions.goalRequired'));
     // A scheduled run sends this text as a message, so it is refused here rather than when the timer fires.
+    if (goal.title !== undefined && (typeof goal.title !== 'string' || goal.title.length > 80 ||
+        /[\r\n]/.test(goal.title) || hasControlCharacters(goal.title))) fail(t('serveractions.goalRequired'));
     if (hasControlCharacters(goal.text)) fail(t('serveractions.goalControl'), controlCharacterCode);
     if (!scheduler || typeof scheduler.enabled !== 'boolean' || !['interval', 'daily', 'weekdays', 'once', 'autonomous'].includes(scheduler.mode) ||
         !Number.isInteger(scheduler.intervalMinutes) || scheduler.intervalMinutes < 15 || scheduler.intervalMinutes > (scheduler.mode === 'autonomous' ? 1440 : 10080) ||
@@ -217,7 +242,18 @@ export class AgentScheduler {
     const normalized = Object.fromEntries(Object.keys(defaults()).map(key => [key, scheduler[key] ?? defaults()[key]]));
     if (!capability.autonomousSupported) normalized.allowTools = false;
     if (scheduler.mode === 'once') normalized.at = new Date(scheduler.at).toISOString();
-    const record = { ...previous, contactId, planId, draft, version: previous.version + 1, goal: { text: goal.text.trim(), status: goal.status }, scheduler: normalized,
+    const nextGoal = { ...(goal.title?.trim() ? { title: goal.title.trim() } : {}), text: goal.text.trim(), status: goal.status };
+    // Renaming must never reschedule, unblock, or authorize a changed execution identity.
+    if (previous.version && Boolean(previous.draft) === draft && previous.goal.title !== nextGoal.title &&
+        previous.goal.text === nextGoal.text && previous.goal.status === nextGoal.status &&
+        Object.keys(normalized).every(key => normalized[key] === (previous.scheduler[key] ?? defaults()[key]))) {
+      if (this.runs(contactId).some(run => matches(run, previous) && isActiveRunStatus(run.status))) {
+        fail(t('serveractions.goalBusy'), 'agent_busy', 409);
+      }
+      this.store.put('agent_control', { ...previous, goal: nextGoal, version: previous.version + 1, updatedAt: this.clock().toISOString() });
+      return this.get(contactId, planId);
+    }
+    const record = { ...previous, contactId, planId, draft, version: previous.version + 1, goal: nextGoal, scheduler: normalized,
       nextRunAt: normalized.enabled ? nextTime(this.clock(), normalized) : null,
       state: goal.status === 'completed' ? 'completed' : goal.status === 'paused' ? 'paused' : normalized.enabled ? 'scheduled' : 'idle', lastReason: '', updatedAt: this.clock().toISOString() };
     this.store.put('agent_control', record);
@@ -250,9 +286,11 @@ export class AgentScheduler {
     if (!record.goal.text || record.goal.status !== 'active') fail(t('serveractions.goalActive'));
     this.assertPolicy(record.id, contact);
     if (this.busy(contactId)) fail(t('serveractions.goalBusy'), 'agent_busy', 409);
-    if (this.countToday(contactId, record.scheduler) >= record.scheduler.maxRunsPerDay) fail(t('serveractions.dailyLimit'), 'daily_limit', 409);
+    const preview = trigger === 'preview';
+    if (preview && !this.capability(contactId).autonomousSupported) fail(t('serveractions.scheduleMode'));
+    if (this.countToday(contactId, record.scheduler, undefined, preview) >= record.scheduler.maxRunsPerDay) fail(t('serveractions.dailyLimit'), 'daily_limit', 409);
     const acceptedAt = this.clock().toISOString();
-    const slot = trigger === 'timer' ? record.nextRunAt : `manual:${acceptedAt}`;
+    const slot = trigger === 'timer' ? record.nextRunAt : `${trigger}:${acceptedAt}`;
     const receiptId = digest(`${record.id}:${record.version}:${slot}`);
     const previous = this.store.get('schedule_slot', receiptId);
     if (previous) return { ...previous, control: this.get(contactId, planId) };
@@ -261,17 +299,18 @@ export class AgentScheduler {
     const goalText = stripControlCharacters(record.goal.text);
     const result = this.messenger.appendMessage(thread, { text: `按自己的目标继续本次工作：\n${goalText}`, attachments: [], memoryIds: [] }, this.options.validateInput, 'self', { goalSchedule: true });
     const run = result.runs.at(-1), message = result.messages.find(item => item.id === run.messageId);
-    run.agentSchedule = { contactId, planId, allowTools: record.scheduler.allowTools === true, version: record.version, trigger, slot, acceptedAt, goal: structuredClone(record.goal), mode: record.scheduler.mode, timeZone: record.scheduler.timeZone, maxRunsPerDay: record.scheduler.maxRunsPerDay };
-    Object.assign(message, { role: 'system', contactId: null, trigger: 'agent_schedule', text: `${trigger === 'timer' ? '调度器' : '手动运行目标'} · ${contact.name}\n${goalText}` });
+    run.agentSchedule = { contactId, planId, allowTools: !preview && record.scheduler.allowTools === true, version: record.version, trigger, slot, acceptedAt, goal: structuredClone(record.goal), mode: preview ? 'once' : record.scheduler.mode, timeZone: record.scheduler.timeZone, maxRunsPerDay: record.scheduler.maxRunsPerDay };
+    Object.assign(message, { role: 'system', contactId: null, trigger: 'agent_schedule', text: `${preview ? '试运行' : trigger === 'timer' ? '调度器' : '手动运行目标'} · ${contact.name}\n${goalText}` });
     this.store.put('thread', result);
-    this.store.put('agent_control', { ...record, state: 'queued', lastRunAt: acceptedAt, nextRunAt: null, lastReason: '' });
+    if (!preview) this.store.put('agent_control', { ...record, state: 'queued', lastRunAt: acceptedAt, nextRunAt: null, lastReason: '' });
     const receipt = { id: receiptId, threadId: thread.id, runId: run.id };
     this.store.put('schedule_slot', receipt);
     return { threadId: thread.id, runId: run.id, control: this.get(contactId, planId) };
   }
   runNow(contactId, body) {
     if (body.version !== this.record(contactId, body.planId).version) fail(t('serveractions.goalRun'), 'version_conflict', 409);
-    return this.enqueue(contactId, 'manual', body.planId);
+    if (body.preview !== undefined && typeof body.preview !== 'boolean') fail(t('serveractions.scheduleMode'));
+    return this.enqueue(contactId, body.preview ? 'preview' : 'manual', body.planId);
   }
   beforeRun(thread, run) {
     if (!run.agentSchedule) return true;
@@ -287,7 +326,7 @@ export class AgentScheduler {
     if (!reason) {
       const today = localParts(this.clock(), record.scheduler.timeZone).day;
       const existingDay = localParts(new Date(snapshot.reservedAt || snapshot.acceptedAt), record.scheduler.timeZone).day;
-      if (existingDay !== today && this.countToday(run.contactId, record.scheduler) >= record.scheduler.maxRunsPerDay) reason = '今天的运行次数已用完，本次等待中的目标运行已取消';
+      if (existingDay !== today && this.countToday(run.contactId, record.scheduler, undefined, snapshot.trigger === 'preview') >= record.scheduler.maxRunsPerDay) reason = '今天的运行次数已用完，本次等待中的目标运行已取消';
       else {
         this.store.updateThread(thread.id, item => { item.runs.find(entry => entry.id === run.id).agentSchedule.reservedAt = this.clock().toISOString(); });
         return true;
@@ -302,7 +341,7 @@ export class AgentScheduler {
   }
   afterRun(threadId, runId) {
     const run = this.store.require('thread', threadId).runs.find(item => item.id === runId);
-    if (!run?.agentSchedule || isActiveRunStatus(run.status)) return;
+    if (!run?.agentSchedule || run.agentSchedule.trigger === 'preview' || isActiveRunStatus(run.status)) return;
     const record = this.record(run.contactId, run.agentSchedule.planId);
     if (record.version !== run.agentSchedule.version || record.lastProcessedRunId === runId) return;
     const updated = { ...record, lastProcessedRunId: runId, state: 'idle', nextRunAt: null, lastReason: '' };
@@ -335,7 +374,7 @@ export class AgentScheduler {
   }
   recover() {
     for (const record of this.store.list('agent_control')) {
-      const latest = this.runs(record.contactId ?? record.id).filter(run => matches(run, record) && run.agentSchedule.version === record.version).sort((a, b) => b.agentSchedule.acceptedAt.localeCompare(a.agentSchedule.acceptedAt))[0];
+      const latest = this.runs(record.contactId ?? record.id).filter(run => matches(run, record) && run.agentSchedule.trigger !== 'preview' && run.agentSchedule.version === record.version).sort((a, b) => b.agentSchedule.acceptedAt.localeCompare(a.agentSchedule.acceptedAt))[0];
       if (latest) this.afterRun(latest.threadId, latest.id);
     }
   }

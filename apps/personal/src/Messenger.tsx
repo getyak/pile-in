@@ -1,3 +1,4 @@
+import { PlanCenter } from "./PlanCenter";
 import { lastLocalReply, useLocalReplyChecks } from "./local-agent-registration";
 import { groupPortraits } from "./MatrixGroupInfo";
 import { useInboxSourceFilter } from "./InboxSourceFilter";
@@ -391,6 +392,7 @@ function Messenger() {
     setApprovalNotice(undefined);
   }, []);
   const [approvalAgentId, setApprovalAgentId] = useState<string | null>(null);
+  const [planCenter, setPlanCenter] = useState(false);
   const [profile, setProfile] = useState<{ id: string; initialSection?: "runs" | "fork"; planId?: string } | null>(null);
   const profileId = profile?.id ?? null;
   const setProfileId = useCallback((id: string | null) => setProfile(id ? { id } : null), []);
@@ -2114,7 +2116,7 @@ function Messenger() {
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
 
-    <NavigationRail ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
+    <NavigationRail onPlans={() => setPlanCenter(true)} ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
       pending={pendingCount} unread={localUnread}
       friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||
         Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
@@ -2716,6 +2718,8 @@ function Messenger() {
     {shareCard && <Modal title={translate("messenger.contact.shareAgent")} className="im-dialog im-agent-share-dialog" onClose={() => setShareCardId(undefined)}>
       <AgentShareControls key={shareCard.id} contact={shareCard} openConfiguration={() => { setShareCardId(undefined); setProfileId(shareCard.id); setContactEditor(shareCard); }} />
     </Modal>}
+    {planCenter && <PlanCenter contacts={contacts} onClose={() => setPlanCenter(false)}
+      onOpen={(id, planId) => setProfile({ id, initialSection: "runs", planId })} />}
     {profileContact && <AgentProfile initialFork={profile?.initialSection === "fork"} onForked={id => { setProfileId(null); openImportedAgent(id); }} key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialPlanId={profile?.planId} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
       onWorkingDirectoryChanged={workingDirectory.reload}
       onAntigravity={() => { setProfileId(null); setLocalPicker("antigravity"); }}
@@ -2723,7 +2727,7 @@ function Messenger() {
       onGroupShare={shareableFriendAgents.some(agent => agent.id === profileContact.id) ? () => shareAgent(profileContact.id) : undefined}
       pendingApprovals={actionableApprovals.filter(item => item.agentId === profileContact.id).length}
       onApprovals={() => { setProfileId(null); setGroupEditor(null); setMeOpen(false); switchScreen("approvals"); setApprovalAgentId(profileContact.id); }}
-      onOpenThread={id => { setProfileId(null); setGroupEditor(null); setMeOpen(false); openThread(id); }} />}
+      onOpenThread={id => { setPlanCenter(false); setProfileId(null); setGroupEditor(null); setMeOpen(false); openThread(id); }} />}
     {contactEditor && contactEditor !== "new" && contactEditor.binding?.type === "local" && contactEditor.binding.localAgentId === "dsh" ?
       <NativeAgent contact={contactEditor} onClose={() => setContactEditor(null)} onSaved={async agent => {
         if (agent.id === contactEditor.id) await refresh();
