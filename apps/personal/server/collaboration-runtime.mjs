@@ -319,7 +319,7 @@ export class CollaborationRuntime {
         this.store.put('collaboration', work);
       }
       if (!signal.aborted && (stop.signal.aborted || deadline?.aborted) && !uncertain) { this.finish(thread.id, run.id, {}); return; }
-      if (step.status !== 'cancelled') step.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked';
+      if (step.status !== 'cancelled' || uncertain) step.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked';
       step.error = error.message; delete step.activeRunId; work.status = uncertain ? 'unknown' : signal.aborted && ['cancelled', 'cancelling'].includes(work.status) ? 'cancelled' : 'blocked'; this.store.put('collaboration', work);
       this.store.updateThread(thread.id, item => { const accepted = item.runs.find(candidate => candidate.id === run.id); accepted.status = uncertain ? 'unknown' : signal.aborted ? 'cancelled' : 'blocked'; accepted.error = error.message; accepted.finishedAt = now(); accepted.cancelPending = false; if (uncertain) { accepted.stopUnconfirmed = true; accepted.requiresReconciliation = true; item.summary = accepted.error; this.store.event(item, 'unknown', accepted.error, { runId: run.id }); } else if (signal.aborted) { item.summary = '本机助手已停止，本次执行已取消'; this.store.event(item, 'cancelled', item.summary, { runId: run.id }); } });
       this.service.notify({ threadId: thread.id });
@@ -352,7 +352,7 @@ export class CollaborationRuntime {
     const work = this.store.require('collaboration', workId), grant = this.store.require('capability_grant', work.grantId), thread = this.store.require('thread', work.threadId);
     grant.state = 'revoked'; this.store.put('capability_grant', grant); let stopping = false;
     for (const step of work.steps.filter(step => step.status !== 'completed')) {
-      if (step.status !== 'unknown') step.status = 'cancelled'; step.error = reason;
+      if (step.status !== 'unknown') { step.status = 'cancelled'; step.error = reason; }
       for (const runId of step.runIds) {
         this.activeSessions.get(runId)?.close(); const run = thread.runs.find(run => run.id === runId);
         if (['running', 'verifying'].includes(run?.status)) { stopping = true; run.cancelPending = true; this.options.cancelRun?.(thread.id, runId); }
@@ -386,8 +386,8 @@ export class CollaborationRuntime {
         if (!step || !run || step.runIds.at(-1) !== run.id || step.status !== 'unknown' || !['abandon', 'adopt_saved'].includes(body.choice)) fail('version_conflict', t('serveractions.stepChanged'));
         run.status = body.choice === 'adopt_saved' ? 'completed' : 'cancelled'; run.stopUnconfirmed = false; run.requiresReconciliation = false; run.cancelPending = false; run.reconciliation = { source: 'owner_confirmed_stopped', choice: body.choice, checkedAt: now() };
         if (body.choice === 'adopt_saved') { const contribution = this.store.get('artifact_contribution', step.contributionId); if (!contribution || contribution.state !== 'integrated' || contribution.runId !== run.id || contribution.revisionId !== step.submittedRevisionId) fail('contribution_required', t('serveractions.mergedContribution')); this.service.artifacts.revision(work.artifactId, contribution.revisionId); step.status = 'completed'; work.status = 'queued'; delete work.haltReason; }
-        else { step.status = 'cancelled'; work.status = 'cancelled'; const grant = this.store.require('capability_grant', work.grantId); grant.state = 'revoked'; this.store.put('capability_grant', grant); }
-        delete step.activeRunId; this.store.put('thread', thread);
+        else { step.status = 'cancelled'; work.status = 'cancelled'; thread.summary = '所有者已确认停止，未确认步骤已放弃，工作已取消'; const grant = this.store.require('capability_grant', work.grantId); grant.state = 'revoked'; this.store.put('capability_grant', grant); }
+        delete step.activeRunId; if (body.choice === 'abandon') { this.store.refreshThread(thread); this.store.event(thread, 'cancelled', thread.summary, { runId: run.id }); } this.store.put('thread', thread);
       } else fail('invalid_control', t('serveractions.failedStep'));
       this.store.put('collaboration', work); return work;
     });

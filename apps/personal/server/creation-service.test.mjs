@@ -559,6 +559,9 @@ test('unknown work has an explicit reviewed abandon path without replay or fake 
   f.service.runtime.control(collaboration.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'owner-reviewed-abandon' });
   assert.equal(f.store.require('collaboration', collaboration.id).status, 'cancelled');
   const run = f.store.require('thread', f.group.id).runs.find(run => run.id === ctx.runId); assert.equal(run.status, 'cancelled'); assert.ok(!run.requiresReconciliation && !run.stopUnconfirmed);
+  const abandoned = f.store.require('thread', f.group.id);
+  assert.equal(abandoned.status, 'cancelled'); assert.match(abandoned.summary, /已确认停止/);
+  assert.equal(abandoned.events.at(-1).type, 'cancelled'); assert.equal(abandoned.events.at(-1).runId, ctx.runId);
 });
 
 test('an approved work receives exact fingerprinted inputs and later groups cannot inherit raw original attachments', t => {
@@ -612,6 +615,17 @@ test('an unconfirmed collaboration stop clears cancelPending and surfaces the un
   assert.notEqual(run.cancelPending, true);
   assert.equal(thread.status, 'unknown'); assert.match(thread.summary, /停止尚未确认/);
   assert.equal(thread.events.at(-1).type, 'unknown'); assert.equal(thread.events.at(-1).runId, ctx.runId);
+  const unknownStep = f.store.require('collaboration', work.id).steps.find(item => item.id === ctx.stepId);
+  assert.equal(unknownStep.status, 'unknown'); assert.equal(unknownStep.error, '停止尚未确认');
+  f.service.runtime.control(work.id, { action: 'stop', clientId: 'unconfirmed-stop-again' });
+  assert.equal(f.store.require('collaboration', work.id).status, 'unknown');
+  assert.equal(f.store.require('collaboration', work.id).steps.find(item => item.id === ctx.stepId).error, '停止尚未确认');
+  f.service.runtime.control(work.id, { action: 'reconcile', stepId: ctx.stepId, runId: ctx.runId, choice: 'abandon', confirmedStopped: true, clientId: 'abandon-unconfirmed-stop' });
+  const reconciled = f.store.require('thread', ctx.threadId), finalRun = reconciled.runs.find(item => item.id === ctx.runId), finalWork = f.store.require('collaboration', work.id);
+  assert.equal(finalWork.status, 'cancelled'); assert.equal(finalWork.steps.find(item => item.id === ctx.stepId).status, 'cancelled');
+  assert.equal(finalRun.status, 'cancelled'); assert.ok(!finalRun.stopUnconfirmed && !finalRun.requiresReconciliation);
+  assert.equal(reconciled.status, 'cancelled'); assert.match(reconciled.summary, /已确认停止/);
+  assert.equal(reconciled.events.at(-1).type, 'cancelled'); assert.equal(reconciled.events.at(-1).runId, ctx.runId);
 });
 
 test('owner stop of a queued collaboration step updates the thread projection and event', t => {
