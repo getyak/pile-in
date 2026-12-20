@@ -48,4 +48,44 @@ export const installAuditHit = () => {
     });
     return { hit: samples[0] ? (samples.every(Boolean) ? 'clear' : 'partial') : 'covered', width, height };
   };
+
+  window.__auditName = element => {
+    const clean = value => (value || '').replace(/\s+/g, ' ').trim();
+    const labelledBy = element.getAttribute('aria-labelledby');
+    const aria = clean(element.getAttribute('aria-label') || (labelledBy && document.getElementById(labelledBy)?.textContent));
+    const text = clean(element.innerText).slice(0, 80);
+    const title = clean(element.getAttribute('title'));
+    const placeholder = clean(element.getAttribute('placeholder'));
+    const alt = clean(element.querySelector('img[alt]')?.getAttribute('alt'));
+    const value = typeof element.value === 'string' ? clean(element.value).slice(0, 40) : '';
+    const labelText = element.labels && element.labels.length ? clean([...element.labels].map(label => label.innerText).join(' ')) : (element.closest('label') ? clean(element.closest('label').innerText) : '');
+    const sources = [['aria', aria], ['label', labelText], ['text', text], ['alt', alt], ['title', title], ['placeholder', placeholder], ['value', value]];
+    const [nameSource, accessibleName] = sources.find(([, candidate]) => candidate) || ['', ''];
+    return { nameSource, accessibleName, text, title, placeholder };
+  };
+
+  // Controls without a public test ID are measurement-only. A DOM path can
+  // silently change targets on a re-render, even when both labels match.
+  const originals = new Map();
+  window.__auditReset = () => originals.clear();
+  window.__auditRemember = (index, element) => {
+    originals.set(index, { element, name: window.__auditName(element).accessibleName });
+  };
+  window.__auditRecheck = async index => {
+    const original = originals.get(index);
+    originals.delete(index);
+    const missing = { present: false, hit: 'unmeasured' };
+    if (!original) return missing;
+    const { element, name } = original;
+    const current = () => element.isConnected && element.ownerDocument === document &&
+      !element.dataset.testid && window.__auditName(element).accessibleName === name;
+    if (!current()) return missing;
+    if (window.__auditNeedsScroll(element)) {
+      element.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      if (!current()) return missing;
+    }
+    const { x, y, width, height } = targetOf(element).getBoundingClientRect();
+    return { present: true, rect: { x, y, width, height }, hit: window.__auditHit(element).hit };
+  };
 };
