@@ -4,6 +4,7 @@ import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import { AgentToolAccess } from "./AgentToolAccess";
 import { useI18n } from "./use-i18n";
+import { isLoopbackHttpUrl } from "./loopback.mjs";
 import type { Contact, Decision, Run } from "./types";
 import { ModelPicker } from "./ModelPicker";
 import "./native-agent.css";
@@ -57,7 +58,7 @@ export function NativeAgent({ contact, onSaved, onClose }: {
   const route = source ? { sourceId: source.id } : custom ? { provider: "custom", protocol, url: url.trim(), key: secret.trim() }
     : { provider, key: secret.trim() };
   const modelName = models?.find(m => m.id === selected)?.model || model.trim();
-  const loopback = custom && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url.trim());
+  const loopback = custom && isLoopbackHttpUrl(url);
   const canConnect = !!source || loopback || (!!secret.trim() && (!custom || !!url.trim()));
   const active = models?.find(item => item.id === selected);
   const previous = models?.find(item => item.id === current);

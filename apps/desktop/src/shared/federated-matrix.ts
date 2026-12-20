@@ -9,6 +9,7 @@ import { identityPath, readAgentIdentityProposal, type AgentDeviceAck, type Agen
 import { matrixFriendAgentQuestionLimit, type AgentTemplateImport, type FederatedAgentSelection, type FederatedInvitationSelection } from "../../../personal/src/federated-agent-contract";
 import type { OfficialWelcomeRoom } from "./official-welcome";
 import { t } from "./locale";
+import { isLoopbackHost } from "../../../personal/src/loopback.mjs";
 
 export { isMatrixMessageId } from "./matrix-pins";
 
@@ -126,7 +127,7 @@ export function readMatrixHome(value: unknown): string {
   let url: URL;
   try { url = new URL(field(value, "matrixsetup.field.homeserver", 2048)); }
   catch { throw new Error(t("matrixsetup.error.homeserverRequired")); }
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const loopback = isLoopbackHost(url.hostname);
   if ((url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) ||
       url.username || url.password || url.search || url.hash || url.pathname !== "/") throw new Error(t("matrixsetup.error.httpsRequired"));
   return url.origin;
