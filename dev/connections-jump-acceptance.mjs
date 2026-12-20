@@ -20,6 +20,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, loc
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 try {
+  await page.clock.install({ time: new Date('2026-12-20T04:00:00Z') });
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
   await page.getByTestId('im-settings').click();
@@ -29,6 +30,8 @@ try {
 
   const agents = page.getByTestId('personal-connections-section-add-agent');
   const tools = page.getByTestId('personal-connections-section-tools');
+  await expect(agents).toHaveAttribute('aria-labelledby', 'connections-add-agent-title');
+  await expect(tools).toHaveAttribute('aria-labelledby', 'connections-tools-title');
   const highlighted = /\bintegration-jump-target\b/;
   // The first target is already in view: the click must still be visible.
   await page.getByTestId('personal-jump-agents').click();
@@ -44,6 +47,15 @@ try {
   const after = await scrollTop();
   if (!(after > before)) throw new Error('jump to tools did not scroll: ' + before + ' -> ' + after);
   await page.screenshot({ path: join(output, 'jump-tools.png') });
+  await expect(tools).not.toHaveClass(highlighted);
+  // A second jump resets the full interval. Advance past only the first timer.
+  await page.clock.pauseAt(new Date('2026-12-20T04:01:00Z'));
+  await page.getByTestId('personal-jump-tools').click();
+  await page.clock.fastForward(700);
+  await page.getByTestId('personal-jump-tools').click();
+  await page.clock.fastForward(800);
+  await expect(tools).toHaveClass(highlighted);
+  await page.clock.fastForward(400);
   await expect(tools).not.toHaveClass(highlighted);
   expect(errors).toEqual([]);
   console.log('PASS connections jump feedback: ' + output);
