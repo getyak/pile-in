@@ -263,7 +263,7 @@ export class OwnedWorkspaceRelay {
         DELETE FROM owned_workspace_requests WHERE owner=NEW.owner AND source_id=NEW.source_id
           AND operation IN ('approval-detail','approval-answer');
       END;`);
-    this.sendQueue = new OwnedWorkspaceSendQueue(this.db, dataDir);
+    this.sendQueue = new OwnedWorkspaceSendQueue(this.db, dataDir, owner => this.directory.bump(owner));
     this.im = directory.mobileSources.im;
     // A source retirement or ordinary receipt expiry must never authorize a
     // second execution of the same account request on a different Mac.
@@ -823,7 +823,7 @@ export class OwnedWorkspaceRelay {
       VALUES (?,?,?,0,?,NULL) ON CONFLICT(owner,source_id) DO UPDATE SET epoch=excluded.epoch,seen_at=0,
         enabled=excluded.enabled,source_session=NULL,approval_preview_seen_at=0,approval_decisions_seen_at=0`)
       .run(source.owner, source.source_id, epoch, Number(remainsAvailable));
-    if (existing?.enabled) this.directory.bump(source.owner);
+    if (existing?.enabled || !remainsAvailable) this.directory.bump(source.owner);
     return { ok: true };
   }
 }
