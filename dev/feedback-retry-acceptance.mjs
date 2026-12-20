@@ -113,18 +113,26 @@ try {
   const before = reads;
   mode = 'hold';
   hold();
+  await page.clock.install();
   await retry.click();
   await expect.poll(() => reads).toBe(before + 1);
   await expect(retry).toHaveAttribute('aria-busy', 'true');
   await expect(retry).toHaveAttribute('aria-disabled', 'true');
   await expect(retry).toBeFocused();
+  // A fixed timer would clear the busy state while the read is still open.
+  await page.clock.fastForward(3000);
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+  await expect(retry).toHaveAttribute('aria-disabled', 'true');
   await retry.click({ force: true });
   await retry.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Space');
   expect(reads).toBe(before + 1);
+  await page.clock.resume();
   release();
   await expect(retry).toHaveCount(0);
+  // The count is checked again once the read has settled, not only while it is held.
+  expect(reads).toBe(before + 1);
   await expect(page.getByTestId('registration-notice')).toHaveCount(2);
   // The control leaves with its error, so the keyboard user lands on the refreshed conversation.
   await expect(newest).toBeFocused();
