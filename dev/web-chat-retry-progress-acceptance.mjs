@@ -44,6 +44,7 @@ let ownedPage;
 let releaseChat;
 let releaseSearch;
 let releaseOlder;
+let releaseExport;
 let releaseOwned;
 try {
   const { challengeId } = await call('auth-start', { email });
@@ -56,6 +57,10 @@ try {
   const turn = id => ({ id, text: id, status: 'completed', reply: '验收回复', createdAt: '2026-01-01T00:00:00Z' });
   const cursors = [];
   let pageFailure = true;
+  const downloads = [];
+  agentPage.on('download', file => downloads.push(file.suggestedFilename()));
+  const exportGate = new Promise(done => { releaseExport = done; });
+  let exportReads = 0;
   let olderStarted = false;
   const olderGate = new Promise(done => { releaseOlder = done; });
   let chatReads = 0;
@@ -69,6 +74,11 @@ try {
 
   await agentPage.route('**/api/web-agents', async route => {
     const body = route.request().postDataJSON?.() ?? {};
+    if (body.action === 'export') {
+      exportReads++;
+      if (body.before === 'recent') await exportGate;
+      return route.fulfill({ json: { turns: [turn(body.before ? 'first' : 'recent')], hasMore: !body.before, epoch: 0 } });
+    }
     if (body.action === 'chat') {
       chatReads++;
       const mode = chatMode;
@@ -243,12 +253,16 @@ try {
   await expect(older).toBeVisible();
   const turns = agentPage.getByTestId('web-agent-turn');
   await expect(turns).toHaveCount(1);
+  const exportButton = agentPage.getByTestId('web-agent-export');
+  await exportButton.click();
+  await expect.poll(() => exportReads).toBe(2);
   await older.click();
   await expect.poll(() => olderStarted).toBe(true);
   chatMode = 'forbidden';
   await agentPage.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(historyRetry).toBeVisible();
   releaseOlder();
+  releaseExport();
   await expect(turns).toHaveCount(0);
   await expect(older).toHaveCount(0);
 
@@ -263,6 +277,18 @@ try {
   await expect(turns).toHaveCount(0);
   await expect(toggle).toBeFocused();
   console.log('PASS a forbidden chat rejects old history without stealing focus on recovery');
+
+  // A second export under the restored permission should be the only download.
+  chatMode = 'paged';
+  await agentPage.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(exportButton).toBeEnabled();
+  const download = agentPage.waitForEvent('download');
+  await exportButton.click();
+  await download;
+  await expect(exportButton).toBeEnabled();
+  expect(exportReads).toBe(4);
+  expect(downloads).toEqual(['agentroom-retry-agent.json']);
+  console.log('PASS revocation stops an outstanding export and permits a new authorized export');
 
   // Owned workspace chat retry: its read opens through the workspace relay, so the
   // acceptance answers that submit/result pair instead of a studio backend.
@@ -341,6 +367,7 @@ try {
   releaseSearch?.();
   releaseOwned?.();
   releaseOlder?.();
+  releaseExport?.();
   await browser.close();
   await service.close?.();
 }

@@ -229,6 +229,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const searchRetryFocus = useRetryFocus(searchInput);
   const searchRead = useRef<AbortController>(null);
   const accessVersion = useRef(0);
+  const exportRequest = useRef<AbortController>(null);
   const [readDenied, setReadDenied] = useState(false);
   const olderRequest = useRef<AbortController>(null);
   const olderAnchor = useRef<{ element: HTMLElement; top: number }>(null);
@@ -236,8 +237,11 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const mounted = useRef(false);
   useLayoutEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
+    return () => {
+      mounted.current = false;
+      exportRequest.current?.abort();
+    };
+  }, [actorCode, pageKey]);
   const jobActionInFlight = useRef(false);
   const searchOlder = useRef<AbortController>(null);
   const reading = useRef(new Set<string>());
@@ -336,6 +340,12 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   // reads, including a still-running same-epoch search or older history page.
   const denyRead = (error: unknown) => {
     accessVersion.current++;
+    if (exportRequest.current) {
+      exportRequest.current.abort();
+      exportRequest.current = null;
+      historyActionInFlight.current = false;
+      setHistoryAction(undefined);
+    }
     chatPages?.forget(pageKey);
     searchRead.current?.abort();
     searchOlder.current?.abort();
@@ -714,6 +724,9 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     if (historyActionInFlight.current || (action === "clear" && (clearBlocked ||
         requestInFlight.current || liveOutbox.current.queued.length || jobActionInFlight.current))) return;
     historyActionInFlight.current = true;
+    const access = accessVersion.current;
+    const exporting = action === "export" ? new AbortController() : undefined;
+    if (exporting) exportRequest.current = exporting;
     setHistoryAction(action);
     setActionError("");
     try {
@@ -735,11 +748,13 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       }
       const pages: ExportHistory["turns"][] = [];
       let before: string | undefined;
-      let epoch: number | undefined;
+      const epoch = historyEpoch.current;
       for (;;) {
-        const page: ExportHistory = await webAgentAction<ExportHistory>(actorCode, "export", { agentId: agent.id, ...(before && { before }) });
-        epoch ??= page.epoch ?? 0;
-        if (epoch !== (page.epoch ?? 0)) throw new Error("history changed");
+        const page: ExportHistory = await webAgentAction<ExportHistory>(actorCode, "export",
+          { agentId: agent.id, ...(before && { before }) }, exporting?.signal);
+        // A desktop transport can deliver its last page even after cancellation.
+        if (!mounted.current || exporting?.signal.aborted || access !== accessVersion.current) return;
+        if (epoch !== historyEpoch.current || epoch !== (page.epoch ?? 0)) throw new Error("history changed");
         pages.push(page.turns);
         const first = page.turns[0];
         if (!page.hasMore || !first) break;
@@ -747,11 +762,16 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       }
       downloadText(`agentroom-${agent.id}.json`, JSON.stringify({ agent: agent.name, turns: pages.reverse().flat() }, null, 2), "application/json");
     } catch (error) {
-      if (webSessionChanged(error)) onSessionChanged();
+      if (!mounted.current || exporting?.signal.aborted || access !== accessVersion.current) return;
+      if (webSessionChanged(error) || error instanceof RequestError && error.status === 403) return denyRead(error);
+      if (error instanceof RequestError && error.status === 404) setRefresh(current => current + 1);
       setActionError(error instanceof RequestError ? error.message : t("webchat.error.history"));
     } finally {
-      historyActionInFlight.current = false;
-      setHistoryAction(undefined);
+      if (!exporting || exportRequest.current === exporting) {
+        exportRequest.current = null;
+        historyActionInFlight.current = false;
+        if (mounted.current) setHistoryAction(undefined);
+      }
     }
   }
 
