@@ -377,6 +377,34 @@ export class MCPAccess {
         current.policy.scopeVersion !== policy.scopeVersion) fail('mcp_access_changed', 'Web access changed.');
     return this.#enqueue(context, action, callId, { ...current, catalog, web: true });
   }
+  listServices(context) {
+    const { run } = this.context(context);
+    const services = [];
+    let bytes = 64, truncated = false;
+    const connections = this.store.list('connection').filter(item => item.type === 'mcp')
+      .sort((a, b) => a.id.localeCompare(b.id));
+    for (const connection of connections) {
+      const policy = this.#scopePolicy(context, connection.id, run.contactId);
+      if (!policy) continue;
+      if (services.length === 20) { truncated = true; break; }
+      // A label may have been pasted from a connection form. Omit unsafe
+      // values without turning an explicit allowlist into an unrestricted grant.
+      const label = this.store.vault.redactString(connection.name || '');
+      const name = /:\/\/|www\.|\b(?:bearer|basic)\s|(?:token|secret|password|key|authorization)\s*[:=]/i.test(label) ? 'MCP' : label;
+      const granted = policy.toolNames || [];
+      const toolNames = granted.filter(tool => /^[\w.-]{1,128}$/.test(tool) && this.store.vault.redactString(tool) === tool);
+      if (toolNames.length !== granted.length) truncated = true;
+      const authorization = this.store.get('mcp_oauth_connection', connection.id)?.status;
+      const entry = { connectionId: connection.id, name,
+        ...(['reauthorization_required', 'authorization_uncertain'].includes(authorization) && { authorization }),
+        toolNames, allTools: !granted.length };
+      bytes += Buffer.byteLength(JSON.stringify(entry)) + 1;
+      if (bytes > 128_000) { truncated = true; break; }
+      services.push(entry);
+    }
+    return { services, ...(truncated && { truncated }) };
+  }
+
   async search(context, input = {}) {
     if (Object.keys(input).some(key => !['query', 'connectionId', 'connectionCursor'].includes(key)) || (input.query !== undefined && (typeof input.query !== 'string' || input.query.length > 120)) || (input.connectionId !== undefined && (typeof input.connectionId !== 'string' || input.connectionId.length > 200)) || (input.connectionCursor !== undefined && (typeof input.connectionCursor !== 'string' || !/^[0-9]{1,5}$/.test(input.connectionCursor)))) fail('invalid_tool_arguments', t('serveractions.shortQuery'), 400);
     const { run } = this.context(context), query = (input.query || '').trim().toLowerCase(), tools = [], unavailable = [];

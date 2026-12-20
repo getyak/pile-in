@@ -138,3 +138,101 @@ test('list_my_services lists only authorized MCP connections with reauthorizatio
   // An external A2A run is not offered MCP tools on this transport, so it is not told which services exist either.
   assert.deepEqual(f.tools.myServices({ run: { mode: 'connection' }, thread, contact: { id: 'planner' } }), { services: [] });
 });
+
+test('decision summaries respect group membership, shared audience and the accepted input cutoff', t => {
+  const f = fixture(t);
+  const thread = f.store.require('thread', f.thread.id);
+  const current = thread.runs[0];
+  const add = (id, messageId, change = {}) => {
+    thread.runs.push({ ...structuredClone(current), id, messageId, status: 'completed', ...change });
+    thread.decisions.push({ id: 'dec_' + id, kind: 'chat_action', runId: id, state: 'pending' });
+  };
+  const input = thread.messages[0];
+  const message = id => ({ ...structuredClone(input), id });
+  thread.messages = [message('early'), message('hidden'), message('visible'), input, message('future')];
+  thread.messages[1].recipientIds = ['self', 'planner'];
+  add('early', 'early');
+  add('hidden', 'hidden');
+  add('visible', 'visible');
+  add('future', 'future');
+  add('missing', 'removed');
+  add('rebound', 'visible', { localAgentId: 'claude' });
+  add('other-profile', 'visible', { contactSnapshot: { id: 'planner', modelProfileId: 'old-profile' } });
+  add('old-membership', 'visible');
+  thread.runs.at(-1).participantMemberships.find(m => m.contactId === 'planner').membershipId = 'former';
+  const joined = thread.members.find(m => m.contactId === 'writer');
+  joined.visibleAfterMessageId = 'early';
+  current.participantMemberships = structuredClone(thread.members);
+  f.store.put('thread', thread);
+  const ids = () => f.call('planner', 'list_my_decisions').decisions.map(d => d.id);
+  assert.deepEqual(ids(), ['dec_visible']);
+  // Removing and re-adding the caller assigns a new membership even with the same contact ID.
+  const planner = thread.members.find(m => m.contactId === 'planner');
+  planner.membershipId = 'rejoined';
+  planner.visibleAfterMessageId = 'visible';
+  current.participantMemberships = structuredClone(thread.members);
+  f.store.put('thread', thread);
+  assert.deepEqual(ids(), []);
+});
+
+test('service metadata uses the same live authorization boundary as MCP discovery', t => {
+  const f = fixture(t);
+  f.store.put('connection', { id: 'trip', type: 'mcp', name: 'Trip tools', url: 'https://tools.example/mcp' });
+  f.store.put('mcp_access', { id: 'trip', enabled: true, threadIds: [f.thread.id], contactIds: ['planner'], toolNames: [] });
+  f.mcpAccess.options.canPublish = () => false;
+  assert.throws(() => f.call('planner', 'list_my_services'), { code: 'mcp_access_changed' });
+});
+
+test('remote rebinding cannot inherit local decisions or a former endpoint identity', t => {
+  const f = fixture(t);
+  const thread = f.store.require('thread', f.thread.id);
+  const contact = f.store.require('contact', 'planner');
+  const connection = { id: 'remote', type: 'a2a', url: 'https://remote.example/agent' };
+  f.store.put('connection', connection);
+  f.store.put('contact', { ...contact, binding: { type: 'connection', connectionId: connection.id } });
+  const current = thread.runs[0];
+  thread.runs.push({ ...current, id: 'former-local', status: 'completed' });
+  Object.assign(current, { mode: 'connection', connectionId: connection.id });
+  for (const id of [current.id, 'former-endpoint', 'same-endpoint']) {
+    if (id !== current.id) thread.runs.push({ ...current, id, status: 'completed' });
+    f.store.put('message_identity', { id, connectionId: connection.id, url: connection.url,
+      credentialRef: null, credentialVersion: id === 'former-endpoint' ? 1 : 0 });
+  }
+  thread.decisions = thread.runs.map(run => ({ id: 'dec_' + run.id, runId: run.id, state: 'pending' }));
+  f.store.put('thread', thread);
+  assert.deepEqual(f.call('planner', 'list_my_decisions').decisions.map(row => row.id).sort(),
+    ['dec_run-planner', 'dec_same-endpoint']);
+  assert.deepEqual(f.call('planner', 'list_my_services'), { services: [] });
+});
+
+test('MCP decisions follow the accepted local parent, not just the action contact', t => {
+  const f = fixture(t);
+  const thread = f.store.require('thread', f.thread.id);
+  for (const parentRunId of ['run-planner', 'run-writer', 'missing']) {
+    const id = 'child-' + parentRunId;
+    thread.runs.push({ ...thread.runs[0], id, mode: 'connection', connectionId: 'service' });
+    f.store.put('mcp_request', { id, parentRunId, contactId: 'planner', threadId: thread.id });
+    thread.decisions.push({ id: 'dec_' + id, runId: id, state: 'pending' });
+  }
+  f.store.put('thread', thread);
+  assert.deepEqual(f.call('planner', 'list_my_decisions').decisions.map(row => row.id), ['dec_child-run-planner']);
+});
+
+test('service labels omit embedded endpoints and secrets without widening grants or overflowing the catalog', t => {
+  const f = fixture(t);
+  const add = (id, name, toolNames) => {
+    f.store.put('connection', { id, name, type: 'mcp', url: 'https://tools.example/mcp' });
+    f.store.put('mcp_access', { id, enabled: true, threadIds: [f.thread.id], contactIds: ['planner'], toolNames });
+  };
+  add('a', 'Docs https://tools.example/mcp?key=PRIVATE', ['https://tools.example/mcp?token=PRIVATE']);
+  add('b', 'Bearer PRIVATE', ['valid', 'key=PRIVATE']);
+  const visible = f.call('planner', 'list_my_services');
+  assert.doesNotMatch(JSON.stringify(visible), /PRIVATE|tools\.example/);
+  assert.equal(visible.services[0].allTools, false);
+  assert.deepEqual(visible.services[0].toolNames, []);
+  assert.deepEqual(visible.services[1].toolNames, ['valid']);
+  for (let i = 0; i < 4; i++) add('bulk-' + i, 'Bulk', Array.from({ length: 300 }, (_, j) => String(j).padStart(128, 'x')));
+  const result = f.call('planner', 'list_my_services');
+  assert.equal(result.truncated, true);
+  assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 128000);
+});
