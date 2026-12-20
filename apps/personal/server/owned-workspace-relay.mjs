@@ -516,7 +516,7 @@ export class OwnedWorkspaceRelay {
     if (route && route.agent_id !== target.agentId) throw unavailable();
     const result = this.sendQueue.enqueue(source, target, payload, row, sessionHash, sourceOnline, now);
     if (!row && route && result.state === 'queued') {
-      const prior = route.updated_at;
+      const prior = this.sendQueue.baselineActivity(source, target) ?? route.updated_at;
       this.im.accept(route, target.clientId, input.text.trim(), now);
       this.sendQueue.rememberActivity(source, target, prior);
       this.directory.bump(source.owner);
