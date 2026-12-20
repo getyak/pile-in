@@ -20,7 +20,8 @@ it("lists every packaged personal server module and every static relative import
     expect(existsSync(path), file).toBe(true);
     seen.add(file);
     const source = readFileSync(path, "utf8");
-    for (const match of source.matchAll(/from\s+["']\.\/([\w.-]+\.mjs)["']/g)) {
+    const patterns = [/from\s+["']\.\/([\w.-]+\.mjs)["']/g, /^\s*import\s*["']\.\/([\w.-]+\.mjs)["']/gm];
+    for (const pattern of patterns) for (const match of source.matchAll(pattern)) {
       const name = match[1]!;
       if (!listed.has(name)) missing.set(name, [...(missing.get(name) ?? []), file]);
       visit(name);
