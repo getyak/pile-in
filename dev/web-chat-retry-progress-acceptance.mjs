@@ -134,9 +134,12 @@ try {
   await expect(historyRetry).toHaveAttribute('aria-busy', 'true');
   await expect(historyRetry).toHaveAttribute('aria-disabled', 'true');
   await agentPage.screenshot({ path: join(output, 'history-retry-pending.png') });
-  await agentPage.clock.fastForward(3000);
+  await agentPage.clock.fastForward(13000);
   await expect(historyRetry).toHaveAttribute('aria-busy', 'true');
   await expect(historyRetry).toHaveAttribute('aria-disabled', 'true');
+  // The history read goes through ConversationPages, which reuses an in-flight read for the same
+  // key, so this count proves that no second network read is sent. The synchronous guard itself is
+  // proven by the search and owned workspace segments, whose reads are not deduplicated.
   await historyRetry.click({ force: true });
   await historyRetry.focus();
   await agentPage.keyboard.press('Enter');
@@ -177,7 +180,7 @@ try {
   await expect(searchRetry).toHaveAttribute('aria-busy', 'true');
   await expect(searchRetry).toHaveAttribute('aria-disabled', 'true');
   await agentPage.screenshot({ path: join(output, 'search-retry-pending.png') });
-  await agentPage.clock.fastForward(3000);
+  await agentPage.clock.fastForward(13000);
   await expect(searchRetry).toHaveAttribute('aria-busy', 'true');
   await expect(searchRetry).toHaveAttribute('aria-disabled', 'true');
   await searchRetry.click({ force: true });
@@ -334,7 +337,7 @@ try {
   await expect(ownedRetry).toHaveAttribute('aria-busy', 'true');
   await expect(ownedRetry).toHaveAttribute('aria-disabled', 'true');
   await ownedPage.screenshot({ path: join(output, 'owned-chat-retry-pending.png') });
-  await ownedPage.clock.fastForward(3000);
+  await ownedPage.clock.fastForward(13000);
   await expect(ownedRetry).toHaveAttribute('aria-busy', 'true');
   await expect(ownedRetry).toHaveAttribute('aria-disabled', 'true');
   await ownedRetry.click({ force: true });
