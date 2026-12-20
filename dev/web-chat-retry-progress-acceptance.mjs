@@ -43,6 +43,7 @@ let agentPage;
 let ownedPage;
 let releaseChat;
 let releaseSearch;
+let releaseOlder;
 let releaseOwned;
 try {
   const { challengeId } = await call('auth-start', { email });
@@ -52,6 +53,11 @@ try {
   agentPage = await context.newPage();
   agentPage.on('pageerror', error => errors.push(error.message));
 
+  const turn = id => ({ id, text: id, status: 'completed', reply: '验收回复', createdAt: '2026-01-01T00:00:00Z' });
+  const cursors = [];
+  let pageFailure = true;
+  let olderStarted = false;
+  const olderGate = new Promise(done => { releaseOlder = done; });
   let chatReads = 0;
   let chatMode = 'fail';
   let chatOutcome = 'fail';
@@ -66,6 +72,14 @@ try {
     if (body.action === 'chat') {
       chatReads++;
       const mode = chatMode;
+      if (body.before) {
+        olderStarted = true;
+        await olderGate;
+        return route.fulfill({ json: { turns: [turn('old')], hasMore: false, epoch: 0 } });
+      }
+      if (mode === 'paged') return route.fulfill({ json: { turns: [turn('recent')], hasMore: true, epoch: 0 } });
+      if (mode === 'forbidden') return route.fulfill({ ...chatFailure, status: 403 });
+      if (mode === 'denied') return route.fulfill({ ...chatFailure, status: 404 });
       if (mode === 'hold') await chatGate;
       if (mode === 'ok' || (mode === 'hold' && chatOutcome === 'ok')) {
         return route.fulfill({ json: { turns: [], hasMore: false, epoch: 0 } });
@@ -75,9 +89,15 @@ try {
     if (body.action === 'search') {
       searchReads++;
       const mode = searchMode;
+      if (body.query === '分页') {
+        cursors.push([body.before, body.epoch]);
+        if (body.before === 'second' && pageFailure) return route.fulfill(searchFailure);
+        const id = !body.before ? 'first' : body.before === 'first' ? 'second' : 'third';
+        return route.fulfill({ json: { turns: [turn(id)], nextBefore: id === 'third' ? null : id, epoch: 0 } });
+      }
       if (mode === 'hold') await searchGate;
       if (mode === 'ok' || (mode === 'hold' && searchOutcome === 'ok')) {
-        return route.fulfill({ json: { turns: [], nextBefore: null, epoch: 0 } });
+        return route.fulfill({ json: { turns: [turn('result')], nextBefore: null, epoch: 0 } });
       }
       return route.fulfill(searchFailure);
     }
@@ -89,7 +109,7 @@ try {
   await expect(historyRetry).toBeVisible();
   await expect(historyRetry).not.toHaveAttribute('aria-busy', 'true');
   await expect(historyRetry).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(agentPage.getByRole('alert').filter({ hasText: '验收：聊天记录读取失败' })).toBeVisible();
+  await expect(agentPage.getByTestId('web-agent-history-error')).toContainText('验收：聊天记录读取失败');
 
   // History retry: the held read keeps the button mounted and busy; the fake clock
   // proves the progress is not a fixed timer, and further activations add no read.
@@ -118,13 +138,14 @@ try {
   await expect(historyRetry).not.toHaveAttribute('aria-disabled', 'true');
   await expect(historyRetry).toBeVisible();
   await expect(historyRetry).toBeFocused();
-  await expect(agentPage.getByRole('alert').filter({ hasText: '验收：聊天记录读取失败' })).toBeVisible();
+  await expect(agentPage.getByTestId('web-agent-history-error')).toContainText('验收：聊天记录读取失败');
   expect(chatReads).toBe(chatBefore + 1);
   console.log('PASS the history retry follows its read and keeps the focused control');
 
   chatMode = 'ok';
   await historyRetry.click();
   await expect(historyRetry).toHaveCount(0);
+  await expect(agentPage.getByTestId('web-agent-input')).toBeFocused();
 
   // Search retry: its read starts after the 250ms search debounce, so the fake
   // clock starts it deterministically and still proves the progress outlasts timers.
@@ -160,7 +181,7 @@ try {
   await expect(searchRetry).not.toHaveAttribute('aria-disabled', 'true');
   await expect(searchRetry).toBeVisible();
   await expect(searchRetry).toBeFocused();
-  await expect(agentPage.getByRole('alert').filter({ hasText: '验收：搜索读取失败' })).toBeVisible();
+  await expect(agentPage.getByTestId('web-agent-search-error')).toContainText('验收：搜索读取失败');
   expect(searchReads).toBe(searchBefore + 1);
   console.log('PASS the search retry follows its read and keeps the focused control');
 
@@ -176,7 +197,72 @@ try {
   releaseSearch();
   await agentPage.clock.resume();
   await expect(searchRetry).toHaveCount(0);
+  await expect(agentPage.getByTestId('web-agent-search')).toBeFocused();
   await expect(agentPage.getByTestId('web-agent-search-results')).toBeVisible();
+
+  const searchField = agentPage.getByTestId('web-agent-search');
+  const results = agentPage.getByTestId('web-agent-search-turn');
+  await expect(results).toHaveCount(1);
+  await searchField.fill('分页');
+  const more = agentPage.getByTestId('web-agent-search-more');
+  await more.click();
+  await expect(results).toHaveCount(2);
+  await more.click();
+  await expect(searchRetry).toBeVisible();
+  pageFailure = false;
+  await searchRetry.click();
+  await expect(searchRetry).toHaveCount(0);
+  await expect(results).toHaveCount(3);
+  expect(cursors).toEqual([[undefined, undefined], ['first', 0], ['second', 0], ['second', 0]]);
+  console.log('PASS a failed search page retries its cursor without losing the loaded pages');
+
+  // Revoke while a successful same-epoch retry is in flight.
+  searchMode = 'fail';
+  await searchField.fill('撤回前');
+  await expect(searchRetry).toBeVisible();
+  searchMode = 'hold';
+  searchGate = new Promise(done => { releaseSearch = done; });
+  const nextRead = searchReads + 1;
+  await searchRetry.click();
+  await expect.poll(() => searchReads).toBe(nextRead);
+  chatMode = 'denied';
+  await agentPage.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(historyRetry).toHaveCount(1);
+  releaseSearch();
+  await expect(searchRetry).toHaveCount(0);
+  await expect(results).toHaveCount(0);
+  await expect(historyRetry).toBeVisible();
+  console.log('PASS removing access clears the search and fences its late response');
+
+  // A history cursor from before a 403 must not add old messages back.
+  const toggle = agentPage.getByTestId('web-agent-search-toggle');
+  await toggle.click();
+  chatMode = 'paged';
+  await historyRetry.click();
+  const older = agentPage.getByTestId('web-agent-older');
+  await expect(older).toBeVisible();
+  const turns = agentPage.getByTestId('web-agent-turn');
+  await expect(turns).toHaveCount(1);
+  await older.click();
+  await expect.poll(() => olderStarted).toBe(true);
+  chatMode = 'forbidden';
+  await agentPage.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(historyRetry).toBeVisible();
+  releaseOlder();
+  await expect(turns).toHaveCount(0);
+  await expect(older).toHaveCount(0);
+
+  chatMode = 'hold';
+  chatOutcome = 'ok';
+  chatGate = new Promise(done => { releaseChat = done; });
+  await historyRetry.click();
+  await expect(historyRetry).toHaveAttribute('aria-busy', 'true');
+  await toggle.focus();
+  releaseChat();
+  await expect(historyRetry).toHaveCount(0);
+  await expect(turns).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  console.log('PASS a forbidden chat rejects old history without stealing focus on recovery');
 
   // Owned workspace chat retry: its read opens through the workspace relay, so the
   // acceptance answers that submit/result pair instead of a studio backend.
@@ -209,7 +295,7 @@ try {
   await expect(ownedRetry).toBeVisible();
   await expect(ownedRetry).not.toHaveAttribute('aria-busy', 'true');
   await expect(ownedRetry).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(ownedPage.getByRole('alert').filter({ hasText: '验收：工作区会话读取失败' })).toBeVisible();
+  await expect(ownedPage.getByTestId('web-owned-chat-error')).toContainText('验收：工作区会话读取失败');
 
   const ownedBefore = ownedReads;
   await ownedPage.clock.install();
@@ -236,7 +322,7 @@ try {
   await expect(ownedRetry).not.toHaveAttribute('aria-disabled', 'true');
   await expect(ownedRetry).toBeVisible();
   await expect(ownedRetry).toBeFocused();
-  await expect(ownedPage.getByRole('alert').filter({ hasText: '验收：工作区会话读取失败' })).toBeVisible();
+  await expect(ownedPage.getByTestId('web-owned-chat-error')).toContainText('验收：工作区会话读取失败');
   expect(ownedReads).toBe(ownedBefore + 1);
   console.log('PASS the owned workspace chat retry follows its read and keeps the focused control');
 
@@ -244,6 +330,7 @@ try {
   await ownedRetry.click();
   await expect.poll(() => ownedReads).toBe(ownedBefore + 2);
   await expect(ownedRetry).toHaveCount(0);
+  await expect(ownedPage.getByTestId('web-owned-chat-input')).toBeFocused();
   await expect(ownedPage.getByTestId('web-owned-chat-message')).toContainText('会话已恢复');
   await ownedPage.screenshot({ path: join(output, 'owned-chat-recovered.png') });
 
@@ -253,6 +340,7 @@ try {
   releaseChat?.();
   releaseSearch?.();
   releaseOwned?.();
+  releaseOlder?.();
   await browser.close();
   await service.close?.();
 }

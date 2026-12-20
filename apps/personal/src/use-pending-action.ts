@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 /**
  * Progress belongs to the work itself. A control that starts an action reports
@@ -49,4 +49,18 @@ export function usePendingRefresh() {
     setRequest({ complete });
   })), [start]);
   return { pending, refresh, request };
+}
+
+// React detaches this ref before removing the retry control. Only transfer
+// focus if the control still owned it and nothing else took it during commit.
+export function useRetryFocus(target: RefObject<HTMLElement | null>) {
+  return useCallback((button: HTMLButtonElement | null) => {
+    if (!button) return;
+    return () => {
+      if (document.activeElement !== button) return;
+      queueMicrotask(() => {
+        if (!button.isConnected && document.activeElement === document.body) target.current?.focus();
+      });
+    };
+  }, [target]);
 }

@@ -16,7 +16,7 @@ import { controlCharactersNotice, hasControlCharacters, stripControlCharacters }
 import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
 import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-message-time";
 import { useI18n } from "./use-i18n";
-import { usePendingRefresh } from "./use-pending-action";
+import { usePendingRefresh, useRetryFocus } from "./use-pending-action";
 import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
 
 type Attachment = { name: string; text: string };
@@ -224,6 +224,12 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const historyActionInFlight = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const historyRetryFocus = useRetryFocus(composerInput);
+  const searchRetryFocus = useRetryFocus(searchInput);
+  const searchRead = useRef<AbortController>(null);
+  const accessVersion = useRef(0);
+  const [readDenied, setReadDenied] = useState(false);
   const olderRequest = useRef<AbortController>(null);
   const olderAnchor = useRef<{ element: HTMLElement; top: number }>(null);
   const requestInFlight = useRef(false);
@@ -236,7 +242,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   const searchOlder = useRef<AbortController>(null);
   const reading = useRef(new Set<string>());
   const readReceipts = useRef(new Set<string>());
-  const searchActive = search && Boolean(query.trim() || hasControlCharacters(query));
+  const searchActive = !readDenied && search && Boolean(query.trim() || hasControlCharacters(query));
   const hosted = historyHosted ?? agent.hosted;
   const hostedUnavailable = Boolean(agent.hosted && (!historyHosted || checkingHosted || hosted?.state !== "ready"));
   const matched = attempt && turns.some(turn => turn.outgoingClientId === attempt.clientId || turn.id === confirmedJob);
@@ -326,6 +332,30 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     updateAttempt({ ...attempt, jobId: undefined }, false);
   }, [attempt, confirmedJob, historyError, loaded, matched, sending, turns]);
 
+  // Without a cursor a 403/404 concerns the conversation itself. Fence all
+  // reads, including a still-running same-epoch search or older history page.
+  const denyRead = (error: unknown) => {
+    accessVersion.current++;
+    chatPages?.forget(pageKey);
+    searchRead.current?.abort();
+    searchOlder.current?.abort();
+    searchOlder.current = null;
+    olderRequest.current?.abort();
+    olderRequest.current = null;
+    setReadingOlder(false);
+    setSearchingOlder(false);
+    setReply(undefined);
+    setTurns([]);
+    setSearchPage(undefined);
+    setSearchError(undefined);
+    setHasMore(false);
+    setLoaded(false);
+    setReadDenied(true);
+    setHistoryError(requestError(error));
+    firstPage.current = true;
+    if (webSessionChanged(error)) onSessionChanged();
+  };
+
   const resetSearch = () => {
     searchOlder.current?.abort();
     setSearchPage(undefined);
@@ -358,15 +388,17 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       if (inFlight || (!initial && document.visibilityState === "hidden")) return;
       window.clearTimeout(timer);
       inFlight = true;
+      const access = accessVersion.current;
       try {
         const fetchPage = () => webAgentAction<History>(actorCode, "chat", { agentId: agent.id });
         const page = chatPages ? await chatPages.read(pageKey, fetchPage)
           : await webAgentAction<History>(actorCode, "chat", { agentId: agent.id }, controller.signal);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || access !== accessVersion.current) return;
         const epoch = page.epoch ?? 0;
         if (epoch < historyEpoch.current) return;
         const cleared = epoch !== historyEpoch.current;
         historyEpoch.current = epoch;
+        setReadDenied(false);
         setHistoryHosted(page.hosted);
         setCheckingHosted(false);
         if (cleared) {
@@ -384,20 +416,11 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         setHistoryError("");
         interval = page.turns.some(active) ? 1800 : 12000;
       } catch (error) {
-        if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") return;
+        if (controller.signal.aborted || access !== accessVersion.current || error instanceof DOMException && error.name === "AbortError") return;
         setCheckingHosted(true);
         if (webSessionChanged(error) || error instanceof RequestError && [403, 404].includes(error.status)) {
-          chatPages?.forget(pageKey);
-          setReply(undefined);
-          setTurns([]);
-          setSearchPage(undefined);
-          searchOlder.current?.abort();
-          setHasMore(false);
-          setLoaded(false);
-          firstPage.current = true;
-        }
-        if (webSessionChanged(error)) onSessionChanged();
-        setHistoryError(requestError(error));
+          denyRead(error);
+        } else setHistoryError(requestError(error));
         interval = 5000;
       } finally {
         inFlight = false;
@@ -424,6 +447,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   useEffect(() => {
     if (!searchActive) { searchRequest?.complete(); return; }
     const controller = new AbortController();
+    searchRead.current = controller;
     setSearchPage(undefined);
     // A retry keeps its own failure mounted while the read runs, so the button stays put and reports progress.
     setSearchError(current => retryingSearch && current?.query === query ? current : undefined);
@@ -436,7 +460,10 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
         }
       }).catch(error => {
         if (controller.signal.aborted) return;
-        if (webSessionChanged(error)) onSessionChanged();
+        if (webSessionChanged(error) || error instanceof RequestError && [403, 404].includes(error.status)) {
+          denyRead(error);
+          return;
+        }
         setSearchError(searchRequestError(query, error));
       }).finally(() => { if (!controller.signal.aborted) searchRequest?.complete(); });
     }, 250);
@@ -524,10 +551,12 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       setHasMore(page.hasMore);
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (webSessionChanged(error)) onSessionChanged();
+      if (webSessionChanged(error) || error instanceof RequestError && error.status === 403) return denyRead(error);
+      // A missing cursor may be stale. Recheck the conversation itself.
+      if (error instanceof RequestError && error.status === 404) setRefresh(current => current + 1);
       setActionError(requestError(error));
     } finally {
-      olderRequest.current = null;
+      if (olderRequest.current === controller) olderRequest.current = null;
       if (!controller.signal.aborted) setReadingOlder(false);
     }
   }
@@ -537,17 +566,17 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     const controller = new AbortController();
     searchOlder.current = controller;
     setSearchingOlder(true);
-    setSearchError(undefined);
     try {
       const older = await webAgentAction<SearchPage>(actorCode, "search", {
         agentId: agent.id, query, before: searchPage.nextBefore, epoch: searchPage.epoch,
       }, controller.signal);
       if (controller.signal.aborted || older.epoch < historyEpoch.current) return;
+      setSearchError(undefined);
       setSearchPage(current => current === searchPage ? { ...older, turns: mergeTurns(older.turns, current.turns), query } : current);
     } catch (error) {
       if (controller.signal.aborted) return;
-      if (webSessionChanged(error)) onSessionChanged();
-      if (error instanceof RequestError && error.status === 409) { resetSearch(); setRefresh(current => current + 1); }
+      if (webSessionChanged(error) || error instanceof RequestError && error.status === 403) return denyRead(error);
+      if (error instanceof RequestError && [404, 409].includes(error.status)) { resetSearch(); setRefresh(current => current + 1); }
       else setSearchError(searchRequestError(query, error));
     } finally {
       if (searchOlder.current === controller) searchOlder.current = null;
@@ -842,7 +871,7 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
   return <MessageActions scope={draftKey} rows={turnRows(turns)}><AgentConversation name={agent.name} onClose={onClose}
     portrait={hosted ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" /> : <Bot size={21} aria-hidden="true" />}
     status={hosted ? t("webchat.hosted.label") : t("webchat.chat.remote")}
-    search={search} setSearch={setSearch} query={query} setQuery={setQuery} actions={<>
+    searchInput={searchInput} search={search} setSearch={setSearch} query={query} setQuery={setQuery} actions={<>
       <button type="button" className="web-icon-button" aria-label={t("webchat.chat.export")} title={t("webchat.chat.export")} data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button" aria-label={t("webchat.chat.clear")} data-testid="web-agent-clear" title={queued.length > 0 ? t("webchat.chat.clearBlocked") : t("webchat.chat.clear")} disabled={clearBlocked} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
     </>}>
@@ -853,13 +882,14 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     </div>}
     {searchActive && <section className="web-chat-scroll" aria-label={t("assistants.group.searchResults")} data-testid="web-agent-search-results">
       <div className="web-chat-content">
-        {searchFailure && <div className="web-inline-status" role="alert">{searchFailure.message}
-          {searchFailure.canRetry && <button type="button" className="web-button" data-testid="web-agent-search-retry"
-            aria-busy={retryingSearch || undefined} aria-disabled={retryingSearch || undefined} onClick={retrySearch}>{t("common.retry")}</button>}</div>}
+        {searchFailure && <div className="web-inline-status" role="alert" data-testid="web-agent-search-error">{searchFailure.message}
+          {searchFailure.canRetry && <button type="button" className="web-button" ref={searchRetryFocus} data-testid="web-agent-search-retry"
+            aria-busy={retryingSearch || searchingOlder || undefined} aria-disabled={retryingSearch || searchingOlder || undefined}
+            onClick={searchResults?.nextBefore ? () => void loadOlderResults() : retrySearch}>{t("common.retry")}</button>}</div>}
         {!searchResults && !searchFailure && <p className="web-empty-line" role="status">{t("webchat.search.loading")}</p>}
         {searchResults && !searchResults.turns.length && <p className="web-empty-line">{t("webchat.search.empty")}</p>}
         {searchResults && [...searchResults.turns].reverse().map(turn => renderTurn(turn, false))}
-        {searchResults?.nextBefore && <button type="button" className="web-button web-older" data-testid="web-agent-search-more"
+        {searchResults?.nextBefore && !searchFailure?.canRetry && <button type="button" className="web-button web-older" data-testid="web-agent-search-more"
           disabled={searchingOlder} onClick={() => void loadOlderResults()}>{searchingOlder ? t("webchat.search.loadingOlder") : t("webchat.search.loadOlder")}</button>}
       </div>
     </section>}
@@ -870,8 +900,8 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
       setAtBottom(attach.current);
     }}>
         {hasMore && <button type="button" className="web-button web-older" disabled={readingOlder} data-testid="web-agent-older" onClick={() => void loadOlder()}>{readingOlder ? t("webchat.search.loadingOlder") : t("runner.loadOlder")}</button>}
-        {historyError && <div className="web-inline-status" role="alert">{historyError}<button type="button" className="web-button"
-          data-testid="web-agent-history-retry" aria-busy={retryingHistory || undefined} aria-disabled={retryingHistory || undefined}
+        {historyError && <div className="web-inline-status" role="alert" data-testid="web-agent-history-error">{historyError}<button type="button" className="web-button"
+          ref={historyRetryFocus} data-testid="web-agent-history-retry" aria-busy={retryingHistory || undefined} aria-disabled={retryingHistory || undefined}
           onClick={retryHistory}>{t("common.retry")}</button></div>}
         {loaded && turns.length === 0 && !preview && !queued.length && (hosted ? <div className="web-hosted-intro">
           <p>{t("webchat.empty.intro", { name: agent.name })}</p>
