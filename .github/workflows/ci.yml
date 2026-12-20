@@ -102,6 +102,7 @@ jobs:
           node dev/material-library-acceptance.mjs
           node dev/artifact-file-actions-acceptance.mjs
           node dev/messenger-retry-progress-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-refresh" node dev/friends-refresh-progress-acceptance.mjs
           node dev/group-connection-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/contact-label-retry" node dev/contact-label-retry-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/discovery-eval" node dev/discovery-browser-eval.mjs

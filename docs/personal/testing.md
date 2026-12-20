@@ -71,6 +71,8 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-retry-acceptance.mjs` 打开 `/web.html` 并挂起 `/api/friends` 读取。测试时钟前进 900 毫秒后，仍须报告忙碌。此时重复点击、Enter 或空格均不得发起第二个请求。请求结束后按钮恢复可用并保留键盘焦点。
 
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/friends-refresh-progress-acceptance.mjs` 用本地好友服务登录合成身份并打开 `/app`，挂起个人资料卡上 `friends-refresh` 触发的 `/api/friends` 读取。它检查读取期间按钮保持可见并声明 `aria-busy` 与 `aria-disabled`，测试时钟前进 900 毫秒后仍报告忙碌；挂起期间再次点击、聚焦后按 Enter 与空格都不发起第二个账号读取请求；释放后进度清除、按钮恢复可用且保留键盘焦点，并可再次发起读取。共享 Agent 面板的同一按钮只在桌面窗口出现，不在浏览器验收范围内。
+
 `AGENTROOM_FRIENDS_STATIC_DIR=<构建目录> node dev/web-retry-progress-acceptance.mjs` 在本地好友服务用合成账号挂起目录和邀请读取。测试时钟推进 3 秒后，`web-agent-catalog-refresh` 和 `received-agent-retry` 仍应报告 `aria-busy` 和 `aria-disabled`。重复点击、回车或空格不会重发请求。聊天页等待远程和本机运行端两个目录均返回才结束重试。邀请成功后，仅在焦点仍停留于重试按钮时交给标题 `received-agent-heading`。
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/contact-label-retry-acceptance.mjs` 打开联系人页的标签筛选面板并让 `/api/contact-labels` 读取失败，只挂起重试后的读取。它检查 `contact-label-retry` 在请求期间的 `aria-busy` 与 `aria-disabled`（挂起期间把测试时钟推进 900 毫秒后仍须忙碌，固定计时器会因此失败）、重复点击、Enter 或空格均不发起第二个读取、读取期间收到窗口聚焦与联网事件只追加一次读取、切出联系人页再返回时仍保留重试状态。旧读取成功、补读失败时应保留焦点，最终读取成功后提示消失。重命名成功后，先前读取的失败回执不能再显示错误。
