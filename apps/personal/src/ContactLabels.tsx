@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, Plus, Tag, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { api } from "./api";
 import { useFriendsAccount } from "./FriendsAccount";
+import { usePendingAction } from "./use-pending-action";
 import { useI18n } from "./use-i18n";
 import type { MatrixRoomSummary } from "./matrix-contract";
 import "./contact-labels.css";
@@ -34,7 +35,7 @@ const LabelContext = createContext<{
   active: string[];
   focusRequest?: { agents: boolean };
   loadError: boolean;
-  reload: () => void;
+  reload: () => Promise<void>;
   setMatrixLabelNames: (names?: MatrixLabelNames) => void;
   matches: (target?: string, sharedLabels?: string[]) => boolean;
   change: (action: LabelAction) => Promise<void>;
@@ -49,21 +50,35 @@ export function ContactLabelsProvider({ children }: { children: ReactNode }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [focusRequest, setFocusRequest] = useState<{ agents: boolean }>();
   const [loadError, setLoadError] = useState(false);
-  const [loadRequest, setLoadRequest] = useState(0);
   const [matrixLabelNames, setMatrixLabelNames] = useState<MatrixLabelNames>();
-  const reload = useCallback(() => setLoadRequest(value => value + 1), []);
   const accept = useCallback((next: LabelSnapshot) => {
     setSnapshot(current => next.revision >= current.revision ? next : current);
     setLoadError(false);
   }, []);
+  // One read at a time. A retry, a window focus and a reconnect all join the read
+  // that is already open, and a change during that read gets exactly one more
+  // read after it, so no caller ever waits on a snapshot older than its request.
+  const live = useRef(true);
+  const reading = useRef<Promise<void> | undefined>(undefined);
+  const again = useRef(false);
+  const reload = useCallback(() => {
+    again.current = true;
+    return reading.current ?? (reading.current = (async () => {
+      while (again.current) {
+        again.current = false;
+        try {
+          const next = await api<LabelSnapshot>("/contact-labels");
+          if (live.current) accept(next);
+        } catch { if (live.current) setLoadError(true); }
+      }
+    })().finally(() => { reading.current = undefined; }));
+  }, [accept]);
 
   useEffect(() => {
-    let active = true;
-    void api<LabelSnapshot>("/contact-labels").then(next => {
-      if (active) accept(next);
-    }).catch(() => { if (active) setLoadError(true); });
-    return () => { active = false; };
-  }, [accept, loadRequest]);
+    live.current = true;
+    void reload();
+    return () => { live.current = false; };
+  }, [reload]);
 
   useEffect(() => {
     window.addEventListener("focus", reload);
@@ -128,11 +143,13 @@ export function useMatrixContactLabelNames(scope: string | undefined, rooms: rea
   }, [scope, serialized, setNames]);
 }
 
-function LabelLoadNotice({ reload }: { reload: () => void }) {
+function LabelLoadNotice({ reload }: { reload: () => Promise<void> }) {
   useI18n();
+  const [retrying, start] = usePendingAction();
   return <div className="contact-label-management-row" role="status">
     <span>{t("contactprefs.labels.loadFailed")}</span>
-    <button type="button" onClick={reload} data-testid="contact-label-retry">{t("common.retry")}</button>
+    <button type="button" onClick={() => start(reload)} data-testid="contact-label-retry"
+      aria-disabled={retrying || undefined} aria-busy={retrying || undefined}>{t("common.retry")}</button>
   </div>;
 }
 
