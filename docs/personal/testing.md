@@ -81,6 +81,8 @@ node dev/agentroom-acceptance.mjs --native
 
 ## 发现、连接和聊天工具
 
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/connections-jump-current-acceptance.mjs` 检查连接与设置里的跳转导航：跳转后指向该分区的按钮声明 `aria-current="location"` 并保持到下一次跳转，焦点落到目标标题，到达提示只持续片刻；同一个跳转在提示期间再按一次仍声明当前态而不改变界面。粘性导航不得遮住面板滚动到可见位置的内容，去掉滚动留白后该控件会落到导航下面。
+
 构建 personal 后运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/discovery-browser-eval.mjs`。如果前端构建使用外置输出目录，再设 `AGENTROOM_DISCOVERY_STATIC_DIR=<构建目录>`。Eval 用隔离工作区与回环服务验证本机一键进聊、中英文能力搜索、只读预览与确认、A2A 重复连接复用和显式发送回包、MCP 当前聊天权限与草稿、设备凭据与列表变化、390px 暗色布局及事件流关闭。输出包含各项断言、截图和调用计数。GitHub CI 运行同一份脚本。
 
 构建 desktop 后可运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/discovery-native-acceptance.mjs`。它通过统一的隐藏窗口启动器验收实际桌面预载、后台服务、连接预览和会话打开，使用合成 Agent 名片。公开目录的连通性和任务交付分别记录，线上收费服务以用户确认后的试用为准。
