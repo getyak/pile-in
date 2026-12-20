@@ -1,8 +1,10 @@
 // Static button contract check: every <button> in the client sources must declare its type,
 // and an icon-only button must carry a readable name. Reports findings; --strict exits non-zero.
+import { createRequire } from 'node:module';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 
+const { parseSync, Visitor } = createRequire(new URL('../apps/personal/package.json', import.meta.url))('vite');
 const roots = ['apps/personal/src', 'apps/desktop/src/renderer'].map(path => resolve(path));
 const strict = process.argv.includes('--strict');
 const KIND_CLASSES = ['im-primary', 'im-secondary', 'im-text-button', 'im-icon', 'im-nav-item', 'im-chat-row', 'im-owner', 'im-tab', 'im-chip', 'im-menu-item'];
@@ -15,17 +17,24 @@ async function* walk(dir) {
   }
 }
 
-function openTagEnd(source, start) {
-  let quote = '', braces = 0;
-  for (let index = start; index < source.length; index += 1) {
-    const character = source[index];
-    if (quote) { if (character === quote && source[index - 1] !== '\\') quote = ''; continue; }
-    if (character === '"' || character === "'" || character === '`') { quote = character; continue; }
-    if (character === '{') braces += 1;
-    else if (character === '}') braces -= 1;
-    else if (character === '>' && braces === 0) return index;
+// Only inspect JSX children, never the text of tags, event handlers or comments.
+// A value supplied by a component or expression may need browser verification.
+function hasLabel(node) {
+  if (!node) return false;
+  switch (node.type) {
+    case 'JSXText':
+    case 'Literal': return /[\p{L}\p{N}]/u.test(String(node.value ?? ''));
+    case 'JSXFragment':
+    case 'JSXElement': return node.children.some(hasLabel);
+    case 'JSXExpressionContainer': return hasLabel(node.expression);
+    case 'TemplateLiteral': return node.quasis.some(part => part.value.raw.trim()) || node.expressions.some(hasLabel);
+    case 'ConditionalExpression': return hasLabel(node.consequent) || hasLabel(node.alternate);
+    case 'LogicalExpression': return hasLabel(node.right) || (node.operator !== '&&' && hasLabel(node.left));
+    case 'Identifier': return /(?:name|title|label|text|summary|status|message)$/i.test(node.name);
+    case 'MemberExpression': return hasLabel(node.property);
+    case 'CallExpression': return ['t', 'translate'].includes(node.callee.name);
+    default: return false;
   }
-  return -1;
 }
 
 const findings = [];
@@ -33,27 +42,26 @@ let buttons = 0, unclassified = 0;
 for (const root of roots) {
   for await (const file of walk(root)) {
     const source = await readFile(file, 'utf8');
-    const pattern = /<button\b/g;
-    let match;
-    while ((match = pattern.exec(source))) {
-      buttons += 1;
-      const end = openTagEnd(source, match.index + 7);
-      if (end < 0) continue;
-      const tag = source.slice(match.index, end + 1);
-      const line = source.slice(0, match.index).split('\n').length;
-      const where = relative(resolve('.'), file) + ':' + line;
-      const inner = source.slice(end + 1, source.indexOf('</button>', end) < 0 ? end + 1 : source.indexOf('</button>', end));
-      if (!/\stype\s*=/.test(tag)) findings.push({ kind: 'missing-type', where, snippet: tag.replace(/\s+/g, ' ').slice(0, 120) });
-      const withoutTags = inner.replace(/<[^>]*>/g, '');
-      const expressions = [...withoutTags.matchAll(/\{[^{}]*\}/g)].map(item => item[0]);
-      const literals = withoutTags.replace(/\{[^{}]*\}/g, '');
-      const hasText = /[\p{L}\p{N}]/u.test(literals) || expressions.some(expression => /\b(t|translate)\s*\(/.test(expression) || /["'`]/.test(expression) || /\.(name|title|label|text|summary|status|message)\b/.test(expression));
-      const named = /aria-label=|aria-labelledby=|title=/.test(tag);
-      if (!hasText && !named) findings.push({ kind: 'icon-only-without-name', where, snippet: tag.replace(/\s+/g, ' ').slice(0, 120) });
-      if (/style=\{\{/.test(tag)) findings.push({ kind: 'inline-style', where, snippet: tag.replace(/\s+/g, ' ').slice(0, 120) });
-      const className = /className=(?:"([^"]*)"|\{[^}]*\})/.exec(tag)?.[1] || '';
-      if (className && !KIND_CLASSES.some(kind => className.includes(kind)) && !/\$\{/.test(className)) unclassified += 1;
-    }
+    const { program, errors } = parseSync(file, source);
+    if (errors.length) throw new Error('Could not parse ' + file + ': ' + errors[0].message);
+    new Visitor({
+      JSXElement(node) {
+        const tag = node.openingElement;
+        if (tag.name.type !== 'JSXIdentifier' || tag.name.name !== 'button') return;
+        buttons += 1;
+        const attributes = new Map(tag.attributes.filter(item => item.type === 'JSXAttribute')
+          .map(item => [item.name.name, item.value]));
+        const where = relative(resolve('.'), file) + ':' + source.slice(0, tag.start).split('\n').length;
+        const snippet = source.slice(tag.start, tag.end).replace(/\s+/g, ' ').slice(0, 120);
+        const flag = kind => findings.push({ kind, where, snippet });
+        if (!attributes.has('type')) flag('missing-type');
+        const named = ['aria-label', 'aria-labelledby', 'title'].some(name => attributes.has(name));
+        if (!named && !node.children.some(hasLabel)) flag('check-accessible-name');
+        if (attributes.has('style')) flag('inline-style');
+        const className = attributes.get('className')?.value;
+        if (typeof className === 'string' && className && !KIND_CLASSES.some(kind => className.includes(kind))) unclassified += 1;
+      },
+    }).visit(program);
   }
 }
 
