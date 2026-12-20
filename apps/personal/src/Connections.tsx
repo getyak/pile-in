@@ -747,7 +747,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     </section>
 
     {showNativeProviders && <section className="integration-section" aria-labelledby="connections-agents-title">
-      <div className="integration-section-heading"><h3 id="connections-agents-title" tabIndex={-1}>{t("connections.section.personalAgents")}</h3></div>
+      <div className="integration-section-heading"><h3 id="connections-agents-title" tabIndex={-1} data-testid="personal-connections-heading-services">{t("connections.section.personalAgents")}</h3></div>
       <p className="integration-intro">{t("connections.services.intro")}</p>
       {!nativeAvailable && <p className="integration-note">{t("connections.services.macNote")}</p>}
       {providers.filter(item => !item.selfHosted).map(item => item.row)}

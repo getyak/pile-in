@@ -29,6 +29,7 @@ const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 
 try {
+  await page.clock.install({ time: new Date('2026-12-20T04:00:00Z') });
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
   await page.getByTestId('im-settings').click();
@@ -56,29 +57,16 @@ try {
   await expect(page.getByTestId('personal-connections-heading-add-agent')).toBeFocused();
   await expect(agentSection).toHaveClass(/integration-jump-target/);
 
-  // Pressing the same jump again keeps the same answer instead of changing nothing
-  // while claiming nothing: it stays current and the flash is simply restarted. The
-  // second press has to restart the timer, so the flash lasts a full interval from
-  // the second press rather than expiring on the first one's schedule.
+  // The second jump must restart the 1200 ms highlight and keep the current marker.
+  await page.clock.pauseAt(new Date('2026-12-20T04:01:00Z'));
   await agents.click();
-  await expect(agents).toHaveAttribute('aria-current', 'location');
+  await page.clock.fastForward(500);
+  await agents.click();
+  await page.clock.fastForward(800);
   await expect(agentSection).toHaveClass(/integration-jump-target/);
-  const restarted = await page.evaluate(async () => {
-    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-    const button = document.querySelector('[data-testid="personal-jump-agents"]');
-    const section = document.querySelector('[data-testid="personal-connections-section-add-agent"]');
-    button.click();
-    await wait(500);
-    const start = performance.now();
-    button.click();
-    while (section.classList.contains('integration-jump-target') && performance.now() - start < 4000) await wait(20);
-    return performance.now() - start;
-  });
-  expect(restarted, 'the second press did not restart the arrival flash').toBeGreaterThan(1000);
-  expect(restarted, 'the arrival flash never ended').toBeLessThan(2500);
-
-  // The arrival flash ends, the current marker stays.
-  await expect(agentSection).not.toHaveClass(/integration-jump-target/, { timeout: 4000 });
+  await page.clock.fastForward(400);
+  await expect(agentSection).not.toHaveClass(/integration-jump-target/);
+  await page.clock.resume();
   await expect(agents).toHaveAttribute('aria-current', 'location');
 
   await tools.click();
@@ -102,7 +90,7 @@ try {
     await services.click();
     await expect(services).toHaveAttribute('aria-current', 'location');
     expect(await mac.getAttribute('aria-current')).toBeNull();
-    await expect(page.locator('#connections-agents-title')).toBeFocused();
+    await expect(page.getByTestId('personal-connections-heading-services')).toBeFocused();
   } else {
     console.log('note: personal-jump-services is not rendered in this build');
   }
@@ -149,6 +137,24 @@ try {
     }
     console.log('width', width, 'navBottom', navBottom, 'controlTop', result.controlTop, 'parked', parked);
   }
+  // Simulate a login status panel appearing above the visible section without starting any authorization.
+  await agentSection.evaluate(section => {
+    const flow = document.createElement('div');
+    flow.className = 'integration-flow flow-failed';
+    flow.dataset.testid = 'personal-oauth-flow';
+    flow.textContent = 'Synthetic authorization failure';
+    section.after(flow);
+  });
+  await panel.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const flow = page.getByTestId('personal-oauth-flow');
+  const flowTop = await flow.evaluate(element => {
+    element.scrollIntoView({ block: 'nearest' });
+    return element.getBoundingClientRect().top;
+  });
+  const bottom = await jumps.evaluate(element => element.getBoundingClientRect().bottom);
+  console.log('login flow', flowTop, 'navBottom', bottom);
+  expect(flowTop).toBeGreaterThanOrEqual(bottom);
+  await flow.evaluate(element => element.remove());
   expect(errors).toEqual([]);
   console.log('PASS connections jump current acceptance: ' + output);
 } finally {

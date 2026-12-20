@@ -34,7 +34,7 @@
 /* The room the sticky rows need is reserved on the target itself, measured from the
    navigation that is actually rendered. A container-wide scroll-padding would also move
    the panel when the sticky navigation buttons themselves take focus. */
-.im-app .preferences-layout .preferences-content:has(.integration-jumps) .connections :is(h3, button, input, select, textarea, summary, a, [tabindex]) { scroll-margin-top: var(--jump-offset, 100px); }
+.im-app .preferences-layout .preferences-content:has(.integration-jumps) .connections :is(.integration-flow, h3, button, input, select, textarea, summary, a, [tabindex]) { scroll-margin-top: var(--jump-offset, 100px); }
 .im-app .preferences-layout .preferences-content:has(.integration-jumps) .connections .integration-jumps button { scroll-margin-top: 0; }
 .integration-instances { margin: 0 0 12px 48px; border-left: 1px solid var(--im-line); padding-left: 12px; }
 .integration-instance .pa-info { min-width: 0; flex: 1 1 155px; overflow-wrap: anywhere; }
