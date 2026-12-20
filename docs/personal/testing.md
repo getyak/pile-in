@@ -105,7 +105,7 @@ node dev/agentroom-acceptance.mjs --native
 
 运行 `node dev/icon-tooltip-contract.mjs --strict` 检查个人工作区和桌面端使用 `im-icon`、`icon-button` 或 `web-icon-button` 的按钮。检查范围是 TSX 中可静态解析的类名和显式标题属性。桌面更新按钮已有独立的 `im-update-tooltip`，保留其悬停和聚焦提示。构建个人工作区后，运行 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/icon-tooltip-acceptance.mjs`，核对弹窗关闭和本地目录刷新按钮的悬停提示与读屏名称一致。
 
-构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。仅按完整且唯一的 test ID 点击已复核的导航、设置标签、筛选器、选择器入口和合成会话。其他控件只记录观察结果。可能破坏数据的操作始终排除。打开会话会改变地址与已读状态，因此安排在当前页面最后。其他页面状态无法恢复时停止该页操作并报告 `replay-failed`。命中由 `dev/audit-hit.mjs` 判定。测量会考虑视口与滚动容器的裁剪范围。唯一定位的控件滚动后复测。没有 test ID 的控件按枚举时记录的结构路径定位，并且只在路径上的元素仍是同一标签与同一可读名称时才复测，所以被重新渲染替换的控件不会被当作旧控件测量。悬停后可命中的控件标为 `hover-revealed`。仅聚焦后才出现的跳转链接在显示位置重新测量并截图，命中时标为 `focus-revealed`。仍不可见的控件标为 `offscreen`，不计命中分数。重复 ID 仅在原位置还能对应唯一控件时复测悬停，始终禁止自动点击。点击已选中的控件重新请求而界面不变时不再报静默请求。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
+构建 personal 后运行 `node dev/button-audit.mjs`。脚本使用合成工作区，禁用好友服务和浏览器对外请求。默认视口为 1440×900。仅按完整且唯一的 test ID 点击已复核的导航、设置标签、筛选器、选择器入口和合成会话。其他控件只记录观察结果。可能破坏数据的操作始终排除。打开会话会改变地址与已读状态，因此安排在当前页面最后。其他页面状态无法恢复时停止该页操作并报告 `replay-failed`。命中由 `dev/audit-hit.mjs` 判定。测量会考虑视口与滚动容器的裁剪范围。唯一定位的控件滚动后复测。没有 test ID 的控件仅在本次枚举的原节点上测量，不自动点击。滚动前后均核对节点和可读名称，失效时标为 `unmeasured` 并排除命中评分。悬停后可命中的控件标为 `hover-revealed`。仅聚焦后才出现的跳转链接在显示位置重新测量并截图，命中时标为 `focus-revealed`。仍不可见的控件标为 `offscreen`，不计命中分数。重复 ID 仅在原位置还能对应唯一控件时复测悬停，始终禁止自动点击。点击已选中的控件重新请求而界面不变时不再报静默请求。命中面积、可读名称、焦点及短时间内的反馈均为辅助判断。
 
 焦点环检测使用 `dev/focus-ring.mjs`，通过 Chromium DevTools Protocol 临时设置焦点伪类，暂停动画，再比较控件及其祖先的样式。没有测量结果的项目不参与键盘评分。用 `node dev/focus-ring-acceptance.mjs` 检查跳转链接、导航、搜索和展开按钮，并用禁用焦点环的合成输入框验证反例。
 
@@ -115,7 +115,7 @@ node dev/agentroom-acceptance.mjs --native
 
 `node dev/audit-coverage-acceptance.mjs` 在有限预算下运行审计，要求它确实到达设置页标签、会话视图和筛选或选择器界面，并且没有死点击与页面、控制台、接口错误。控件已声明自己处于当前态（任意取值的 `aria-current`（`false` 除外）、`aria-pressed="true"`、`aria-selected="true"` 或选中类名）时，再次激活它本来就不应改变界面，报告把这类点击记为 `expectedNoops` 并且不参与反馈评分，避免把正确行为算成缺失反馈；验收同时确认这类点击确实出现过、计数一致且没有被打分。
 
-`node dev/audit-scroll-recheck-acceptance.mjs` 在限定预算内跑到集成界面，要求没有 test ID 的控件也被滚动复测、报告里不再有 `offscreen`，并且没有页面、控制台或接口错误。
+`node dev/audit-scroll-recheck-acceptance.mjs` 使用独立的滚动容器，验证无 test ID 的控件从屏外滚动后可命中，换成同名控件或修改名称时停止复测，整个过程不触发点击。产品页面可以全部使用 test ID。
 
 `node dev/audit-focus-reveal-acceptance.mjs` 只审计首个界面，要求跳转链接 `im-skip` 被判为 `focus-revealed`、出现在视口内、按清晰命中计分、在出现位置留下截图，并且不再出现在 `offscreen` 问题里。
 
