@@ -50,7 +50,7 @@ import { RemoteNodes } from './remote-nodes.mjs';
 import { DesktopSharing } from './desktop-sharing.mjs';
 import { GroupSharing } from './group-sharing.mjs';
 import { FriendsClient } from './friends-client.mjs';
-import { directImageBodyLimit, directImagePath, profileScopedActions, profileScopedDecisions } from './friends-service.mjs';
+import { directImageBodyLimit, directImagePath, isProfileScopedRequest } from './friends-service.mjs';
 import { FriendsAgentHost } from './friends-agent-host.mjs';
 import { AgentCardHost } from './agent-card-host.mjs';
 import { localAgentCardActions } from './agent-card-sharing.mjs';
@@ -929,9 +929,8 @@ export async function createPersonalServer(options = {}) {
             return json(response, 200, localFriendState(result));
           }
           if (body.action === 'profile-agent-visibility') invalid(t('servercore.friends.visibilityFromLocal'));
-          const scopedDecision = profileScopedDecisions[body.action]?.has(body.decision);
           if (expectedProfileCode !== undefined && (typeof expectedProfileCode !== 'string' ||
-              !(scopedDecision || profileScopedActions.has(body.action)))) invalid(t('servercore.friends.accountRequest'));
+              !isProfileScopedRequest(body.action, body.decision))) invalid(t('servercore.friends.accountRequest'));
 
           if (['desktop-directory-publish', 'watch', 'group-agent-add', 'group-agent-remove', 'group-agent-appearance', 'group-work', 'group-claim', 'group-finish', 'group-reply-status', 'group-dining-search', 'group-share-excerpt'].includes(body.action)) invalid(t('servercore.friends.groupLocalAuthorization'));
           if (body.action === 'group-answer' && body.decision === 'leave') friendsAgentHost.leaveGroup(body.groupId);

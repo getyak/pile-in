@@ -99,6 +99,10 @@ export const profileScopedDecisions = {
   respond: new Set(['accept', 'decline', 'withdraw']),
   'group-answer': new Set(['join', 'decline']),
 };
+// Own-property lookup keeps action names like `constructor` or `toString` from
+// reaching Set.prototype methods through the prototype chain.
+export const isProfileScopedRequest = (action, decision) => profileScopedActions.has(action) ||
+  (Object.hasOwn(profileScopedDecisions, action) && profileScopedDecisions[action].has(decision));
 export const actionFields = {
   'safety-report': ['actorCode', 'messageId', 'code', 'groupId'],
   'safety-block': ['actorCode', 'code'], 'safety-unblock': ['actorCode', 'code'],
