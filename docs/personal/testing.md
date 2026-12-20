@@ -141,7 +141,7 @@ node dev/agentroom-acceptance.mjs --native
 
 审计按「前景界面」去重：同一个弹层开在另一个页面之上时，前景控件与状态完全相同，脚本把它记入报告的 `duplicates` 并写明与哪一页相同，不再重复枚举和点击，省下的控件预算用于新的界面。`node dev/audit-screen-dedupe-acceptance.mjs` 检查没有界面被审计两次、重复到达确实被记录、并且覆盖没有因此下降。
 
-`node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。CI 用 `--fail-on=missing-type` 只守住「每个按钮都必须声明 type」这一条，其余类别仍只报告。
+`node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。CI 用 `--fail-on=missing-type` 只守住「每个按钮都必须声明 type」这一条，其余类别仍只报告。`--fail-on` 接受逗号分隔的多个类别；类别拼错、留空或写成空格分隔形式时会报错并以非零退出，不会静默放行。
 
 ## 键盘焦点
 

@@ -8,9 +8,20 @@ import { join, relative, resolve } from 'node:path';
 
 const { parseSync, Visitor } = createRequire(new URL('../apps/personal/package.json', import.meta.url))('vite');
 const roots = ['apps/personal/src', 'apps/desktop/src/renderer'].map(path => resolve(path));
+const KINDS = ['missing-type', 'check-accessible-name', 'inline-style'];
 const strict = process.argv.includes('--strict');
-const failOn = (process.argv.find(argument => argument.startsWith('--fail-on=')) || '').slice('--fail-on='.length)
-  .split(',').map(kind => kind.trim()).filter(Boolean);
+// A gate that quietly stops gating is worse than no gate, so a misspelt kind, an empty
+// value or the space-separated form is an error instead of a silent pass.
+const failOnArgs = process.argv.filter(argument => argument === '--fail-on' || argument.startsWith('--fail-on='));
+const failOn = [...new Set(failOnArgs.flatMap(argument => argument.slice('--fail-on='.length).split(','))
+  .map(kind => kind.trim()).filter(Boolean))];
+if (failOnArgs.length) {
+  const unknown = failOn.filter(kind => !KINDS.includes(kind));
+  if (!failOn.length || unknown.length) {
+    console.error('--fail-on=<kind[,kind]> needs ' + KINDS.join(', ') + '; received ' + JSON.stringify(failOnArgs));
+    process.exit(2);
+  }
+}
 const KIND_CLASSES = ['im-primary', 'im-secondary', 'im-text-button', 'im-icon', 'im-nav-item', 'im-chat-row', 'im-owner', 'im-tab', 'im-chip', 'im-menu-item'];
 
 async function* walk(dir) {
@@ -76,9 +87,11 @@ await mkdir(output, { recursive: true });
 await writeFile(join(output, 'button-contract.json'), JSON.stringify(report, null, 2));
 console.log(JSON.stringify({ buttons, unclassified, findings: findings.length, counts }, null, 2));
 for (const finding of findings.slice(0, 60)) console.log(finding.kind + '\t' + finding.where + '\t' + finding.snippet);
-if (strict && findings.length) process.exit(1);
+const blocking = findings.filter(finding => failOn.includes(finding.kind));
 if (failOn.length) {
-  const blocking = findings.filter(finding => failOn.includes(finding.kind));
   console.log('fail-on ' + failOn.join(',') + ': ' + blocking.length + ' blocking finding(s)');
-  if (blocking.length) process.exit(1);
+  // Name what blocks the gate; a count alone does not say which file to fix.
+  for (const finding of blocking.slice(0, 60)) console.log(finding.kind + '\t' + finding.where + '\t' + finding.snippet);
 }
+if (strict && findings.length) process.exit(1);
+if (blocking.length) process.exit(1);
