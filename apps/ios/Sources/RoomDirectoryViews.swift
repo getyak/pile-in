@@ -106,7 +106,7 @@ struct RoomActiveFilter: View {
                     .symbolRenderingMode(.hierarchical)
             }
             .foregroundStyle(RoomTheme.accent)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
