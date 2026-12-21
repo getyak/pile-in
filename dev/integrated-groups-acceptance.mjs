@@ -44,7 +44,7 @@ async function checkMatrixInvite(origin, threadId, link, peer) {
   await page.addInitScript(({ account, rooms }) => {
     window.matrixInviteCommands = [];
     if (new URL(location.href).searchParams.has('twoMatrixFriends')) {
-      rooms.push({ ...rooms[0], id: '!second:matrix.example.test', peerMxid: '@second:matrix.example.test', alias: '阿林' });
+      rooms.push({ ...rooms[0], id: '!second:matrix.example.test', peerMxid: '@second:matrix.example.test', title: '小林', alias: '阿林' });
     }
     window.agentStudioPersonal = {
       onChanged: () => () => {},
@@ -113,11 +113,11 @@ async function checkMatrixInvite(origin, threadId, link, peer) {
     await ui('im-member-matrix-' + acceptedRoom.peerMxid).check();
     await ui('im-group-search').fill('阿林');
     await ui('im-member-matrix-@second:matrix.example.test').check();
-    await ui('im-group-name').fill('加密群聊');
+    await expect(ui('im-group-name')).toHaveAttribute('placeholder', '加密好友、小林的群聊');
     await ui('im-group-save').click();
     await expect(ui('im-group-error')).toContainText('请先到会话列表确认');
     const commands = await page.evaluate(() => window.matrixInviteCommands.filter(c => c.action === 'group-create'));
-    assert.deepEqual(commands, [{ action: 'group-create', title: '加密群聊', members: [acceptedRoom.peerMxid, '@second:matrix.example.test'],
+    assert.deepEqual(commands, [{ action: 'group-create', title: '加密好友、小林的群聊', members: [acceptedRoom.peerMxid, '@second:matrix.example.test'],
       expectedAccount: mxid, expectedDeviceId: 'PICKER' }]);
   } finally { await page.close(); }
 }
@@ -143,10 +143,10 @@ try {
   await expect(ui('im-member-planner')).toBeChecked();
   await ui('im-group-filter-human').click();
   await ui('im-member-friend-' + peer.code).check();
-  await ui('im-group-name').fill('好友与助手');
+  await expect(ui('im-group-name')).toHaveAttribute('placeholder', '已添加好友等人的群聊');
   await ui('im-group-save').click();
   await expect(ui('group-invite-recipient')).toContainText(peer.name);
-  const mixed = host.store.list('thread').find(row => row.title === '好友与助手');
+  const mixed = host.store.list('thread').find(row => row.title === '已添加好友等人的群聊');
   assert.deepEqual(mixed.memberIds, ['self', 'planner']);
   assert.ok(!host.playrooms.current(mixed.id));
   await ui('personal-modal-close').click();
@@ -223,7 +223,7 @@ try {
   await sameName.goto(origin);
   for (const id of ['im-new', 'im-new-group', 'im-group-filter-human']) await sameName.getByTestId(id).click();
   for (const id of [peer.code, other.code]) await sameName.getByTestId('im-member-friend-' + id).check();
-  await sameName.getByTestId('im-group-name').fill('同名好友');
+  await expect(sameName.getByTestId('im-group-name')).toHaveAttribute('placeholder', '已添加好友等人的群聊');
   await sameName.getByTestId('im-group-save').click();
   await expect(sameName.getByTestId('friends-group-input')).toBeVisible();
   await sameName.close();

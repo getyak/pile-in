@@ -3,6 +3,7 @@ import { AgentAvatarEditor } from "./AgentAvatarEditor";
 import { defaultAgentAvatar } from "./agent-avatar";
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
+import { stripControlCharacters } from "./composer-text";
 import { useI18n } from "./use-i18n";
 import { Check, ChevronDown, Plus, Search, Settings2, UserPlus, Users, X } from "lucide-react";
 import { api, key } from "./api";
@@ -134,6 +135,30 @@ const contactSource = (contact: Contact) => {
   return contact.avatarService ? { grokbot: "Grok Bot", muse: "Muse", dots: "ChatGPT Dots", cue: "Cue", openclaw: "OpenClaw", hermes: "Hermes Agent" }[contact.avatarService] : contact.connectionType === "mcp" ? t("contacts.source.tool") : t("contacts.source.connected");
 };
 
+// Leave room for both names and the localized suffix within the 80-unit title limit.
+function shortGroupNamePart(name: string) {
+  if (name.length <= 30) return name;
+  let prefix = "";
+  for (const { segment } of new Intl.Segmenter().segment(name)) {
+    if (prefix.length + segment.length > 29) break;
+    prefix += segment;
+  }
+  return prefix.trimEnd() + "…";
+}
+
+function suggestedGroupTitle(members: string[], contacts: Contact[], recipients: DirectoryFriend[]) {
+  // Invitations include the title. Never copy private aliases or local-only contacts into it.
+  const names = recipients.length ? recipients.map(friend => friend.originalName) : members.map(id => {
+    const contact = contacts.find(person => person.id === id);
+    return contact ? contactDisplayName(contact) : "";
+  });
+  const [first, second] = [...new Set(names.map(name => stripControlCharacters(name).replace(/\s+/gu, " ").trim()).filter(Boolean))]
+    .slice(0, 2).map(shortGroupNamePart);
+  if (!first) return t("approvals.thread.group");
+  if (!second || first === second) return t("contacts.group.nameWithOthers", { first });
+  return t(members.length + recipients.length > 2 ? "contacts.group.nameForMany" : "contacts.group.nameForTwo", { first, second });
+}
+
 export function GroupEditor({ thread, latestThread, contacts, initialMembers = [], friends, onStartFriends, onInviteFriend, onClose, onSaved, onOpenProfile }: {
   thread?: Thread; contacts: Contact[]; initialMembers?: string[]; onClose: () => void; onSaved: (thread: Thread, recipients: DirectoryFriend[]) => Promise<void>; onOpenProfile?: (contact: Contact) => void;
   latestThread?: Thread; friends: DirectoryFriend[]; onInviteFriend: (friend: DirectoryFriend) => void;
@@ -184,7 +209,9 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
   const issue = stale ? t("messenger.error.friend.relationshipChanged")
     : route === "directOnly" ? t("contacts.group.onlyDirect")
     : limit && recipients.length > limit ? t("contacts.group.inviteLimit", { count: limit }) : "";
-  const invalid = !!issue || (!count && thread?.memberIds?.length !== 1) || (!pair && !title.trim());
+  const suggestedTitle = thread || pair ? "" : suggestedGroupTitle(members, contacts, recipients);
+  const groupTitle = title.trim() || suggestedTitle;
+  const invalid = !!issue || (!count && thread?.memberIds?.length !== 1) || (!pair && !groupTitle);
   const removeFriend = (id: string) => setPicked(previous => previous.filter(item => friendKey(item) !== id));
   const friendCopy = (friend: DirectoryFriend) => <>
     <Avatar contact={friendPersonPortrait(friend.id, friend.name)} size="small" />
@@ -218,12 +245,12 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
       setBusy(true); setError("");
       try {
         if (!local) {
-          const signature = JSON.stringify([route, title, ...pickedKeys]);
+          const signature = JSON.stringify([route, groupTitle, ...pickedKeys]);
           if (request.current?.signature !== signature) request.current = { signature, clientId: key() };
-          await onStartFriends(recipients, title.trim(), request.current.clientId);
+          await onStartFriends(recipients, groupTitle, request.current.clientId);
           return;
         }
-        const fields = pair ? { kind: "direct", memberIds: members } : { kind: "group", title,
+        const fields = pair ? { kind: "direct", memberIds: members } : { kind: "group", title: groupTitle,
           ...(members.length || !thread ? { memberIds: members } : {}), ...(review && { prepareInvites: true }),
           allowSilence: silence === "inherit" ? null : silence === "allow", ...(baseThread ? { version: baseThread.version, responsePolicies: Object.fromEntries(Object.entries(responsePolicies).filter(([id]) => members.includes(id))) } : {}) };
         const signature = JSON.stringify(fields);
@@ -264,7 +291,10 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
           </div>
         </section>
         <section className="im-picker-review" aria-label={t("contacts.group.reviewLabel")}>
-          {!pair && <div className="im-picker-identity"><GroupAvatarEditor members={[...groupAvatarMembers(["self", ...members], contacts), ...recipients.map(f => friendPersonPortrait(f.id, f.name))]} /><label>{t("contacts.group.nameLabel")}<input required maxLength={80} placeholder={t("contacts.group.namePlaceholder")} value={title} onChange={event => setTitle(event.target.value)} data-testid="im-group-name" /></label></div>}
+          {!pair && <div className="im-picker-identity"><GroupAvatarEditor members={[...groupAvatarMembers(["self", ...members], contacts), ...recipients.map(f => friendPersonPortrait(f.id, f.name))]} /><label>{t(thread ? "contacts.group.nameLabel" : "contacts.group.optionalName")}
+            <input required={!!thread} maxLength={80} placeholder={suggestedTitle || t("contacts.group.namePlaceholder")}
+              title={title.trim() || suggestedTitle} value={title} onChange={event => setTitle(event.target.value)} data-testid="im-group-name" />
+          </label></div>}
           <div className="im-picker-selection-heading"><h3>{t("contacts.group.reviewLabel")}<span data-testid="im-group-selection-count" role="status" aria-live="polite">{count}</span></h3><small>{t("contacts.group.excludingYou")}</small></div>
           <div className="im-picker-selected" data-testid="im-group-selected">
             <div className="im-picker-selected-row im-picker-self">{contacts.find(contact => contact.id === "self") ? <Avatar contact={contacts.find(contact => contact.id === "self")} size="small" /> : <span className="im-picker-owner-icon"><Users size={17} /></span>}<span className="im-picker-contact-copy"><strong>{t("timeline.sender.you")}</strong><small>{t("contacts.group.autoJoin")}</small></span><Check size={15} aria-hidden="true" /></div>
@@ -290,7 +320,7 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
       </fieldset>
       <footer className="im-picker-footer">
         {error && <p role="alert" className="im-error" data-testid="im-group-error">{error}</p>}
-        <p data-testid="im-group-selection-hint">{selectionHint}{!issue && !pair && !title.trim() && <span>{t(thread ? "contacts.group.nameThenSave" : "contacts.group.nameThenCreate")}</span>}</p>
+        <p data-testid="im-group-selection-hint">{selectionHint}{!issue && thread && !groupTitle && <span>{t("contacts.group.nameThenSave")}</span>}</p>
         <div><button type="button" className="im-secondary" disabled={busy} data-testid="im-group-cancel" onClick={onClose}>{t("common.cancel")}</button><button type="submit" className="im-primary" disabled={busy || invalid} data-testid="im-group-save">{busy ? t("contacts.saving") : thread ? t("contacts.saveChanges") : pair ? t("contacts.group.startChat") : review ? t("contacts.group.createReview") : !local ? t("friends.groups.createAndInvite") : <><Plus size={16} />{t("contacts.group.createGroup")}</>}</button></div>
       </footer>
     </form>
