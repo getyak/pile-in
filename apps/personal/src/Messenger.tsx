@@ -245,6 +245,8 @@ function Messenger() {
   const hasLabelFilter = Boolean(labels?.active.length);
   const { state: accountState, error: friendsError, refresh: refreshFriends, getSnapshot: getFriendsSnapshot, browserAuthEpoch } = useFriendsAccount();
   const friendsState = accountState ?? undefined;
+  const friendInbox = localFirst?.overlay.friendInbox ?? friendsState?.friendInbox;
+  const effectiveReads = localFirst?.overlay.reads ?? friendsState?.conversationReads;
   const savedFriendChat = !initialUrlTarget ? savedFriendsChat(savedUi.friendsChat) : undefined;
   const communityId = supportsFeedback(true, friendsState?.origin) ? friendsState?.communityRoomId : undefined;
   const communityOwner = communityId && friendsState?.profile?.code
@@ -2020,7 +2022,7 @@ function Messenger() {
     const card = readMatrixContactCard({ name: matrixCardText(person.name, 80), friendCode: person.code });
     if (card) matrixCardContacts.push({ ...card, alias: preferences?.alias });
   }
-  const directInbox: NonNullable<FriendsState["friendInbox"]>["direct"] = friendsState?.friendInbox?.direct ?? (friendsState?.socialContacts ?? []).flatMap(contact =>
+  const directInbox: NonNullable<FriendsState["friendInbox"]>["direct"] = friendInbox?.direct ?? (friendsState?.socialContacts ?? []).flatMap(contact =>
     contact.canMessage && contact.lastMessageAt ? [{ code: contact.person.code, lastMessageAt: contact.lastMessageAt, unread: false }] : []);
   const indexedDirect = new Map(directInbox.map(item => [item.code, item]));
   for (const code of officialFriends.keys()) {
@@ -2211,7 +2213,7 @@ function Messenger() {
       preferenceKey: `group/${room.id}`, title: room.title, kind: "group", updatedAt: Math.max(room.lastMessageAt ?? 0, pendingAt),
       preview: pendingPreview ? previewLabel({ kind: "text", text: pendingPreview.text, mine: true }) : previewLabel(room.preview),
       messageAt: pendingAt,
-      unread: friendsState?.friendInbox?.groupUnread.includes(room.id),
+      unread: friendInbox?.groupUnread.includes(room.id),
       members: room.avatarMembers?.map(code => friendPersonPortrait(code === friendsActorCode ? "self" : code)),
       selected: activeGroupId === room.id,
       onOpen: ready => openFriendGroup(friendsActorCode, room.id, ready),
@@ -2500,8 +2502,8 @@ function Messenger() {
     </p>
     <NavigationRail onPlans={() => setPlanCenter(true)} ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
       pending={pendingCount} unread={localUnread}
-      friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendsState?.friendInbox?.groupUnread.length) ||
-        Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
+      friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendInbox?.groupUnread.length) ||
+        Boolean(conversationReading.enabled && effectiveReads?.some(item => item.manualUnread)) ||
         localThreads.some(item => !localAccountThreads.has(item.id) && !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
       onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} syncFailed={accountState?.accountSyncFailed}

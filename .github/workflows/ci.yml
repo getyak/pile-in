@@ -132,6 +132,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-direct-image" node dev/friends-direct-image-browser-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-read" node dev/friends-read-browser-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-main-chat" node dev/friends-main-chat-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/local-first" node dev/local-first-inbox-acceptance.mjs
           node dev/owned-workspace-inbox-acceptance.mjs
           node dev/desktop-directory-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/account-drafts" node dev/account-drafts-browser-acceptance.mjs

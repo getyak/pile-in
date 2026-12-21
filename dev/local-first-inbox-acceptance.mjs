@@ -265,6 +265,131 @@ try {
   assert.equal(delivered.body.messages.filter(message => message.text === offlineSend).length, 1);
   console.log('PASS reconnecting flushes queued offline intents and friend sends without duplicates');
 
+  // Offline unread/read and chained pin moves must render at once, survive a restart, and converge on reconnect.
+  const third = await signInService('third', '小周');
+  const thirdInvite = await third.request({ action: 'request', code: ownerCode, version: 0 });
+  assert.equal(thirdInvite.status, 200);
+  const acceptedThird = await ownerAct('respond', { code: third.code, decision: 'accept', version: thirdInvite.value.relationship.version });
+  assert.equal(acceptedThird.status, 200, JSON.stringify(acceptedThird));
+  const thirdMessage = '第三位好友发来的未读消息';
+  assert.equal((await third.request({ action: 'send', code: ownerCode, text: thirdMessage, clientId: randomUUID() })).status, 200);
+  const beforeUnarchive = await (await context.request.get(workspace + '/api/friends')).json();
+  const groupPreference = beforeUnarchive.conversationPreferences.find(item => item.key === 'group/' + room.id);
+  assert.equal(groupPreference.archived, true);
+  const unarchived = await ownerAct('conversation-preferences-set', { key: 'group/' + room.id, version: groupPreference.version, field: 'archived', value: false });
+  assert.equal(unarchived.status, 200, JSON.stringify(unarchived));
+  assert.equal((await peer.request({ action: 'group-send', groupId: room.id, text: '群聊新未读消息', clientId: randomUUID() })).status, 200);
+  const fourth = await signInService('fourth', '小何');
+  const fourthInvite = await fourth.request({ action: 'request', code: ownerCode, version: 0 });
+  assert.equal(fourthInvite.status, 200);
+  const acceptedFourth = await ownerAct('respond', { code: fourth.code, decision: 'accept', version: fourthInvite.value.relationship.version });
+  assert.equal(acceptedFourth.status, 200, JSON.stringify(acceptedFourth));
+  assert.equal((await fourth.request({ action: 'send', code: ownerCode, text: '第四条未读消息', clientId: randomUUID() })).status, 200);
+  const thirdRow = page.getByTestId('friends-social-chat-' + third.code);
+  const fourthRow = page.getByTestId('friends-social-chat-' + fourth.code);
+  const prefKey = id => id.startsWith('friends-social-chat-') ? 'direct/' + id.slice('friends-social-chat-'.length) : 'group/' + id.slice('im-friends-group-'.length);
+  await expect(thirdRow).toBeVisible({ timeout: 15000 });
+  await expect(groupRow).toBeVisible({ timeout: 15000 });
+  await expect(fourthRow).toBeVisible({ timeout: 15000 });
+  // Read the fourth chat online so its key starts offline without a pending read intent.
+  await fourthRow.click({ button: 'right' });
+  await page.getByTestId('im-menu-mark-read').click();
+  await expect(fourthRow.getByTestId('im-friends-unread')).toHaveCount(0);
+  await thirdRow.click({ button: 'right' });
+  await page.getByTestId('im-menu-pin').click();
+  await expect(pinned.getByTestId('friends-social-chat-' + third.code)).toBeVisible();
+  await secondRow.click({ button: 'right' });
+  await page.getByTestId('im-menu-pin').click();
+  await expect(pinned.getByTestId('friends-social-chat-' + second.code)).toBeVisible();
+  const pinnedSelector = '[data-testid^="friends-social-chat-"]';
+  const pinnedOrderNow = async () => await pinned.locator(pinnedSelector).evaluateAll(nodes => nodes.map(node => node.getAttribute('data-testid')));
+  await expect.poll(async () => await pinned.locator(pinnedSelector).count()).toBe(3);
+  await expect.poll(async () => {
+    const local = await (await context.request.get(workspace + '/api/local-first/state')).json();
+    const prefs = new Map((local.account?.state?.conversationPreferences ?? []).map(item => [item.key, item]));
+    const intents = local.account?.intents ?? [];
+    return intents.length === 0 &&
+      prefs.get('direct/' + peer.code)?.pinned === true &&
+      prefs.get('direct/' + second.code)?.pinned === true &&
+      prefs.get('direct/' + third.code)?.pinned === true &&
+      prefs.get('group/' + room.id)?.archived === false &&
+      (local.account?.state?.friendInbox?.direct ?? []).find(row => row.code === fourth.code)?.unread === false &&
+      (local.account?.state?.dialogList ?? []).filter(item => item.pinOrder).length >= 3;
+  }, { timeout: 15000 }).toBe(true);
+  const initialPins = await pinnedOrderNow();
+  assert.equal(initialPins.length, 3);
+  const [firstPin, secondPin, thirdPin] = initialPins;
+
+  // Go offline: two successive moves of the first pinned chat must compose instead of keeping only the last swap.
+  await page.route('**/api/friends', blockFriends);
+  await page.route('**/api/friends/watch', blockFriends);
+  await page.getByTestId(firstPin).click({ button: 'right' });
+  await page.getByTestId('im-pin-later').click();
+  await expect.poll(pinnedOrderNow).toEqual([secondPin, firstPin, thirdPin]);
+  await page.getByTestId(firstPin).click({ button: 'right' });
+  await page.getByTestId('im-pin-later').click();
+  await expect.poll(pinnedOrderNow).toEqual([secondPin, thirdPin, firstPin]);
+  await expect.poll(async () => {
+    const local = await (await context.request.get(workspace + '/api/local-first/state')).json();
+    return (local.account?.intents ?? []).filter(intent => intent.kind === 'pin-swap' && intent.state === 'pending')
+      .map(intent => [intent.targetKey, intent.payload.other]);
+  }, { timeout: 10000 }).toEqual([[prefKey(firstPin), prefKey(secondPin)], [prefKey(firstPin), prefKey(thirdPin)]]);
+  console.log('PASS offline successive pin moves stay queued in order and render immediately');
+
+  const navChats = page.getByTestId('im-nav-chats');
+  const navLabel = () => navChats.getAttribute('aria-label');
+  await expect(thirdRow.getByTestId('im-friends-unread')).toBeVisible();
+  await expect(groupRow.getByTestId('im-friends-unread')).toBeVisible();
+  const unreadNavLabel = await navLabel();
+  for (const row of [groupRow, thirdRow, secondRow, peerRow]) {
+    await row.click({ button: 'right' });
+    await page.getByTestId('im-menu-mark-read').click();
+    await expect(row.getByTestId('im-friends-unread')).toHaveCount(0);
+    await expect(row.getByTestId('im-manual-unread')).toHaveCount(0);
+  }
+  await expect.poll(navLabel).not.toBe(unreadNavLabel);
+  await fourthRow.click({ button: 'right' });
+  await page.getByTestId('im-menu-mark-unread').click();
+  await expect(fourthRow.getByTestId('im-manual-unread')).toBeVisible();
+  await expect.poll(navLabel).toBe(unreadNavLabel);
+  console.log('PASS offline mark-read clears unread rows and the navigation badge, and mark-unread restores both at once');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(peerRow).toBeVisible({ timeout: 10000 });
+  await expect.poll(pinnedOrderNow).toEqual([secondPin, thirdPin, firstPin]);
+  await expect(fourthRow.getByTestId('im-manual-unread')).toBeVisible();
+  await expect.poll(navLabel).toBe(unreadNavLabel);
+  await expect(secondRow.getByTestId('im-manual-unread')).toHaveCount(0);
+  await expect(thirdRow.getByTestId('im-friends-unread')).toHaveCount(0);
+  await expect(groupRow.getByTestId('im-friends-unread')).toHaveCount(0);
+  console.log('PASS offline reload keeps both the chained pin order and the read/unread state');
+
+  await page.unroute('**/api/friends', blockFriends);
+  await page.unroute('**/api/friends/watch', blockFriends);
+  await expect.poll(async () => {
+    const server = await (await context.request.get(workspace + '/api/friends')).json();
+    const local = await (await context.request.get(workspace + '/api/local-first/state')).json();
+    const intents = local.account?.intents ?? [];
+    const direct = new Map((server.friendInbox?.direct ?? []).map(row => [row.code, row]));
+    const prefs = new Map((server.conversationPreferences ?? []).map(item => [item.key, item]));
+    const dialogs = new Map((server.dialogList ?? []).map(item => [item.key, item]));
+    const expectedOrder = [prefKey(secondPin), prefKey(thirdPin), prefKey(firstPin)];
+    const sorted = expectedOrder.map(key => dialogs.get(key)).sort((a, b) => (b?.pinOrder ?? 0) - (a?.pinOrder ?? 0)).map(item => item?.key);
+    return intents.length === 0 &&
+      direct.get(peer.code)?.unread === false && direct.get(second.code)?.unread !== true && direct.get(third.code)?.unread === false &&
+      direct.get(fourth.code)?.unread === false &&
+      !(server.friendInbox?.groupUnread ?? []).includes(room.id) &&
+      (server.conversationReads ?? []).find(item => item.key === 'direct/' + fourth.code)?.manualUnread === true &&
+      (server.conversationReads ?? []).find(item => item.key === 'direct/' + second.code)?.manualUnread === false &&
+      (server.conversationReads ?? []).find(item => item.key === 'direct/' + peer.code)?.manualUnread === false &&
+      expectedOrder.every(key => prefs.get(key)?.pinned === true) &&
+      JSON.stringify(sorted) === JSON.stringify(expectedOrder);
+  }, { timeout: 25000 }).toBe(true);
+  await expect.poll(pinnedOrderNow).toEqual([secondPin, thirdPin, firstPin]);
+  await expect(fourthRow.getByTestId('im-manual-unread')).toBeVisible();
+  await expect.poll(navLabel).toBe(unreadNavLabel);
+  console.log('PASS reconnecting replays chained pin swaps and clears server unread state without leftover intents');
+
   // Live watch latency and idle request accounting.
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(async () => {

@@ -28,6 +28,7 @@ export type LocalOverlay = {
   dialogList?: LocalDialogEntry[];
   reads: ConversationRead[];
   readHeads: ConversationReadHead[];
+  friendInbox?: FriendsState["friendInbox"];
 };
 
 export type LocalDraftRecord = { text: string; version?: number; editId?: string; dirty?: boolean };
@@ -188,6 +189,22 @@ export function applyLocalOverlay(state: FriendsState | null | undefined, intent
   const dialogList = Array.isArray(state?.dialogList) ? state!.dialogList.map(item => ({ ...item })) : undefined;
   const reads = new Map((state?.conversationReads || []).map(item => [item.key, { ...item }]));
   const readHeads = new Map((state?.conversationReadHeads || []).map(item => [item.key, { ...item }]));
+  const friendInbox: NonNullable<FriendsState["friendInbox"]> | undefined = state?.friendInbox
+    ? { direct: (Array.isArray(state.friendInbox.direct) ? state.friendInbox.direct : []).map(row => ({ ...row })),
+        groupUnread: Array.isArray(state.friendInbox.groupUnread) ? [...state.friendInbox.groupUnread] : [] }
+    : undefined;
+  const clearInboxUnread = (key: string) => {
+    if (!friendInbox) return;
+    if (key.startsWith("direct/")) {
+      const code = key.slice("direct/".length);
+      for (const row of friendInbox.direct) if (row.code === code) row.unread = false;
+    } else if (key.startsWith("group/")) {
+      const id = key.slice("group/".length);
+      friendInbox.groupUnread = friendInbox.groupUnread.filter(item => item !== id);
+    }
+  };
+  const clearsToHead = (key: string, messageId: unknown) =>
+    typeof messageId === "string" && readHeads.get(key)?.messageId === messageId;
   let nextPinOrder = dialogList?.reduce((max, item) => Math.max(max, item.pinOrder || 0), 0) ?? 0;
   const dialogFor = (key: string) => {
     if (!dialogList) return undefined;
@@ -231,10 +248,13 @@ export function applyLocalOverlay(state: FriendsState | null | undefined, intent
       } else if (operation === "open") {
         reads.set(intent.targetKey, { ...current, manualUnread: false, version: (current.version || 0) + 1 });
       }
+      if (operation === "mark-read" && clearsToHead(intent.targetKey, payload.messageId)) clearInboxUnread(intent.targetKey);
+    } else if (intent.kind === "read-position") {
+      if (clearsToHead(intent.targetKey, payload.messageId)) clearInboxUnread(intent.targetKey);
     }
   }
   return { preferences: [...preferences.values()], ...(dialogList ? { dialogList } : {}),
-    reads: [...reads.values()], readHeads: [...readHeads.values()] };
+    reads: [...reads.values()], readHeads: [...readHeads.values()], ...(friendInbox ? { friendInbox } : {}) };
 }
 
 export function validBootstrapCache(value: unknown): value is Bootstrap {

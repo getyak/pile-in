@@ -25,6 +25,7 @@ import { ChatWebLink } from "./ChatWebLink";
 import { isLoopbackHost } from "./loopback.mjs";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
 import { useAccountRevisionWatch, useFriendsAccount } from "./FriendsAccount";
+import { useLocalFirst } from "./local-first-context";
 import { FriendsDiagnostic, FriendsFailure, FriendsSyncStatus } from "./FriendsFailure";
 import { friendsConnectionFailure, friendRequestReceipt, friendsUnconfigured, retryFriendsRead, sendFriendRequestWithReadback } from "./friends-diagnostics";
 import { ContactLabels, friendLabelTarget } from "./ContactLabels";
@@ -836,6 +837,8 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
 }) {
   useI18n();
   const { state, error: accountError, failure: accountFailure, setState, refresh, getSnapshot, refreshCount, unconfirmedRequests, manualRefreshing: refreshing } = useFriendsAccount();
+  const localFirst = useLocalFirst();
+  const friendInbox = localFirst?.overlay.friendInbox ?? state?.friendInbox;
   const accountRevisionWatch = useAccountRevisionWatch();
   const watchInWorkspace = Boolean(webWorkspace) || accountRevisionWatch;
   const profileCode = state?.profile?.code;
@@ -1678,7 +1681,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
         <button type="button" className="friends-text" disabled={busy} onClick={() => void respond(item, "withdraw")} data-testid={`friends-withdraw-${item.person.code}`}>{t("matrixconversations.friends.withdraw")}</button>
       </div>)}</section>}
       {state.rooms && <FriendRooms own={browser ? undefined : state.profile.code} rooms={state.rooms} friends={accepted.map(item => item.person)} open={openGroup} refresh={refresh}
-        legacy={Boolean(matrix)} unreadGroups={state.friendInbox?.groupUnread} />}
+        legacy={Boolean(matrix)} unreadGroups={friendInbox?.groupUnread} />}
       {!webDirectory && contactLists()}
       {browser && !webWorkspace && !shareTarget && state.auth?.signedIn && <PairedRunnerPanel key={state.profile.code} accountScope={state.profile.code}
         onSessionChanged={runnerSessionChanged} />}

@@ -70,7 +70,7 @@ export function WebConversationOptions({ organization, groupActions, requests, c
       {key && organization && preference?.pinned && ([-1, 1] as const).map(direction => {
         const other = direction === -1 ? earlier : later;
         if (!other) return null;
-        return <button type="button" className="web-button" key={direction} disabled={pending || organization.pending.has(other)}
+        return <button type="button" className="web-button" key={direction}
           data-testid={direction === -1 ? "web-pin-earlier" : "web-pin-later"}
           onClick={event => {
             closeMenu(event.currentTarget);

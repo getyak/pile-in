@@ -27,6 +27,7 @@ import { Brand } from "./WebBrand";
 import { WebConversationOptions } from "./WebConversationOptions";
 import { useConversationPreferences } from "./conversation-preferences";
 import { useConversationReading } from "./conversation-reading";
+import { useLocalFirst } from "./local-first-context";
 import { useReceivedConversations } from "./use-received-conversations";
 import { receivedAgentAccess } from "./received-agent-access";
 import { receivedAgentResumeHref } from "./received-agent-resume";
@@ -476,6 +477,8 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const [unreadOnly, setUnreadOnly] = useState(false);
   const organization = useConversationPreferences(profile.code);
   const reading = useConversationReading(profile.code);
+  const localFirst = useLocalFirst();
+  const effectiveInbox = localFirst?.overlay.friendInbox ?? friendInbox;
   const pendingReadOpen = useRef<{ key: string; ready: () => Promise<boolean> }>(undefined);
   const pendingWelcome = useRef<string>(undefined);
   const inboxRef = useRef<HTMLElement>(null);
@@ -613,10 +616,10 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     return () => cancelAnimationFrame(frame);
   }, [selection]);
   const openGroup = (group: string) => go({ view: "chats", group });
-  const unreadPeople = new Set(friendInbox?.direct.filter(item => item.unread).map(item => item.code));
-  const directInbox = new Map((friendInbox?.direct ?? []).map(item => [item.code, item]));
+  const unreadPeople = new Set(effectiveInbox?.direct.filter(item => item.unread).map(item => item.code));
+  const directInbox = new Map((effectiveInbox?.direct ?? []).map(item => [item.code, item]));
   const hints = groupHints(rooms);
-  const unreadGroups = new Set(friendInbox?.groupUnread);
+  const unreadGroups = new Set(effectiveInbox?.groupUnread);
   const deviceBot = owned.threads.some(item => item.accountKind === "scout");
   const deviceBotTitle = (title: string) => {
     const name = title === "Scout" ? GUIDE_NAME : title;
@@ -718,7 +721,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   }] });
   const hostedWelcomeEligible = Boolean(officialAgent?.hosted?.firstVisit && officialAgent.hosted.state === "ready");
   const hasPairedRuntime = runners.some(runner => !runner.revoked && runner.status !== "revoked");
-  const hasStartedConversation = Boolean(officialAgent?.readSequence || friendInbox?.direct.length || devicePeers?.some(p => p.lastMessageAt) || rooms.length ||
+  const hasStartedConversation = Boolean(officialAgent?.readSequence || effectiveInbox?.direct.length || devicePeers?.some(p => p.lastMessageAt) || rooms.length ||
     owned.threads.length || shared.chats.length || agents.some(agent => agent.readSequence));
   useEffect(() => {
     const canOpen = () => canOpenWelcome() && !inboxRef.current?.contains(document.activeElement);
