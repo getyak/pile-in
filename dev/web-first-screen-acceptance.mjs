@@ -42,6 +42,9 @@ async function firstScreen({ label, matrixWeb }) {
     const page = await (await browser.newContext({ viewport: viewports[0] })).newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)' });
+    });
     const email = `first-screen-${label}@example.test`;
     await page.goto(service.origin + '/app');
     await expect(page.getByTestId('web-sign-in')).toBeVisible();
@@ -93,7 +96,7 @@ async function firstScreen({ label, matrixWeb }) {
     await expect(connect).toBeVisible();
     assert.match(await connect.innerText(), /连接一台电脑/);
     assert.match(await connect.getAttribute('href'), /view=agents/);
-    assert.match(await connect.getAttribute('href'), /setup=runner/);
+    assert.match(await connect.getAttribute('href'), /setup=computer/);
     await expectOfficialWelcomeLink(page.getByTestId('web-welcome-group-open'));
     await expect(page.getByTestId('web-official-welcome-link')).toHaveCount(0);
 
@@ -140,7 +143,8 @@ async function firstScreen({ label, matrixWeb }) {
     assert.ok(reached, `${label} reaches the connect action from the keyboard`);
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('web-agents')).toBeVisible();
-    await expect(page.getByTestId('runner-setup')).toBeVisible();
+    await expect(page.getByTestId('runner-setup')).toHaveCount(0);
+    await expect(page.getByTestId('web-mac-download')).toHaveAttribute('href', '/downloads/pile-in-mac');
     await page.screenshot({ path: join(evidence, `${label}-setup.png`) });
     assert.equal(await page.evaluate(() => `${document.activeElement?.tagName}:${document.activeElement?.textContent}`), 'H1:Agent',
       `${label} moves focus to the view heading`);
@@ -160,15 +164,30 @@ async function firstScreen({ label, matrixWeb }) {
     await page.getByTestId('web-nav-agents').click();
     await expect(page.getByTestId('web-agents')).toBeVisible();
     await expect(page.getByTestId('web-scout-agent')).toBeVisible();
+    const openMac = page.getByTestId('web-mac-open');
+    await expect(openMac).toHaveAttribute('href', 'agentroom://connect');
+    await openMac.evaluate(link => link.addEventListener('click', event => event.preventDefault()));
+    await openMac.click();
+    await expect(page.getByTestId('web-mac-help')).toBeVisible();
+    const download = page.getByTestId('web-mac-download');
+    await download.evaluate(link => link.addEventListener('click', event => event.preventDefault()));
+    await download.click();
+    await expect(page.getByTestId('web-mac-help')).toContainText('应用程序');
     const toggle = page.getByTestId('runner-setup-open');
-    assert.match(await toggle.innerText(), /添加设备/);
+    assert.match(await toggle.innerText(), /其他电脑与命令行接入/);
     await toggle.click();
     await expect(page.getByTestId('runner-setup')).toBeVisible();
     assert.equal(await toggle.innerText(), '收起接入步骤');
     await toggle.click();
     await expect(page.getByTestId('runner-setup')).toHaveCount(0);
-    assert.match(await toggle.innerText(), /添加设备/);
+    assert.match(await toggle.innerText(), /其他电脑与命令行接入/);
     await page.screenshot({ path: join(evidence, `${label}-agents.png`) });
+    await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
+    await page.setViewportSize(viewports[2]);
+    await page.reload();
+    await expect(page.getByTestId('runner-setup-open')).toBeVisible();
+    await expect(page.getByTestId('web-mac-open')).toHaveCount(0);
+    await expect(page.getByTestId('web-mac-download')).toHaveCount(0);
     assert.deepEqual(errors, [], `${label} raised page errors`);
     console.log(`PASS ${label}: the first screen guides a new account and stays keyboard and narrow-screen usable`);
   } finally {

@@ -5,10 +5,10 @@ import { useConversationPages } from "./FriendsAccount";
 import { TurnTools, type TurnReactionCommand, type TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { activeLocale, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { AppWindow, Laptop, Terminal } from "lucide-react";
+import { AppWindow, Download, Laptop, Terminal } from "lucide-react";
 import { ShareField } from "./FriendShare";
 import { RichText } from "./Markdown";
 import { ChatComposer } from "./ChatComposer";
@@ -89,7 +89,7 @@ function latestChat(previous: Chat | undefined, next: Chat | undefined) {
 }
 
 type PairedRunnerPanelProps = {
-  heading?: ReactNode;
+  deviceSetup?: boolean;
   initiallySetupOpen?: boolean;
   accountScope?: string;
   conversationId?: string;
@@ -101,10 +101,10 @@ export function PairedRunnerPanel(props: PairedRunnerPanelProps) {
   return <RunnerPanel key={JSON.stringify([props.accountScope, props.conversationId])} {...props} />;
 }
 
-function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conversationId, onOpenConversation, onSessionChanged }: PairedRunnerPanelProps) {
+function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, conversationId, onOpenConversation, onSessionChanged }: PairedRunnerPanelProps) {
   useI18n();
   const [expanded, setExpanded] = useState(false);
-  const unfolded = Boolean(conversationId || heading) || expanded;
+  const unfolded = Boolean(conversationId || deviceSetup) || expanded;
   const [runners, setRunners] = useState<PairedRunner[]>([]);
   const [catalogRead, setCatalogRead] = useState(false);
   const [selected, setSelected] = useState(conversationId || "");
@@ -112,6 +112,9 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
   const [chat, setChat] = useState<Chat | undefined>(() => conversationId ? pages?.peek<Chat>("runner/" + conversationId) : undefined);
   const [verified, setVerified] = useState(false);
   const [setupOpen, setSetupOpen] = useState(initiallySetupOpen);
+  const [macHelp, setMacHelp] = useState<"open" | "download">();
+  const mac = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
+  const mobile = /Android|iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && !mac);
   const setupId = useId();
   const [platform, setPlatform] = useState<PairedRunner["platform"] | "">("");
   const [pair, setPair] = useState<Pair>();
@@ -372,20 +375,32 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
   };
 
   const management = !sessionInvalid && !conversationId && <>
-      <div className="runner-management-bar">
-        {heading}
-        <div className="friends-actions">
-          <button className={`friends-button${setupOpen ? "" : " primary"}`} type="button" disabled={busy}
-            data-testid="runner-setup-open" aria-expanded={setupOpen} aria-controls={setupOpen ? setupId : undefined} onClick={() => {
-              setSetupOpen(!setupOpen);
-              setPair(undefined);
-              setNotice("");
-              setError("");
-            }}>
-            <Laptop size={15} aria-hidden="true" /> {setupOpen ? t("runner.setup.collapse") : t("runner.setup.add")}
-          </button>
-          {!heading && !setupOpen && downloads}
+      {deviceSetup && <div className="runner-management-bar">
+        <div className="web-devices-heading">
+          <span className="web-identity"><Laptop size={20} aria-hidden="true" /></span>
+          <div><h3>{t(mac ? "runner.mac.title" : "runner.mac.other")}</h3>
+            <p>{t(mobile ? "runner.mac.mobile" : mac ? "runner.mac.hint" : "runner.mac.manual")}</p>
+          </div>
         </div>
+        {!mobile && <div className="friends-actions">
+          {mac && <a className="friends-button primary" href="agentroom://connect" data-testid="web-mac-open"
+            onClick={() => setMacHelp("open")}>{t("social.entry.openApp")}</a>}
+          <a className="friends-button" href="/downloads/pile-in-mac" onClick={() => setMacHelp("download")} target="_blank" rel="noreferrer"
+            data-testid="web-mac-download"><Download size={15} aria-hidden="true" />{t("social.entry.downloadMac")} · Apple Silicon</a>
+        </div>}
+      </div>}
+      {macHelp && <p className="friends-muted" role="status" data-testid="web-mac-help">{t(macHelp === "open" ? "runner.mac.help" : "runner.mac.install")}</p>}
+      <div className="friends-actions">
+        <button className={deviceSetup && (mac || mobile) ? "friends-text" : `friends-button${setupOpen ? "" : " primary"}`} type="button" disabled={busy}
+          data-testid="runner-setup-open" aria-expanded={setupOpen} aria-controls={setupOpen ? setupId : undefined} onClick={() => {
+            setSetupOpen(!setupOpen);
+            setPair(undefined);
+            setNotice("");
+            setError("");
+          }}>
+          {!deviceSetup && <Laptop size={15} aria-hidden="true" />} {setupOpen ? t("runner.setup.collapse") : t(deviceSetup ? "runner.mac.advanced" : "runner.setup.add")}
+        </button>
+        {!deviceSetup && !setupOpen && downloads}
       </div>
       {setupOpen && <div className="runner-setup" id={setupId} data-testid="runner-setup">
         <fieldset className="runner-platforms" disabled={busy} data-testid="runner-platform">
@@ -450,7 +465,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
           {notice && <small role="status">{notice}</small>}
         </>}
       </div>}
-      {catalogRead && runners.length === 0 && <p className="friends-muted" role="status" data-testid="runner-empty">
+      {(!deviceSetup || setupOpen) && catalogRead && runners.length === 0 && <p className="friends-muted" role="status" data-testid="runner-empty">
         {t("runner.empty")}
       </p>}
       {runners.map(runner => <div className="friends-row" key={runner.id}>
@@ -543,7 +558,7 @@ function RunnerPanel({ heading, initiallySetupOpen = false, accountScope, conver
       </section></MessageActions>}
     </>}
   </div>;
-  if (conversationId || heading) return <div className="runner-panel" data-testid="runner-panel">{content}</div>;
+  if (conversationId || deviceSetup) return <div className="runner-panel" data-testid="runner-panel">{content}</div>;
   return <details open={expanded} className="friends-card" data-testid="runner-panel" onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary><Laptop size={16} aria-hidden="true" /> {t("runner.title")}</summary>
     {content}

@@ -78,7 +78,8 @@ function LocalModelSettings({ contact, onSaved, onCancel }: {
   </form>;
 }
 
-export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onCreate, onCloud, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local", initialSearch = "" }: {
+export function LocalAgentPicker({ checks, computerAccount, inventoryRevision, onAdded, onOpen, onConnect, onConfigure, onCustomize, onCreate, onCloud, onOpenRemote, onSchedule, recentContactIds = [], initialTab = "local", initialSearch = "" }: {
+  computerAccount?: string;
   inventoryRevision?: string | null;
   checks: LocalReplyChecks; onAdded: () => Promise<void>; onOpen: (contact: Contact) => Promise<void>; onConnect: () => void;
   onConfigure?: (contact: Contact) => void; onCustomize?: () => void; recentContactIds?: readonly string[];
@@ -132,7 +133,7 @@ export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, o
   const installed = useCallback(() => load(true), [load]);
   const management = useAssistantManagement(installed);
   useEffect(() => {
-    alive.current = true; void load();
+    alive.current = true; void load(computerAccount !== undefined);
     // Focus and visibility can arrive together. Read the profile-aware
     // inventory without forcing provider quota checks or sending a probe.
     let frame = 0;
@@ -148,7 +149,7 @@ export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, o
       window.removeEventListener("focus", visible);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [load]);
+  }, [load, computerAccount]);
 
   // A check can finish while this modal is closed or a different tab is open.
   const observed = useRef(checks.revision);
@@ -291,11 +292,13 @@ export function LocalAgentPicker({ checks, inventoryRevision, onAdded, onOpen, o
   };
   return <section className="im-local-picker" data-testid="im-local-picker" aria-busy={loading || Boolean(busy)}>
     <div className="im-local-toolbar">
-      <div className="im-local-secondary">
+      {computerAccount !== undefined ? <p className="im-local-account" data-testid="im-computer-account">
+        {t("runner.mac.choose", { name: computerAccount })}
+      </p> : <div className="im-local-secondary">
         <button type="button" data-testid="dsh-new" disabled={Boolean(busy)} onClick={onCreate}><Cpu size={16}/>{t("catalog.dshShortcut")}</button>
         {onCustomize && <button type="button" data-testid="im-local-customize" disabled={Boolean(busy)} onClick={onCustomize}><Bot size={16} />{t("contacts.editor.titleAgent")}</button>}
         {onCloud && <button type="button" data-testid="im-local-cloud" disabled={Boolean(busy)} onClick={onCloud}><Cloud size={16}/>{t("catalog.dshCloud")}</button>}
-      </div>
+      </div>}
       <div className="im-local-tab-row">
       <div className="im-local-tabs" role="tablist" aria-label={t("localagents.aria.assistantSource")} onKeyDown={event => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

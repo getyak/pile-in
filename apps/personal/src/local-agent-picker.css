@@ -2,6 +2,7 @@
 .im-app .im-dialog:has(.im-local-picker) .modal-inner { height: auto; max-height: calc(100dvh - 48px); overflow: hidden; }
 .im-app .im-dialog:has(.im-local-picker) .modal-header { padding: 18px 24px; }
 .im-local-picker { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; text-align: left; min-width: 0; }
+.im-local-account { margin: 0 0 8px; color: var(--im-muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .im-local-toolbar { flex-shrink: 0; padding: 14px 24px 12px; border-bottom: 1px solid var(--im-line); }
 .im-local-tab-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .im-local-tab-row > .im-icon { color: var(--im-muted); }

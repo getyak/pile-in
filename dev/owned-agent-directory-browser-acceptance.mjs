@@ -517,7 +517,7 @@ try {
   await expect(page.getByTestId('web-sign-in')).toBeVisible();
   await expect(catalog).toHaveCount(0);
   await signIn(strangerEmail);
-  await expect(catalog).toContainText('这个账号还没有可用的工作区');
+  await expect(catalog.getByTestId('web-owned-agent-sources-refresh')).toBeEnabled();
   await expect(sourceRow).toHaveCount(0);
   await page.getByTestId('web-nav-chats').click();
   await expect(page.getByTestId('web-workspace-conversation')).toHaveCount(0);
@@ -552,8 +552,8 @@ try {
   await expect(sourceRow.getByTestId('web-owned-source-confirm')).toBeVisible();
   await page.screenshot({ path: join(AGENTROOM_EVIDENCE_DIR, 'owned-workspace-retirement-390.png') });
   await sourceRow.getByTestId('web-owned-source-remove-confirm').click();
-  await expect(catalog).toContainText('这个账号还没有可用的工作区', { timeout: 15_000 });
-  await expect(sourceRow).toHaveCount(0);
+  await expect(sourceRow).toHaveCount(0, { timeout: 15_000 });
+  await expect(catalog.getByTestId('runner-setup-open')).toBeVisible();
   const releaseRetiredRead = Promise.withResolvers();
   const holdRetiredRead = async route => {
     const request = route.request();

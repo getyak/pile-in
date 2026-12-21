@@ -118,6 +118,13 @@ let receivedAgentCardSession = 0;
 let waitingAgentCard: AgentCardShareTarget | null = null;
 let windowShown = false;
 let rendererReady = false;
+let pendingComputerSetup = false;
+function deliverComputerSetup() {
+  if (!pendingComputerSetup || !rendererReady || !mainWindow || mainWindow.isDestroyed()) return;
+  if (!isOwnUrl(mainWindow.webContents.getURL())) return;
+  pendingComputerSetup = false;
+  mainWindow.webContents.send(PERSONAL_IPC.command, "connect-computer");
+}
 let queuedFriendShare: FriendShareTarget | null = null;
 let quitting = false;
 let personalHost: PersonalHost | undefined;
@@ -235,9 +242,13 @@ function createWindow() {
   });
   mainWindow = win;
   rendererReady = false;
-  win.webContents.on("did-start-loading", () => { rendererReady = false; });
+  // In-page chat navigation has no corresponding did-finish-load.
+  win.webContents.on("did-start-navigation", event => {
+    if (event.isMainFrame && !event.isSameDocument) rendererReady = false;
+  });
   win.webContents.on("did-finish-load", () => {
     rendererReady = true;
+    deliverComputerSetup();
     deliverFriendShare();
   });
   if (automation.title) win.on("page-title-updated", event => { event.preventDefault(); win.setTitle(automation.title!); });
@@ -998,6 +1009,13 @@ if (!gotLock) {
   // Share links and provider sign-in callbacks are delivered here on macOS.
   app.on("open-url", (e, url) => {
     e.preventDefault();
+    // A navigation intent only. Never accept account, origin or execution data from the browser.
+    if (personalMode && (url === "agentroom://connect" || url === "agentroom://connect/")) {
+      pendingComputerSetup = true;
+      if (mainWindow) focusWindow();
+      deliverComputerSetup();
+      return;
+    }
     if (personalMode && handleFriendsSignInLink(url)) return;
     const share = personalMode && readDesktopFriendShareUrl(url, friendsServiceUrl);
     if (share && share.kind === "card") { openAgentCardWindow(share); return; }
