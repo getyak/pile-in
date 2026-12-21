@@ -1,4 +1,5 @@
 import { GUIDE_NAME } from "../server/guide-name.mjs";
+import { LocalGuide, useWelcomeRead } from "./WebGuide";
 import { BotTemplate } from "./BotTemplate";
 import { ConversationMore } from "./ConversationMore";
 import { useConversationPages, useWarmInbox } from "./FriendsAccount";
@@ -10,7 +11,7 @@ import { InboxSourceFilter, useInboxSourceFilter } from "./InboxSourceFilter";
 import { previewLabel, type InboxPreview } from "./inbox-preview";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
-import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
+import guidePortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { sharedAgentPortrait } from "./SharedAgentProfile";
@@ -385,48 +386,49 @@ type InboxKind = Destination | "shared";
 
 const officialWelcomeName = () => t("timeline.officialGroupName");
 
-
-function WebWelcome({ owner, go, onClose, feedback }: { feedback?: boolean; owner: string; go: (route: Route) => void; onClose?: () => void }) {
+function WebWelcome({ owner, actorCode, go, onClose, feedback, onRead }: { actorCode: string; onRead(): void; feedback?: boolean; owner: string; go: (route: Route) => void; onClose?: () => void }) {
   const [template, setTemplate] = useState(false);
-  return <section className="web-welcome" aria-labelledby="web-welcome-title" data-testid="web-welcome">
+  const intro = (
+    <div className="web-welcome-thread">
+      <img className="web-roo-message-avatar" src={guidePortrait} width={34} height={34} alt="" />
+      <div className="web-roo-message">
+        <div className="web-roo-greeting">
+          <strong>{t("webworkspace.welcome.greeting", { owner })}</strong>
+          <p>{t(feedback ? "webworkspace.welcome.ask" : "webworkspace.welcome.intro")}</p>
+        </div>
+        <div className="web-roo-actions">
+          <a className="web-roo-action" href={routeHref(connectRunner)} data-testid="web-welcome-connect"
+            onClick={event => intercept(event, connectRunner, go)}>
+            <span className="web-identity"><Laptop size={19} aria-hidden="true" /></span>
+            <span><strong>{t("webworkspace.welcome.connect")}</strong><small>{t("webworkspace.welcome.platforms")}</small></span>
+            <ChevronRight size={17} aria-hidden="true" />
+          </a>
+          <a className="web-roo-action" href={routeHref(welcomeRoute)} data-testid="web-welcome-group-open"
+            onClick={event => intercept(event, welcomeRoute, go)}>
+            <span className="web-identity"><Avatar group size="small" /></span>
+            <span><strong>{officialWelcomeName()}</strong><small>{t("webworkspace.welcome.officialGroup")}</small></span>
+            <ChevronRight size={17} aria-hidden="true" />
+          </a>
+          <a className="web-roo-action" href={routeHref(builtinAgents)} data-testid="web-welcome-agent-open"
+            onClick={event => intercept(event, builtinAgents, go)}>
+            <span className="web-identity"><Bot size={19} aria-hidden="true" /></span>
+            <span><strong>{t("webworkspace.agents.builtin")}</strong></span><ChevronRight size={17} aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+    </div>
+  );
+  return <section className="web-welcome" aria-labelledby="web-welcome-title" data-testid="web-welcome" onPointerDown={onRead} onKeyDown={onRead}>
     <header className="web-welcome-header">
       {onClose && <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} title={t("webchat.chat.back")}
         data-testid="web-guide-back" onClick={onClose}><ArrowLeft size={20} aria-hidden="true" /></button>}
       <img className="web-welcome-portrait" src={guidePortrait} width={36} height={36} alt="" />
       <h2 id="web-welcome-title" tabIndex={-1}>{guideName()}</h2>
+      <button type="button" className="web-button" data-testid="web-bot-explore" onClick={() => setTemplate(true)}>{t("agentprofile.bot.explore")}</button>
     </header>
     {template && <BotTemplate onClose={() => setTemplate(false)} onFeedback={feedback ? () => go(feedbackRoute) : undefined}/>}
-    <div className="web-welcome-scroll">
-      <div className="web-welcome-thread">
-        <img className="web-roo-message-avatar" src={guidePortrait} width={34} height={34} alt="" />
-        <div className="web-roo-message">
-          <div className="web-roo-greeting">
-            <strong>{t("webworkspace.welcome.greeting", { owner })}</strong>
-            <p>{t("webworkspace.welcome.intro")}</p>
-          </div>
-          <button type="button" className="web-button" data-testid="web-bot-explore" onClick={() => setTemplate(true)}>{t("agentprofile.bot.explore")}</button>
-          <div className="web-roo-actions">
-            <a className="web-roo-action" href={routeHref(connectRunner)} data-testid="web-welcome-connect"
-              onClick={event => intercept(event, connectRunner, go)}>
-              <span className="web-identity"><Laptop size={19} aria-hidden="true" /></span>
-              <span><strong>{t("webworkspace.welcome.connect")}</strong><small>{t("webworkspace.welcome.platforms")}</small></span>
-              <ChevronRight size={17} aria-hidden="true" />
-            </a>
-            <a className="web-roo-action" href={routeHref(welcomeRoute)} data-testid="web-welcome-group-open"
-              onClick={event => intercept(event, welcomeRoute, go)}>
-              <span className="web-identity"><Users size={19} aria-hidden="true" /></span>
-              <span><strong>{officialWelcomeName()}</strong><small>{t("webworkspace.welcome.officialGroup")}</small></span>
-              <ChevronRight size={17} aria-hidden="true" />
-            </a>
-            <a className="web-roo-action" href={routeHref(builtinAgents)} data-testid="web-welcome-agent-open"
-              onClick={event => intercept(event, builtinAgents, go)}>
-              <span className="web-identity"><Bot size={19} aria-hidden="true" /></span>
-              <span><strong>{t("webworkspace.agents.builtin")}</strong></span><ChevronRight size={17} aria-hidden="true" />
-            </a>
-          </div>
-        </div>
-      </div>
-    </div>
+    {feedback ? <FeedbackAgent actorCode={actorCode} guide={intro} close={onClose ?? (() => go(newChats))} />
+      : <LocalGuide intro={intro} />}
   </section>;
 }
 
@@ -449,7 +451,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const retryProps = { onClick: onReload, "aria-busy": reloading || undefined, "aria-disabled": reloading || undefined };
   const [welcomeStatus, setWelcomeStatus] = useState<WelcomeStatus>("joining");
   const welcomeFrame = useRef<HTMLIFrameElement>(null);
-  const initialWelcome = useRef(false);
+  const welcomeRead = useWelcomeRead(profile.code);
   useEffect(() => {
     if (!welcomeOrigin) return;
     const read = (event: MessageEvent<unknown>) => {
@@ -628,14 +630,14 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       readSequence: item.readSequence,
       unreadCount: reading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
       route: { view: "chats", workspace: `${item.sourceId}.${item.agentId}`, thread: item.id, fromInbox: true },
-      symbol: item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={profile.code}
+      symbol: item.accountKind === "scout" ? <img className="web-official-scout" src={guidePortrait} alt="" /> : item.accountKind === "group" && !item.appearance ? <Avatar group size="small" /> : item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={profile.code}
         sourceId={item.sourceId} agentId={item.agentId} size="small" /> : <Bot size={19} aria-hidden="true" />,
     })) },
     { kind: "group", title: "friends.groups.title", rows: rooms.map(room => ({ id: room.id, name: room.title, groupHint: hints.get(room.id),
       preferenceKey: room.membership === "joined" ? `group/${room.id}` : undefined,
       description: room.membership === "invited" ? t("webworkspace.row.invited") : undefined, status: room.membership,
       unread: room.membership === "joined" && unreadGroups.has(room.id), lastAt: room.lastMessageAt, preview: room.preview,
-      symbol: room.avatarMembers?.length ? <Avatar group members={room.avatarMembers.map(code => friendPersonPortrait(code))} size="small" /> : <Users size={19} aria-hidden="true" /> })) },
+      symbol: <Avatar group members={room.avatarMembers?.map(code => friendPersonPortrait(code === profile.code ? "self" : code))} size="small" /> })) },
     { kind: "person", title: "nav.contacts", rows: [
       ...(devicePeers ?? []).filter(peer => peer.lastMessageAt !== undefined || peer.unread).map(peer => ({
         id: peer.code, sourceId: sourceFilter.peerIds.get(peer.code), online: peer.online, preferenceKey: peer.preferenceKey, name: peer.name, unread: peer.unread, lastAt: peer.lastMessageAt, preview: peer.preview,
@@ -661,18 +663,48 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   // unsent without asking every conversation for its body.
   const hasConversations = listed.some(section => section.rows.length > 0);
   const showGuideByDefault = !loadingAgents && !loadingRunners && !error && !runnerError && !hasConversations;
-  const emptyInbox = !feedback && !officialAgent && showGuideByDefault && welcomeStatus !== "joined";
+  // Keep the initial guide mounted while its first send creates the support conversation.
+  const [returningToSupport] = useState(Boolean(feedbackAt));
+  const [engagedGuide, setEngagedGuide] = useState(false);
+  const emptyInbox = engagedGuide || (!officialAgent && !returningToSupport && showGuideByDefault);
+  useEffect(() => {
+    if (hasSelection || !visible) setEngagedGuide(false);
+  }, [hasSelection, visible]);
+  const welcomePreview = (text: string) => ({ kind: "text" as const, text, mine: false });
+  const firstVisit = showGuideByDefault && !deviceBot;
+  const guideUnread = firstVisit && !feedbackAt && !welcomeRead.guide;
+  const joined = Boolean(welcomeOrigin && welcomeStatus === "joined");
+  const communityUnread = firstVisit && joined && !welcomeRead.community;
+  useEffect(() => {
+    if (!visible || !route.community || !joined) return;
+    const acknowledge = () => { if (!document.hidden) welcomeRead.mark("community"); };
+    acknowledge();
+    document.addEventListener("visibilitychange", acknowledge);
+    return () => document.removeEventListener("visibilitychange", acknowledge);
+  }, [visible, route.community, joined, welcomeRead.mark]);
+  const guide = <WebWelcome feedback={feedback} actorCode={profile.code} owner={profile.name} go={go}
+    onRead={() => {
+      if (!hasSelection) setEngagedGuide(true);
+      if (!welcomeRead.guide) welcomeRead.mark("guide");
+    }} onClose={hasSelection ? back : undefined} />;
   const scout = <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />;
   // These entries use the same timeline and filters. Empty rows carry no synthetic timestamp.
   if (officialAgent && (!deviceBot || officialAgent.lastTurn || officialSelection)) listed.push({ kind: "agent", title: "chatlist.filter.agent", rows: [{
     ...officialAgent, name: deviceBot ? `${GUIDE_NAME} · ${t("webchat.hosted.label")}` : GUIDE_NAME,
     description: undefined, symbol: scout, lastAt: officialAgent.lastTurn?.at,
-    preview: officialAgent.lastTurn && { kind: "text", text: officialAgent.lastTurn.text, mine: officialAgent.lastTurn.mine },
+    preview: officialAgent.lastTurn ? { kind: "text", text: officialAgent.lastTurn.text, mine: officialAgent.lastTurn.mine }
+      : officialAgent.hosted?.firstVisit ? welcomePreview(t("webchat.empty.intro", { name: officialAgent.name })) : undefined,
+    unreadCount: officialAgent.unreadCount || (guideUnread && officialAgent.hosted?.firstVisit && !officialAgent.lastTurn ? 1 : 0),
     turnStatus: officialAgent.lastTurn?.status,
   }] });
-  else if (!deviceBot) listed.push({ kind: "guide", title: "chatlist.filter.agent", rows: [{ id: "usage", name: guideName(), symbol: scout, route: guideRoute }] });
-  if (!emptyInbox) listed.push({ kind: "community", title: "chatlist.filter.group", rows: [{
-    id: "official", name: officialWelcomeName(), route: welcomeRoute, symbol: <Users size={19} />,
+  else if (!deviceBot && !(feedback && feedbackAt)) listed.push({ kind: "guide", title: "chatlist.filter.agent", rows: [{
+    id: "usage", name: guideName(), symbol: scout, route: guideRoute, unreadCount: guideUnread ? 1 : 0,
+    preview: welcomePreview(t("webworkspace.welcome.greeting", { owner: profile.name })),
+  }] });
+  if (!emptyInbox || joined || feedback) listed.push({ kind: "community", title: "chatlist.filter.group", rows: [{
+    id: "official", name: officialWelcomeName(), route: welcomeRoute, symbol: <Avatar group size="small" />,
+    unreadCount: communityUnread ? 1 : 0,
+    preview: joined ? welcomePreview(t("webworkspace.welcome.community")) : undefined,
     preferenceKey: welcomeOrigin ? "service/community" : undefined,
   }] });
   if (feedback && feedbackAt) listed.push({ kind: "feedback", title: "chatlist.filter.agent", rows: [{
@@ -704,11 +736,6 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     return () => controller.abort();
   }, [hostedWelcomeEligible, visible, hasSelection, hasStartedConversation, hasPairedRuntime, loadingAgents, loadingRunners,
     runnerError, canOpenWelcome, profile.code, go, onSessionChanged]);
-  useEffect(() => {
-    if (!visible || !welcomeOrigin || welcomeStatus !== "joined" || initialWelcome.current || loadingAgents || loadingRunners) return;
-    initialWelcome.current = true;
-    if (!officialAgent && !hasSelection && showGuideByDefault && canOpenWelcome() && !inboxRef.current?.contains(document.activeElement)) go(welcomeRoute);
-  }, [visible, welcomeOrigin, welcomeStatus, loadingAgents, loadingRunners, officialAgent, hasSelection, showGuideByDefault, canOpenWelcome, go]);
   const category = (kind: InboxKind) => kind === "person" ? "human"
     : kind === "group" || kind === "community" ? "group" : "agent";
   const matches = listed
@@ -731,9 +758,13 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const filterActive = Boolean(term || unreadOnly || archived || sourceFilter.id || scope !== "all");
   const renderRow = (kind: InboxKind, row: InboxRow, pinIndex?: number) => {
     const compact = pinIndex !== undefined && !filterActive;
-    const next: Route | undefined = kind === "shared" ? undefined : row.route ?? { view: "chats", [kind]: row.id };
+    // The first answer promotes the guide row to support. Keep its live composer on repeated clicks.
+    const guideOpen = Boolean(route.guide || (!hasSelection && emptyInbox));
+    const guideRow = kind === "guide" || (kind === "feedback" && !officialAgent && !deviceBot && guideOpen);
+    const next: Route | undefined = kind === "shared" ? undefined : guideRow && guideOpen ? (route.guide ? route : guideRoute)
+      : row.route ?? { view: "chats", [kind]: row.id };
     const official = kind === "agent" && row.id === officialAgent?.id;
-    const active = official ? officialSelection
+    const active = guideRow ? guideOpen : official ? officialSelection
       : kind === "workspace" ? route.workspace === next?.workspace && route.thread === row.id
       : kind !== "shared" && route[kind] === row.id;
     const preference = preferenceFor(row);
@@ -779,6 +810,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       aria-current={active ? "page" : undefined} onClick={event => {
         if (next) {
           if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.button === 0) {
+            if (kind === "guide" || official) welcomeRead.mark("guide");
             openedRow.current = event.currentTarget;
           }
           intercept(event, next, destination => {
@@ -803,7 +835,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         {row.unread && <span className="web-friends-unread-dot" data-testid="web-friends-unread" aria-hidden="true" />}
         {marked && !row.unread && !row.unreadCount && <span className="web-friends-unread-dot" data-testid="web-manual-unread" aria-hidden="true" />}
         {Boolean(row.unreadCount) && <span className="web-unread-badge" data-testid="web-agent-unread"
-        aria-label={t("webworkspace.row.unreadResults", { count: row.unreadCount! })}>{row.unreadCount! > 99 ? "99+" : row.unreadCount}</span>}
+        aria-label={t("nav.unread", { count: row.unreadCount! })}>{row.unreadCount! > 99 ? "99+" : row.unreadCount}</span>}
         {stateLabel && <span className="web-inbox-state" data-testid="web-conversation-state">{stateLabel}</span>}</span>
         {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}
         {row.draft && <small className="web-inbox-draft" data-testid="web-conversation-draft">{t("webworkspace.row.draft", { draft: row.draft })}</small>}</span>
@@ -830,7 +862,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       ...[...people, ...devicePeers ?? []].map(item => ({ key: "direct/" + item.code, title: item.code.startsWith("DV-") ? item.name : item.name + " · " + item.code, open: () => go({ view: "chats", person: item.code }) })),
       ...rooms.filter(room => room.membership === "joined").map(room => ({ key: "group/" + room.id, title: t("friends.groups.title") + " · " + room.title, open: () => openGroup(room.id) })),
       ...runners.filter(item => !item.revoked).map(item => ({ key: "runner/" + item.id, title: t("runner.title") + " · " + item.name, open: () => go({ view: "chats", runner: item.id }) })),
-    ]}><main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox && !devicePeers?.length || undefined}
+    ]}><main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox && !welcomeOrigin && !devicePeers?.length || undefined}
     data-loading={loadingAgents || loadingRunners || undefined} data-testid="web-conversations">
     <aside className="web-inbox" ref={inboxRef} onKeyDown={moveInboxFocus} aria-label={archived ? t("webworkspace.inbox.archivedLabel") : t("card.inbox.label")}>
       <header className="web-inbox-header">
@@ -916,7 +948,10 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
           <button type="button" className="web-icon-button" onClick={back} aria-label={t("webchat.chat.back")} title={t("webchat.chat.back")} data-testid="web-community-back">
             <ArrowLeft size={18} aria-hidden="true" />
           </button>
-          <strong>{officialWelcomeName()}</strong>
+          <span className="web-identity"><Avatar group size="small" /></span>
+          <div className="web-community-title"><strong>{officialWelcomeName()}</strong>
+            {joined && <small data-testid="web-community-greeting">{t("webworkspace.welcome.community")}</small>}
+          </div>
           <a className="web-button" href={routeHref(builtinAgents)} onClick={event => intercept(event, builtinAgents, go)}
             data-testid="web-community-agents">{t("webworkspace.agents.builtin")}</a>
         </header>
@@ -926,7 +961,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
           <p role="status" className="web-view-loading">{t("webworkspace.community.unavailable")}</p>}
       </section>}
       {!route.community &&
-      <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
+      <ErrorBoundary key={routeHref(!hasSelection && emptyInbox ? guideRoute : route)} className="web-view-error" testId="web-view-error"
         message={t("webworkspace.error.conversation")}><Suspense fallback={null}>
       {feedback && route.feedback === "pip" ? <FeedbackAgent key={profile.code} actorCode={profile.code} close={back} /> :
         agent ? <WebAgentChat key={agent.hosted ? `hosted/${agent.id}` : agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
@@ -954,12 +989,12 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
           {error && <button type="button" className="web-button" data-testid="web-detail-catalog-retry" {...retryProps}>{t("common.retry")}</button>}
           <button type="button" className="web-button" onClick={back}>{t("webchat.chat.back")}</button>
         </div> :
-        route.guide || officialSelection ? <WebWelcome feedback={feedback} owner={profile.name} go={go} onClose={back} /> :
+        route.guide || officialSelection ? guide :
         hasSelection ? <div className="web-empty" data-testid="web-conversation-unavailable">
           {!(route.agent && loadingAgents) && <p role="status">{route.agent && error ? error : t("webworkspace.detail.unavailable")}</p>}
           {route.agent && error && <button type="button" className="web-button" data-testid="web-detail-catalog-retry" {...retryProps}>{t("common.retry")}</button>}
           <button type="button" className="web-button" onClick={back}>{t("webchat.chat.back")}</button>
-        </div> : emptyInbox ? <WebWelcome feedback={feedback} owner={profile.name} go={go} /> : <div className="web-empty">
+        </div> : emptyInbox ? guide : <div className="web-empty">
           <div className="web-empty-icon"><MessageCircle size={28} aria-hidden="true" /></div>
           <h2>{t("webworkspace.empty.start")}</h2>
           <p>{t("webworkspace.empty.startHint")}</p>

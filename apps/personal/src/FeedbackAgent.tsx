@@ -1,4 +1,4 @@
-import botPortrait from "@agentstudio/brand/assets/agentstudio-288.png";
+import botPortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
 import { ChatHistory } from "./ChatHistory";
 import { ReplyPreview, type ReplyTarget } from "./MessageReply";
@@ -43,8 +43,8 @@ function useCopy() {
   return (en: string, zh: string, tw: string, ja: string) => ({ en, "zh-Hans": zh, "zh-Hant": tw, ja })[locale];
 }
 
-export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
-  actorCode: string; close(): void; desktop?: boolean; toolbar?: ReactNode;
+export function FeedbackAgent({ actorCode, close, desktop = false, toolbar, guide }: {
+  actorCode: string; close(): void; desktop?: boolean; toolbar?: ReactNode; guide?: ReactNode;
 }) {
   const { t } = useI18n();
   const [search, setSearch] = useState(false);
@@ -55,7 +55,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
   const { state } = useFriendsAccount();
   const revision = state?.profile?.code === actorCode ? state.revision : undefined;
   const observed = useRef(revision);
-  const follow = useRef(true);
+  const follow = useRef(!guide);
   const pages = useConversationPages(actorCode);
   const [history, setHistory] = useState<History | undefined>(() => pages?.peek("feedback"));
   const [verified, setVerified] = useState(false);
@@ -73,6 +73,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
   const writing = useRef(false);
   const timeline = useRef<HTMLDivElement>(null);
   const last = history?.items.findLast(item => item.state !== "registration") ?? history?.items.at(-1);
+  const reviewing = guide && history?.items.some(item => item.state === "draft" || item.state === "comment_draft");
   const waiting = last?.state === "thinking" || last?.state === "publishing";
   async function update(action = "feedback-view", fields = {}, quiet = false) {
     if (writing.current) return;
@@ -148,11 +149,11 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     const text = quotedText(input, reply);
     if (text.length > 4000) { setCopyError(t("message.selection.tooLong")); return; }
     setCopyError("");
-    if (!verified || busy || waiting || !text || !history || error) return;
+    if (!verified || busy || waiting || reviewing || !text || !history || error) return;
     if (pending.current?.text !== text) pending.current = { text, clientId: crypto.randomUUID() };
     setQuery("");
     setSearch(false);
-    void update("feedback-send", pending.current);
+    void update("feedback-send", { ...pending.current, ...(guide && { guide: true }) });
   };
   const stateLabel: Record<string, string> = {
     thinking: l("Looking into it…", "正在整理…", "正在整理…", "整理中…"),
@@ -168,20 +169,12 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
     [item.text, item.reply, item.title, item.body].join(" ").toLocaleLowerCase().includes(term));
   const quotes = resolveQuotes((history?.items ?? []).filter(item => item.state !== "registration"));
   const name = feedbackContact.name;
-  return <MessageActions scope={JSON.stringify([feedbackContact.code, actorCode])}
-    rows={turnRows(turns.filter(item => item.state !== "registration"))}>
-    <AgentConversation desktop={desktop} toolbar={toolbar} name={name} portrait={<FeedbackPortrait />} onClose={close}
-      historySearch={desktop ? <ChatHistory title={name} timeline={timeline} rows={() => turns.flatMap(item =>
-        item.state === "registration" ? [{ id: item.id, text: item.text, name, at: item.createdAt }] : [
-          { id: item.id + "/question", text: item.text, name: t("timeline.sender.you"), at: item.createdAt },
-          ...(item.reply ? [{ id: item.id + "/reply", text: item.reply, name, at: item.createdAt }] : []),
-          ...(item.title ? [{ id: item.id + "/card", text: [item.title, item.body].join(" "), name, at: item.createdAt }] : []),
-        ])} /> : undefined}
-      search={search} setSearch={setSearch} query={query} setQuery={setQuery}>
+  const conversation = <>
       <AgentMessageList desktop={desktop} list={timeline} onScroll={event => {
           const node = event.currentTarget;
           follow.current = node.scrollHeight - node.clientHeight - node.scrollTop < 72;
         }}>
+          {guide}
           {history && !turns.length && term && <p className="web-empty-line">{t("webchat.search.empty")}</p>}
           {turns.map(item => item.state === "registration" ? <small className="agent-notice" data-message-id={item.id} tabIndex={-1} key={item.id} data-testid="registration-notice">
             {l("New registration", "新增注册，累计账号数", "新增註冊，累計帳號數", "新規登録・総数")} · {item.text} · {new Date(item.createdAt).toLocaleString()}
@@ -217,11 +210,27 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar }: {
       </AgentMessageList>
       <form className={desktop ? "im-composer-area" : "web-composer"} data-testid={desktop ? "im-composer" : undefined}
         onSubmit={event => { event.preventDefault(); send(); }}>
+        {reviewing && <p className="web-guide-disclosure" role="status" data-testid="web-guide-review">
+          {l("Review the pending feedback draft above before asking another question.", "上方有待确认的反馈草稿，请先处理，再继续提问。", "上方有待確認的回饋草稿，請先處理，再繼續提問。", "上のフィードバックの下書きを確認してから質問してください。")}
+        </p>}
+        {guide && <p className="web-guide-disclosure">{t("webworkspace.welcome.support")}</p>}
         {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
-        <AgentComposer desktop={desktop} input={editor} name={name} draft={input} change={setInput} routing={submitting}
-          send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!verified || !input.trim() || waiting || busy || !history || error}
+        <AgentComposer desktop={desktop} input={editor} name={guide ? GUIDE_NAME : name} draft={input} change={setInput} routing={submitting}
+          send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!verified || !input.trim() || waiting || Boolean(reviewing) || busy || !history || error}
             sending={!error && (submitting || waiting)} />} />
       </form>
-    </AgentConversation>
+  </>;
+  return <MessageActions scope={JSON.stringify([feedbackContact.code, actorCode])}
+    rows={turnRows(turns.filter(item => item.state !== "registration"))}>
+    {guide ? conversation : <AgentConversation desktop={desktop} toolbar={toolbar} name={name} portrait={<FeedbackPortrait />} onClose={close}
+      historySearch={desktop ? <ChatHistory title={name} timeline={timeline} rows={() => turns.flatMap(item =>
+        item.state === "registration" ? [{ id: item.id, text: item.text, name, at: item.createdAt }] : [
+          { id: item.id + "/question", text: item.text, name: t("timeline.sender.you"), at: item.createdAt },
+          ...(item.reply ? [{ id: item.id + "/reply", text: item.reply, name, at: item.createdAt }] : []),
+          ...(item.title ? [{ id: item.id + "/card", text: [item.title, item.body].join(" "), name, at: item.createdAt }] : []),
+        ])} /> : undefined}
+      search={search} setSearch={setSearch} query={query} setQuery={setQuery}>
+      {conversation}
+    </AgentConversation>}
   </MessageActions>;
 }

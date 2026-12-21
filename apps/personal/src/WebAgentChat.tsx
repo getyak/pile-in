@@ -7,7 +7,7 @@ import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ArrowDown, BookOpen, Bot, Download, Paperclip, Trash2, X } from "lucide-react";
-import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
+import guidePortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { key, RequestError } from "./api";
 import { AgentConversation, AgentTurn, AgentComposer, AgentMessageList } from "./AgentConversation";
 import { ChatSendButton } from "./ChatMessage";

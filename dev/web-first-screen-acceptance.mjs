@@ -669,7 +669,13 @@ async function hostedFirstScreen() {
     eligible = false;
     await page.reload();
     await expect(page.getByTestId('web-welcome')).toContainText('使用指南');
-    await expect(page.getByTestId('web-agent-input')).toHaveCount(0);
+    const guideInput = page.getByTestId('web-agent-input');
+    await expect(guideInput).toHaveValue('');
+    await expect(guideInput).toHaveAttribute('placeholder', '在本机搜索使用指南');
+    await guideInput.fill('怎么连接电脑？');
+    await guideInput.press('Enter');
+    await expect(page.getByTestId('web-welcome')).toContainText('按提示在电脑上完成配对');
+    assert.equal(messages.length, 4, 'Local guide never resubmits hosted drafts');
     legacyReservedAgent = true;
     await page.goto(service.origin + '/app?agent=pile-in-ai');
     await expect(page.getByTestId('web-agent-chat')).toContainText('已有远程 Agent');

@@ -23,6 +23,11 @@ const config = {
   key: model?.key || 'qa', getToken: async () => 'qa',
   async request(url, init) {
     if (url === 'https://api.openai.com/v1/responses') {
+      if (JSON.parse(init.body).input.some(item => item.content === '如何接入电脑？')) {
+        return Response.json({ status: 'completed', output: [{ type: 'message', content: [
+          { type: 'output_text', text: '打开连接一台电脑，按提示完成配对。' },
+        ] }] });
+      }
       if (live) return model.request(url, init);
       const has = name => JSON.parse(init.body).tools.some(item => item.name === name);
       const call = (name, args = {}) => Response.json({ status: 'completed', output: [{ type: 'function_call',
@@ -69,6 +74,7 @@ try {
     assert.ok(officialFeedback && cookie);
     return { act, code: profile.code, cookie };
   }
+  const newcomer = await user('Piper');
   const host = await user('Willow');
   config.admin = host.code;
   const a = await user('Robin'), b = await user('Momo');
@@ -88,15 +94,15 @@ try {
   const context = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1120, height: 780 }, serviceWorkers: 'block' });
   let sends = 0, interrupted = false;
   // All traffic, including login cookies, stays on the disposable loopback listener.
-  await context.route('**/*', async route => {
+  const serve = (session, profile) => session.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== origin) return route.abort();
     try {
-      const headers = { Origin: origin, Cookie: host.cookie, 'Accept-Language': 'zh-CN' };
+      const headers = { Origin: origin, Cookie: profile.cookie, 'Accept-Language': 'zh-CN' };
       if (req.method() === 'POST') headers['Content-Type'] = 'application/json';
       if (url.pathname === '/api/friends' && req.method() === 'POST') {
         const { action } = req.postDataJSON();
-        if (action === 'feedback-send') sends++;
+        if (profile === host && action === 'feedback-send') sends++;
         if (action === 'feedback-view' && sends === 1 && !interrupted) {
           interrupted = true;
           await route.abort('timedout');
@@ -111,6 +117,38 @@ try {
       await route.fulfill({ status: result.status, headers: reply, body: Buffer.from(await result.arrayBuffer()) });
     } catch { await route.abort().catch(() => {}); }
   });
+  const first = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1264, height: 710 }, serviceWorkers: 'block' });
+  await serve(first, newcomer);
+  const welcome = await first.newPage();
+  welcome.on('pageerror', error => errors.push(error.message));
+  welcome.on('console', msg => { if (['warning', 'error'].includes(msg.type())) errors.push(msg.text().slice(0, 120)); });
+  await welcome.goto(origin + '/app');
+  assert.ok(await welcome.title());
+  const entry = welcome.getByTestId('web-scout-conversation');
+  await expect(entry.getByTestId('web-agent-unread')).toHaveText('1');
+  const input = welcome.getByTestId('web-agent-input');
+  await expect(input).toBeInViewport();
+  await welcome.screenshot({ animations: 'disabled', path: join(evidence, 'welcome-support.png') });
+  await input.fill('如何接入电脑？');
+  await entry.click();
+  await expect(input).toHaveValue('如何接入电脑？');
+  await expect(entry.getByTestId('web-agent-unread')).toHaveCount(0);
+  await welcome.setViewportSize({ width: 390, height: 844 });
+  await welcome.emulateMedia({ colorScheme: 'dark' });
+  await expect(welcome.getByTestId('web-agent-send')).toBeEnabled();
+  await welcome.screenshot({ animations: 'disabled', path: join(evidence, 'welcome-support-mobile.png') });
+  await welcome.getByTestId('web-agent-send').click();
+  await expect(welcome.getByTestId('web-agent-turn')).toContainText('按提示完成配对');
+  await expect(input).toHaveValue('');
+  await welcome.setViewportSize({ width: 1264, height: 710 });
+  await input.fill('第二个问题');
+  await welcome.getByTestId('feedback-contact').click();
+  await expect(input).toHaveValue('第二个问题');
+  await welcome.reload();
+  await expect(welcome.getByTestId('web-agent-turn')).toHaveCount(1);
+  await expect(welcome.getByTestId('web-agent-turn')).toContainText('按提示完成配对');
+  await first.close();
+  await serve(context, host);
   const page = await context.newPage();
   page.on('pageerror', err => errors.push(err.message));
   page.on('console', msg => {
@@ -156,6 +194,12 @@ try {
   };
   await send();
   assert.ok(interrupted);
+  const guidePage = await context.newPage();
+  await guidePage.goto(origin + '/app?guide=usage');
+  await expect(guidePage.getByTestId('web-guide-review')).toBeVisible();
+  await guidePage.getByTestId('web-agent-input').fill('如何接入电脑？');
+  await expect(guidePage.getByTestId('web-agent-send')).toBeDisabled();
+  await guidePage.close();
   assert.equal(sends, 1);
   await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pile In Bot · 产品反馈', { timeout: 18000 });
   const pip = id('web-conversation-row').filter({ has: id('feedback-contact') });
@@ -252,7 +296,7 @@ try {
   }
   assert.equal((await b.act('feedback-view', { actorCode: b.code })).items.length, 0);
   assert.deepEqual(errors, []);
-  console.log('PASS: four verified accounts, two joins, three admin notices including one while idle, cancel, reload, isolated confirmation, mock GitHub. Live Sol:', live);
+  console.log('PASS: first guide exchange, five verified accounts, two joins, three admin notices including one while idle, cancel, reload, isolated confirmation, mock GitHub. Live Sol:', live);
 } finally {
   await browser.close();
   await service.close();

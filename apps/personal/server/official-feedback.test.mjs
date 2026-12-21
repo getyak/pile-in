@@ -117,6 +117,8 @@ test('only official verified accounts have the feedback Agent; only the configur
   const card = (await a.call('feedback-view')).items[0];
   assert.equal(card.state, 'draft');
   assert.equal(card.body, draft.body);
+  await a.call('feedback-send', { ...payload, clientId: randomUUID(), guide: true }, 409);
+  assert.deepEqual((await a.call('feedback-view')).items, [card]);
   const confirm = { id: card.id, decision: 'confirm', reviewedTitle: card.title, reviewedBody: card.body };
   await a.call('feedback-decide', { ...confirm, reviewedBody: '[REDACTED]' }, 409);
   await a.call('feedback-decide', { id: card.id, decision: 'confirm' }, 409);

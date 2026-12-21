@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { ArrowRight, Check, Monitor, Search, Settings2, Sparkles, UserPlus, Users } from "lucide-react";
-import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
+import guidePortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { api, key } from "./api";
 import type { Bootstrap } from "./types";
 import type { MatrixAction } from "./MatrixConversations";
