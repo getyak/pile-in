@@ -30,6 +30,8 @@ export function useFriendSendQueue(scope: string) {
     if (!saveChatQueue(scope, next)) return false;
     queue.current = next;
     for (const listener of queue.listeners) listener();
+    // The inbox list shows queued text before confirmation, so it refreshes after queue changes.
+    queueMicrotask(() => window.dispatchEvent(new CustomEvent(friendOutboxChanged, { detail: { scope } })));
     return true;
   }, [queue, scope]);
   // Another tab or the background recovery worker can commit this queue.

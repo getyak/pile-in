@@ -217,7 +217,8 @@ try {
     await chat.getByTestId('friends-send').click();
     await expect(composer).toHaveValue('');
     await expect(chat.getByTestId('friends-pending-message')).toContainText(greeting);
-    await expect(preview).toHaveText('暂无消息');
+    // The local-first inbox shows the queued message in the list before the network confirms it.
+    await expect(preview).toHaveText('你：' + greeting);
     await expect(welcome).toHaveCount(1);
     assert.deepEqual((await act('messages', { code: ownerCode })).messages, []);
     releaseSend.resolve();
