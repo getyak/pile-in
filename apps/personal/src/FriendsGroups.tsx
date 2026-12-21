@@ -1,4 +1,5 @@
-import { MessageTools } from "./MessageTools";
+import "./group-conversation.css";
+import { closeRosterOnEscape, useInboxMenu } from "./inbox-menu";
 import { FriendsSyncStatus } from "./FriendsFailure";
 import { standaloneEmoji } from "./MessageMedia";
 import { GroupPeople } from "./GroupPeople";
@@ -11,7 +12,7 @@ import { AccountDraftConflict, useAccountConversationDraft } from "./account-con
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { ArrowLeft, AtSign, Link2, Plus, Users } from "lucide-react";
+import { AtSign, Ellipsis, Link2, Plus } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { groupHints } from "./group-hints";
@@ -434,17 +435,15 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const dining = verified && view && showRoom && view.dining !== undefined && view.people.length >= 2 && <FriendDining key={profile.code + ":" + (view.dining?.id ?? groupId)}
         groupId={groupId} actorCode={profile.code} owner={view.room.owner === profile.code} plan={view.dining}
         areas={view.diningAreas ?? []} agents={targets.filter(agent => agent.owner === profile.code)} reload={refresh} />;
+  const rosterButton = useRef<HTMLElement>(null);
+  const onToggleRoster = useInboxMenu();
   const members = verified && view && showRoom &&
-      <details className={webThread ? "web-peer-roster" : "friends-card"} data-testid="friends-group-members" open={shareAgentId ? true : undefined}
-        onKeyDown={webThread ? event => {
-          if (event.key !== "Escape" || !event.currentTarget.open) return;
-          event.stopPropagation();
-          event.currentTarget.open = false;
-          event.currentTarget.querySelector("summary")?.focus();
-        } : undefined}>
-        <summary data-testid="friends-group-roster-toggle"><Users size={15} aria-hidden="true" /> {webThread ? t("friends.group.details") : t("friends.group.memberSummary", { people: view.people.length, agents: view.agents.length })}</summary>
-        <div className={webThread ? "web-peer-roster-content" : "friends-group-roster-content"}>
-        {webThread && dining}
+      <details onToggle={onToggleRoster} onKeyDown={closeRosterOnEscape} className="web-peer-roster" data-testid="friends-group-members" open={shareAgentId ? true : undefined}>
+        <summary ref={rosterButton} data-testid="friends-group-roster-toggle" aria-label={t("friends.group.details")}>
+          <Ellipsis size={20} aria-hidden="true" />
+        </summary>
+        <div className="web-peer-roster-content">
+        {dining}
         <GroupPeople people={view.people.map(person => ({ key: person.code, server, name: person.name + " " + person.code,
           row: <div className="group-person"><Avatar contact={friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name)} size="small" />
             <span><strong dir="auto">{person.name}</strong><small>{person.code}</small></span></div>,
@@ -486,6 +485,8 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         </div>
       </details>;
   const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name))} size="small" /> : undefined;
+  // An intervening join starts a new run even when the sender is unchanged.
+  const joinBoundaries = new Set(activeContext ? [] : view?.joins?.map(item => item.afterId));
   const timelineContent = view && showRoom && <MessageActions scope={profile.code + "/" + "group/" + groupId} rows={visibleMessages}>
         {!activeContext && <FriendHistoryControl {...history} />}
         {!activeContext && !history.hasMore && view.joins?.filter(item => !item.afterId).map(item =>
@@ -493,7 +494,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         {visibleMessages.length ? visibleMessages.map((message, index) => {
           const mine = message.from === profile.code && !message.agentId;
           const previous = visibleMessages[index - 1], next = visibleMessages[index + 1];
-          const connected = webThread === true && webMessagesInSequence(message, previous);
+          const connected = Boolean(previous && !joinBoundaries.has(previous.id)) && webMessagesInSequence(message, previous);
           const sender = message.agentId
             ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}
                 actorCode={profile.code} groupId={groupId} agentId={message.agentId} size="tiny" />
@@ -520,25 +521,17 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           const pin = !activeContext && view.canManageMessagePins && <ChatPinButton pinned={pinIds.has(message.id)} disabled={busy}
             onClick={() => changePin(message.id, !pinIds.has(message.id))} />;
           const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage body={body}
-            sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
+            sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && !joinBoundaries.has(message.id) && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
             avatar={!connected ? sender : undefined} group testId="friends-group-message" messageId={message.id} agentId={message.agentId}
             controls={reply || picker || pin ? <>{reply}{picker}{pin}</> : undefined} details={details} />;
-          const compactLayout = (picker?: ReactNode, details?: ReactNode) => <>
-            <MessageTools>{reply}{picker}{pin}</MessageTools>{details}
-          </>;
           const reactions = !activeContext && messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || t("friends.chat.groupMember")}
-            layout={webThread ? webLayout : compactLayout} submit={async (emoji, clientId) => {
+            layout={webLayout} submit={async (emoji, clientId) => {
               await friendAction("group-react", { groupId, actorCode: profile.code, messageId: message.id, emoji, clientId });
               history.react(message.id, emoji);
               await refresh();
             }} />;
           const notices = !activeContext && view.joins?.filter(item => item.afterId === message.id).map(item =>
             <GroupJoin key={item.id} name={item.name} time={item.createdAt} />);
-          if (!webThread) return <Fragment key={message.id}><div className={`friends-message ${mine ? "mine" : ""}`} key={message.id}
-            data-testid="friends-group-message" data-agent-id={message.agentId} data-friend-message-id={message.id} tabIndex={-1}>
-            <small className="friends-portrait-label">{sender}{!mine && author}</small>{quote}{body}
-            {reactions || compactLayout()}
-          </div>{notices}</Fragment>;
           const day = new Date(message.createdAt);
           return <Fragment key={message.id}>
             {startsPeerMessageDay(day, new Date(previous?.createdAt ?? NaN)) && <WebFriendDate value={day} />}
@@ -612,11 +605,10 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       name: message.from === profile.code && !message.agentId ? t("timeline.sender.you") : message.name,
       portrait: message.agentId ? { kind: "agent", id: message.agentId, name: message.name, color: "teal" } : friendPersonPortrait(!browser && message.from === profile.code ? "self" : message.from, message.name),
       files: friendMediaParts(message) }))} />;
-  return <section className={webThread ? "web-peer-chat" : "friends-chat"} data-testid="friends-group-chat">
-    {webThread ? <WebFriendHeader name={showRoom ? view?.room.title : t("friends.chat.groupChat")} avatar={avatar}
+  return <section className={webThread ? "web-peer-chat" : "friends-chat group-compact"} data-testid="friends-group-chat">
+    <WebFriendHeader onOpenGroup={members ? () => { rosterButton.current?.focus(); rosterButton.current?.click(); } : undefined}
+      name={showRoom ? view?.room.title : t("friends.chat.groupChat")} avatar={avatar}
       detail={showRoom ? `${groupHint ? `#${groupHint} · ` : ""}${t("friends.chat.memberCount", { count: view?.people.length ?? 0 })}` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={<>{searchHistory}{members}</>} />
-      : <header className="friends-row"><button type="button" className="friends-button" disabled={busy} onClick={back} data-testid="friends-group-back"><ArrowLeft size={16} />{t("friends.groups.title")}</button>
-        {showRoom && <span className="friends-portrait-label">{avatar}<strong>{view.room.title}{groupHint && ` #${groupHint}`}</strong></span>}{searchHistory}</header>}
     <FriendsSyncStatus readFailure={readFailure} retryRead={refresh} />
     {showRoom && pins && <ChatPins scope={outboxScope} testId="friends-group-pins"
       entries={pins.map(pin => ({ id: pin.id, label: pin.text || t("friends.chat.pinFallback"), detail: pin.name }))}
@@ -629,7 +621,6 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       {(view || error || Boolean(readFailure)) && onSwitchAccount && <button type="button" className="friends-text" data-testid="friends-share-switch-account" onClick={onSwitchAccount}>{t("friends.chat.switchAccount")}</button>}
     </div>}
     {view && showRoom && <>
-      {!webThread && <>{dining}{members}</>}
 
       {!webThread && activeContext && <button className="friends-text" type="button" data-testid="friends-group-pins-latest"
         onClick={closeContext}>{t("friends.chat.backToLatest")}</button>}

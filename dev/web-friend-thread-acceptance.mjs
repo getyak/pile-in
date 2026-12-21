@@ -57,7 +57,10 @@ try {
   await send(peer, owner, '好，我带上上次说的那包豆子。先试一杯手冲，再决定要不要一起买。');
   const { message: outgoing } = await send(owner, peer, '好！☕');
 
-  const { room } = await act(peer.context, 'group-create', { title: '周末咖啡路线', people: [owner.code], clientId: randomUUID() });
+  const newcomer = await signIn('小禾', 'thread-newcomer@example.test');
+  const invite = await act(peer.context, 'request', { code: newcomer.code, version: 0 });
+  await act(newcomer.context, 'respond', { code: peer.code, decision: 'accept', version: invite.relationship.version });
+  const { room } = await act(peer.context, 'group-create', { title: '周末咖啡路线', people: [owner.code, newcomer.code], clientId: randomUUID() });
   await act(owner.context, 'group-answer', { groupId: room.id, decision: 'join' });
   async function groupSend(sender, text) {
     clock += 1000;
@@ -66,7 +69,8 @@ try {
   await groupSend(peer, '我在整理周末的备选店。第一家十点开门，另一家要到中午。');
   await groupSend(owner, '那我们先去河边。天气好的话可以沿河走回来。');
   await groupSend(peer, '店里有手冲课，我问一下还能不能报名。');
-  await groupSend(peer, '如果人多，我们就把第二站换成山坡上的小店。');
+  await act(newcomer.context, 'group-answer', { groupId: room.id, decision: 'join' });
+  const { message: afterJoin } = await groupSend(peer, '如果人多，我们就把第二站换成山坡上的小店。');
   await groupSend(owner, '好，我把时间空出来。');
   await groupSend(peer, '路线从东门开始。出站之后沿河走十分钟。');
   const { message: grouped } = await groupSend(peer, '我把集合点发到群里。');
@@ -184,14 +188,35 @@ try {
   await expect(scroll).toBeFocused();
 
   await page.goto(`${service.origin}/app?group=${room.id}`);
+  await expect(page.getByTestId('group-join').filter({ hasText: '小禾' })).toBeVisible();
+  await expect(row(afterJoin, 'friends-group-message').getByTestId('friends-group-avatar')).toBeVisible();
   await expect(row(grouped, 'friends-group-message')).toHaveAttribute('data-connected', 'true');
   const group = { panel: page.getByTestId('friends-group-chat'), composer: page.getByTestId('friends-group-input'),
     sendButton: page.getByTestId('friends-group-send') };
   await assertComposer(group);
   await page.screenshot({ path: join(evidence, 'group-thread-390.png') });
+  await page.getByTestId('friends-group-title').click();
+  await expect(page.getByTestId('friends-group-leave')).toBeVisible();
+  await page.getByTestId('friends-group-roster-toggle').press('Escape');
+  await expect(page.getByTestId('friends-group-leave')).toBeHidden();
   await page.getByTestId('friends-group-roster-toggle').press('Enter');
   await expect(page.getByTestId('friends-group-members')).toContainText('林舟');
   await page.screenshot({ path: join(evidence, 'group-members-390.png') });
+
+  // /friends is a standalone entry point, with no Web workspace stylesheet.
+  const compact = await owner.context.newPage();
+  await compact.setViewportSize({ width: 390, height: 844 });
+  await compact.goto(service.origin + '/friends');
+  await compact.getByTestId('friends-group-open-' + room.id).click();
+  await compact.getByTestId('friends-group-title').click();
+  await expect(compact.getByTestId('friends-group-leave')).toBeVisible();
+  await compact.getByTestId('friends-group-roster-toggle').press('Escape');
+  const bubbles = compact.getByTestId('friends-group-message');
+  await expect(bubbles.first()).toHaveCSS('display', 'flex');
+  await expect(bubbles.first().getByTestId('web-peer-bubble')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(bubbles.first().getByTestId('friends-group-avatar')).toHaveCSS('position', 'absolute');
+  await compact.screenshot({ path: join(evidence, 'friends-standalone.png') });
+  await compact.close();
 
   const groupRoute = `${service.origin}/app?group=${room.id}`;
   const groupOwnerPage = await peer.context.newPage();

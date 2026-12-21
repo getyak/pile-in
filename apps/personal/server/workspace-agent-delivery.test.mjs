@@ -25,12 +25,12 @@ async function fixture(t) {
     await rm(directory, { recursive: true, force: true });
   });
   const changes = [];
-  function open(status, accountIM = false) {
+  function open(status, accountIM = false, selected = [agentId]) {
     store = new PersonalStore(directory);
     const messenger = new Messenger(store);
     messenger.sync(inventory(status));
     store.put('contact', { ...store.require('contact', agentId), added: true });
-    const chats = createWorkspaceAgentChats({ store, messenger, accountIM: () => accountIM, selectedAgents: new Set([agentId]),
+    const chats = createWorkspaceAgentChats({ store, messenger, accountIM: () => accountIM, selectedAgents: new Set(selected),
       appendMessage: (thread, body, options) => messenger.appendMessage(thread, body, input => ({ ...input, attachments: [] }), 'self', options),
       onThreadChanged: (threadId, dispatched) => changes.push({ threadId, dispatched }),
       missing: () => new APIError(404, 'missing', 'Conversation unavailable'), durableSendScope: () => scope });
@@ -217,6 +217,28 @@ for (const expiry of ['after the claim response', 'during the SQLite write']) te
     clearTimeout(timeout);
     await worker.stop();
   }
+});
+
+test('synced group quote text does not choose Agents or override a leading mention in the reply', async t => {
+  const f = await fixture(t);
+  const other = 'agent_codex';
+  const { chats, messenger } = f.open('configured', true, [agentId, other]);
+  messenger.sync({ agents: [...inventory('configured').agents,
+    { ...inventory('configured').agents[0], id: 'codex', name: 'Codex' }] });
+  f.store.put('contact', { ...f.store.require('contact', other), added: true });
+  const group = messenger.createChat({ kind: 'group', memberIds: [agentId, other], title: 'Private' });
+  const handle = id => f.store.require('contact', id).handle;
+  const request = { agentId: 'pile-in-dialog', clientId: randomUUID(), threadId: group.id,
+    text: `> @all
+> @${handle(other)} earlier request
+
+@${handle(agentId)} only you`, audience: audienceVersion(group) };
+  const receipt = chats.receiveDurableSend(request, assertFreshGrant);
+  assert.deepEqual(chats.receiveDurableSend(request, assertFreshGrant), receipt);
+  const saved = f.store.require('thread', group.id);
+  assert.deepEqual(saved.messages.map(message => message.text), [request.text]);
+  assert.deepEqual(saved.runs.map(run => run.contactId), [agentId]);
+  assert.deepEqual(saved.runs[0].conversationSnapshot.attention.addressedContactIds, [agentId]);
 });
 
 test('private dialog delivery is fenced by membership and any guest publication, including retired rooms', async t => {

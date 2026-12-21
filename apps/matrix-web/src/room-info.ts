@@ -18,6 +18,7 @@ const tasks = {
 
 export function roomInfo(leave: () => void) {
   const open = document.querySelector<HTMLButtonElement>('#room-people')!;
+  const more = document.querySelector<HTMLButtonElement>('#room-more')!;
   const portraits = open.querySelector('span')!;
   const count = open.querySelector('strong')!;
   const panel = document.querySelector<HTMLDialogElement>('#room-info')!;
@@ -98,7 +99,7 @@ export function roomInfo(leave: () => void) {
     results.replaceChildren();
     select(false);
   }
-  open.onclick = () => { panel.showModal(); render(); };
+  more.onclick = open.onclick = () => { panel.showModal(); render(); };
   joined.onclick = () => select(false);
   examples.onclick = () => select(true);
   panel.querySelector<HTMLButtonElement>('.room-close')!.onclick = close;
@@ -120,7 +121,7 @@ export function roomInfo(leave: () => void) {
       identity.querySelector('small')!.textContent = '';
       intro.textContent = '';
       count.textContent = '';
-      open.hidden = true;
+      more.hidden = open.hidden = true;
     },
     update(view: WorkspaceView, own: string, official: boolean) {
       const next = view.members ?? [];
@@ -128,7 +129,7 @@ export function roomInfo(leave: () => void) {
         id !== members[i]?.id || name !== members[i]?.name);
       members = next;
       owner = own;
-      open.hidden = false;
+      more.hidden = open.hidden = false;
       examples.hidden = !official;
       count.textContent = members.length ? members.length + ' 位成员' : '群资料';
       portraits.replaceChildren(...members.slice(0, 4).map(member => label('b', monogram(member.name))));

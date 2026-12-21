@@ -578,7 +578,7 @@ export class Messenger {
   }
 
   appendAcceptedMessage(thread, body, validateInput, actorId, { workspaceTrigger, goalSchedule, taskPlan, workingProject, managedOnce, ownerArtifactHandoff,
-    deferredExecutionKey, resumeMessageId, scoutHistory }) {
+    deferredExecutionKey, resumeMessageId, scoutHistory, accountGroupReply }) {
     if (thread.taskTeam?.finishedAt) fail(t('serverchat.task.finished'), 409, 'task_team_finished');
     if (thread.purpose === 'roomie') fail(t('serverchat.config.openFromGuide'), 409, 'roomie_route');
     if (!thread.memberIds.includes(actorId)) fail(t('serverchat.group.notAMember'), 403, 'membership_required');
@@ -611,7 +611,10 @@ export class Messenger {
     }
     const explicitReply = body.replyTo ? thread.messages.find(m => m.id === body.replyTo) : null;
     if (body.replyTo && !explicitReply) fail(t('serverchat.message.replyGone'));
-    const mentions = mentionedHandles(basic.text);
+    // Only the trusted account adapter supplies this option. Quoted handles
+    // belong to the earlier turn, including @all and other Agents' names.
+    const addressedText = accountGroupReply ?? basic.text;
+    const mentions = mentionedHandles(addressedText);
     const agents = thread.memberIds.filter(memberId => memberId !== SELF)
       .map(memberId => this.publicContact(this.store.require('contact', memberId)))
       .filter(contact => contact.kind === 'agent' && (!this.options.groupSharing || this.options.groupSharing.agentAllowed(thread, contact.id)));
@@ -619,7 +622,7 @@ export class Messenger {
     const plan = taskPlan || (!artifactHandoff && personalGroup && !explicitReply ? explicitGroupPlan(basic.text, agents) : null);
     if (plan?.error) fail(plan.error, 400, 'invalid_group_task');
     const reply = explicitReply || (personalGroup && !mentions.size && !plan ? followupGroupReply(basic.text, thread, agents) : null);
-    const focus = personalGroup && !plan ? (directGroupRecipient(basic.text, mentions, agents) ||
+    const focus = personalGroup && !plan ? (directGroupRecipient(addressedText, mentions, agents) ||
       (!mentions.size && reply?.role === 'assistant' ? agents.find(contact => contact.id === reply.contactId) : null)) : null;
     const targets = agents.filter(contact => {
       if (artifactHandoff) return contact.id === artifactHandoff.agentId;

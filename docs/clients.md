@@ -4,6 +4,14 @@
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
+## Group conversations
+
+On desktop and Web, a group keeps its portrait and title on the left, with history search and an ellipsis on the right. Select the title for the roster or the relevant group details. Each transport supplies its own actions. An encryption label requires an encrypted Matrix room. Synced workspace history never receives Matrix plaintext or keys.
+
+- Local groups and task teams use `im-group-more` for `im-results`. Regular groups also have `im-account-group-manage` and `group-sharing-open`. The synced view on the source Mac uses `web-chat-organization-menu` with the same group actions plus account preferences. Local-only actions open the original thread. Local and synced editors share `im-mention-open` and `im-mention-list` when they have an authoritative roster.
+- In a joined encrypted Matrix group, `matrix-group-title` opens group details. Open `im-group-more` for `matrix-group-info-open` and `matrix-group-agent-open`. In the standalone Matrix Web client the same overflow button opens room details directly.
+- Friends group titles (`friends-group-title`) and the ellipsis (`friends-group-roster-toggle`) open the same roster. Guest groups use `group-guest-title` and `group-guest-people`. Escape dismisses the roster first. A join between consecutive messages starts a new sender row with `friends-group-avatar`. These controls never grant additional permissions.
+
 ## Synced desktop groups
 
 在创建群聊的 Mac 上，群聊同步到账号后，列表和标题继续使用本机成员头像。点标题 `im-chat-info` 或三点菜单 `web-chat-organization-menu` 中的 `im-account-group-manage` 都能管理成员。回复头像 `im-message-avatar` 按本机消息 ID 找到发送者，自己的消息显示 `im-self-avatar`。没有对应本机记录时保留完整的同步文字，显示默认群头像，不按显示名关联联系人。账号历史里仍在排队的消息在发送侧以 `web-owned-chat-delivery` 提示投递情况。已送达后，执行失败才显示为回复失败。

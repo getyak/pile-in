@@ -275,6 +275,9 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(frame.getByTestId('matrix-web-message-input')).toBeInViewport();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const inputBox = await frame.getByTestId('matrix-web-message-input').boundingBox();
+  const sendBox = await frame.getByTestId('matrix-web-send').boundingBox();
+  assert(inputBox && sendBox && sendBox.y >= inputBox.y + inputBox.height - 1);
   await page.screenshot({ path: join(output, 'community-joined-mobile.png') });
 
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -299,6 +302,9 @@ try {
   await expect(community).toHaveAttribute('data-membership', 'joined');
   await expect(badge(guide)).toHaveCount(0);
   await expect(badge(community)).toHaveCount(0);
+  await frame.getByTestId('im-group-more').click();
+  await expect(frame.getByTestId('matrix-group-info')).toBeVisible();
+  await frame.getByTestId('matrix-group-close').click();
   await frame.getByTestId('matrix-group-info-open').click();
   await expect(frame.getByTestId('group-server-heading')).toHaveCount(2);
   await expect(frame.getByTestId('group-server-heading').first()).toContainText(room.serverName);

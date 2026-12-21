@@ -14,6 +14,15 @@ export function audienceVersion(thread) {
   return digest(JSON.stringify([thread.version, thread.memberIds, thread.members]));
 }
 
+// Desktop and iPhone encode a reply as a leading Markdown quote, a blank
+// line and the new text. Keep the original text in history and receipts.
+function groupReplyBody(text) {
+  if (!text.startsWith('> ')) return;
+  const separator = text.indexOf('\n\n');
+  if (separator < 0 || !text.slice(0, separator).split('\n').every(line => line.startsWith('> '))) return;
+  return text.slice(separator + 2).trim();
+}
+
 function privateDialog(store, thread) {
   if (!thread.memberIds?.includes('self') || thread.messages?.some(m => m.groupShareId || m.contactSnapshot?.externalGuest) ||
       thread.runs?.some(run => run.sharedGroup || run.participantSnapshot?.some(member => member.externalGuest)) ||
@@ -177,7 +186,8 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
           if (durableThreadAgent(thread) !== agentId) throw missing();
           if (agentId === dialogAgent) {
             if (directoryKey || audience !== audienceVersion(thread) || !privateDialog(store, thread)) throw missing();
-            const accepted = appendMessage(thread, { text });
+            const replyBody = thread.kind === 'group' ? groupReplyBody(text) : undefined;
+            const accepted = appendMessage(thread, { text }, { accountGroupReply: replyBody });
             const messageId = accepted.messages.findLast(m => m.contactId === 'self' && m.role === 'user')?.id;
             if (!messageId) throw missing();
             store.put(durableReceiptKind, { id: messageId, threadId, clientId, ...scope });

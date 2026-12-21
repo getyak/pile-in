@@ -209,11 +209,11 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 [data-welcome-embed] .panel-heading svg { width: 15px; height: 15px; }
 [data-welcome-embed] .timeline { padding: 12px max(16px, calc((100% - 690px) / 2)) 20px; gap: 14px; }
 [data-welcome-embed] .message {
-  padding: 10px 14px; background: var(--bubble); border: 0; max-width: min(86%, 600px);
-  border-radius: 5px 19px 19px; flex: none;
+  padding: 8px 14px; background: var(--bubble); border: 0; max-width: min(86%, 600px);
+  border-radius: 17px 17px 17px 7px; flex: none;
 }
 [data-welcome-embed] .message.mine:not(.welcome-contact) {
-  background: var(--pile-fill); color: white; border-radius: 19px 5px 19px 19px;
+  background: var(--pile-fill); color: white; border-radius: 17px 17px 7px 17px;
 }
 [data-welcome-embed] .mine:not(.welcome-contact) :is(.muted, .reply-quote > *, p a) { color: inherit; }
 [data-welcome-embed] .mine .reply-quote { border-color: #ffffff90; }
@@ -229,19 +229,21 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 [data-welcome-embed] .composer {
   position: relative; flex: none; gap: 4px; align-items: end;
   width: min(calc(100% - 40px), 690px); margin: 6px auto max(14px, env(safe-area-inset-bottom));
-  padding: 7px 9px 7px 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--well);
+  padding: 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--well);
 }
 [data-welcome-embed] .composer:focus-within { border-color: color-mix(in srgb, var(--accent) 48%, var(--line)); }
 [data-welcome-embed] .composer textarea {
   field-sizing: content; min-height: 40px; max-height: min(135px, 24dvh); resize: none; height: auto;
-  padding: 9px 0; border: 0; outline: none; background: transparent; line-height: 22px; caret-color: var(--accent);
+  flex: 1 0 100%; padding: 6px; border: 0; outline: none; background: transparent; line-height: 24px; caret-color: var(--accent);
 }
 [data-welcome-embed] .composer :is(#send, #emoji-toggle, .attachment-actions button) {
   display: grid; place-items: center; width: 38px; height: 38px; min-height: 38px;
   padding: 0; border-radius: 50%; border: 0; color: var(--muted); background: transparent; align-self: end;
 }
 [data-welcome-embed] .composer :is(#send span, .attachment-actions span) { display: none; }
-[data-welcome-embed] .composer #send { background: var(--pile-fill); color: white; }
+[data-welcome-embed] .composer #send { margin-inline-start: auto; background: var(--pile-fill); color: white; border-radius: 12px; }
+[data-welcome-embed] .composer .attachment-actions { order: 1; }
+[data-welcome-embed] .composer :is(#emoji-toggle, #send) { order: 2; }
 [data-welcome-embed] #send svg { width: 22px; height: 22px; stroke-width: 2.3; }
 [data-welcome-embed] .composer #send:disabled {
   opacity: 1; color: var(--muted); background: color-mix(in srgb, var(--muted) 10%, transparent);
@@ -259,7 +261,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 }
 [data-welcome-embed] .reply-draft button { min-height: 36px; padding: 4px 8px; border: 0; color: var(--accent); background: transparent; font-size: 13px; }
 @media (max-width: 520px), (pointer: coarse) {
-  [data-welcome-embed] .composer { width: calc(100% - 24px); padding: 4px 5px 4px 12px; gap: 0; }
+  [data-welcome-embed] .composer { width: calc(100% - 24px); padding: 6px; gap: 0; }
   [data-welcome-embed] .composer textarea { font-size: 16px; min-height: 44px; padding-block: 11px; }
   [data-welcome-embed] .composer :is(#send, #emoji-toggle, .attachment-actions button) { width: 44px; height: 44px; }
   [data-welcome-embed] .conversation .panel-heading { padding-inline: 12px; gap: 5px; }
@@ -367,3 +369,13 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 #room-info details { min-width: 0; flex: 1; }
 #room-info #leave-welcome { align-self: flex-end; border: 0; }
 .message-meta bdi { overflow-wrap: anywhere; font-size: 12px; }
+
+#room-more {
+  order: 3; display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+  min-height: 36px; padding: 0; border: none; background: transparent; color: var(--muted);
+}
+#room-more:hover, #room-more:focus-visible { background: var(--highlight); color: var(--accent); }
+@media (max-width: 460px) {
+  [data-welcome-embed] .conversation .panel-heading { padding-inline: 10px; gap: 4px; }
+}
+#room-more svg { fill: currentColor; stroke: none; width: 20px; height: 20px; }

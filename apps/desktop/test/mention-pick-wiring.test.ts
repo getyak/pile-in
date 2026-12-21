@@ -4,18 +4,31 @@ import { fileURLToPath } from "node:url";
 
 // The composer is not rendered here, so reading the source is the only way to keep a mention pick on
 // the function the search tests cover. A pick that bypasses it would send what was typed to search.
-const messenger = readFileSync(fileURLToPath(new URL("../../personal/src/Messenger.tsx", import.meta.url)), "utf8");
+const readComponent = (name: string) =>
+  readFileSync(fileURLToPath(new URL(`../../personal/src/${name}.tsx`, import.meta.url)), "utf8");
 // A comment would satisfy a text search without wiring anything, and a comment that merely mentions a
 // guarded word would turn the guard red, so neither a block nor a trailing line comment counts as code.
-const code = messenger
+const source = (name: string) => readComponent(name)
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .split("\n")
   .map(line => line.replace(/(^|\s)\/\/.*$/, ""))
   .join("\n");
 
+const code = source("GroupMentions");
+
+it.each(["Messenger", "WebOwnedWorkspaceChat"])("connects %s to the same member picker and keyboard handling", name => {
+  const composer = source(name);
+  expect(composer).toContain("const mentions = useGroupMentions(");
+  expect(composer).toContain("{mentions.picker}");
+  expect(composer).toContain("{mentions.button}");
+  expect(composer).toContain("{...mentions.editor}");
+  expect(composer).toContain("mentions.keyDown(event)");
+  expect(composer).not.toContain("applyMention(");
+});
+
 const at = (marker: string) => {
   const index = code.indexOf(marker);
-  expect(index, `${marker} should still exist in Messenger.tsx`).toBeGreaterThan(-1);
+  expect(index, `${marker} should still exist in GroupMentions.tsx`).toBeGreaterThan(-1);
   return index;
 };
 
@@ -58,16 +71,13 @@ it("writes the picked contact handle through the function the search tests cover
   // A dead correct line beside a live wrong one would satisfy the search above, so the pick may write
   // exactly one mention and exactly one draft, and the display name may not appear at all.
   expect(count(pick, "applyMention("), "the pick writes one mention").toBe(1);
-  expect(count(pick, "editDraft("), "the pick writes one draft").toBe(1);
+  expect(count(pick, "change("), "the pick writes one draft").toBe(1);
   expect(pick, "the pick must never send a display name").not.toContain("person.name");
   // Counting is still not enough: a dead mention beside a draft that writes what was typed, an empty
   // string or anything else still has one of each, so the one draft has to be the mention the pick built.
   const built = pick.match(/(?:const|let)\s+(\w+)\s*=\s*applyMention\(composerText, person\.handle\)/)?.[1];
-  // The write also has to be a single text property, so a wrong value cannot hide behind another key.
-  const property = call(pick, "editDraft(").match(/\{\s*text\s*(?::\s*([^}]*?))?\s*\}/);
-  expect(property, "the draft has to be written from the text the pick built").not.toBeNull();
-  const written = property?.[1]?.trim() ?? "text";
-  expect(written === mention || written === built, "the draft must write the mention the pick built, not " + written).toBe(true);
+  expect(built).toBeDefined();
+  expect(call(pick, "change(")).toBe("(" + built + ")");
 });
 
 it("keeps the keyboard and the pointer on that one pick", () => {
@@ -76,7 +86,7 @@ it("keeps the keyboard and the pointer on that one pick", () => {
   const enter = block('event.key === "Enter"');
   expect(enter, "the mention Enter branch should still call the pick").toContain("selectMention(activeMentionContact)");
   expect(enter).not.toContain("applyMention(");
-  expect(enter, "the Enter branch must not write the draft itself").not.toContain("editDraft(");
+  expect(enter, "the Enter branch must not write the draft itself").not.toContain("change(");
   // The pointer path has to hand its contact to the same pick.
   const picker = code.slice(at("<AgentMentionPicker"), code.indexOf("/>", at("<AgentMentionPicker")) + 2);
   expect(picker).toContain("onChoose={selectMention}");

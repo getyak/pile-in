@@ -1,3 +1,4 @@
+import { WebConversationOptions } from "./WebConversationOptions";
 import { useActionFeedback } from "./use-action-feedback";
 import { MessageTools } from "./MessageTools";
 import { communityHost } from "./community-host";
@@ -202,7 +203,7 @@ export function MatrixRoomRow({ room, selected, onOpen, contactRow = false }: {
         : !contactRow && room.lastMessage && <small>{room.lastMessage}</small>}
       {contactRow && <MatrixPresenceText room={room} />}
     </span>
-    {isGroup && <LockKeyhole size={14} className="im-muted" aria-label={t("chatlist.row.encrypted")} />}
+    {isGroup && room.encrypted && <LockKeyhole size={14} className="im-muted" aria-label={t("chatlist.row.encrypted")} />}
     {(isGroup || contactRow) && <ChevronRight size={15} className="im-muted" aria-hidden="true" />}
   </button>;
 }
@@ -733,7 +734,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
         isGroup ? message.text : <GroupInvitationMessage text={message.text} />}</p>
     </ChatWebLink>;
   return <article className={`im-peer-message ${isGroup ? "matrix-group-message" : "matrix-direct-message"} ${mine ? "mine" : ""} ${continued ? "continued" : ""}`}
-    data-testid="matrix-message" data-message-id={message.id} tabIndex={-1} data-continued={continued || undefined}>
+    data-group-message={isGroup ? (mine ? "out" : "in") : undefined} data-testid="matrix-message" data-message-id={message.id} tabIndex={-1} data-continued={continued || undefined}>
     {continued ? <span className="matrix-avatar-spacer" aria-hidden="true" /> : !mine && !agent && onOpenContact ?
       <button type="button" className="im-peer-message-contact" data-testid="matrix-message-contact"
         aria-label={t("matrixconversations.message.contactInfo", { name: senderName })} aria-haspopup="dialog" onClick={event => onOpenContact(event.currentTarget)}><Avatar contact={portrait} size="small" /></button> :
@@ -977,7 +978,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
     requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
   }
   return <MessageActions scope={JSON.stringify([mxid, deviceId, roomId])} rows={messages}>
-    <header className="im-header im-conversation-header">
+    <header className="im-header im-conversation-header" data-group-header={isGroup || undefined}>
       <button className="im-icon" type="button" aria-label={t("matrixconversations.chat.backToList")} title={t("matrixconversations.chat.backToList")} data-testid="matrix-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
       {toolbar}
       {room && isGroup && canSend ? <ConversationIdentity name={name} testId="matrix-group-title"
@@ -1009,15 +1010,11 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
         <button className="im-icon" type="button" aria-label={t("matrixconversations.chat.details")} title={t("matrixconversations.chat.details")} aria-haspopup="dialog"
           data-testid="matrix-chat-details" onClick={() => setContactDetailsOpen("chat")}><Ellipsis size={21} /></button>
       </div>}
-      {canSend && isGroup && <div className="im-header-actions">
-        <button type="button" className="im-icon matrix-members-trigger" data-testid="matrix-group-info-open" aria-haspopup="dialog"
-          aria-label={t("timeline.search.groupInfo")} title={t("timeline.search.groupInfo")} onClick={() => setGroupInfo(true)}>
-          <Users size={19} />{Boolean(chatTimeline.groupRoster?.requests.length) && <small>{chatTimeline.groupRoster?.requests.length}</small>}
-        </button>
-        <button className="im-icon" type="button" aria-haspopup="dialog" data-testid="matrix-group-agent-open"
-          title={t("matrixconversations.agent.groupLabel")} aria-label={t("matrixconversations.agent.groupLabel")}
-          onClick={() => setGroupAgentsOpen(true)}><Sparkles size={19} aria-hidden="true" /></button>
-      </div>}
+      {canSend && isGroup && <WebConversationOptions inHeader title={name}
+        requests={chatTimeline.groupRoster?.requests.length} groupActions={[
+          { id: "matrix-group-info-open", label: t("timeline.search.groupInfo"), icon: <Users size={16} />, open: () => setGroupInfo(true) },
+          { id: "matrix-group-agent-open", label: t("matrixconversations.agent.groupLabel"), icon: <Sparkles size={16} />, open: () => setGroupAgentsOpen(true) },
+        ]} />}
     </header>
     {groupInfo && isGroup && room && canSend && <MatrixGroupInfo official={official} room={room} own={mxid} roster={chatTimeline.groupRoster}
       friends={contactRooms.filter(isEstablishedMatrixContact).map(friend => ({ mxid: friend.peerMxid, name: matrixRoomName(friend) }))}

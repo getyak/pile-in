@@ -842,7 +842,7 @@ async function exercise(stage, { a, b, evaluationId }) {
       await panel.getByTestId('matrix-group-title').fill(composerGroupTitle);
       await panel.getByTestId('matrix-group-member').check();
       await panel.getByTestId('matrix-group-create').click();
-      await page.getByTestId('matrix-group-agent-open').waitFor({ timeout: 40_000 });
+      await page.getByTestId('im-group-more').waitFor({ timeout: 40_000 });
     }
   }, evaluationId);
   else if (stage === 'alice-restart') await desktop(label, async page => {
@@ -1035,7 +1035,7 @@ async function exercise(stage, { a, b, evaluationId }) {
       await rejected.waitFor({ state: 'hidden', timeout: 15_000 });
       const invitation = panel.getByTestId('matrix-invitation').filter({ hasText: composerGroupTitle });
       await invitation.getByTestId('matrix-accept').click({ timeout: 40_000 });
-      await page.getByTestId('matrix-group-agent-open').waitFor({ timeout: 40_000 });
+      await page.getByTestId('im-group-more').waitFor({ timeout: 40_000 });
       await verifyEmojiComposer(page, 'group-composer');
     }
   }, evaluationId);
@@ -1089,7 +1089,7 @@ async function exercise(stage, { a, b, evaluationId }) {
       await page.getByTestId('im-nav-chats').click();
       await page.getByTestId('im-list-scroll').getByTestId('matrix-room-row')
         .filter({ hasText: composerGroupTitle }).click({ timeout: 40_000 });
-      await page.getByTestId('matrix-group-agent-open').waitFor({ timeout: 40_000 });
+      await page.getByTestId('im-group-more').waitFor({ timeout: 40_000 });
       await readEmojiMessage(page, 'group-composer');
       if (testCards) {
         const groupMessage = page.getByTestId('matrix-message').filter({ has: page.getByTestId('matrix-message-text').filter({ hasText: '确认👍🏽表情' }) });
@@ -1407,6 +1407,7 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
     if (await page.getByTestId('personal-modal').isVisible()) await page.getByTestId('personal-modal-close').click();
     await page.getByTestId('im-nav-chats').click();
     await page.getByTestId('im-list-scroll').getByTestId('matrix-room-row').filter({ hasText: title }).click(wait);
+    await page.getByTestId('im-group-more').click();
     await page.getByTestId('matrix-group-agent-open').click(wait);
   };
   await openGroup(source);
@@ -1427,6 +1428,7 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
     (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation?.agents.length === 2, roomId, wait);
   const composer = peer.getByTestId('matrix-composer');
   // Start with the proactive turn so it is eligible before the Agent's answer cooldown.
+  await source.getByTestId('im-group-more').click();
   await source.getByTestId('matrix-group-agent-open').click();
   await roomProactive.click(wait);
   await source.waitForFunction(() => document.querySelector('[data-testid="matrix-group-proactive"]:checked'), undefined, wait);

@@ -398,6 +398,13 @@ try {
   assert.equal(composerCommands[5].roomId, group.id);
   assert.deepEqual(composerCommands[5].mentionMxids, [room.peerMxid]);
 
+  await page.getByTestId('im-group-more').click();
+  await expect(page.getByTestId('matrix-group-info-open')).toBeVisible();
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'encrypted-group-menu.png') });
+  await page.getByTestId('matrix-group-info-open').click();
+  await expect(page.getByTestId('matrix-group-info')).toBeVisible();
+  await page.getByTestId('personal-modal-close').click();
+  await page.getByTestId('im-group-more').click();
   await page.getByTestId('matrix-group-agent-open').click();
   const toggle = page.getByTestId('matrix-group-proactive');
   await expect(toggle).not.toBeChecked();

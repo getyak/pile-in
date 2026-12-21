@@ -93,6 +93,7 @@ try {
   await page.goto(`${base}/?thread=${thread.id}`);
   await expect(page.getByTestId('im-app')).toBeVisible();
   await expect(page.getByTestId('im-message-input')).toBeVisible();
+  await page.getByTestId('im-group-more').click();
   await page.getByTestId('group-sharing-open').click();
   await expect(page.getByTestId('group-collaboration')).toBeVisible();
   await page.getByTestId('group-tab-invite').click();

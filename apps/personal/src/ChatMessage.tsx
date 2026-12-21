@@ -4,15 +4,17 @@ import { ArrowUp, Copy } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 
-export function ChatBubble({ className = "", author, incoming, label, testId, contactId, messageId, group, streaming, avatar, children, actions, reactions }: {
+export function ChatBubble({ className = "", author, incoming, label, testId, contactId, messageId, group, streaming, avatar, byline, children, actions, reactions }: {
   className?: string; author?: string; incoming: boolean; label: string; testId?: string; contactId?: string; messageId?: string; group?: boolean; streaming?: boolean;
-  avatar?: ReactNode; children: ReactNode; actions?: ReactNode; reactions?: ReactNode;
+  avatar?: ReactNode; byline?: ReactNode; children: ReactNode; actions?: ReactNode; reactions?: ReactNode;
 }) {
   const bubble = <div className="im-bubble" data-testid="im-message-content">{children}</div>;
   return <article className={`im-message ${className} ${incoming ? "incoming" : "outgoing"} ${group ? "im-group-message" : ""} ${streaming ? "im-streaming" : ""}`}
+    data-group-message={group ? (incoming ? "in" : "out") : undefined}
     aria-label={label} data-author={author} data-testid={testId} data-contact-id={contactId} data-message-id={messageId} tabIndex={-1}>
     {avatar}
-    {reactions ? <div className="im-bubble-stack">
+    {reactions || byline ? <div className="im-bubble-stack">
+      {byline}
       <div className="im-bubble-line">{bubble}{actions}</div>
       {reactions}
     </div> : <>{bubble}{actions}</>}

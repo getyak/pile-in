@@ -113,6 +113,7 @@ try {
   check('uncertain remote revocation remains visible after successful renewal and list refresh');
   await page.getByTestId('personal-modal-close').click();
   await page.getByTestId(`im-chat-${chat.id}`).click();
+  await page.getByTestId('im-group-more').click();
   await page.getByTestId('im-results').click();
   await expect(page.getByTestId('personal-chat-mcp-access')).toBeVisible();
   await page.getByTestId(`${prefix}-toggle`).click();
