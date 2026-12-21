@@ -60,3 +60,9 @@ to authoritative sites. Add them only with those facts in hand.
 The share image is a 1200 × 630 preview of the Mac and iPhone.
 The single English walkthrough is `public/pile-in-film.mp4`. Its WebVTT
 captions are in `public/tour`. See `film/README.md` for capture notes.
+
+Every header links to the localized homepage at `#download`. Keep the Mac
+Core release, iPhone TestFlight invitation (including the QR) and Web
+links separate from the optional Runner archive. Windows uses WSL 2 for
+Runner. Linux and macOS use a terminal. Check `docs/personal/paired-runner.md`
+when changing setup instructions. Preserve `#ios-testflight` and `#runner`.
