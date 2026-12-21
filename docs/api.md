@@ -1,5 +1,7 @@
 # Pile In API contracts
 
+The Friends service accepts public `GET` and `HEAD /downloads/pile-in-mac` without query parameters. It redirects to the first published Pile In Core macOS arm64 update ZIP in the GitHub releases feed, including prereleases. Lookups are shared for five minutes. If GitHub is unreachable it uses the last known link or the official releases page. The separate invitation-page download setting remains unchanged.
+
 ## Account conversations
 
 With `executionFailureProtocol: 1` the publisher can include an allowlisted `failureCode` on failed user messages before computing the history hash. The relay never accepts raw process errors as this field. For Scout, `owned-workspace-submit` supports `retry-delivered` with the logical message and run IDs. The service resolves the original executor and local message, then returns account history through `owned-workspace-result`. The desktop can retry a matching local receipt via `local-scout-retry` with the current account, original outgoing client ID, failed run ID and a new idempotency key.

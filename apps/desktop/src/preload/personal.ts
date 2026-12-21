@@ -7,6 +7,14 @@ import { MATRIX_IPC } from "../shared/federated-matrix";
 const info = ipcRenderer.sendSync(PERSONAL_IPC.info) as { platform: string; version: string; testMode: boolean } | null;
 if (!info) throw new Error("Personal preload was loaded outside its trusted document");
 
+// did-finish-load can precede React mounting its command handler.
+let pendingSetup = false;
+let receiveCommand: ((command: PersonalCommand) => void) | undefined;
+ipcRenderer.on(PERSONAL_IPC.command, (_event, command: PersonalCommand) => {
+  if (receiveCommand) receiveCommand(command);
+  else if (command === "connect-computer") pendingSetup = true;
+});
+
 let queuedFriendShare: FriendShareTarget | null = null;
 let receiveFriendShare: ((target: FriendShareTarget) => void) | undefined;
 ipcRenderer.on(PERSONAL_IPC.friendShare, (_event, target: FriendShareTarget) => {
@@ -83,9 +91,12 @@ const api: AgentStudioPersonal = {
     return () => { if (receiveFriendShare === callback) receiveFriendShare = undefined; };
   },
   onCommand: (callback) => {
-    const listener = (_event: Electron.IpcRendererEvent, command: PersonalCommand) => callback(command);
-    ipcRenderer.on(PERSONAL_IPC.command, listener);
-    return () => ipcRenderer.removeListener(PERSONAL_IPC.command, listener);
+    receiveCommand = callback;
+    if (pendingSetup) {
+      pendingSetup = false;
+      callback("connect-computer");
+    }
+    return () => { if (receiveCommand === callback) receiveCommand = undefined; };
   },
 };
 

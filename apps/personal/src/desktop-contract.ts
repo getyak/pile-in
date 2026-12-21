@@ -9,7 +9,7 @@ export type FriendsProviderResult = { state: string } & (
 );
 export type ReceivedAgentCardOpen = { actorCode: string; conversationId: string; url: string; openReadVersion?: number };
 
-export type DesktopCommand = "new" | "search" | "settings";
+export type DesktopCommand = "new" | "search" | "settings" | "connect-computer";
 export type DesktopLocalePreference = Locale | "system";
 export type DesktopLocaleCommand = { kind: "state" } | { kind: "set"; preference: DesktopLocalePreference };
 export type DesktopMethod = "GET" | "POST" | "DELETE";

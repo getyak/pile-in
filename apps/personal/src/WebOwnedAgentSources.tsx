@@ -1,7 +1,7 @@
 import { Pin, PinOff } from "lucide-react";
 import { useConversationPreferences } from "./conversation-preferences";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { activeLocale, dateTimeFormat, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { useFriendsAccount } from "./FriendsAccount";
@@ -19,7 +19,8 @@ const statusIds: Record<string, MessageId> = {
   unsupported: "webworkspace.source.status.unsupported",
 };
 
-export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, desktop = false, localSourceId }: {
+export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, desktop = false, localSourceId, children }: {
+  children?: ReactNode;
   actorCode: string;
   onSessionChanged: () => void;
   onOpenChat: (sourceId: string, agentId: string, sourceName: string) => void;
@@ -76,12 +77,14 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
     const wake = () => { void read(); };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("online", wake);
+    window.addEventListener("focus", wake);
     void read(true);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
+      window.removeEventListener("focus", wake);
     };
   }, [actorCode, getSnapshot, onSessionChanged, revision]);
 
@@ -124,17 +127,19 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
     }
   }
 
-  return <section className="web-agent-catalog" aria-label={t("profile.home.workspaceName")} data-testid="web-owned-agent-sources">
-    <header><h2>{t("profile.home.workspaceName")}</h2><button type="button" className="web-button" disabled={loading}
+  const title = t(desktop ? "profile.home.workspaceName" : "runner.mac.devices");
+  return <section className="web-agent-catalog" aria-label={title} data-testid="web-owned-agent-sources">
+    <header><h2>{title}</h2><button type="button" className="web-button" disabled={loading}
       data-testid="web-owned-agent-sources-refresh" onClick={refresh}>{t("quicktools.action.refresh")}</button></header>
     {organization.error && <p role="alert">{organization.error}</p>}
     {loading && <p role="status">{t("webworkspace.source.loading")}</p>}
     {failed && <p className="web-action-error" role="alert">{t("webworkspace.source.error.read")}</p>}
-    {visible?.length === 0 && <p>{desktop ? t("webworkspace.source.empty.none") : t("webworkspace.source.empty.unavailable")}</p>}
+    {desktop && visible?.length === 0 && <p>{t("webworkspace.source.empty.none")}</p>}
     {!!visible?.length && <ul className="web-owned-source-list">{visible.map(source => <li key={source.id}
       data-testid="web-owned-agent-source" data-source-id={source.id}>
       <div className="web-owned-source-heading">
         <h3>{source.name}</h3>
+        {source.webChat && <small data-testid="web-device-status">{t(source.webChat.online ? "runner.mac.online" : "runner.mac.offline")}</small>}
         <small>{t("webworkspace.source.publishedAt")} <time dateTime={source.updatedAt}>{sourceDate().format(new Date(source.updatedAt))}</time></small>
         {!desktop && source.id !== "pile-in-account" && state?.mobileSourceRetirement && <button type="button" className="web-button" disabled={removing}
           data-testid="web-owned-source-remove" aria-label={t("webworkspace.source.revoke.aria", { name: source.name })} aria-expanded={selected === source.id}
@@ -168,5 +173,6 @@ export function WebOwnedAgentSources({ actorCode, onSessionChanged, onOpenChat, 
         })}
       </ul>}
     </li>)}</ul>}
+    {children}
   </section>;
 }

@@ -44,6 +44,7 @@ import { OfficialWelcomeInvitation, useOfficialWelcome, WorkspaceGuide } from ".
 import { RoomieChat } from "./RoomieChat";
 import { BotTemplate, BotWelcome } from "./BotTemplate";
 import { NativeAgent } from "./NativeAgent";
+import { ComputerSignIn } from "./ComputerSignIn";
 import { LocalAgentPicker, type AgentPickerTarget } from "./LocalAgentPicker";
 import { AgentCard } from "./AgentCard";
 import { AgentOriginTag } from "./AgentOriginTag";
@@ -399,7 +400,7 @@ function Messenger() {
   useEffect(() => { if (data?.workspace?.onboardingCompleted === false && !selected) setMobileDetail(true); }, [data?.workspace?.onboardingCompleted, selected]);
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
   const replyChecks = useLocalReplyChecks();
-  const [localPicker, setLocalPicker] = useState<AgentPickerTarget | null>(null);
+  const [localPicker, setLocalPicker] = useState<AgentPickerTarget | "computer" | null>(null);
   const [cloudOwner, setCloudOwner] = useState<string>();
   const [nativeAgent, setNativeAgent] = useState<Contact | "new" | "template" | null>(null);
   const [botTemplate, setBotTemplate] = useState(false);
@@ -1016,6 +1017,7 @@ function Messenger() {
   useEffect(() => {
     const command = (value: string) => {
       if (document.querySelector("dialog[open]")) return;
+      if (value === "connect-computer") setLocalPicker("computer");
       if (value === "new") setNewChat(true);
       if (value === "search") {
         setListHidden(false); setMobileDetail(false);
@@ -2799,10 +2801,11 @@ function Messenger() {
         else await refresh();
         setNativeAgent(null);
       }} />}
-    {localPicker && <Modal title={translate("profile.agents.add")} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
-      <LocalAgentPicker onCreate={createWithAPI}
+    {localPicker === "computer" && !ownedWorkspaceActor && <ComputerSignIn onClose={() => setLocalPicker(null)} />}
+    {localPicker && (localPicker !== "computer" || ownedWorkspaceActor) && <Modal title={translate(localPicker === "computer" ? "runner.mac.title" : "profile.agents.add")} className="im-dialog im-contact-picker-dialog" onClose={() => setLocalPicker(null)}>
+      <LocalAgentPicker onCreate={createWithAPI} computerAccount={localPicker === "computer" ? friendsState?.profile?.name : undefined}
         onCloud={cloudActor ? () => { setLocalPicker(null); setPreferences(false); setCloudOwner(cloudActor); } : undefined}
-        checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker === "antigravity" ? "discover" : localPicker === "gemini" ? "local" : localPicker}
+        checks={replyChecks} inventoryRevision={inventoryRevision} initialTab={localPicker === "antigravity" ? "discover" : localPicker === "gemini" || localPicker === "computer" ? "local" : localPicker}
         initialSearch={localPicker === "antigravity" ? "Antigravity" : localPicker === "gemini" ? "Gemini CLI" : ""}
         onConfigure={peer => { setLocalPicker(null); setPreferences(false); setContactEditor(peer); }}
         recentContactIds={(data?.threads || []).filter(item => item.kind === "direct").flatMap(item => item.memberIds?.filter(id => id !== "self") || [])}

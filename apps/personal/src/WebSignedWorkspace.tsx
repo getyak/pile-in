@@ -62,7 +62,7 @@ const navigation = [
 type View = (typeof navigation)[number]["id"];
 const destinationKinds = ["agent", "runner", "group", "person", "workspace", "community", "guide", "feedback"] as const;
 type Destination = (typeof destinationKinds)[number];
-type Route = { view: View; thread?: string; fromInbox?: boolean; runnerSetup?: boolean } & Partial<Record<Destination, string>>;
+type Route = { view: View; thread?: string; fromInbox?: boolean; setup?: "computer" | "runner" } & Partial<Record<Destination, string>>;
 type Catalog = { agents: WebAgent[] };
 const newChats: Route = { view: "chats" };
 const feedbackRoute: Route = { view: "chats", feedback: "pip" };
@@ -72,12 +72,13 @@ const officialAgentRoute: Route = { view: "chats", agent: PILE_IN_AI_ID };
 const guideName = () => `${GUIDE_NAME} · ${t("webchat.hosted.guide")}`;
 const builtinAgents: Route = { view: "agents" };
 type WelcomeStatus = "joining" | "joined" | "left" | "retry";
-const connectRunner: Route = { view: "agents", runnerSetup: true };
+const connectComputer: Route = { view: "agents", setup: "computer" };
 
 function readRoute(): Route {
   const params = new URLSearchParams(location.search);
   const view = params.get("view");
-  if (view === "agents") return { view, runnerSetup: params.get("setup") === "runner" };
+  const setup = params.get("setup");
+  if (view === "agents") return { view, setup: setup === "runner" || setup === "computer" ? setup : undefined };
   if (view === "requests" || view === "contacts" || view === "settings") return { view };
   for (const kind of destinationKinds) {
     const id = params.get(kind);
@@ -91,7 +92,7 @@ function routeHref(route: Route) {
   const params = new URLSearchParams();
   if (route.view !== "chats") {
     params.set("view", route.view);
-    if (route.view === "agents" && route.runnerSetup) params.set("setup", "runner");
+    if (route.view === "agents" && route.setup) params.set("setup", route.setup);
   } else {
     const kind = destinationKinds.find(kind => route[kind]);
     if (kind) params.set(kind, route[kind]!);
@@ -300,7 +301,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         runners={runners ?? []} loadingAgents={!catalog && !error} loadingRunners={!runners && !runnerError}
         error={error} runnerError={runnerError} go={go} canOpenWelcome={canOpenWelcome} onReload={reloadInbox} reloading={inboxReloading} onRead={onRead} onSessionChanged={onSessionChanged} />
     </ErrorBoundary>}
-    {!inboxOpen && <ErrorBoundary key={route.view + (route.runnerSetup ? "-setup" : "")} className="web-view-error" testId="web-view-error"
+    {!inboxOpen && <ErrorBoundary key={route.view + (route.setup ?? "")} className="web-view-error" testId="web-view-error"
       message={t("webworkspace.error.view")}><Suspense fallback={<p className="web-view-loading" role="status">{t("webworkspace.loading.page")}</p>}>
     {route.view === "requests" && <WebFriendRequests actorCode={code} onSessionChanged={onSessionChanged} />}
     {route.view === "contacts" && <main className="web-page" data-testid="web-contacts">
@@ -313,6 +314,16 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
     {route.view === "agents" && <main className="web-page" data-testid="web-agents">
       <div className="web-page-inner web-agent-page">
         <header className="web-page-header"><h1 tabIndex={-1}>{t("nav.agents")}</h1></header>
+        <Suspense fallback={<p role="status">{t("webworkspace.loading.localAgents")}</p>}>
+          <WebOwnedAgentSources actorCode={code} onSessionChanged={onSessionChanged}
+            onOpenChat={(sourceId, agentId) => go({ view: "chats", workspace: `${sourceId}.${agentId}` })}>
+            <div className="friends-panel web-runner-area">
+              <PairedRunnerPanel deviceSetup
+                initiallySetupOpen={route.setup === "runner"} accountScope={code}
+                onOpenConversation={runner => go({ view: "chats", runner })} onSessionChanged={onSessionChanged} />
+            </div>
+          </WebOwnedAgentSources>
+        </Suspense>
         <Suspense fallback={<p role="status">{t("webworkspace.loading.agents")}</p>}>
           <Friends browser agentsOnly receivedAgentResume={receivedAgentResume} />
           {state.cloudAgents && state.auth?.signedIn && <section className="friends-panel"><CloudAgents key={code} actor={code}
@@ -333,16 +344,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
             </a></li>)}
           </ul>
         </section>
-        <Suspense fallback={<p className="web-view-loading" role="status">{t("webworkspace.loading.localAgents")}</p>}>
-          <section className="friends-panel web-runner-area" aria-labelledby="web-devices-heading">
-            <PairedRunnerPanel key={String(Boolean(route.runnerSetup))} heading={<header className="web-devices-heading">
-              <span className="web-identity"><Laptop size={20} aria-hidden="true" /></span>
-              <div><h2 id="web-devices-heading">{t("runner.title")}</h2><p>{t("webworkspace.agents.localHint")}</p></div>
-            </header>} initiallySetupOpen={route.runnerSetup} accountScope={code}
-              onOpenConversation={runner => go({ view: "chats", runner })} onSessionChanged={onSessionChanged} />
-          </section>
-          <WebOwnedAgentSources actorCode={code} onSessionChanged={onSessionChanged}
-            onOpenChat={(sourceId, agentId) => go({ view: "chats", workspace: `${sourceId}.${agentId}` })} />
+        <Suspense fallback={null}>
           {state.cardOwnedShares && <WebOwnedShares actorCode={code} revision={state.revision} onSessionChanged={onSessionChanged} />}
         </Suspense>
         <section className="web-agent-catalog" aria-label={t("webchat.chat.remote")}>
@@ -397,8 +399,8 @@ function WebWelcome({ owner, actorCode, go, onClose, feedback, onRead }: { actor
           <p>{t(feedback ? "webworkspace.welcome.ask" : "webworkspace.welcome.intro")}</p>
         </div>
         <div className="web-roo-actions">
-          <a className="web-roo-action" href={routeHref(connectRunner)} data-testid="web-welcome-connect"
-            onClick={event => intercept(event, connectRunner, go)}>
+          <a className="web-roo-action" href={routeHref(connectComputer)} data-testid="web-welcome-connect"
+            onClick={event => intercept(event, connectComputer, go)}>
             <span className="web-identity"><Laptop size={19} aria-hidden="true" /></span>
             <span><strong>{t("webworkspace.welcome.connect")}</strong><small>{t("webworkspace.welcome.platforms")}</small></span>
             <ChevronRight size={17} aria-hidden="true" />
@@ -562,6 +564,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const agent = route.guide === "scout" ? officialAgent : listedAgent;
   const person = people.find(person => person.code === route.person) ?? devicePeers?.find(peer => peer.code === route.person);
   const [, workspaceSource, workspaceAgent] = route.workspace?.match(/^([A-Za-z0-9_-]{1,128})\.([A-Za-z0-9_-]{1,128})$/) ?? [];
+  // A directory link has no thread parameter. Pair the matched history version with its own thread ID.
   const workspaceEntry = owned.threads.find(item => item.sourceId === workspaceSource && item.agentId === workspaceAgent &&
     (!route.thread || item.id === route.thread));
   const hasSelection = destinationKinds.some(kind => route[kind]);
@@ -969,8 +972,8 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           onFeedback={feedback ? () => go(feedbackRoute) : undefined}
-          sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={route.thread} returnToInbox={route.fromInbox}
-          sourceName={workspaceEntry?.sourceName} initialTitle={route.thread ? workspaceEntry?.title : undefined}
+          sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={route.thread ?? workspaceEntry?.id} returnToInbox={route.fromInbox}
+          sourceName={workspaceEntry?.sourceName} initialTitle={workspaceEntry?.title}
           indexedVersion={workspaceEntry?.historyVersion} appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
           onClose={route.fromInbox ? back : () => go({ view: route.thread === undefined ? "agents" : "requests" })}
           excerptTargets={receivedAgentExcerpt ? shared : undefined}

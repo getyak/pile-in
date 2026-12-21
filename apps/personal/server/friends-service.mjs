@@ -2047,6 +2047,12 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         ] }] } });
       }
       if (request.method === 'GET' && staticDir && staticFile(request, response, staticDir, url.pathname, welcome && matrixWeb)) return;
+      if (url.pathname === '/downloads/pile-in-mac' && !url.search && ['GET', 'HEAD'].includes(request.method)) {
+        const { macDownload } = await import('./mac-download.mjs');
+        const location = await macDownload();
+        if (!response.destroyed) response.writeHead(302, { ...secureHeaders, Location: location }).end();
+        return;
+      }
       const runnerDownload = runnerDownloads.get(url.pathname);
       if (runnerDownload && !url.search && ['GET', 'HEAD'].includes(request.method)) {
         const { pairedRunnerArchive } = await import('./paired-runner-distribution.mjs');
