@@ -175,6 +175,7 @@ const ENUMERATE = () => {
     results.push({
       css: cssPath(element), tag, target: target.tagName.toLowerCase(), testid: element.dataset?.testid || '', className: typeof element.className === 'string' ? element.className : '',
       kind: tag === 'input' ? 'input:' + (element.getAttribute('type') || 'text') : tag === 'a' ? 'link' : tag === 'select' ? 'select' : tag === 'textarea' ? 'textarea' : tag === 'summary' ? 'summary' : (element.getAttribute('role') || tag),
+      buttonType: tag === 'button' ? element.type : undefined,
       role: element.getAttribute('role') || '', accessibleName, nameSource, text, title, placeholder,
       href: element.getAttribute('href') || '', disabled: Boolean(element.disabled) || element.getAttribute('aria-disabled') === 'true',
       rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },

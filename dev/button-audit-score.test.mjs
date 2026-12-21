@@ -131,5 +131,6 @@ test('audit deduplication preserves changes that can alter activation or a score
     { focusable: false }, { focusRing: false }, { disabled: true }, { className: 'tab selected' },
     { state: { checked: 'true' } }, { state: { nativeChecked: true } }, { state: { disabled: 'true' } },
     { kind: 'link', href: '/other' }, { pointerEvents: 'none' },
+    { buttonType: 'submit' }, { title: '删除' }, { text: '删除' },
   ]) assert.notEqual(key(change), base, JSON.stringify(change));
 });
