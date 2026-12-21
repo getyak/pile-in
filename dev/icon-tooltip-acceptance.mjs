@@ -32,7 +32,8 @@ try {
 
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
-  await page.getByTestId('im-nav-plans').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-plans').click();
   const close = page.getByTestId('personal-modal-close');
   await expect(close).toBeVisible();
   const label = await close.getAttribute('aria-label');

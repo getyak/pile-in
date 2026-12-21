@@ -242,7 +242,8 @@ async function checkAccounts() {
   phase = 'pa-accounts';
   await api('/workspace/onboarding', { action: 'complete', name: 'Synthetic', clientId: randomUUID() });
   await page.reload();
-  await page.getByTestId('im-nav-discover').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-discover').click();
   await page.getByTestId('discovery-tab-personal').click();
   const catalog = async service => (await native({ kind: 'services' })).instances.filter(i => i.service === service);
   const pairs = [];
@@ -436,7 +437,8 @@ async function checkGateways() {
     await launch();
     await api('/workspace/onboarding', { action: 'complete', name: 'Synthetic', clientId: randomUUID() });
     await page.reload();
-    await page.getByTestId('im-nav-discover').click();
+    await page.getByTestId('im-nav-more').click();
+    await page.getByTestId('im-more-discover').click();
     await page.getByTestId('discovery-tab-personal').click();
     const group = page.getByTestId('personal-gateways');
     for (const service of ['openclaw', 'hermes']) {
@@ -491,7 +493,8 @@ async function checkGateways() {
     await send(3, 'unknown');
     await application.close(); application = undefined;
     await launch();
-    await page.getByTestId('im-nav-discover').click();
+    await page.getByTestId('im-nav-more').click();
+    await page.getByTestId('im-more-discover').click();
     await page.getByTestId('discovery-tab-personal').click();
     const reviewed = page.getByTestId('personal-gateway-reviewed');
     await reviewed.click();

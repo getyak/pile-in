@@ -1,4 +1,6 @@
 import { ConversationMore } from "./ConversationMore";
+import { ChatPlan } from "./PlanUI";
+import type { PlanDraft } from "./approval-inbox";
 import { PlanCenter } from "./PlanCenter";
 import { useActionFeedback } from "./use-action-feedback";
 import { lastLocalReply, useLocalReplyChecks } from "./local-agent-registration";
@@ -268,6 +270,7 @@ function Messenger() {
   const [artifactRevision, setArtifactRevision] = useState<string | null>(() => new URL(location.href).searchParams.get("revision"));
   const [artifactOpenCount, setArtifactOpenCount] = useState(0);
   const [artifactId, setArtifactId] = useState<string | null>(() => new URL(location.href).searchParams.get("artifact"));
+  const [planDrafts, setPlanDrafts] = useState<PlanDraft[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [collaborationApprovals, setCollaborationApprovals] = useState<CollaborationApprovals[]>([]);
   const ownedWorkspaceActor = desktop && friendsState?.auth?.signedIn ? friendsState.profile?.code : undefined;
@@ -544,8 +547,8 @@ function Messenger() {
   const openAgentSharing = (id: string) => { setProfileId(null); setShareCardId(id); };
   const inbox = useMemo(() => approvalInboxItems(approvals,
     relationshipApprovals(friendsState, matrix.snapshot, matrix.agentApprovals, collaborationApprovals, contacts),
-    visitorApprovals.requests, contacts),
-  [approvals, friendsState, matrix.snapshot, matrix.agentApprovals, collaborationApprovals, contacts, visitorApprovals.requests, locale]);
+    visitorApprovals.requests, contacts, planDrafts),
+  [planDrafts, approvals, friendsState, matrix.snapshot, matrix.agentApprovals, collaborationApprovals, contacts, visitorApprovals.requests, locale]);
   const actionableApprovals = inbox.filter(item => item.needsDecision);
   const pendingCount = actionableApprovals.length;
   const toggleList = useCallback(() => {
@@ -674,8 +677,9 @@ function Messenger() {
         if (current()) setContactsObserved(false);
         reportRefreshError(error);
       }),
-      api<{ approvals: Approval[]; collaboration?: CollaborationApprovals[] }>("/approvals").then(({ approvals, collaboration }) => {
+      api<{ approvals: Approval[]; collaboration?: CollaborationApprovals[]; planDrafts?: PlanDraft[] }>("/approvals").then(({ approvals, collaboration, planDrafts }) => {
         if (!current()) return;
+        setPlanDrafts(planDrafts ?? []);
         setApprovals(approvals);
         setCollaborationApprovals(collaboration ?? []);
       }, reportRefreshError),
@@ -1041,6 +1045,20 @@ function Messenger() {
     }
     if (nearBottom.current) node.scrollTop = node.scrollHeight;
   }, [readTimeline, orderedThread, orderedRows, notificationRouting, screen, mobileDetail, visiblePendingText?.clientId]);
+
+  useEffect(() => {
+    window.addEventListener("pile-plan-change", refreshSafely);
+    return () => window.removeEventListener("pile-plan-change", refreshSafely);
+  }, [refreshSafely]);
+
+  // Chat cards resolve after the message layout. Keep following only while the reader is at the end.
+  useLayoutEffect(() => {
+    const node = readTimeline.current;
+    if (!node || notificationRouting || screen !== "chats") return;
+    const follow = () => { if (nearBottom.current) node.scrollTop = node.scrollHeight; };
+    node.addEventListener("pile-plan-layout", follow);
+    return () => node.removeEventListener("pile-plan-layout", follow);
+  }, [readTimeline, notificationRouting, screen]);
 
   const startChat = async (person: Contact, propagateError = false, stillRequested = () => true) => {
     setBusy(person.id); setError("");
@@ -2469,6 +2487,12 @@ function Messenger() {
         </header>
         <RelationshipApprovalDetail key={selectedRelationship.id} entry={selectedRelationship} contacts={contacts} matrix={matrix.act}
           refresh={refreshRelationshipApprovals} openMatrixRoom={id => { if (approvalViewStillCurrent()) openMatrixRoom(id); }} onResolved={onApprovalResolved} />
+      </> : screen === "approvals" && selectedInboxItem?.kind === "plan" ? <>
+        <header className="im-header"><IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>{focusControl}
+          <div className="im-header-copy"><strong>{selectedInboxItem.actor}</strong><small>{selectedInboxItem.context}</small></div>
+        </header>
+        <div className="im-approval-content"><ChatPlan key={selectedInboxItem.key} plan={selectedInboxItem.item}
+          onReview={() => setProfile({ id: selectedInboxItem.item.contactId, initialSection: "runs", planId: selectedInboxItem.item.planId })} /></div>
       </> : screen === "approvals" && selectedApproval ? <>
         <header className="im-header"><IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>{focusControl}<div className="im-header-copy"><strong>{selectedInboxItem?.actor}</strong><small>{selectedApproval.source?.label || translate("approvals.source.unverified")} · {selectedApproval.threadTitle}</small></div><button type="button" className="im-text-button" data-testid="im-approval-open-chat" onClick={() => openApprovalChat(selectedApproval)}>{translate("messenger.approvals.backToChat")}<ChevronRight size={16} /></button></header>
         <div className="im-approval-content"><ApprovalSource approval={selectedApproval} contact={selectedApprovalContact} canOpenContact={contacts.some(contact => contact.id === selectedApprovalContact?.id)} onContact={() => { setContactId(selectedApprovalContact!.id); setScreen(selectedApprovalContact!.kind === "agent" ? "agents" : "contacts"); setSearch(""); setFilter("all"); setMobileDetail(true); }} onChat={() => openApprovalChat(selectedApproval)} /><DecisionView onOpenChat={openThread} decision={selectedApproval} onOpenOriginal={originalAction(selectedApproval)} busy={busy === selectedApproval.id} onDecide={choice => void decide(selectedApproval, choice, onApprovalResolved)} /><p className="im-approval-note">{selectedApproval.source?.matrix ? translate("approvals.decision.localOnlyNote") : translate("approvals.decision.syncNote")}</p></div>
@@ -2601,7 +2625,7 @@ function Messenger() {
           {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2>{directContact?.replyCheck && thread.kind === "direct" ? <p data-testid="im-local-check-example">{translate("localagents.check.passed")} · {translate(`localagents.example.${directContact.replyCheck.example}`)}</p>
             : <p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p>}</div>}
           {showBotWelcome && welcomeCard}
-          {!showBotWelcome && thread && orderedThread && <ConversationTimeline onChatTools={() => setQuickToolsThread(thread.id)} directTitles={directTitles} directoryFailureIds={directoryData?.directoryFailureIds}
+          {!showBotWelcome && thread && orderedThread && <ConversationTimeline planDrafts={planDrafts} onChatTools={() => setQuickToolsThread(thread.id)} directTitles={directTitles} directoryFailureIds={directoryData?.directoryFailureIds}
             directoryRecovery={retryRun ? { runId: retryRun.id, content: directoryRecovery } : undefined} thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
             pendingContent={pendingTimelineContent} creation={{ open: openArtifact, refresh }}
             onEditTaskTeam={proposal => setTaskTeamSource({ thread, proposal })} onOpenGroup={openThread} onOpenChat={openThread} contacts={contacts} serviceAvatars={serviceAvatars} serviceImages={serviceImages}

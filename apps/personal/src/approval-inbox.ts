@@ -13,7 +13,9 @@ type Category = Exclude<(typeof categoryIds)[number], "all">;
 
 /** The approval filters with their labels in the active language; the ids stay stable for test ids. */
 export const approvalCategories = () => categoryIds.map(id => [id, t(`approvals.category.${id}`)] as const);
+export type PlanDraft = import("./agent-control-types").AgentControl & { updatedAt: string };
 type Origin =
+  | { kind: "plan"; item: PlanDraft; contact?: Contact }
   | { kind: "operation"; item: Approval; contact?: Contact }
   | { kind: "relationship"; item: RelationshipApproval }
   | { kind: "visitor"; item: VisitorRequest };
@@ -56,7 +58,17 @@ function visitorApprovalStatus(item: VisitorRequest) {
 }
 
 export function approvalInboxItems(approvals: readonly Approval[], relationships: readonly RelationshipApproval[],
-  visitors: readonly VisitorRequest[], contacts: Contact[]): ApprovalInboxItem[] {
+  visitors: readonly VisitorRequest[], contacts: Contact[], drafts: PlanDraft[] = []): ApprovalInboxItem[] {
+  const plans = drafts.filter(item => item.draft).map((item): ApprovalInboxItem => {
+    const contact = contacts.find(candidate => candidate.id === item.contactId);
+    return {
+      kind: "plan", key: `plan:${item.contactId}:${item.planId}`, testId: `im-approval-plan-${item.planId}`, item, contact,
+      category: "operations", mode: "pending", needsDecision: true, agentId: item.contactId,
+      actor: contact?.name || t("timeline.run.assistant"), title: item.goal.title || item.goal.text,
+      context: t("agentprofile.schedule.draft"), status: t("approvals.status.pending"),
+      query: item.goal.text, occurredAt: item.updatedAt,
+    };
+  });
   const operations = approvals.filter(isWorkspaceApproval).map((item): ApprovalInboxItem => {
     const contact = approvalContact(item, contacts);
     const { name } = approvalSender(item, contact);
@@ -86,7 +98,7 @@ export function approvalInboxItems(approvals: readonly Approval[], relationships
     actor: item.nickname, title: t("approvals.visitor.title", { agent: item.agentName }), context: t("approvals.visitor.context"), status: visitorApprovalStatus(item),
     agentId: item.localAgentId, occurredAt: timestamp(item.requestedAt), timeLabel: t("approvals.time.requested"), query: item.text,
   }));
-  return [...operations, ...relationshipItems, ...visitorItems].sort((a, b) =>
+  return [...plans, ...operations, ...relationshipItems, ...visitorItems].sort((a, b) =>
     (b.occurredAt ?? "").localeCompare(a.occurredAt ?? "") || a.key.localeCompare(b.key));
 }
 

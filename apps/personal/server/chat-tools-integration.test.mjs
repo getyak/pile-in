@@ -621,10 +621,13 @@ for (const agent of ['codex', 'claude', 'pi']) test(`${agent}: chat drafts a pla
   assert.equal(draft.version, 2);
   assert.equal(draft.scheduler.enabled, false);
   assert.equal(draft.scheduler.mode, 'autonomous');
+  assert.equal(finished.runs[0].scheduleDraftId, draft.planId);
+  assert.deepEqual((await f.api('/approvals')).body.planDrafts.map(item => item.planId), [draft.planId]);
   const { planId, version } = draft;
   assert.equal((await f.api(path + '/run', { clientId: key(), version, planId })).status, 400);
   const approved = await f.api(path + '/control', { clientId: key(), version, planId,
     goal: { ...draft.goal, status: 'active' }, scheduler: { ...draft.scheduler, enabled: true, allowTools: true } });
+  assert.deepEqual((await f.api('/approvals')).body.planDrafts, []);
   const run = await f.api(path + '/run', { clientId: key(), planId, version: approved.body.version });
   assert.equal(run.status, 202);
   const result = await f.wait(f.chat.id, thread => thread.runs[1]?.finishedAt);

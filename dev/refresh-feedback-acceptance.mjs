@@ -69,7 +69,8 @@ try {
   await expect(status).toHaveText('工作区已刷新。');
   await expect(page.getByTestId('im-error')).toHaveCount(0);
   expect(requests).toBe(3);
-  await page.getByTestId('im-nav-plugins').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-plugins').click();
   await expect(page.getByTestId('im-plugins')).toBeVisible();
   await refresh.click();
   await expect.poll(() => requests).toBe(4);

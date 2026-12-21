@@ -42,6 +42,16 @@ const railPages = [
   ["plugins", PluginsIcon, "nav.plugins"],
 ] as const;
 
+const railKey = "pile-in.rail.v1";
+const defaultPages = ["contacts", "agents", "approvals", "library"];
+function savedPages(): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(railKey) || "null");
+    if (Array.isArray(saved) && saved.every(item => typeof item === "string")) return saved;
+  } catch { /* Storage is optional. */ }
+  return defaultPages;
+}
+
 function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) {
   const { t } = useI18n();
   return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={t("nav.unread", { count })}>{count > 99 ? "99+" : count}</span> : null;
@@ -53,11 +63,21 @@ export function NavigationRail({ onPlans, page, owner, ownerContact, pending, un
 }) {
   const { t } = useI18n();
   const separator = t("common.separator");
+  const [pinned, setPinned] = useState(savedPages);
+  const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const options = [...railPages.slice(1), ...(onPlans ? [["plans", CalendarClock, "agentprofile.plan.center"] as const] : [])];
+  const toggle = (id: string) => {
+    const next = pinned.includes(id) ? pinned.filter(value => value !== id) : [...pinned, id];
+    setPinned(next);
+    try { localStorage.setItem(railKey, JSON.stringify(next)); } catch { /* Keep the session preference. */ }
+  };
   const chatsLabel = [t("nav.chats"), unread > 0 && t("nav.unread", { count: unread }), friendsUnread && t("nav.unreadConversations")].filter(Boolean).join(separator);
   return <nav className="im-rail" aria-label={t("nav.main")} data-testid="im-rail">
     <div className="im-rail-drag" />
     <button type="button" className="im-owner" aria-label={[t("profile.home.identity"), owner].filter(Boolean).join(separator)} title={owner || t("nav.me")} data-testid="im-profile" onClick={onProfile}><Avatar contact={ownerContact || { id: "self", name: owner || t("nav.me"), kind: "human", color: "blue" }} /><span className="im-owner-dot" /></button>
     <div className="im-rail-pages">{railPages.map(([id, Icon, messageId]) => {
+      if (id !== "chats" && !pinned.includes(id)) return null;
       const label = t(messageId);
       const displayLabel = id === "chats" ? chatsLabel : id === "approvals" && pending > 0 ? [label, t("nav.pending", { count: pending })].join(separator) : label;
       return <button key={id} type="button" className={`im-nav-item ${page === id ? "selected" : ""}`}
@@ -70,8 +90,28 @@ export function NavigationRail({ onPlans, page, owner, ownerContact, pending, un
         </span>
       </button>;
     })}
-      {onPlans && <button type="button" className="im-nav-item" title={t("agentprofile.plan.center")} aria-label={t("agentprofile.plan.center")}
+      {onPlans && pinned.includes("plans") && <button type="button" className="im-nav-item" title={t("agentprofile.plan.center")} aria-label={t("agentprofile.plan.center")}
         data-testid="im-nav-plans" onClick={onPlans}><span><CalendarClock size={21} strokeWidth={1.7} /></span></button>}
+      <button type="button" className={`im-nav-item ${page !== "chats" && !pinned.includes(page) ? "selected" : ""}`}
+        data-testid="im-nav-more" popoverTarget={menuId} title={t("nav.more")} aria-label={!pinned.includes("approvals") && pending > 0
+          ? [t("nav.more"), t("nav.pending", { count: pending })].join(separator) : t("nav.more")}
+        onClick={event => {
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (menu.current) menu.current.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - 350))}px`;
+        }}>
+        <span><Ellipsis size={21} />{!pinned.includes("approvals") && pending > 0 && <b>{pending > 99 ? "99+" : pending}</b>}</span>
+      </button>
+      <div popover="auto" id={menuId} ref={menu} className="rail-options" data-testid="im-rail-options">
+        <strong>{t("nav.pin")}</strong>
+        {options.map(([id, Icon, label]) => <div key={id}>
+          <button type="button" data-testid={`im-more-${id}`} onClick={() => {
+            menu.current?.hidePopover();
+            if (id === "plans") onPlans?.(); else onScreen(id);
+          }}><Icon size={18} strokeWidth={1.7} />{t(label)}{id === "approvals" && pending > 0 && ` (${pending})`}</button>
+          <label title={t("nav.pin")}><input type="checkbox" checked={pinned.includes(id)} onChange={() => toggle(id)}
+            data-testid={`im-pin-nav-${id}`} aria-label={`${t("nav.pin")} · ${t(label)}`} /></label>
+        </div>)}
+      </div>
     </div>
     <div className="im-rail-bottom">{updateControl}<button type="button" className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" aria-disabled={refreshing || undefined} aria-busy={refreshing || undefined} onClick={onRefresh}><RefreshCw size={18} className={refreshing ? "working" : undefined} /></button><button type="button" className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;

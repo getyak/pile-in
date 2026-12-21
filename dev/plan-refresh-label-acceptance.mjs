@@ -31,7 +31,8 @@ try {
   const railName = await page.getByTestId('im-refresh').getAttribute('aria-label');
   expect(railName, 'rail refresh name').toBeTruthy();
 
-  await page.getByTestId('im-nav-plans').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-plans').click();
   const refresh = page.getByTestId('im-plan-refresh');
   await expect(refresh).toBeVisible();
   const name = await refresh.getAttribute('aria-label');

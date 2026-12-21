@@ -366,7 +366,7 @@ try {
   if (!native) {
     await page.setViewportSize({ width: 860, height: 360 });
     await expect(page.getByTestId('im-settings')).toBeInViewport({ ratio: 1 });
-    for (const id of ['im-nav-contacts', 'im-nav-agents', 'im-nav-library', 'im-nav-plugins', 'im-nav-plans']) {
+    for (const id of ['im-nav-contacts', 'im-nav-agents', 'im-nav-library', 'im-nav-more']) {
       await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
     }
     await expect(page.getByTestId('im-message-input')).toBeInViewport({ ratio: 1 });

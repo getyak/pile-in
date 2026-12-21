@@ -59,7 +59,8 @@ const checkProgress = async (testId, pattern) => {
 try {
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
-  await page.getByTestId('im-nav-plugins').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-plugins').click();
   await checkProgress('im-plugins-refresh', '**/api/integrations/refresh');
 
   await page.goto(base);
@@ -78,7 +79,8 @@ try {
   });
   const planRefresh = page.getByTestId('im-plan-refresh');
   try {
-    await page.getByTestId('im-nav-plans').click();
+    await page.getByTestId('im-nav-more').click();
+    await page.getByTestId('im-more-plans').click();
     await expect.poll(() => planReads).toBe(1);
     await planRefresh.click();
     await page.evaluate(() => {

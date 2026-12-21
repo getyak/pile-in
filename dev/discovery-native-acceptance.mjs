@@ -60,7 +60,8 @@ try {
     action: 'complete', name: '独立桌面验收', clientId: 'synthetic-native-discovery-onboarding',
   });
   assert.equal(onboarding.status, 200, onboarding.body?.error?.code);
-  await page.getByTestId('im-nav-discover').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-discover').click();
   const search = page.getByTestId('discovery-search');
   await search.fill(address + '/.well-known/agent-card.json');
   await search.press('Enter');

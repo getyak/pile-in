@@ -179,6 +179,12 @@ export class AgentScheduler {
     // Previews have their own allowance so they cannot consume a scheduled slot.
     return runs.filter(run => run.agentSchedule && (run.agentSchedule.trigger === 'preview') === preview && localParts(new Date(run.agentSchedule.reservedAt || run.agentSchedule.acceptedAt), scheduler.timeZone).day === day).length;
   }
+  pendingDrafts() {
+    // Drafts have never run. No need to scan conversation history on every inbox refresh.
+    return this.store.list('agent_control')
+      .filter(record => record.draft && this.store.get('contact', record.contactId))
+      .map(record => ({ ...this.get(record.contactId, record.planId, []), updatedAt: record.updatedAt }));
+  }
   overview() {
     const byContact = new Map();
     for (const record of this.store.list('agent_control')) {
