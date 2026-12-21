@@ -1,3 +1,4 @@
+import { runFailure } from './execution-failure.mjs';
 import { scoutAgent, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest } from './store.mjs';
@@ -28,7 +29,7 @@ export function projectWorkspaceAgentThread(store, thread, agentId, { includeRea
   return { ...result, readSequence, readBaseline };
 }
 
-export function createWorkspaceAgentChats({ store, messenger, selectedAgents, accountIM = () => false, appendMessage, executionProjects, onThreadChanged, missing, durableSendScope }) {
+export function createWorkspaceAgentChats({ store, messenger, selectedAgents, accountIM = () => false, failureDetails = false, appendMessage, executionProjects, onThreadChanged, missing, durableSendScope }) {
   function availableAgent(id) {
     if (accountIM() && id === scoutAgent) {
       const guide = store.get('setting', 'workspace-guide');
@@ -95,6 +96,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
     if (!run) return { executionState: contact?.availability === 'login_required' ? 'waiting-login' : 'waiting-agent' };
     if (needsExecutionCheck(run)) return { executionState: 'needs-check' };
     if (terminalRunFailures.has(run.status)) return { executionState: 'failed',
+      ...(failureDetails && runFailure(run) && { failureCode: runFailure(run) }),
       ...(contact?.availability === 'ready' && retryableRun(thread, message, run, contact) && { replyRetryRunId: run.id }) };
     if (isProcessingRunStatus(run.status)) return { executionState: 'running' };
     return run.status === 'completed' ? {} : { executionState: 'waiting-agent' };
@@ -288,7 +290,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
 
   function run(request) {
     if (request.operation === 'open') return open(request.agentId, request.clientId);
-    if ([dialogAgent, scoutAgent].includes(request.agentId)) throw missing();
+    if (request.agentId === dialogAgent || (request.agentId === scoutAgent && request.operation !== 'retry-delivered')) throw missing();
     const thread = requireThread(request.threadId);
     if (threadAgent(thread) !== request.agentId) throw missing();
     if (request.operation === 'read') return threadDetail(thread, undefined, true);

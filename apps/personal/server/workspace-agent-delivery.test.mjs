@@ -240,3 +240,24 @@ test('private dialog delivery is fenced by membership and any guest publication,
   assert.equal(chats.threadAgent({ ...group, runs: [{ sharedGroup: { id: 'old-share' } }] }), null);
   assert.equal(f.store.require('thread', group.id).messages.length, 0);
 });
+
+test('Scout retry is restricted to the original failed execution and never appends a second question', async t => {
+  const f = await fixture(t);
+  const { chats, messenger } = f.open('configured', true);
+  const { id: threadId } = messenger.createChat({ kind: 'direct', memberIds: [agentId] });
+  f.store.put('contact', { ...f.store.require('contact', agentId), systemRole: 'guide' });
+  f.store.put('setting', { id: 'workspace-guide', threadId, contactId: agentId });
+  const target = { agentId: 'pile-in-scout', threadId };
+  const { messageId } = chats.receiveDurableSend({ ...target, clientId: randomUUID(), text: 'One turn' }, assertFreshGrant);
+  chats.resumeDeferredSends();
+  f.store.updateThread(threadId, thread => { thread.runs[0].status = 'blocked'; });
+  const runId = f.store.require('thread', threadId).runs[0].id;
+  const retry = { ...target, operation: 'retry-delivered', messageId, runId, clientId: randomUUID() };
+  assert.throws(() => chats.run({ ...retry, operation: 'read' }));
+  assert.throws(() => chats.run({ ...retry, runId: 'wrong' }));
+  chats.run(retry);
+  chats.run(retry);
+  const thread = f.store.require('thread', threadId);
+  assert.equal(thread.messages.length, 1);
+  assert.deepEqual(thread.runs.map(run => run.messageId), [messageId, messageId]);
+});

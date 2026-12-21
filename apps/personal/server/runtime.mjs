@@ -941,6 +941,7 @@ export class PersonalWorker {
           if (selected.workingProject && !selected.directoryDispatch && error.directoryStatus) {
             selected.directoryBlocked = error.directoryStatus.reason;
           }
+          if (typeof error.code === 'string' && /^[a-z_]{1,64}$/.test(error.code)) selected.failureCode = error.code;
           selected.error = uncertain && selected.mode === 'connection' ? '远端执行结果未知。已保留核查信息，不会自动重复提交。' : error.message || '任务被中断';
           selected.finishedAt = now();
           delete selected.remoteReconnecting;

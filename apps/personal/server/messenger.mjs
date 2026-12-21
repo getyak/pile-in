@@ -673,7 +673,7 @@ export class Messenger {
         conversationSnapshot: { kind: thread.kind, title: thread.title, version: thread.version,
           ...(agentPair(thread, this.store) && { agentDirect: { ownerVisible: true, fixedMembership: true } }),
           ...(!deviceRequest && thread.kind === 'direct' && contact.systemRole === 'guide' ? { guide: this.options.guideContext?.(),
-            ...(scoutHistory?.length && { accountHistory: scoutHistory }) } : {}),
+            ...(scoutHistory?.length && { accountHistory: [...scoutHistory].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)) }) } : {}),
           attention: { addressedContactIds: thread.memberIds.filter(contactId => {
             const member = this.store.require('contact', contactId);
             return member.kind === 'agent' && (artifactHandoff || plan ? contactId === contact.id : mentions.has('all') || mentions.has(member.handle));

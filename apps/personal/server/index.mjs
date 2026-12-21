@@ -404,7 +404,7 @@ export async function createPersonalServer(options = {}) {
       const source = previous ?? { id: key, owner: actorCode, sourceId: 'mac-' + randomUUID() };
       if (!previous) store.put('setting', source);
       const sourceName = hostname().replace(/\.local$/i, '').slice(0, 80) || 'Mac';
-      if (state.accountWorkspaceAccess === true) startAccountWorkspace(actorCode, sourceName, state.accountIMProtocol === 1);
+      if (state.accountWorkspaceAccess === true) startAccountWorkspace(actorCode, sourceName, state.accountIMProtocol === 1, state.executionFailureProtocol === 1);
       const agents = store.list('contact').filter(contact => canPublishFriendCard(contact) && contact.binding &&
         (contact.added !== false || contact.binding.type === 'local' && contact.availability === 'ready'))
         .map(contact => messenger.publicContact(contact))
@@ -829,7 +829,7 @@ export async function createPersonalServer(options = {}) {
       },
     });
   }
-  function startAccountWorkspace(ownerCode, sourceName, supported) {
+  function startAccountWorkspace(ownerCode, sourceName, supported, failureDetails) {
     if (mobileCompanion || mobileStatus !== 'disabled') return;
     const key = 'account-owned-workspace';
     const prior = store.get('setting', key);
@@ -841,7 +841,7 @@ export async function createPersonalServer(options = {}) {
       !thread.kind || thread.id === guideId && thread.messages.length === 1 && thread.messages[0].role === 'assistant');
     const workspace = prior ?? store.put('setting', { id: key, sourceId: randomUUID(), ownerCode, origin: friends.origin,
       ...(fresh && { accountIM: true, syncHistory: true }) });
-    mobileCompanion = makeMobileCompanion(null, { sourceId: workspace.sourceId, sourceName, ownerCode,
+    mobileCompanion = makeMobileCompanion(null, { sourceId: workspace.sourceId, sourceName, ownerCode, failureDetails,
       accountIM: supported && workspace.accountIM === true,
       syncHistory: workspace.syncHistory === true && (!workspace.accountIM || supported) });
     void mobileCompanion.listen();
@@ -907,9 +907,31 @@ export async function createPersonalServer(options = {}) {
             mobileCompanion.setHistorySync(body.enabled, accountIM);
             return json(response, 200, { enabled: body.enabled });
           }
+          if (body.action === 'local-scout-retry') {
+            const local = expectedProfileCode && expectedProfileCode === friends.session?.profileCode &&
+              body.actorCode === expectedProfileCode && mobileCompanion?.localScoutRun(body.actorCode, body.outgoingClientId, body.runId);
+            if (!local || typeof body.clientId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(body.clientId)) {
+              throw new APIError(409, 'owned_workspace_retry_unavailable', t('servererrors.ownedWorkspaceRetryUnavailable'));
+            }
+            local.retry(body.clientId);
+            return json(response, 200, { accepted: true });
+          }
           if (ownedWorkspaceActions.has(body.action)) {
             if (expectedProfileCode !== undefined && body.actorCode !== expectedProfileCode) invalid(t('servercore.friends.workspaceRequest'));
-            return json(response, 200, await friends.act(body));
+            const result = await friends.act(body);
+            if (body.action === 'owned-history-read' && body.sourceId === 'pile-in-account' &&
+                body.actorCode === friends.session?.profileCode && result?.thread?.id === 'scout') {
+              for (const message of result.thread.messages ?? []) {
+                delete message.localRetry;
+                if (!message.replyRetryRunId) continue;
+                const local = mobileCompanion?.localScoutRun(body.actorCode, message.outgoingClientId, message.replyRetryRunId);
+                if (local) {
+                  message.localRetry = true;
+                  if (local.failureCode) message.failureCode = local.failureCode;
+                }
+              }
+            }
+            return json(response, 200, result);
           }
           if (body.action === 'set-local-profile-agent' || body.action === 'hide-published-profile-agent') {
             if (!friends.session) throw new APIError(401, 'friend_login_required', t('servercore.friends.loginRequired'));

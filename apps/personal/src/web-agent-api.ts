@@ -44,7 +44,7 @@ export type OwnedWorkspaceThread = {
   readSequence?: number;
   readBaseline?: number;
   messages: { id: string; role: "user" | "assistant"; text: string; createdAt: string;
-    queued?: boolean; executionState?: AgentExecutionState; replyRetryRunId?: string; outgoingClientId?: string }[];
+    queued?: boolean; executionState?: AgentExecutionState; failureCode?: string; localRetry?: boolean; replyRetryRunId?: string; outgoingClientId?: string }[];
 };
 
 export type OwnedThreadIndexEntry = {
@@ -138,6 +138,10 @@ export async function readOwnedHistory(actorCode: string, sourceId: string, agen
     if (page.online) thread.directories = previous.directories;
   }
   return { thread, online: page.online };
+}
+
+export async function retryLocalScout(actorCode: string, outgoingClientId: string, runId: string, clientId: string, signal: AbortSignal) {
+  return ownedFriendsAction(actorCode, { action: "local-scout-retry", outgoingClientId, runId, clientId }, signal);
 }
 
 export async function openOwnedWorkspaceThread(

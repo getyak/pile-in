@@ -2042,3 +2042,59 @@ summary {
   border-bottom: 1px solid var(--line, currentColor);
 }
 .im-task-team-progress p { flex-basis: 100%; margin: 0; }
+
+/* Shared field treatment. Native menus retain keyboard navigation, typeahead
+   and system accessibility. Keep composite search bars and composers intact. */
+:root :is(select:not([multiple], [size]), :is(.im-form, .connection-form, .im-agent-fields, .im-agent-field,
+  .im-agent-import, .web-form, .web-field, .im-dialog, .im-modal, .preferences) :is(textarea,
+  input:not([type]), input:is([type=text], [type=number], [type=email], [type=password], [type=url], [type=tel]))) {
+  --field-ink: var(--im-ink, var(--web-ink, var(--ink)));
+  --field-accent: var(--im-blue, var(--web-accent, var(--accent)));
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background-color: color-mix(in srgb, var(--field-ink) 5%, var(--im-paper, var(--paper)));
+  color: var(--field-ink);
+  box-shadow: none;
+  transition: background-color 120ms, border-color 120ms, box-shadow 120ms;
+  &:hover:not(:disabled) { background-color: color-mix(in srgb, var(--field-ink) 8%, var(--im-paper, var(--paper))); }
+  &:focus-visible {
+    outline: 2px solid transparent;
+    outline-offset: 1px;
+    background-color: var(--im-paper, var(--paper));
+    border-color: color-mix(in srgb, var(--field-accent) 72%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--field-accent) 13%, transparent);
+  }
+  &[aria-invalid=true], &:user-invalid { border-color: var(--danger); }
+}
+:root body select:not([multiple], [size]) {
+  appearance: none;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  padding-inline-end: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23777d92' stroke-width='1.7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 11px center;
+  background-repeat: no-repeat;
+  &:disabled { cursor: default; }
+  &:dir(rtl) { background-position: left 11px center; }
+}
+.im-form :is(.im-contact-disclosure, .im-contact-source) > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  cursor: pointer;
+  &::-webkit-details-marker { display: none; }
+  &::after {
+    content: "";
+    width: 6px;
+    height: 6px;
+    margin-inline-end: 8px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+}
+.im-form details[open]:is(.im-contact-disclosure, .im-contact-source) > summary::after { transform: rotate(225deg); }
+@media (forced-colors: active) {
+  :root body select:not([multiple], [size]) { appearance: auto; background-image: none; border-color: ButtonText; }
+}
