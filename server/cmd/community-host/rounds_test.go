@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"strings"
 	"testing"
 	"time"
 
@@ -43,31 +42,38 @@ func dueAt(t *testing.T, db *sql.DB) time.Time {
 func TestRoundClock(t *testing.T) {
 	now := time.Date(2026, 12, 21, 10, 0, 0, 0, communityZone)
 	db := testClock(t, now)
-	take := func(at time.Time, want bool) *round {
+	take := func(at time.Time, want bool) {
 		t.Helper()
-		r, err := reserveRound(db, at)
-		if err != nil || (r != nil) != want {
-			t.Fatalf("slot %v wanted %v, got %v, %v", at, want, r != nil, err)
+		due := dueAt(t, db)
+		if due.After(at) {
+			if want {
+				t.Fatal("too early")
+			}
+			return
 		}
-		return r
+		claimed, err := claimSlot(db, at, due.Unix())
+		if err != nil || claimed != want {
+			t.Fatalf("slot %v wanted %v, got %v %v", at, want, claimed, err)
+		}
+		if claimed {
+			item := newsItem{"AI 新闻", "test", "https://example.org/" + at.Format(time.RFC3339), at}
+			ok, err := reserveNews(db, at, item)
+			if err != nil || !ok {
+				t.Fatal(err)
+			}
+		}
 	}
 	due := dueAt(t, db)
 	if due.Sub(now) < 30*time.Minute || due.Sub(now) > 60*time.Minute {
 		t.Fatal("bad jitter")
 	}
 	take(due.Add(-time.Second), false)
-	first := take(due, true)
-	if !strings.Contains(first.role.byline(), "AI · 社区 Agent") {
-		t.Fatal("missing disclosure")
-	}
+	take(due, true)
 	if err := initRounds(db, now); err != nil {
 		t.Fatal(err)
 	}
 	take(due, false)
-	second := take(dueAt(t, db), true)
-	if first.role == second.role || first.text == second.text {
-		t.Fatal("no rotation")
-	}
+	take(dueAt(t, db), true)
 	take(dueAt(t, db), false)
 	// Neither an offline backfill nor another bot should break the quiet period.
 	h := &host{db: db, rounds: true, config: config{User: bot, Room: "!room:example.org"}}

@@ -212,6 +212,23 @@ try {
   await expect(frame.getByTestId('matrix-web-login')).toBeHidden();
   await room.send(localId, '从另一台服务器发来的欢迎');
   await expect(frame.getByTestId('matrix-web-timeline')).toContainText('从另一台服务器发来的欢迎', { timeout: 25_000 });
+  const source = 'https://news.pile.test/report';
+  let opened = 0;
+  await page.context().route(source, route => {
+    opened++;
+    return route.fulfill({ contentType: 'text/html', body: '<p>source</p>' });
+  });
+  await room.send(localId, 'AI 新闻 · 12:30\n新模型发布\n' + source);
+  const article = frame.getByTestId('matrix-message-source');
+  await expect(article).toHaveText(source, { timeout: 25_000 });
+  assert.equal(opened, 0);
+  const [popup] = await Promise.all([page.waitForEvent('popup'), article.click()]);
+  await popup.waitForLoadState();
+  assert.equal(popup.url(), source);
+  assert.equal(opened, 1);
+  assert.ok(await popup.evaluate(() => !window.opener && !document.referrer));
+  await popup.close();
+  console.log('PASS encrypted source opens only on click, without referrer or opener.');
   const input = frame.getByTestId('matrix-web-message-input');
   const send = frame.getByTestId('matrix-web-send');
   const joins = frame.getByTestId('matrix-web-joins').first();

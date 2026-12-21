@@ -1,5 +1,6 @@
 import '../../personal/src/pile-in-theme.css';
 import './style.css';
+import { messageSource } from '../../personal/src/chat-web-link.ts';
 import { bindWelcomeComposer, foldJoins } from './welcome-chat.ts';
 import { memberServer, serverLabel } from '../../desktop/src/shared/group-directory.ts';
 import { roomInfo, monogram } from './room-info.ts';
@@ -32,6 +33,20 @@ let welcomeParentConfirmed = false;
 const attachmentSending = { image: __MATRIX_WEB_IMAGE_SEND__, 'text-file': __MATRIX_WEB_TEXT_FILE_SEND__ };
 function element<T extends HTMLElement>(id: string) { return document.getElementById(id) as T; }
 function setText(node: HTMLElement, value: string) { if (node.textContent !== value) node.textContent = value; }
+
+function setBody(node: HTMLElement, value: string) {
+  if (node.textContent === value) return;
+  const source = welcomeEmbed && messageSource(value);
+  if (!source) return setText(node, value);
+  const link = document.createElement('a');
+  link.dataset.testid = 'matrix-message-source';
+  link.dir = 'ltr';
+  link.href = source.href;
+  link.textContent = source.href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  node.replaceChildren(source.prefix, link);
+}
 
 const access = element('access'), workspace = element('workspace'), accessStatus = element('access-status');
 const login = element<HTMLFormElement>('login'), home = element<HTMLSelectElement>('home');
@@ -401,7 +416,7 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
     setText(item.file, row.fileName ?? '');
     if (row.fileName) item.file.setAttribute('aria-label', '查看加密文本文件 ' + row.fileName);
     else item.file.removeAttribute('aria-label');
-    setText(item.body, item.body.hidden ? '' : unsupported ? '加密附件 · 无法预览' : row.welcomeContact ? '加入了群聊' : row.text ?? '等待解密');
+    setBody(item.body, item.body.hidden ? '' : unsupported ? '加密附件 · 无法预览' : row.welcomeContact ? '加入了群聊' : row.text ?? '等待解密');
     item.body.dataset.testid = unsupported ? 'matrix-web-unsupported-attachment' : 'matrix-web-message-body';
     item.body.classList.toggle('muted', row.text === undefined);
     item.time.hidden = row.time === undefined;

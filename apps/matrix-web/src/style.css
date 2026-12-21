@@ -215,7 +215,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 [data-welcome-embed] .message.mine:not(.welcome-contact) {
   background: var(--pile-fill); color: white; border-radius: 19px 5px 19px 19px;
 }
-[data-welcome-embed] .mine:not(.welcome-contact) :is(.muted, .reply-quote > *) { color: inherit; }
+[data-welcome-embed] .mine:not(.welcome-contact) :is(.muted, .reply-quote > *, p a) { color: inherit; }
 [data-welcome-embed] .mine .reply-quote { border-color: #ffffff90; }
 [data-welcome-embed] .mine button { color: var(--pile-ink); }
 [data-welcome-embed] .mine .message-actions { color: var(--pile-ink); }

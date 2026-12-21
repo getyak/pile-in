@@ -7,7 +7,7 @@ import {
 import { isFriendshipAgentEnvelope, readAgentDeviceEnvelope, wireAgentDirectory, wireFriendAgentDirectory } from "../src/shared/matrix-agent-device";
 import { readEnabledGroupAgent } from "../src/shared/matrix-agent-authority";
 import { mayCancelMatrixApproval, type MatrixRoomSummary } from "../../personal/src/matrix-contract";
-import { chatWebLink } from "../../personal/src/chat-web-link";
+import { chatWebLink, messageSource } from "../../personal/src/chat-web-link";
 import { beginMatrixSend, matrixAgentMentionAt, matrixSelectedQuestionAgent, updateMatrixDraft, updateMatrixMentionRanges } from "../../personal/src/matrix-draft";
 
 const alice = "@alice:a.example";
@@ -552,4 +552,14 @@ test("caller folder traffic requires verified devices and cannot be downgraded t
   for (const change of [{ folderProjectId: "/private" }, { groupRoomId: "!g" }, { ownerReadable: undefined }, { folderToken: requestId }])
     assert.throws(() => readMatrixCommand({ ...command, ...change }));
   assert.throws(() => readMatrixCommand({ action: "agent-folder-review", requestId, roomId, targetKey, choice: "apply" }));
+});
+
+test("a source must be a canonical HTTPS address on its own final line", () => {
+  const href = "https://example.org/report";
+  const prefix = "AI 新闻 · 12:30\n标题\n";
+  assert.deepEqual(messageSource(prefix + href), { prefix, href });
+  for (const line of ["click " + href, "https://trusted.test@other.test/", "javascript:alert(1)",
+    "http://example.org/", href + "\u202e", href + " more", href + "\ncaption"]) {
+    assert.equal(messageSource(prefix + line), undefined);
+  }
 });

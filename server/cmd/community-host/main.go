@@ -177,7 +177,6 @@ func (h *host) receive(ctx context.Context, e *event.Event) {
 type prompt struct {
 	Agent    string   `json:"agent,omitempty"`
 	Style    string   `json:"style,omitempty"`
-	Topic    string   `json:"topic,omitempty"`
 	Kind     string   `json:"kind"`
 	Recent   []string `json:"recent,omitempty"`
 	Question string   `json:"question,omitempty"`
@@ -257,7 +256,6 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 		if role != nil {
 			job.Agent = role.name
 			job.Style = role.style
-			job.Topic = h.lastTopic(role.name)
 		}
 	}
 	input, _ := json.Marshal(job)
