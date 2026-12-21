@@ -31,3 +31,19 @@ test('group questions can read product docs but never draft a GitHub action', as
   assert.equal(result, '拉上朋友试试。');
   await assert.rejects(composeCommunity(job, { key: 'test', request: async () => call('draft_issue') }), /community read/);
 });
+
+test('named AI characters get their own public topic and the explicit question only', async () => {
+  const job = { kind: 'mention', agent: '松果AI', style: '用例子说明', topic: '文件重命名',
+    question: '@松果AI 如何试运行？', recent: ['private-greeting'], history: ['private-conversation'] };
+  const reply = await composeCommunity(job, { key: 'test', request: async (_, { body }) => {
+    const data = JSON.parse(body);
+    assert.equal(data.store, false);
+    assert.match(data.instructions, /社区 Agent「松果AI」/);
+    assert.match(data.instructions, /用例子说明/);
+    assert.doesNotMatch(body, /private-/);
+    assert.deepEqual(JSON.parse(data.input[0].content), { previousPublicTopic: job.topic, question: job.question });
+    assert.deepEqual(data.tools.map(t => t.name), ['read_docs', 'list_issues']);
+    return answer('先预览新旧文件名。');
+  } });
+  assert.equal(reply, '先预览新旧文件名。');
+});

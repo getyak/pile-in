@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -43,6 +44,8 @@ type host struct {
 	wake       chan struct{}
 	helper     *cryptohelper.CryptoHelper
 	recipients []id.UserID
+	rounds     bool
+	synced     atomic.Int64
 }
 
 // mautrix saves the cursor before dispatch by default. Commit it after the outbox.
@@ -82,6 +85,7 @@ func (s *syncer) ProcessResponse(ctx context.Context, res *mautrix.RespSync, sin
 	if since == "" {
 		log.Print("community baseline saved")
 	}
+	s.synced.Store(time.Now().Unix())
 	select {
 	case s.wake <- struct{}{}:
 	default:
@@ -91,7 +95,7 @@ func (s *syncer) ProcessResponse(ctx context.Context, res *mautrix.RespSync, sin
 
 var direct = regexp.MustCompile(`^@(?:Pile In 反馈小助手|反馈小助手|Pile In Feedback Fox|Pile In 回饋小幫手|Pile In フィードバックのキツネ)(?:[\s\p{Zs}，,:：！？!?。、]|$)`)
 
-func question(e *event.Event, me id.UserID) string {
+func question(e *event.Event, me id.UserID, rounds bool) string {
 	if e.Type != event.EventMessage || !e.Mautrix.WasEncrypted || e.Sender == me || e.StateKey != nil {
 		return ""
 	}
@@ -113,7 +117,7 @@ func question(e *event.Event, me id.UserID) string {
 	body := strings.TrimSpace(strings.Join(lines, "\n"))
 	// Web and older clients can send plain text without Matrix mention metadata.
 	if !m.Mentions.Has(me) {
-		if hasMentionTargets(m.Mentions) || !direct.MatchString(body) {
+		if hasMentionTargets(m.Mentions) || (!direct.MatchString(body) && !(rounds && addressed(body) != nil)) {
 			return ""
 		}
 		for _, key := range []string{"com.agentstudio.display_mentions.v1", "com.agentstudio.friend_agent_ask.v1", "com.agentstudio.group.turn.v1"} {
@@ -134,6 +138,9 @@ func (h *host) receive(ctx context.Context, e *event.Event) {
 	}
 	since, _ := ctx.Value(mautrix.SyncTokenContextKey).(string)
 	live := since != "" && e.Mautrix.EventSource&event.SourceTimeline != 0
+	if live {
+		h.observeChat(e, time.Now())
+	}
 	var kind, key string
 	if e.Type == event.StateMember && !e.Mautrix.WasEncrypted && e.GetStateKey() == e.Sender.String() && e.Content.AsMember().Membership == event.MembershipJoin {
 		kind, key = "welcome", digest("welcome:"+e.Sender.String())
@@ -151,7 +158,7 @@ func (h *host) receive(ctx context.Context, e *event.Event) {
 			return
 		}
 		kind, key = "mention", digest("mention:"+e.ID.String())
-	} else if live && question(e, h.User) != "" {
+	} else if live && question(e, h.User, h.rounds) != "" {
 		kind, key = "mention", digest("mention:"+e.ID.String())
 	} else {
 		return
@@ -168,6 +175,9 @@ func (h *host) receive(ctx context.Context, e *event.Event) {
 }
 
 type prompt struct {
+	Agent    string   `json:"agent,omitempty"`
+	Style    string   `json:"style,omitempty"`
+	Topic    string   `json:"topic,omitempty"`
 	Kind     string   `json:"kind"`
 	Recent   []string `json:"recent,omitempty"`
 	Question string   `json:"question,omitempty"`
@@ -203,7 +213,7 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 		if err != nil {
 			return err
 		}
-		job.Question = question(clear, h.User)
+		job.Question = question(clear, h.User, h.rounds)
 		if job.Question == "" {
 			return nil
 		}
@@ -240,6 +250,15 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 	if len(keys[e.Sender]) == 0 {
 		return errors.New("waiting for device")
 	}
+	var role *character
+	if h.rounds && kind == "mention" {
+		role = addressed(job.Question)
+		if role != nil {
+			job.Agent = role.name
+			job.Style = role.style
+			job.Topic = h.lastTopic(role.name)
+		}
+	}
 	input, _ := json.Marshal(job)
 	cmd := exec.CommandContext(ctx, h.Node, "--env-file="+h.ModelEnv, h.Script)
 	cmd.Stdin = bytes.NewReader(input)
@@ -248,32 +267,16 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 		return errors.New("generation")
 	}
 	body := string(output)
-	// The helper's default includes invitees. Share only with current joined
-	// members, rotating even after a restart with a persisted outbound session.
-	joined, err := h.client.JoinedMembers(ctx, h.Room)
-	if err != nil {
+	joined, err := h.share(ctx, e.Sender)
+	if err != nil || joined == nil {
 		return err
 	}
-	if _, ok := joined.Joined[h.User]; !ok {
-		return errors.New("host missing")
-	}
-	target, ok := joined.Joined[e.Sender]
-	if !ok {
-		return nil
-	}
-	users := slices.Sorted(maps.Keys(joined.Joined))
-	if !slices.Equal(users, h.recipients) {
-		if err := machine.CryptoStore.RemoveOutboundGroupSession(ctx, h.Room); err != nil {
-			return err
-		}
-		h.recipients = users
-	}
-	if err := machine.ShareGroupSession(ctx, h.Room, users); err != nil {
-		return err
+	if role != nil {
+		body = role.byline() + body
 	}
 	msg := event.MessageEventContent{MsgType: event.MsgText, Body: body, Mentions: &event.Mentions{}}
 	if kind == "welcome" {
-		msg.Body = greeting(target.DisplayName, body)
+		msg.Body = greeting(joined.Joined[e.Sender].DisplayName, body)
 		msg.Mentions.Add(e.Sender)
 	} else {
 		msg.SetReply(e)
@@ -288,7 +291,7 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 		h.recipients = nil
 		return errors.New("waiting for key sharing")
 	}
-	if _, err = h.client.SendMessageEvent(ctx, h.Room, event.EventEncrypted, encrypted, mautrix.ReqSendEvent{TransactionID: key}); err != nil {
+	if err = h.post(ctx, key, kind, encrypted); err != nil {
 		return err
 	}
 	if kind == "welcome" {
@@ -297,9 +300,51 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 		}
 		_, err = h.db.Exec("DELETE FROM greetings WHERE rowid NOT IN (SELECT rowid FROM greetings ORDER BY rowid DESC LIMIT 6)")
 	}
-	log.Print("sent encrypted ", kind)
 	return err
 }
+
+func (h *host) share(ctx context.Context, target id.UserID) (*mautrix.RespJoinedMembers, error) {
+	machine := h.helper.Machine()
+	// The helper's default includes invitees. Share only with current joined
+	// members, rotating even after a restart with a persisted outbound session.
+	joined, err := h.client.JoinedMembers(ctx, h.Room)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := joined.Joined[h.User]; !ok {
+		return nil, errors.New("host missing")
+	}
+	_, ok := joined.Joined[target]
+	if target != "" && !ok {
+		return nil, nil
+	}
+	users := slices.Sorted(maps.Keys(joined.Joined))
+	if !slices.Equal(users, h.recipients) {
+		if err := machine.CryptoStore.RemoveOutboundGroupSession(ctx, h.Room); err != nil {
+			return nil, err
+		}
+		h.recipients = users
+	}
+	if err := machine.ShareGroupSession(ctx, h.Room, users); err != nil {
+		return nil, err
+	}
+	return joined, nil
+}
+
+func (h *host) post(ctx context.Context, key, kind string, encrypted *event.EncryptedEventContent) error {
+	if _, err := h.client.SendMessageEvent(ctx, h.Room, event.EventEncrypted, encrypted, mautrix.ReqSendEvent{TransactionID: key}); err != nil {
+		return err
+	}
+	if h.rounds {
+		if _, err := h.db.Exec("UPDATE round_clock SET busy=max(busy,unixepoch()) WHERE id=1"); err != nil {
+			logRoundError()
+		}
+	}
+	log.Print("sent encrypted ", kind)
+	return nil
+}
+
+func logRoundError() { log.Print("community round deferred") }
 
 type deviceStore interface {
 	HasSession(context.Context, id.SenderKey) bool
@@ -346,6 +391,11 @@ func (h *host) work(ctx context.Context) {
 				log.Fatal("queue update failed")
 			}
 		}
+		if ctx.Err() == nil {
+			if err := h.roundTick(ctx, time.Now()); err != nil {
+				logRoundError()
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -384,6 +434,15 @@ func main() {
 	_, err = h.db.Exec(queueSchema)
 	if err != nil {
 		log.Fatal("queue schema failed")
+	}
+	h.rounds = os.Getenv("PILE_IN_COMMUNITY_ROUNDS") == "1"
+	if h.rounds {
+		if err = initRounds(h.db, time.Now()); err != nil {
+			log.Fatal("community clock unavailable")
+		}
+		if script := os.Getenv("PILE_IN_COMMUNITY_SCRIPT"); script != "" {
+			h.Script = script
+		}
 	}
 	helper, err := cryptohelper.NewCryptoHelper(h.client, []byte(h.Pickle), "keys.db")
 	if err != nil || helper.Init(ctx) != nil {
