@@ -23,7 +23,7 @@
 
 ## 客户端模型
 
-`FriendsAccountProvider` 加载 `/api/local-first/state` 并用 `applyLocalOverlay` 把 pending/error 意图叠加到最新快照。服务端不支持本地优先接口（如旧服务或隔离替身只有 `/api/friends`）时自动回退到原有直连 API，不显示本地保存失败提示。
+`FriendsAccountProvider` 加载 `/api/local-first/state` 并用 `applyLocalOverlay` 把 pending/error 意图叠加到最新快照。服务端不支持本地优先接口（如旧服务或隔离替身只有 `/api/friends`）时自动回退到原有直连 API，不显示本地保存失败提示。回退后除启动时探测 `GET /api/local-first/state` 外不再请求任何本地优先写入端点（快照、UI、草稿、缓存与历史缓存都保持静默）。
 
 - **偏好与置顶**：连续操作按持久队列顺序保留最终意图；本地优先模式下不因前一个写请求在途而丢弃快速连续操作。意图收敛必须先用 `refresh({fresh:true})` 取得包含变更的新快照，再 `resolve`；刷新被 watch 触发的新读取取代（返回 null）时继续 join 最新读取，不提前移除叠加导致置顶/归档回跳。`pin-swap` 以意图 id 作为服务端 `requestId`，服务端与交换同事务记录收据；同一意图重放返回当前 revision 而不会二次交换，复用同一 id 传不同会话对返回 409。
 - **已读**：自动已读只在真正可见的消息上推进，不能覆盖手动未读；恢复视图期间通过 `restored-view` 暂缓已读，直到真实指针/键盘输入或用户打开会话。恢复动作不发送 read-position / conversation-read。

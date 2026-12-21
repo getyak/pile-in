@@ -64,10 +64,15 @@ export function needsFirstSnapshotRefresh(identityKey: string | undefined, store
   return Boolean(identityKey && storedKey === identityKey && !hasSnapshot);
 }
 
+// Only talk to the local-first endpoints after this server answered the state
+// probe. An older service or an isolated stub keeps the direct API fallback.
+let localFirstServer = false;
+
 export async function loadLocalFirstState(): Promise<LocalFirstState | null> {
   try {
     const value = await api<LocalFirstState>("/local-first/state");
-    if (!value || typeof value !== "object" || !value.device) return null;
+    if (!value || typeof value !== "object" || !value.device) { localFirstServer = false; return null; }
+    localFirstServer = true;
     const cache = value.device.cache ?? {};
     const contacts = cache.contacts as unknown;
     const normalized = contacts && typeof contacts === "object" && !Array.isArray(contacts) &&
@@ -77,7 +82,11 @@ export async function loadLocalFirstState(): Promise<LocalFirstState | null> {
     return { ...value, device: { ...value.device,
       cache: { ...(validBootstrapCache(cache.bootstrap) ? { bootstrap: cache.bootstrap } : {}),
         ...(validContactsCache(normalized) ? { contacts: normalized } : {}) } } };
-  } catch { return null; }
+  } catch (error) {
+    const status = error && typeof error === "object" && "status" in error ? (error as { status?: unknown }).status : undefined;
+    if (status === 404 || status === 405 || status === 501) localFirstServer = false;
+    return null;
+  }
 }
 
 export async function saveLocalSnapshot(state: FriendsState): Promise<boolean> {
@@ -128,6 +137,7 @@ export async function saveLocalDraft(identity: { origin: string; actorCode: stri
 }
 
 export async function readLocalConversation<T>(identity: { origin: string; actorCode: string }, key: string): Promise<T | null> {
+  if (!localFirstServer) return null;
   try {
     const result = await api<{ conversation?: { value?: T } | null }>("/local-first/conversation",
       { ...identity, action: "get", key });
@@ -136,6 +146,7 @@ export async function readLocalConversation<T>(identity: { origin: string; actor
 }
 
 export async function saveLocalConversation(identity: { origin: string; actorCode: string }, key: string, value: unknown) {
+  if (!localFirstServer) return false;
   try {
     await api("/local-first/conversation", { ...identity, action: "save", key, value });
     return true;
@@ -143,6 +154,7 @@ export async function saveLocalConversation(identity: { origin: string; actorCod
 }
 
 export async function clearLocalConversation(identity: { origin: string; actorCode: string }, key: string) {
+  if (!localFirstServer) return false;
   try {
     await api("/local-first/conversation", { ...identity, action: "clear", key });
     return true;
@@ -150,6 +162,7 @@ export async function clearLocalConversation(identity: { origin: string; actorCo
 }
 
 export async function clearAllLocalConversations(identity: { origin: string; actorCode: string }) {
+  if (!localFirstServer) return false;
   try {
     await api("/local-first/conversation", { ...identity, action: "clear-all" });
     return true;
@@ -157,6 +170,7 @@ export async function clearAllLocalConversations(identity: { origin: string; act
 }
 
 export async function saveLocalCache(kind: "bootstrap" | "contacts", value: unknown) {
+  if (!localFirstServer) return false;
   try {
     const stored = kind === "contacts" && Array.isArray(value) ? { contacts: value } : value;
     await api("/local-first/cache", { kind, value: stored });

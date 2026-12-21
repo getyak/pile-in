@@ -806,7 +806,7 @@ function Messenger() {
       if (!current()) return false;
       setData(value);
       const savedLocal = write("bootstrap", value);
-      void saveLocalCache("bootstrap", value).then(saved => {
+      if (localFirstRef.current?.available) void saveLocalCache("bootstrap", value).then(saved => {
         if (!saved && !savedLocal && current()) localFirstRef.current?.warn(translate("chatlist.note.localSaveFailed"));
       });
       setConnected(true);
@@ -833,7 +833,7 @@ function Messenger() {
         setContacts(contacts);
         const cachedContacts = contacts.map(cachedContact);
         const savedLocal = write("contacts", cachedContacts);
-        void saveLocalCache("contacts", cachedContacts).then(saved => {
+        if (localFirstRef.current?.available) void saveLocalCache("contacts", cachedContacts).then(saved => {
           if (!saved && !savedLocal && current()) localFirstRef.current?.warn(translate("chatlist.note.localSaveFailed"));
         });
         setContactsObserved(true);

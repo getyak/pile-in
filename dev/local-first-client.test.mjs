@@ -358,6 +358,19 @@ test('pending previews are origin/account scoped and prefer the newest visible q
   assert.deepEqual([...previews.groups.entries()].map(([id, value]) => [id, value.text]), [['room-1', 'group text']]);
 });
 
+test('local-first writers stay silent when the service only offers the direct API', async () => {
+  const calls = [];
+  const mod = loadTs('apps/personal/src/local-first.ts', {
+    api: async path => { calls.push(path); throw new Error('not found'); },
+  }, ['loadLocalFirstState', 'saveLocalCache', 'saveLocalConversation', 'readLocalConversation', 'clearLocalConversation']);
+  assert.equal(await mod.loadLocalFirstState(), null);
+  assert.equal(await mod.saveLocalCache('bootstrap', { threads: [], workspace: {} }), false);
+  assert.equal(await mod.saveLocalConversation({ origin: 'https://friends.example.test', actorCode: 'AR-1' }, 'direct/peer', { messages: [] }), false);
+  assert.equal(await mod.readLocalConversation({ origin: 'https://friends.example.test', actorCode: 'AR-1' }, 'direct/peer'), null);
+  assert.equal(await mod.clearLocalConversation({ origin: 'https://friends.example.test', actorCode: 'AR-1' }, 'direct/peer'), false);
+  assert.deepEqual(calls, ['/local-first/state']);
+});
+
 test('first snapshot refresh only follows an account the local-first store already points at', () => {
   const mod = loadTs('apps/personal/src/local-first.ts', {}, ['needsFirstSnapshotRefresh']);
   const key = '["https://friends.example.test","AR-1"]';
