@@ -1,3 +1,4 @@
+import { responsesEndpoint } from './official-openai.mjs';
 import { botSkills } from './bot-template.mjs';
 import { t } from './i18n.mjs';
 import { APIError } from './store.mjs';
@@ -20,9 +21,11 @@ function positiveInt(value, maximum) {
 }
 
 export function readPileInAi(entry, url, accounts) {
-  const config = entry.deepseek;
+  const responses = Object.hasOwn(entry, 'openai');
+  const config = responses ? entry.openai : entry.deepseek;
   if (!config || typeof config !== 'object' || Array.isArray(config) || !entry.token ||
-      !url.pathname.endsWith('/chat/completions') ||
+      (responses ? url.href !== responsesEndpoint || typeof config.request !== 'function' || Object.hasOwn(entry, 'deepseek')
+        : !url.pathname.endsWith('/chat/completions')) ||
       typeof config.model !== 'string' || !/^[a-zA-Z0-9_.:/-]{1,96}$/.test(config.model) ||
       typeof config.providerLabel !== 'string' || !config.providerLabel.trim() || config.providerLabel.length > 100 ||
       /[\u0000-\u001f\u007f]/.test(config.providerLabel) ||
@@ -37,7 +40,7 @@ export function readPileInAi(entry, url, accounts) {
   const providerLabel = config.providerLabel.trim();
   const version = accounts.mac('pile-in-ai-processor', url.href, providerLabel);
   const binding = accounts.mac('pile-in-ai-route', version, config.model);
-  return { ...config, providerLabel, url: url.href, version, binding, token: entry.token };
+  return { ...config, responses, providerLabel, url: url.href, version, binding, token: entry.token };
 }
 
 function cost(config, input, output) {
@@ -217,15 +220,25 @@ export async function requestPileInAi(config, messages, userId, signal) {
 
 async function sendHostedRequest(config, messages, userId, signal) {
   try {
-    const response = await fetch(config.url, {
+    const body = config.responses
+      ? { model: config.model, input: messages, safety_identifier: userId, store: false,
+        reasoning: { effort: 'low' }, max_output_tokens: maxOutput }
+      : { model: config.model, messages, user_id: userId, stream: false,
+        thinking: { type: 'disabled' }, max_tokens: maxOutput };
+    const request = config.responses ? config.request : fetch;
+    const response = await request(config.responses ? responsesEndpoint : config.url, {
       method: 'POST', redirect: 'error',
       signal: AbortSignal.any([signal, AbortSignal.timeout(35_000)]),
       headers: { Authorization: 'Bearer ' + config.token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: config.model, messages, user_id: userId, stream: false,
-        thinking: { type: 'disabled' }, max_tokens: maxOutput }),
+      body: JSON.stringify(body),
     });
     if (!response.ok) {
-      await response.body?.cancel().catch(() => {});
+      if (config.responses && response.status === 429) {
+        const failure = await readResponse(response).catch(() => null);
+        if (failure?.error?.code === 'insufficient_quota') {
+          return { status: 'failed', pause: 'paused', uncharged: true, error: 'OpenAI API 额度不足（HTTP 429），请联系管理员检查用量和账单。' };
+        }
+      } else await response.body?.cancel().catch(() => {});
       // Persist only reviewed categories. Upstream messages can contain account data.
       if ([401, 402, 403].includes(response.status)) {
         const error = response.status === 402 ? '云端助手的模型服务余额不足（HTTP 402），请联系管理员充值。'
@@ -242,12 +255,23 @@ async function sendHostedRequest(config, messages, userId, signal) {
       return { status: 'unknown', error: '这次云端回复未能确认。' };
     }
     const result = await readResponse(response);
-    const reply = result?.choices?.[0]?.message?.content;
+    const usage = config.responses
+      ? { prompt_tokens: result?.usage?.input_tokens, completion_tokens: result?.usage?.output_tokens }
+      : result?.usage;
+    if (config.responses && result?.status !== 'completed') {
+      return { status: 'failed', usage, error: result?.incomplete_details?.reason === 'max_output_tokens'
+        ? '回复达到输出上限，请缩小问题范围。' : 'OpenAI 未完成这次回复。' };
+    }
+    const reply = config.responses
+      ? result.output?.filter(item => item.type === 'message' && item.role === 'assistant')
+        .flatMap(item => item.content ?? []).map(part => part.type === 'output_text' ? part.text : part.type === 'refusal' ? part.refusal : '')
+        .filter(text => typeof text === 'string').join('\n')
+      : result?.choices?.[0]?.message?.content;
     if (typeof reply === 'string' && reply.trim()) {
       const text = reply.trim().replaceAll(config.token, '[已隐藏]');
-      return { status: 'completed', reply: text.slice(0, maxReply), truncated: text.length > maxReply, usage: result.usage };
+      return { status: 'completed', reply: text.slice(0, maxReply), truncated: text.length > maxReply, usage };
     }
-    return { status: 'failed', error: '云端助手没有返回文字回复。', usage: result?.usage };
+    return { status: 'failed', error: '云端助手没有返回文字回复。', usage };
   } catch {
     return { status: 'unknown', error: '这次云端回复未能确认。' };
   }

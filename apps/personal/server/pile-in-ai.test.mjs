@@ -6,7 +6,10 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requestPileInAi } from './pile-in-ai.mjs';
-import { WebAgentService } from './web-agents.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { WebAgentService, webAgentsFromEnv } from './web-agents.mjs';
 
 test('official AI is scoped, answers two turns, reserves budget, and retains history through rotation', async t => {
   const requests = [];
@@ -194,5 +197,74 @@ test('hosted failures distinguish billing, authentication and access without exp
     assert.equal(result.uncharged, true);
     assert.ok(result.error.includes(category) && result.error.includes(String(code)));
     assert.doesNotMatch(result.error, /private|test-token/);
+  }
+});
+
+test('the official Bot uses the shared OpenAI route, isolates its key and settles Responses usage', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pile-openai-'));
+  const file = join(dir, 'agents.json');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { AGENTROOM_WEB_AGENTS_FILE: file, PILE_IN_FEEDBACK_OPENAI_KEY: 'fixture-private' };
+  const config = { id: 'pile-in-ai', name: 'Bot', emails: ['owner@example.test'],
+    openai: { dailyTurns: 5, dailyBudgetMicros: 20_000, monthlyBudgetMicros: 100_000 } };
+  const write = overrides => writeFileSync(file, JSON.stringify([{ ...config, ...overrides }]), { mode: 0o600 });
+  for (const overrides of [{ url: 'https://example.org' }, { id: 'custom' }, { token: 'secret' },
+    { deepseek: {} }, { openai: { ...config.openai, request: 'override' } }]) {
+    write(overrides);
+    assert.throws(() => webAgentsFromEnv(env), /Invalid Pile In OpenAI/);
+  }
+  write({});
+  assert.throws(() => webAgentsFromEnv({ AGENTROOM_WEB_AGENTS_FILE: file }), /credential/);
+  const [entry] = webAgentsFromEnv(env);
+  const calls = [];
+  entry.openai.request = async (url, options) => {
+    calls.push({ url, options });
+    return Response.json({ status: 'completed', usage: { input_tokens: 100, output_tokens: 20 },
+      output: [{ type: 'reasoning', summary: [] }, { type: 'message', role: 'assistant', content: [
+        { type: 'output_text', text: 'Answer fixture-private' }] }] });
+  };
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE people(code TEXT PRIMARY KEY);
+    INSERT INTO people VALUES ('owner'),('other');
+    CREATE TABLE friend_accounts(code TEXT PRIMARY KEY,email_key TEXT);
+    INSERT INTO friend_accounts VALUES ('owner','owner@example.test'),('other','other@example.test');`);
+  const accounts = { mac: (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex'), emailKey: email => email };
+  const service = new WebAgentService({ db }, accounts, [entry], Date.now);
+  t.after(async () => { await service.close(); db.close(); });
+  const act = (action, fields = {}) => service.act('owner', { action, agentId: entry.id, ...fields });
+  assert.deepEqual(service.act('other', { action: 'list' }).agents, []);
+  const list = service.act('owner', { action: 'list' });
+  const hosted = list.agents[0].hosted;
+  assert.equal(hosted.providerLabel, 'OpenAI · GPT-6.2 Sol');
+  const fields = { clientId: randomUUID(), text: 'hello', processorVersion: hosted.version };
+  assert.throws(() => act('send', { ...fields, processorVersion: 'previous' }), { code: 'pile_in_ai_processor_changed' });
+  const { jobId } = act('send', fields);
+  assert.equal(act('send', fields).jobId, jobId);
+  for (let n = 0; n < 100 && act('chat').turns[0].status !== 'completed'; n++) await delay(20);
+  assert.equal(act('chat').turns[0].reply, 'Answer [已隐藏]');
+  assert.doesNotMatch(JSON.stringify([list, act('chat'), act('export')]), /fixture-private/);
+  assert.equal(calls.length, 1);
+  const { url, options } = calls[0];
+  assert.equal(url, 'https://api.openai.com/v1/responses');
+  assert.equal(options.redirect, 'error');
+  assert.equal(options.headers.Authorization, 'Bearer fixture-private');
+  const body = JSON.parse(options.body);
+  assert.equal(body.model, 'gpt-6.2-sol');
+  assert.equal(body.store, false);
+  assert.equal(body.input.at(-1).content, 'hello');
+  assert.equal(body.max_output_tokens, 768);
+  assert.equal(body.reasoning.effort, 'low');
+  assert.doesNotMatch(JSON.stringify(body), /owner@example|fixture-private/);
+  assert.equal(db.prepare('SELECT cost FROM pile_in_ai_usage').get().cost, 400);
+});
+
+test('OpenAI quota exhaustion is distinct from short-term throttling', async () => {
+  for (const [code, pause] of [['insufficient_quota', 'paused'], ['rate_limit_exceeded', 'busy']]) {
+    const request = async () => Response.json({ error: { code, message: 'private' } }, { status: 429 });
+    const result = await requestPileInAi({ responses: true, request, model: 'gpt-6.2-sol', token: 'fixture' },
+      [{ role: 'user', content: 'hi' }], 'owner', new AbortController().signal);
+    assert.equal(result.pause, pause);
+    assert.equal(result.uncharged, true);
+    assert.doesNotMatch(result.error, /private/);
   }
 });

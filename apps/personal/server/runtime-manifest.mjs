@@ -32,7 +32,7 @@ export const copiedRuntimeFiles = Object.freeze([
   'material-api.mjs', 'matrix-own-agent.mjs', 'mcp-access.mjs', 'mcp-oauth.mjs',
   'mcp-sdk.mjs', 'message-control.mjs', 'messenger.mjs', 'mobile-companion.mjs',
   'mobile-run-live-activity.mjs', 'nango.mjs', 'native-agent-card-portrait.mjs', 'native-services.mjs',
-  'native-workspace.mjs', 'official-feedback.mjs', 'owned-workspace-approval.mjs', 'owned-workspace-relay.mjs',
+  'native-workspace.mjs', 'official-feedback.mjs', 'official-openai.mjs', 'owned-workspace-approval.mjs', 'owned-workspace-relay.mjs',
   'owned-workspace-send-queue.mjs', 'owned-workspace-worker.mjs', 'paired-runner-service.mjs', 'peer-avatars.mjs',
   'pi-isolation.mjs', 'play-executor.mjs', 'play-network.mjs', 'playrooms.mjs',
   'project-resources.mjs', 'provider-approvals.mjs', 'remote-nodes.mjs', 'roomie-context.mjs',
