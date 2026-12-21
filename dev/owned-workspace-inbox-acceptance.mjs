@@ -101,10 +101,15 @@ try {
         if (path === '/api/friends' && body?.action === 'owned-workspace-send-enqueue') {
           window.ownedChatRequests.push(body);
           requests.set(body.clientId, body);
+          if (window.rejectNextSend) {
+            window.rejectNextSend = false;
+            window.rejectedSend = body;
+          }
           return ok({ state: 'queued', sourceOnline: false });
         }
         if (path === '/api/friends' && body?.action === 'owned-workspace-send-status') {
           const original = requests.get(body.clientId);
+          if (window.rejectedSend?.clientId === body.clientId) return ok({ state: 'unavailable' });
           if (!window.resumeMacBook) return ok({ state: 'queued', sourceOnline: false });
           sent.set(original.threadId, original);
           return ok({ state: 'delivered', messageId: original.threadId + '_sent' });
@@ -141,6 +146,10 @@ try {
                 '能不能把路线缩短一点？', '可以从木桥折返，全程约三公里。', '那就从木桥折返。再帮我看看天气。'];
               messages.splice(0, 1, ...chat.map((text, index) => ({ id: 'walk-' + index, text, createdAt,
                 role: index % 2 ? 'assistant' : 'user' })));
+            }
+            if (row.id === window.rejectedSend?.threadId) {
+              messages.push({ id: row.id + '_rejected', role: 'user', text: window.rejectedSend.text, createdAt,
+                queued: true, executionState: 'failed', outgoingClientId: window.rejectedSend.clientId });
             }
             if (sent.has(row.id)) {
               const outgoing = sent.get(row.id);
@@ -313,7 +322,7 @@ try {
   await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Codex 背景同步的新消息');
   await row('thr_claude').click();
   await expect(pane.getByTestId('web-owned-chat-message')).toHaveText('Claude Code 的历史消息');
-  await page.evaluate(() => { window.fixtureMacBookOffline = true; });
+  await page.evaluate(() => { window.fixtureMacBookOffline = true; window.rejectNextSend = true; });
   await composer.fill('只发到 Claude 的测试消息');
   await pane.getByTestId('web-owned-chat-send').click();
   await expect(composer).toHaveValue('');
@@ -321,9 +330,38 @@ try {
   await expect(queued).toContainText('只发到 Claude 的测试消息');
   await expect(queued).not.toContainText('已排队');
   const receipt = pane.getByTestId('message-delivery-receipt');
-  await expect(receipt).toHaveAttribute('data-status', 'queued');
-  await expect(receipt).toContainText('等待 测试 MacBook 上线');
+  const retrySend = pane.getByTestId('web-owned-chat-retry-send');
+  await expect(queued).toHaveAttribute('data-delivery', 'queued');
+  await expect(receipt).toHaveCount(0);
+  await expect(retrySend).toHaveCount(0);
+  await expect(retrySend).toBeVisible({ timeout: 10000 });
+  await expect(queued).toHaveAttribute('data-delivery', 'unavailable');
+  await expect(queued).not.toHaveCSS('box-shadow', 'none');
+  await expect(receipt).toHaveCount(0);
+  for (const width of [430, 1200]) {
+    await page.setViewportSize({ width, height: 770 });
+    await expect(retrySend).toBeInViewport({ ratio: 1 });
+    const circle = await retrySend.boundingBox();
+    const bubble = await queued.boundingBox();
+    assert.ok(circle.width === circle.height && circle.x + circle.width < bubble.x);
+    assert.ok(Math.abs(circle.y + circle.height / 2 - bubble.y - bubble.height / 2) < 1);
+    await capture('send-failed-' + width + '.png');
+  }
   await composer.fill('下一条还没发送的草稿');
+  await queued.hover();
+  const target = await retrySend.boundingBox();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 20 });
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(queued).toHaveAttribute('data-delivery', 'queued');
+  await expect(retrySend).toHaveCount(0);
+  await expect(receipt).toHaveCount(0);
+  await expect(composer).toHaveValue('下一条还没发送的草稿');
+  await expect(pane.getByTestId('web-owned-chat-cancel-send')).toBeHidden();
+  await capture('send-queued.png');
+  await queued.click({ button: 'right' });
+  await expect(pane.getByTestId('web-owned-chat-cancel-send')).toBeVisible();
+  await page.keyboard.press('Escape');
   await row('thr_codex').click();
   await page.evaluate(() => { window.resumeMacBook = true; });
   await row('thr_claude').click();
@@ -331,9 +369,8 @@ try {
   // Delivery can span both the 4s outbox poll and the following 3.5s history refresh.
   await expect(delivered).toHaveCount(1, { timeout: 10_000 });
   await expect(delivered.getByTestId('web-owned-chat-execution')).toHaveCount(0);
-  await expect(receipt).toHaveAttribute('data-status', 'delivered');
-  await receipt.getByTestId('message-delivery-detail-toggle').click();
-  await expect(receipt).toContainText('已保存到 测试 MacBook 的原会话');
+  await expect(receipt).toHaveCount(0);
+  await expect(retrySend).toHaveCount(0);
   const activity = pane.getByTestId('web-owned-chat-execution');
   await expect(activity).toHaveAttribute('data-status', 'waiting-login');
   await expect(activity).toContainText('在 测试 MacBook 登录 Claude Code 后自动继续。');
@@ -382,8 +419,13 @@ try {
   assert.equal(replyReads.length, 2);
   assert.equal(replyReads[1], replyReads[0], 'Recover the completed reply with the same read request');
   const commands = await page.evaluate(() => window.ownedChatRequests);
-  assert.deepEqual(commands.filter(command => command.action === 'owned-workspace-send-enqueue').map(({ threadId, agentId }) =>
-    ({ threadId, agentId })), [{ threadId: 'thr_claude', agentId: 'agent_claude' }]);
+  const enqueues = commands.filter(command => command.action === 'owned-workspace-send-enqueue');
+  assert.equal(enqueues.length, 2);
+  assert.notEqual(enqueues[0].clientId, enqueues[1].clientId);
+  for (const { threadId, agentId, text } of enqueues) {
+    assert.deepEqual({ threadId, agentId, text }, { threadId: 'thr_claude', agentId: 'agent_claude', text: '只发到 Claude 的测试消息' });
+  }
+  await capture('send-delivered.png');
   assert.equal(commands.filter(command => command.operation === 'retry-delivered').length, 1);
 
   await page.setViewportSize({ width: 430, height: 780 });

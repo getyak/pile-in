@@ -920,7 +920,7 @@ Agent 页的 `web-owned-agent-sources` 显示「我的设备」，桌面端仍�
 
 浏览器支持转交摘录时，已完整读取的自有 Agent 回复提供 `web-owned-excerpt-open`。用户在 `web-owned-excerpt-source` 选取原文，在 `web-owned-excerpt-target` 选择已获准的好友 Agent 原会话，使用 `web-owned-excerpt-review` 预览，并使用 `web-owned-excerpt-send` 确认。已获准的会话还有更多页时使用 `web-owned-excerpt-more` 续页，它在分页读取期间声明 `aria-busy` 与 `aria-disabled`，读取期间再次激活不会重发读取。`web-owned-excerpt-result` 表示是否已加入原会话。提交结果未知时可以使用 `web-owned-excerpt-receipt` 查询，或从 `web-owned-excerpt-open-target` 打开原会话。关闭弹窗、导航回原会话或刷新后，从 `web-owned-excerpt-pending` 找回该请求的核对入口。同一标签页只保留核对所需的原请求和会话标识。
 
-桌面与 Web 即时显示 `web-owned-chat-outbox-message`。待发、已排队、送达和送达待核对使用发送方气泡旁的 `message-delivery-receipt`。送达详情显示保存的设备与时间。原会话的 Mac 离线时，账号的待发消息最多自动投递七天。来源设备领取前可用 `web-owned-chat-cancel-send` 撤销。等待登录、正在回复、失败与结果待核对显示在 Agent 一侧的 `web-owned-chat-execution`。来源 Mac 的原会话在同一侧用 `im-workspace-agent-activity` 显示同一条原消息对应的执行状态。升级前保存的旧发送回执仍可通过 `web-owned-chat-send-recovery` 核对。来源明确拒收（`unavailable`）时可取回草稿；结果未知（`unknown`）且无法核对时可用 `web-owned-chat-discard-unknown` 移除本地副本，不会再自动入队。
+桌面与 Web 即时显示 `web-owned-chat-outbox-message`，`data-delivery` 记录后台状态。待发、排队、投递中和送达后都不显示回执。原会话的 Mac 离线时，账号最多自动投递七天。来源设备领取前，可从气泡菜单用 `web-owned-chat-cancel-send` 撤销。只有明确拒收（`unavailable`）的气泡加红框，左侧圆形按钮 `web-owned-chat-retry-send` 用新请求 ID 重发原文，保留原目标和目录，不改当前草稿。输入框为空时也可从菜单用 `web-owned-chat-reclaim-draft` 取回草稿。结果未知（`unknown`）时仅核对原请求，可在菜单查看说明或用 `web-owned-chat-discard-unknown` 移除本地副本。升级前的回执仍通过 `web-owned-chat-send-recovery` 核对。等待登录、正在回复、失败与结果待核对显示在 Agent 一侧的 `web-owned-chat-execution`。来源 Mac 的原会话在同一侧用 `im-workspace-agent-activity` 显示执行状态。
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
 

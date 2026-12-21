@@ -86,6 +86,43 @@ export function queueOwnedWorkspaceSend(send: OwnedWorkspaceSend, storage?: Outb
   return current(send, storage) === undefined && update({ ...send, state: "local" }, storage);
 }
 
+// Account history retains rejected queue entries. Keep only a marker in
+// the old slot so those echoes cannot reappear as a second user turn.
+const retried = JSON.stringify("retried");
+export function isRetriedWorkspaceEcho(actorCode: string, origin: string | undefined,
+  message: { queued?: boolean; outgoingClientId?: string; role: string }, storage?: OutboxStorage) {
+  if (!message.queued || message.role !== "user" || !message.outgoingClientId) return false;
+  try {
+    const stored = storage ?? localStorage;
+    return [false, true].some(targeted =>
+      stored.getItem(prefixFor(actorCode, origin, targeted) + message.outgoingClientId) === retried);
+  } catch { return false; }
+}
+
+// A rejected ID is terminal at the relay. Serialize competing tabs and read
+// the durable row again so a stale retry cannot send a second copy.
+export async function retryOwnedWorkspaceSend(row: OwnedWorkspaceOutboxRow, storage?: OutboxStorage) {
+  const retry = () => {
+    const saved = current(row, storage);
+    if (saved?.state !== "unavailable" || saved.cancelRequested) return;
+    const { actorCode, accountOrigin, sourceId, agentId, threadId, directoryKey, text } = saved;
+    if (!queueOwnedWorkspaceSend({ actorCode, accountOrigin, sourceId, agentId, threadId, directoryKey, text,
+      clientId: crypto.randomUUID(), createdAt: new Date().toISOString() }, storage)) return false;
+    try {
+      (storage ?? localStorage).setItem(keyFor(saved), retried);
+      if (!storage) window.dispatchEvent(new Event(ownedOutboxChanged));
+      return true;
+    } catch {
+      // The replacement is already queued. Prefer retiring the failed row
+      // to offering another send if the browser cannot store the marker.
+      return update(saved, storage, true);
+    }
+  };
+  try {
+    return globalThis.navigator?.locks ? await navigator.locks.request(keyFor(row), retry) : retry();
+  } catch { return false; }
+}
+
 export function requestOwnedWorkspaceCancel(row: OwnedWorkspaceSend, storage?: OutboxStorage) {
   const saved = current(row, storage);
   return Boolean(saved && ["local", "queued"].includes(saved.state) &&

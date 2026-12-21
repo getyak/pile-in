@@ -8,17 +8,17 @@ import { AccountDraftConflict, useAccountConversationDraft } from "./account-con
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { BotTemplate } from "./BotTemplate";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
-import { ArrowLeft, BookOpen, Bot, Forward } from "lucide-react";
+import { ArrowLeft, BookOpen, Bot, Forward, RotateCcw, Undo2, X } from "lucide-react";
 import { RequestError } from "./api";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { readChatSend, saveChatSend } from "./chat-outbox";
-import { clearOwnedWorkspaceRow, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow,
-  requestOwnedWorkspaceCancel } from "./owned-workspace-outbox";
+import { clearOwnedWorkspaceRow, isRetriedWorkspaceEcho, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow,
+  requestOwnedWorkspaceCancel, retryOwnedWorkspaceSend } from "./owned-workspace-outbox";
 import { useOwnedWorkspaceOutbox } from "./use-owned-workspace-outbox";
 import { useFriendsAccount } from "./FriendsAccount";
 import { ChatComposer } from "./ChatComposer";
-import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStatus";
+import { AgentActivity } from "./ConversationMessageStatus";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RichText } from "./Markdown";
@@ -130,9 +130,11 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   // Older servers page by import sequence. Sort the merged display only,
   // leaving the transport cursor and the original message IDs intact.
   const received = thread ?? cachedThread;
-  const visibleThread = received && sourceId === "pile-in-account"
-    ? { ...received, messages: [...received.messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)) }
-    : received;
+  const visibleThread: OwnedWorkspaceThread | undefined = received && { ...received, messages: received.messages.filter(message =>
+    !isRetriedWorkspaceEcho(actorCode, accountOrigin, message)) };
+  if (visibleThread && sourceId === "pile-in-account") {
+    visibleThread.messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  }
   const [replyTarget, setReplyTarget] = useState<ReplyTarget>();
   const quotes = resolveMessages(visibleThread?.messages ?? []);
   const outbox = useOwnedWorkspaceOutbox(actorCode, accountOrigin);
@@ -487,10 +489,8 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
             <div className="web-owned-outgoing">
               <div className="web-message web-user-message" data-testid="web-owned-chat-message" data-message-id={message.id} data-author="user" tabIndex={-1}>
                 {question(message)}
-            {actions(message)}
+                {actions(message)}
               </div>
-              {message.outgoingClientId && !message.queued && <MessageDeliveryReceipt
-                status={{ state: "delivered", storedAt: message.createdAt }} destination={sourceName} />}
             </div>
             {thread && message.executionState && <AgentActivity testId="web-owned-chat-execution"
               state={message.executionState} agentName={title} sourceName={sourceName}
@@ -516,28 +516,46 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
               </button>}
           </div>)}
         {outgoing.filter(row => !visibleThread?.messages.some(message => !message.queued && ownedWorkspaceMessageConfirmsSend(row, message)))
-          .map(row => <div key={row.clientId} className="web-owned-outgoing">
-            <div className="web-message web-user-message" data-testid="web-owned-chat-outbox-message">
-              <RichText text={row.text} />
-            </div>
-            <MessageDeliveryReceipt status={row.cancelRequested ? { state: "canceling" } : row} destination={sourceName}
-              action={!row.cancelRequested && (row.state === "local" || row.state === "queued")
-                ? { label: t("webworkspace.chat.action.cancelSend"), testId: "web-owned-chat-cancel-send", onClick: () => requestOwnedWorkspaceCancel(row) }
-                : row.state === "unavailable"
-                  ? { label: t("webworkspace.chat.action.reclaimDraft"), disabled: Boolean(draft), onClick: () => {
+          .map(row => {
+            const failed = row.state === "unavailable";
+            const cancelable = !row.cancelRequested && (row.state === "local" || row.state === "queued");
+            const retryLabel = t("messenger.composer.retrySend");
+            return <div key={row.clientId} className="web-owned-outgoing">
+              {failed && <button type="button" className="web-owned-retry" data-testid="web-owned-chat-retry-send"
+                aria-label={retryLabel} title={retryLabel} onClick={async () => {
+                  if (await retryOwnedWorkspaceSend(row) === false) setError(t("friends.group.draftSaveFailed"));
+                }}><RotateCcw size={16} aria-hidden="true" /></button>}
+              <div className="web-message web-user-message" data-testid="web-owned-chat-outbox-message"
+                data-delivery={row.state} tabIndex={0}
+                title={failed ? t("runs.delivery.unavailable.label") : row.state === "unknown" ? t("runs.delivery.unknown.label") : undefined}>
+                <RichText text={row.text} />
+                {(cancelable || failed || row.state === "unknown") && <MessageTools>
+                  {cancelable && <button type="button" data-testid="web-owned-chat-cancel-send"
+                    aria-label={t("webworkspace.chat.action.cancelSend")} onClick={() => requestOwnedWorkspaceCancel(row)}>
+                    <X size={16} aria-hidden="true" /></button>}
+                  {failed && <button type="button" data-testid="web-owned-chat-reclaim-draft" disabled={Boolean(draft)}
+                    aria-label={t("webworkspace.chat.action.reclaimDraft")} onClick={() => {
                       setDraft(row.text);
                       clearOwnedWorkspaceRow(row);
                       composerInput.current?.focus();
-                    } }
-                  : row.state === "unknown"
-                    ? { label: t("webworkspace.chat.action.discardLocal"), testId: "web-owned-chat-discard-unknown",
-                        onClick: () => clearOwnedWorkspaceRow(row) }
-                    : undefined} />
-          </div>)}
+                    }}><Undo2 size={16} aria-hidden="true" /></button>}
+                  {row.state === "unknown" && <>
+                    <span>{t("runs.delivery.unknown.label")} · {t("runs.delivery.unknown.detail")}</span>
+                    <button type="button" data-testid="web-owned-chat-discard-unknown"
+                      aria-label={t("webworkspace.chat.action.discardLocal")} onClick={() => clearOwnedWorkspaceRow(row)}>
+                      <X size={16} aria-hidden="true" /></button>
+                  </>}
+                </MessageTools>}
+              </div>
+            </div>;
+          })}
         {pending && <div className="web-owned-outgoing" data-testid="web-owned-chat-send-recovery">
           {pending.text && <div className="web-message web-user-message" data-testid="web-owned-chat-pending-message"><RichText text={pending.text} /></div>}
-          <MessageDeliveryReceipt status={{ state: pending.state }} destination={sourceName}
-            action={pending.state === "unknown" ? { label: t("webworkspace.chat.action.newDraft"), testId: "web-owned-chat-new-draft", onClick: startNewDraft } : undefined} />
+          {pending.state === "unknown" && <div className="web-inline-status">
+            <span>{t("runs.delivery.unknown.label")} · {t("runs.delivery.unknown.detail")}</span>
+            <button type="button" className="conversation-status-action" data-testid="web-owned-chat-new-draft"
+              onClick={startNewDraft}>{t("webworkspace.chat.action.newDraft")}</button>
+          </div>}
         </div>}
         {localControls?.pendingApprovals}
       </div>
