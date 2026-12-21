@@ -171,3 +171,73 @@ test('identical static IDs stay ambiguous and non-button tags never cover button
   assert.equal(result.measuredNonButtonIds, 2);
   assert.equal(Object.values(result.areas)[0].ambiguous, 2);
 });
+
+test('the longest fixed head wins a contested id', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'audit-source-coverage-'));
+  const evidence = await mkdtemp(join(tmpdir(), 'audit-source-coverage-evidence-'));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(evidence, { recursive: true, force: true })]));
+  await writeFile(join(root, 'short.tsx'), 'export const A = () => <button type="button" data-testid={`im-plan-${y}`}>Short</button>;');
+  await writeFile(join(root, 'long.tsx'), 'export const B = () => <button type="button" data-testid={`im-plan-filter-${x}`}>Long</button>;');
+  const reportPath = join(root, 'report.json');
+  await writeFile(reportPath, JSON.stringify({ states: [{ index: 1, controls: [{ testid: 'im-plan-filter-all', tag: 'button' }] }] }));
+  execFileSync(process.execPath, [script, '--report=' + reportPath], {
+    encoding: 'utf8',
+    env: { ...process.env, AGENTROOM_SOURCE_ROOTS: root, AGENTROOM_EVIDENCE_DIR: evidence },
+  });
+  const result = JSON.parse(await readFile(join(evidence, 'audit-source-coverage.json'), 'utf8'));
+  assert.deepEqual(result.counts, { buttons: 2, exact: 0, prefix: 2, dynamic: 0, none: 0, observed: 1, unobserved: 1, ambiguous: 0 });
+  assert.deepEqual(result.unobserved.map(entry => entry.match), ['im-plan-']);
+  assert.equal(result.observedTestIds, 1);
+});
+
+test('the console preview says how many entries it hides', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'audit-source-coverage-'));
+  const evidence = await mkdtemp(join(tmpdir(), 'audit-source-coverage-evidence-'));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(evidence, { recursive: true, force: true })]));
+  const many = Array.from({ length: 85 }, (unused, index) => '<button type="button" data-testid="im-many-' + index + '">Many</button>').join('');
+  await writeFile(join(root, 'many.tsx'), 'export const M = () => (<div>' + many + '</div>);');
+  const reportPath = join(root, 'report.json');
+  await writeFile(reportPath, JSON.stringify({ states: [{ index: 1, controls: [] }] }));
+  const stdout = execFileSync(process.execPath, [script, '--report=' + reportPath], {
+    encoding: 'utf8',
+    env: { ...process.env, AGENTROOM_SOURCE_ROOTS: root, AGENTROOM_EVIDENCE_DIR: evidence },
+  });
+  const result = JSON.parse(await readFile(join(evidence, 'audit-source-coverage.json'), 'utf8'));
+  assert.equal(result.unobserved.length, 85);
+  assert.equal(stdout.split('\n').filter(line => line.startsWith('unobserved\t')).length, 80);
+  assert.match(stdout, /\.\.\. 80 of 85 unobserved buttons shown/);
+});
+
+test('a report path that contains an equals sign is read whole', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'audit-source-coverage-'));
+  const evidence = await mkdtemp(join(tmpdir(), 'audit-source-coverage-evidence-'));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(evidence, { recursive: true, force: true })]));
+  await writeFile(join(root, 'only.tsx'), 'export const A = () => <button type="button" data-testid="im-save">Save</button>;');
+  const odd = join(root, 'we=ird');
+  await mkdir(odd, { recursive: true });
+  const reportPath = join(odd, 'report.json');
+  await writeFile(reportPath, JSON.stringify({ states: [{ index: 1, controls: [{ testid: 'im-save', tag: 'button' }] }] }));
+  execFileSync(process.execPath, [script, '--report=' + reportPath], {
+    encoding: 'utf8',
+    env: { ...process.env, AGENTROOM_SOURCE_ROOTS: root, AGENTROOM_EVIDENCE_DIR: evidence },
+  });
+  const result = JSON.parse(await readFile(join(evidence, 'audit-source-coverage.json'), 'utf8'));
+  assert.equal(result.report, reportPath);
+  assert.equal(result.counts.observed, 1);
+});
+
+test('the scan order follows the file names, not the file system', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'audit-source-coverage-'));
+  const evidence = await mkdtemp(join(tmpdir(), 'audit-source-coverage-evidence-'));
+  t.after(() => Promise.all([rm(root, { recursive: true, force: true }), rm(evidence, { recursive: true, force: true })]));
+  await writeFile(join(root, 'b.tsx'), 'export const B = () => <button type="button" data-testid="im-b">B</button>;');
+  await writeFile(join(root, 'a.tsx'), 'export const A = () => <button type="button" data-testid="im-a">A</button>;');
+  const reportPath = join(root, 'report.json');
+  await writeFile(reportPath, JSON.stringify({ states: [{ index: 1, controls: [] }] }));
+  execFileSync(process.execPath, [script, '--report=' + reportPath], {
+    encoding: 'utf8',
+    env: { ...process.env, AGENTROOM_SOURCE_ROOTS: root, AGENTROOM_EVIDENCE_DIR: evidence },
+  });
+  const result = JSON.parse(await readFile(join(evidence, 'audit-source-coverage.json'), 'utf8'));
+  assert.deepEqual(result.unobserved.map(entry => entry.where.replace(/^.*\//, '')), ['a.tsx:1', 'b.tsx:1']);
+});

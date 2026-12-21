@@ -145,9 +145,9 @@ node dev/agentroom-acceptance.mjs --native
 
 `node dev/audit-source-coverage.mjs --report=<某次审计的 report.json>` 统计源码里的 `<button>` 有多少被这次审计测到。单位是源码里 `<button>` 的出现次数（`.tsx` 里的小写 `<button>` 字面量），不是页面上的实例数，也不含渲染 `<button>` 的上层组件；匹配只说明审计测量过这个控件，不证明它被点击过，也不代表全部动态实例都被覆盖。
 
-只有报告中出现过原生 `button` 标签的 ID 才能计入按钮覆盖。匹配时优先考虑最具体的来源。实测 id 先归给源码里任意元素上的静态 `data-testid`（链接、输入框、`summary` 都算；没有表达式的模板、两侧都是字面量的拼接也算静态值），没有静态来源时归给固定头最长的模板或 `+` 拼接前缀；同一个 id 能被多个来源产生（多处相同的静态 ID、两个模板共用前缀，或另一个运行时表达式里有同样的固定头）时，这些按钮记为 `ambiguous`，不算测到也不算未测到。因此 `buttons = exact + prefix + dynamic + none`，`exact + prefix = observed + unobserved + ambiguous`；`dynamic` 与 `none` 的状态未知，不进这两栏。
+只有报告中出现过原生 `button` 标签的 ID 才能计入按钮覆盖。匹配时优先考虑最具体的来源。实测 id 先归给源码里任意元素上的静态 `data-testid`（链接、输入框、`summary` 都算；没有表达式的模板、两侧都是字面量的拼接也算静态值），没有静态来源时归给固定头最长的模板或 `+` 拼接前缀；同一个 id 能被多个来源产生（多处相同的静态 ID、两个模板共用前缀，或另一个运行时表达式里有同样的固定头）时，这些按钮记为 `ambiguous`，不算测到也不算未测到。运行时表达式的固定头只参与竞争、从不获得归属，所以这条规则偏保守：它不会制造假的「已测到」，但可能把本可确定归属的按钮记成 `ambiguous`。因此 `buttons = exact + prefix + dynamic + none`，`exact + prefix = observed + unobserved + ambiguous`；`dynamic` 与 `none` 的状态未知，不进这两栏。
 
-结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output/playwright` 下的 `audit-source-coverage.json`，只报告、不阻断；`AGENTROOM_SOURCE_ROOTS` 可以把扫描根目录换成夹具目录。报告按来源根目录给出 `buttons` / `observed` / `unobserved` / `ambiguous`。实测 id 按报告里记录的元素标签分类：`measuredButtonIds` 是至少有一个 `<button>` 控件的 id 数，`measuredNonButtonIds` 是其余 id 数（链接、输入框、`summary`、`select`、`textarea` 等），`measuredUnattributedIds` 是没有任何源码来源能解释的 id 数（运行时拼出的 id），`observedTestIds` 是归给源码按钮的唯一 id 数。
+结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output/playwright` 下的 `audit-source-coverage.json`，只报告、不阻断；`AGENTROOM_SOURCE_ROOTS` 可以把扫描根目录换成夹具目录。报告按来源根目录给出 `buttons` / `observed` / `unobserved` / `ambiguous` / `dynamic` / `none`。实测 id 按报告里记录的元素标签分类：`measuredButtonIds` 是至少有一个 `<button>` 控件的 id 数，`measuredNonButtonIds` 是其余 id 数（链接、输入框、`summary`、`select`、`textarea` 等），`measuredUnattributedIds` 是扫描根目录内没有任何来源能按静态值或固定头解释的 id 数（经 `testId` prop 传给包装组件的、运行时拼出的、条件表达式里的纯字面量分支都计入），`observedTestIds` 是归给源码按钮的唯一 id 数。
 
 `unobserved` 只表示「这次报告里没有能归属到它的 id」，不是缺陷清单：未测到的按钮大多在这次审计到不了的界面（Matrix 收件箱、桌面端渲染层、Web/设备/Play 界面、需要真实数据的弹层）。控制台只预览前 80 条并注明总数，完整清单在 JSON 里。
 
