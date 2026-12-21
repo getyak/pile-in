@@ -5,15 +5,11 @@ Run `pnpm --filter @pile-in/marketing dev` from the repository. Use
 The Vite base is relative, so the same build works on a custom host or a
 GitHub Pages project path.
 
-The homepage uses Inter, warm paper, a cobalt table, lilac and a chartreuse
-accent. The three imprints in the wordmark are seats. The table is rendered
-with Three.js. The preview follows a suggestion, a vote and a saved plan. Reduced motion or Save-Data on first load keeps the CSS table and skips Three.js. The screens below the poll are cropped from native Mac windows and an isolated iPhone chat view on a physical device, with fictional participants and simulated replies. The group demo runs entirely in the
-browser. Sending, polls and sharing a link illustrate the product with
-sample data. Drafts and unsubmitted poll selections stay with the example
-group until the page reloads. Keyboard users can focus the timeline to scroll
-through messages and use Escape to return from the Mac installation dialog.
-The platform links and setup routes describe the official Web
-workspace, native apps, paired runners, and custom Friends or Matrix servers.
+The homepage uses real Mac and iPhone captures in `public/tour`. The Mac
+profile is isolated and runs Claude Code with a public DeepWiki query. The
+iPhone shows Codex in a different conversation. The share crop excludes
+the QR code. Check captures for private data before publishing. An available
+connector does not imply a configured agent or permission to share it.
 
 The guides are rendered from the Markdown in `docs/getting-started*.md` during
 the Vite build, one page per language: `/guide/`, `/guide/zh-cn/`,
@@ -26,10 +22,9 @@ one with a friend. Keep their platform and approval details aligned with
 `docs/getting-started*.md` and `docs/personal/friends.md`.
 
 The homepage is published in the same four languages at `/`, `/zh-cn/`,
-`/zh-tw/` and `/ja/`. Its demo conversation, poll and status messages come
-from `src/demo-copy.js`, which the page’s `<html lang>` selects; the static
-HTML carries the translated fallback text. Adding a language means adding its
-entry there, a page for every route in `locales.mjs`, and the matching
+`/zh-tw/` and `/ja/`. The header switcher stays on the same page.
+Adding a language means adding a caption track, a page for each route
+in `locales.mjs`, and the matching
 `sitemap.mjs`, `public/sitemap.xml`, `public/llms.txt` and `vite.config.js`
 entries.
 
@@ -59,8 +54,6 @@ which the 72 × 72 favicon does not meet. The homepage does not declare
 rating or review before it can earn a rich result, and the second is limited
 to authoritative sites. Add them only with those facts in hand.
 
-The share image is a 1200 × 630 crop of
-`docs/media/readme-hero.webp`. The installation dialog uses a 144 px WebP
-derived from `packages/brand/assets/agentstudio.png`.
-
-The short product film lives beside the site. Use `film/` to change its source.
+The share image is a 1200 × 630 preview of the Mac and iPhone.
+The single English walkthrough is `public/pile-in-film.mp4`. Its WebVTT
+captions are in `public/tour`. See `film/README.md` for capture notes.

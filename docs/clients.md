@@ -1024,14 +1024,9 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 
 ## Marketing website
 
-`marketing-try-demo` jumps to the interactive group poll. `marketing-open-web` opens the public Web workspace from the hero. In the platform section, `marketing-mac-install` opens the `marketing-install` dialog. The steps `marketing-install-zip`, `marketing-install-move` and `marketing-install-kit` correspond to downloading the ZIP, moving the app into Applications, and opening it. `marketing-install-releases` opens the project's Releases. With JavaScript disabled, the platform link opens Releases directly.
+All marketing pages expose `marketing-language` for switching languages. On the homepage, `marketing-primary` adapts to the platform. `marketing-open-web` opens Web. `marketing-try-demo` goes to the native walkthrough (`marketing-film`). The gallery links `marketing-agents`, `marketing-gateways` and `marketing-mcp` open full captures.
 
-`marketing-manage-agents`, `marketing-use-friends-agent` and `marketing-share-agent` link to the three English Agent workflows. `marketing-agent-workflows-zh` opens the Simplified Chinese page. The links also work with JavaScript disabled.
-
-`marketing-iphone-install` opens the public TestFlight invitation. The iPhone card shows a QR code for the same invitation on devices with a precise pointer. The Web link in the card remains available if TestFlight is closed.
-
-
-The interactive demo uses `marketing-scenario-weekend`, `marketing-scenario-opinion` and `marketing-scenario-make` to switch scenarios. The shared controls are `marketing-chat`, `marketing-message`, `marketing-send`, `marketing-timeline`, `marketing-invite`, `marketing-poll-option-0` and `marketing-poll-option-1`.
+`marketing-manage-agents`, `marketing-use-friends-agent` and `marketing-share-agent` open the matching localized guide sections. `marketing-mac-install`, `marketing-iphone-install` and `marketing-web` go to releases, TestFlight and Web.
 
 ### Caller folder controls in verified Pi conversations
 
