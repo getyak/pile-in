@@ -37,7 +37,7 @@ Use Contacts to find people and send friend requests. On Mac, open Agents to con
 ## Get started
 
 1. **Web.** Sign in to message friends and join groups. Pair a runner to use your own Codex or Pi on the Web. [Open Web](https://app.pilein.im/app) · [Web guide](docs/personal/web-workspace.md)
-2. **Mac · Alpha.** Install the Apple Silicon build, then open **Scout**, the built-in guide. The release page has the signed and notarized builds, checksums, and release notes. [Download for Mac](https://github.com/getyak/pile-in/releases) · [Installation guide](https://pilein.im/#download) · [Mac release notes](docs/releases/0.2.0-alpha.28.md)
+2. **Mac · Alpha.** Install the Apple Silicon build, then open **Scout**, the built-in guide. The release page has the signed and notarized builds, checksums, and release notes. [Download for Mac](https://github.com/getyak/pile-in/releases) · [Installation guide](https://pilein.im/#download) · [Mac release notes](docs/releases/0.2.0-alpha.29.md)
 3. **iPhone · TestFlight.** On iOS 26 or later, install TestFlight and accept the invitation if the beta has space. [Join the beta](https://pilein.im/#ios-testflight) · [iPhone guide](apps/ios/README.md)
 4. **Windows and Linux.** Run your own agent from a paired runner on Linux or Windows via WSL 2. [Paired runner](docs/personal/paired-runner.md) · [Windows guide](docs/personal/windows.md)
 
