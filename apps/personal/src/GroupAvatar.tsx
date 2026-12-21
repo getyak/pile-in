@@ -15,6 +15,6 @@ export function GroupAvatar({ size = "", members = [], peer }: { size?: string; 
   return <span className={`im-avatar im-avatar-group im-group-portrait im-group-mosaic ${size} ${single ? "im-group-peer" : ""}`} data-testid="im-avatar" data-avatar-source="group" data-group-avatar-kind={single ? "peer" : members.length ? "members" : "default"} data-member-count={members.length} aria-hidden="true">
     {single ? <span className="im-group-single">{peer || members[0]}</span> : members.length ? <span className={`im-group-collage ${triangle ? "im-group-triangle" : ""}`} data-testid="im-group-avatar-collage" style={{ "--group-columns": columns } as CSSProperties}>
       {triangle ? members : rows.map((row, index) => <span className="im-group-collage-row" key={index}>{row}</span>)}
-    </span> : <span className="im-group-artwork" data-testid="im-group-artwork">{groupArtwork.map(src => <img key={src} alt="" src={src} />)}</span>}
+    </span> : <span className="im-group-artwork" data-testid="im-group-artwork">{groupArtwork.map(src => <span key={src} style={{ backgroundImage: `url("${src}")` }} />)}</span>}
   </span>;
 }

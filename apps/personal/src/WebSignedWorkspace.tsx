@@ -665,7 +665,11 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const showGuideByDefault = !loadingAgents && !loadingRunners && !error && !runnerError && !hasConversations;
   // Keep the initial guide mounted while its first send creates the support conversation.
   const [returningToSupport] = useState(Boolean(feedbackAt));
-  const emptyInbox = !officialAgent && !returningToSupport && showGuideByDefault;
+  const [engagedGuide, setEngagedGuide] = useState(false);
+  const emptyInbox = engagedGuide || (!officialAgent && !returningToSupport && showGuideByDefault);
+  useEffect(() => {
+    if (hasSelection || !visible) setEngagedGuide(false);
+  }, [hasSelection, visible]);
   const welcomePreview = (text: string) => ({ kind: "text" as const, text, mine: false });
   const firstVisit = showGuideByDefault && !deviceBot;
   const guideUnread = firstVisit && !feedbackAt && !welcomeRead.guide;
@@ -679,7 +683,10 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     return () => document.removeEventListener("visibilitychange", acknowledge);
   }, [visible, route.community, joined, welcomeRead.mark]);
   const guide = <WebWelcome feedback={feedback} actorCode={profile.code} owner={profile.name} go={go}
-    onRead={() => { if (!welcomeRead.guide) welcomeRead.mark("guide"); }} onClose={hasSelection ? back : undefined} />;
+    onRead={() => {
+      if (!hasSelection) setEngagedGuide(true);
+      if (!welcomeRead.guide) welcomeRead.mark("guide");
+    }} onClose={hasSelection ? back : undefined} />;
   const scout = <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />;
   // These entries use the same timeline and filters. Empty rows carry no synthetic timestamp.
   if (officialAgent && (!deviceBot || officialAgent.lastTurn || officialSelection)) listed.push({ kind: "agent", title: "chatlist.filter.agent", rows: [{
@@ -951,7 +958,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
           <p role="status" className="web-view-loading">{t("webworkspace.community.unavailable")}</p>}
       </section>}
       {!route.community &&
-      <ErrorBoundary key={routeHref(route)} className="web-view-error" testId="web-view-error"
+      <ErrorBoundary key={routeHref(!hasSelection && emptyInbox ? guideRoute : route)} className="web-view-error" testId="web-view-error"
         message={t("webworkspace.error.conversation")}><Suspense fallback={null}>
       {feedback && route.feedback === "pip" ? <FeedbackAgent key={profile.code} actorCode={profile.code} close={back} /> :
         agent ? <WebAgentChat key={agent.hosted ? `hosted/${agent.id}` : agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}

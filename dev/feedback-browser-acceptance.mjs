@@ -129,11 +129,12 @@ try {
   const input = welcome.getByTestId('web-agent-input');
   await expect(input).toBeInViewport();
   await welcome.screenshot({ animations: 'disabled', path: join(evidence, 'welcome-support.png') });
+  await input.fill('如何接入电脑？');
   await entry.click();
+  await expect(input).toHaveValue('如何接入电脑？');
   await expect(entry.getByTestId('web-agent-unread')).toHaveCount(0);
   await welcome.setViewportSize({ width: 390, height: 844 });
   await welcome.emulateMedia({ colorScheme: 'dark' });
-  await input.fill('如何接入电脑？');
   await expect(welcome.getByTestId('web-agent-send')).toBeEnabled();
   await welcome.screenshot({ animations: 'disabled', path: join(evidence, 'welcome-support-mobile.png') });
   await welcome.getByTestId('web-agent-send').click();
@@ -189,6 +190,12 @@ try {
   };
   await send();
   assert.ok(interrupted);
+  const guidePage = await context.newPage();
+  await guidePage.goto(origin + '/app?guide=usage');
+  await expect(guidePage.getByTestId('web-guide-review')).toBeVisible();
+  await guidePage.getByTestId('web-agent-input').fill('如何接入电脑？');
+  await expect(guidePage.getByTestId('web-agent-send')).toBeDisabled();
+  await guidePage.close();
   assert.equal(sends, 1);
   await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pile In Bot · 产品反馈', { timeout: 18000 });
   const pip = id('web-conversation-row').filter({ has: id('feedback-contact') });

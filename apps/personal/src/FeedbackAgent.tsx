@@ -73,6 +73,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar, guid
   const writing = useRef(false);
   const timeline = useRef<HTMLDivElement>(null);
   const last = history?.items.findLast(item => item.state !== "registration") ?? history?.items.at(-1);
+  const reviewing = guide && history?.items.some(item => item.state === "draft" || item.state === "comment_draft");
   const waiting = last?.state === "thinking" || last?.state === "publishing";
   async function update(action = "feedback-view", fields = {}, quiet = false) {
     if (writing.current) return;
@@ -148,11 +149,11 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar, guid
     const text = quotedText(input, reply);
     if (text.length > 4000) { setCopyError(t("message.selection.tooLong")); return; }
     setCopyError("");
-    if (!verified || busy || waiting || !text || !history || error) return;
+    if (!verified || busy || waiting || reviewing || !text || !history || error) return;
     if (pending.current?.text !== text) pending.current = { text, clientId: crypto.randomUUID() };
     setQuery("");
     setSearch(false);
-    void update("feedback-send", pending.current);
+    void update("feedback-send", { ...pending.current, ...(guide && { guide: true }) });
   };
   const stateLabel: Record<string, string> = {
     thinking: l("Looking into it…", "正在整理…", "正在整理…", "整理中…"),
@@ -209,10 +210,13 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar, guid
       </AgentMessageList>
       <form className={desktop ? "im-composer-area" : "web-composer"} data-testid={desktop ? "im-composer" : undefined}
         onSubmit={event => { event.preventDefault(); send(); }}>
+        {reviewing && <p className="web-guide-disclosure" role="status" data-testid="web-guide-review">
+          {l("Review the pending feedback draft above before asking another question.", "上方有待确认的反馈草稿，请先处理，再继续提问。", "上方有待確認的回饋草稿，請先處理，再繼續提問。", "上のフィードバックの下書きを確認してから質問してください。")}
+        </p>}
         {guide && <p className="web-guide-disclosure">{t("webworkspace.welcome.support")}</p>}
         {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
         <AgentComposer desktop={desktop} input={editor} name={guide ? GUIDE_NAME : name} draft={input} change={setInput} routing={submitting}
-          send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!verified || !input.trim() || waiting || busy || !history || error}
+          send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!verified || !input.trim() || waiting || Boolean(reviewing) || busy || !history || error}
             sending={!error && (submitting || waiting)} />} />
       </form>
   </>;

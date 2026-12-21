@@ -8,7 +8,7 @@ import { APIError } from './store.mjs';
 
 export const feedbackActions = {
   'feedback-view': ['actorCode'],
-  'feedback-send': ['actorCode', 'clientId', 'text'],
+  'feedback-send': ['actorCode', 'clientId', 'text', 'guide'],
   'feedback-decide': ['actorCode', 'id', 'decision', 'reviewedTitle', 'reviewedBody', 'reviewedTarget'],
 };
 const invalid = () => new APIError(400, 'feedback_invalid', 'Invalid feedback request.');
@@ -173,13 +173,15 @@ export class Feedback {
     if (input.action === 'feedback-view') return this.view(owner);
     if (input.action === 'feedback-send') {
       const text = clean(input.text, 4000), client = clean(input.clientId, 128);
-      if (!text || !client || client.length < 8) throw invalid();
+      if (!text || !client || client.length < 8 || (input.guide !== undefined && input.guide !== true)) throw invalid();
       const old = this.db.prepare('SELECT text FROM pile_feedback WHERE owner=? AND client_id=?').get(owner, client);
       if (old && old.text !== text) throw conflict();
       if (old) return this.view(owner);
       const id = randomUUID();
       this.directory.transaction(() => {
         if (this.db.prepare("SELECT 1 FROM pile_feedback WHERE owner=? AND state IN ('thinking','publishing')").get(owner)) throw conflict();
+        // A question from onboarding must not replace a draft under review in another tab.
+        if (input.guide && this.db.prepare("SELECT 1 FROM pile_feedback WHERE owner=? AND state IN ('draft','comment_draft')").get(owner)) throw conflict();
         this.db.prepare("UPDATE pile_feedback SET state='superseded',publish_error=NULL WHERE owner=? AND state IN ('draft','comment_draft')").run(owner);
         this.db.prepare("INSERT INTO pile_feedback (owner,id,client_id,text,created_at,state) VALUES (?,?,?,?,?,'thinking')")
           .run(owner, id, client, text, this.directory.clock());

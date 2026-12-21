@@ -31,5 +31,5 @@
 
 .im-avatar.im-avatar-human > img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 
-.im-group-artwork { width: 100%; height: 100%; display: grid; grid-template-columns: repeat(2, 1fr); gap: 3%; padding: 3%; box-sizing: border-box; }
-.im-group-artwork > img { display: block; width: 100%; min-width: 0; height: 100%; border-radius: 2px; object-fit: cover; }
+.im-group-artwork { width: 100%; height: 100%; display: grid; grid-template: repeat(2, 1fr) / repeat(2, 1fr); gap: 3%; padding: 3%; box-sizing: border-box; }
+.im-group-artwork > span { border-radius: 2px; background: center / cover no-repeat; }
