@@ -25,13 +25,17 @@ export type ChatSend = {
   uploading?: true;
   target?: string;
   attempted?: true;
+  attemptedAt?: number;
+  lastError?: string;
   abandoned?: true;
   relationshipVersion?: number;
   expectedAudience?: string;
 };
 
 type SendStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-const storageKey = (scope: string) => `agentroom.chat-send.${scope}`;
+export const chatSendPrefix = "agentroom.chat-send.";
+export const chatQueueKey = (scope: string) => chatSendPrefix + scope;
+const defaultStorage = (): SendStorage => typeof localStorage !== "undefined" ? localStorage : sessionStorage;
 
 function isChatSend(value: unknown): value is ChatSend {
   if (!value || typeof value !== "object") return false;
@@ -42,6 +46,8 @@ function isChatSend(value: unknown): value is ChatSend {
     (item.target === undefined || typeof item.target === "string") &&
     (item.image === undefined || typeof item.image === "string") &&
     (item.attempted === undefined || item.attempted === true) &&
+    (item.attemptedAt === undefined || Number.isFinite(item.attemptedAt)) &&
+    (item.lastError === undefined || typeof item.lastError === "string") &&
     (item.abandoned === undefined || item.abandoned === true) &&
     (item.expectedAudience === undefined || typeof item.expectedAudience === "string") &&
     (item.relationshipVersion === undefined || Number.isSafeInteger(item.relationshipVersion)) &&
@@ -53,7 +59,7 @@ function isChatSend(value: unknown): value is ChatSend {
 
 export function readChatQueue(scope: string, storage?: SendStorage): ChatSend[] {
   try {
-    const value: unknown = JSON.parse((storage ?? sessionStorage).getItem(storageKey(scope)) ?? "null");
+    const value: unknown = JSON.parse((storage ?? defaultStorage()).getItem(chatQueueKey(scope)) ?? "null");
     return (Array.isArray(value) ? value : [value]).filter(isChatSend).map(item => item.uploading ? { ...item, mediaExpired: true as const, attempted: true as const } : item);
   } catch { return []; }
 }
@@ -64,9 +70,9 @@ export function readChatSend(scope: string, storage?: SendStorage) {
 
 export function saveChatQueue(scope: string, queue: ChatSend[], storage?: SendStorage): boolean {
   try {
-    const tab = storage ?? sessionStorage;
-    if (queue.length) tab.setItem(storageKey(scope), JSON.stringify(queue, (field, value) => field === "localFiles" ? undefined : value));
-    else tab.removeItem(storageKey(scope));
+    const tab = storage ?? defaultStorage();
+    if (queue.length) tab.setItem(chatQueueKey(scope), JSON.stringify(queue, (field, value) => field === "localFiles" ? undefined : value));
+    else tab.removeItem(chatQueueKey(scope));
     return true;
   } catch { return false; }
 }

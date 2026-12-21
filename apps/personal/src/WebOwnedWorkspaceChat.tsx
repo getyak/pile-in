@@ -34,6 +34,7 @@ import { useVisibleAgentRead } from "./use-visible-agent-read";
 import { clearDesktopOwnedSendReceipt, clearOwnedSendReceipt, ownedSendReceiptExpired, readDesktopOwnedSendReceipt,
   readOwnedSendReceipt, type OwnedSendReceipt } from "./owned-workspace-send-history";
 import { desktopBridge } from "./native";
+import { accountIdentity, clearAllLocalConversations, clearLocalConversation, readLocalConversation, saveLocalConversation } from "./local-first";
 import type { useReceivedConversations } from "./use-received-conversations";
 import { WebAgentExcerpt, type WebExcerptSource } from "./WebAgentExcerpt";
 import { clearOwnedExcerptReceipt, readOwnedExcerptReceipt, writeOwnedExcerptReceipt,
@@ -73,6 +74,7 @@ type PendingSend = { receipt: OwnedSendReceipt; text?: string; state: "checking"
 const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: OwnedSendReceipt) =>
   JSON.stringify([actorCode, sourceId, agentId, threadId, clientId]);
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
+const persistedHistoryKey = (sourceId: string, agentId: string, threadId: string) => "owned/" + historyKey(sourceId, agentId, threadId);
 const workspaceHistoryLimit = 24;
 
 export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, group, avatarMembers, roster, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
@@ -128,6 +130,9 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   const desktop = Boolean(desktopBridge());
   const { state: account, ownedWorkspaceHistory, getSnapshot } = useFriendsAccount();
   const accountOrigin = account?.origin;
+  const cacheIdentity = accountIdentity(account?.profile?.code === actorCode ? account : null);
+  const cacheRef = useRef(cacheIdentity);
+  cacheRef.current = cacheIdentity;
   const indexed = account?.ownedAgentThreads?.threads.find(entry =>
     entry.sourceId === sourceId && entry.agentId === agentId && entry.id === threadId);
   const historyVersion = indexed ? indexed.historyVersion : indexedVersion;
@@ -209,6 +214,8 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
 
   const report = useCallback((error: unknown) => {
     if (webSessionChanged(error)) {
+      const identity = cacheRef.current;
+      if (identity) void clearAllLocalConversations(identity);
       historyCache?.clear();
       clearPending();
       replace(undefined);
@@ -222,12 +229,30 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
     }
     if (error instanceof RequestError && (error.status === 403 || error.status === 404 || error.code === "owned_workspace_changed")) {
       const id = threadRef.current?.id ?? initialThreadId;
-      if (id !== undefined) historyCache?.delete(historyKey(sourceId, agentId, id));
+      if (id !== undefined) {
+        historyCache?.delete(historyKey(sourceId, agentId, id));
+        const identity = cacheRef.current;
+        if (identity) void clearLocalConversation(identity, persistedHistoryKey(sourceId, agentId, id));
+      }
       setExcerptDialog(current => current && "recovery" in current ? current : undefined);
       replace(undefined);
     }
     setError(error instanceof RequestError ? error.message : t("webworkspace.chat.error.connection"));
   }, [agentId, clearPending, historyCache, initialThreadId, onSessionChanged, replace, sourceId]);
+
+  // Offline reopen shows the last cached page for this conversation until a
+  // fresh read succeeds or an access error removes it.
+  useEffect(() => {
+    const identity = cacheRef.current;
+    const id = thread?.id ?? initialThreadId;
+    if (!identity || !id) return;
+    let alive = true;
+    void readLocalConversation<OwnedWorkspaceThread>(identity, persistedHistoryKey(sourceId, agentId, id)).then(cached => {
+      if (!alive || !cached || !Array.isArray(cached.messages) || threadRef.current?.id === id) return;
+      replace({ ...cached, id });
+    });
+    return () => { alive = false; };
+  }, [cacheIdentity?.origin, cacheIdentity?.actorCode, sourceId, agentId, initialThreadId, thread?.id, replace]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -280,8 +305,11 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
         if (historyCache) {
           const key = historyKey(sourceId, agentId, next.id);
           const { id, title, messages, truncated } = next;
+          const cachedEntry = { sourceId, id, title, messages: messages.slice(-100), truncated: truncated || messages.length > 100 };
           historyCache.delete(key);
-          historyCache.set(key, { sourceId, id, title, messages: messages.slice(-100), truncated: truncated || messages.length > 100 });
+          historyCache.set(key, cachedEntry);
+          const identity = cacheRef.current;
+          if (identity) void saveLocalConversation(identity, persistedHistoryKey(sourceId, agentId, next.id), cachedEntry);
           const oldest = historyCache.keys().next().value;
           if (oldest !== undefined && historyCache.size > workspaceHistoryLimit) historyCache.delete(oldest);
         }

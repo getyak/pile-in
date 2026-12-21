@@ -1,6 +1,6 @@
 # Clients: screens, behaviour and test ids
 
-启用[账号会话](personal/account-im.md)后，桌面和 Web 的 Pile In Bot 使用同一个历史视图。桌面列表项为 `im-owned-chat-pile-in-account-scout`，正文容器为 `web-owned-workspace-chat`。已有工作区在 `im-history-sync` 确认迁移。原有授权可用 `im-legacy-history-sync` 关闭。本机附件和操作入口移至右上角 `web-chat-organization-menu` 内的 `im-execution-thread`。执行设备上的账号聊天沿用本机私聊的身份、模型切换和联网权限控件。待处理卡片为 `im-inline-decision`，历史记录从右上角 `web-chat-organization-menu` 的 `im-chat-approval-history-open` 打开，在 `im-chat-approval-history` 中仅显示当前会话的记录 `im-chat-approval-record`。网页请求可显示域名 `im-chat-approval-host`，完整参数按需展开。无历史时不显示该菜单项。同步未完成显示 `im-account-history-error`。
+本地优先模式下，列表保存或已读重试失败显示 `im-preference-error` / `im-preference-retry` 与 `im-read-error` / `im-read-retry`，本地写入失败提示为 `im-local-save-warning`（关闭按钮 `im-dismiss-local-warning`），没有本机历史缓存但保留草稿/待发的会话显示 `im-history-unavailable`。启用[账号会话](personal/account-im.md)后，桌面和 Web 的 Pile In Bot 使用同一个历史视图。桌面列表项为 `im-owned-chat-pile-in-account-scout`，正文容器为 `web-owned-workspace-chat`。已有工作区在 `im-history-sync` 确认迁移。原有授权可用 `im-legacy-history-sync` 关闭。本机附件和操作入口移至右上角 `web-chat-organization-menu` 内的 `im-execution-thread`。执行设备上的账号聊天沿用本机私聊的身份、模型切换和联网权限控件。待处理卡片为 `im-inline-decision`，历史记录从右上角 `web-chat-organization-menu` 的 `im-chat-approval-history-open` 打开，在 `im-chat-approval-history` 中仅显示当前会话的记录 `im-chat-approval-record`。网页请求可显示域名 `im-chat-approval-host`，完整参数按需展开。无历史时不显示该菜单项。聊天历史同步未完成时，左下角刷新按钮 `im-refresh` 变红并带圆点 `im-account-history-error`，悬停可查看说明，点击可重试。会话列表不保留提示行。
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 

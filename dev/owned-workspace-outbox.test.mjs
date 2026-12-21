@@ -263,6 +263,89 @@ test('a revoked or changed account session leaves its outbox row for the next ma
   assert.equal(row.state, 'queued');
 });
 
+test('same-conversation sends keep their enqueue order across equal timestamps and clock rollback', async () => {
+  const storage = storageFixture();
+  const now = Date.now();
+  const first = { ...send, clientId: 'z-first', createdAt: new Date(now).toISOString() };
+  const second = { ...send, clientId: 'a-second', createdAt: new Date(now).toISOString() };
+  const rolledBack = { ...send, clientId: 'm-clock', createdAt: new Date(now - 60_000).toISOString() };
+  assert.equal(queueOwnedWorkspaceSend(first, storage), true);
+  assert.equal(queueOwnedWorkspaceSend(second, storage), true);
+  assert.equal(queueOwnedWorkspaceSend(rolledBack, storage), true);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage).map(row => row.clientId),
+    ['z-first', 'a-second', 'm-clock']);
+  const attempts = [];
+  let failFirst = true;
+  const transport = {
+    async enqueue(row) {
+      attempts.push(row.clientId);
+      if (row.clientId === 'z-first' && failFirst) { failFirst = false; throw new TypeError('offline'); }
+      return { state: 'queued', sourceOnline: true };
+    },
+    async status() { return { state: 'queued', sourceOnline: true }; },
+  };
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.deepEqual(attempts, ['z-first'], 'a transient failure blocks the later messages in the same conversation');
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage).map(row => row.state), ['local', 'local', 'local']);
+  await flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  assert.deepEqual(attempts, ['z-first', 'z-first', 'a-second', 'm-clock']);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', storage).map(row => row.state), ['queued', 'queued', 'queued']);
+});
+
+test('a blocked conversation does not hold back another conversation and an unknown head is reconciled first', async () => {
+  const storage = storageFixture();
+  const one = { ...send, threadId: 'one', clientId: 'one-a' };
+  const two = { ...send, threadId: 'two', clientId: 'two-a' };
+  assert.equal(queueOwnedWorkspaceSend(one, storage), true);
+  assert.equal(queueOwnedWorkspaceSend(two, storage), true);
+  let releaseOne;
+  const gate = new Promise(resolve => { releaseOne = resolve; });
+  const started = [], accepted = [];
+  const transport = {
+    async enqueue(row) {
+      started.push(row.clientId);
+      if (row.threadId === 'one') { await gate; throw new TypeError('offline'); }
+      accepted.push(row.clientId);
+      return { state: 'queued', sourceOnline: true };
+    },
+    async status() { return { state: 'queued', sourceOnline: true }; },
+  };
+  const flushing = flushOwnedWorkspaceSends('owner', transport, signal(), storage);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(started.includes('one-a') && started.includes('two-a'));
+  assert.deepEqual(accepted, ['two-a']);
+  releaseOne();
+  await flushing;
+  const rows = new Map(listOwnedWorkspaceSends('owner', storage).map(row => [row.clientId, row.state]));
+  assert.equal(rows.get('one-a'), 'local');
+  assert.equal(rows.get('two-a'), 'queued');
+
+  const unknownStorage = storageFixture();
+  const head = { ...send, clientId: 'head' }, tail = { ...send, clientId: 'tail' };
+  assert.equal(queueOwnedWorkspaceSend(head, unknownStorage), true);
+  assert.equal(queueOwnedWorkspaceSend(tail, unknownStorage), true);
+  const order = [];
+  const unknownTransport = {
+    async enqueue(row) {
+      order.push('enqueue:' + row.clientId);
+      return row.clientId === 'head' ? { state: 'unknown' } : { state: 'queued', sourceOnline: true };
+    },
+    async status(row) {
+      order.push('status:' + row.clientId);
+      return { state: 'delivered', messageId: 'source-head' };
+    },
+  };
+  await flushOwnedWorkspaceSends('owner', unknownTransport, signal(), unknownStorage);
+  assert.deepEqual(order, ['enqueue:head']);
+  assert.deepEqual(listOwnedWorkspaceSends('owner', unknownStorage).map(row => [row.clientId, row.state]),
+    [['head', 'unknown'], ['tail', 'local']]);
+  await flushOwnedWorkspaceSends('owner', unknownTransport, signal(), unknownStorage);
+  assert.deepEqual(order, ['enqueue:head', 'status:head', 'enqueue:tail']);
+  assert.equal(listOwnedWorkspaceSends('owner', unknownStorage).find(row => row.clientId === 'head').state, 'delivered');
+  const tailRow = listOwnedWorkspaceSends('owner', unknownStorage).find(row => row.clientId === 'tail');
+  assert.equal(tailRow.state, 'queued');
+});
+
 test('retry replaces only a confirmed rejection, once, with the same target and no stale attempt flags', async () => {
   const storage = storageFixture();
   const scoped = { ...send, directoryKey: 'a'.repeat(64), accountOrigin: 'https://friends.example' };

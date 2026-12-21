@@ -114,7 +114,7 @@ export const actionFields = {
   react: ['code', 'actorCode', 'messageId', 'emoji', 'clientId'],
   'read-position': ['actorCode', 'code', 'groupId', 'messageId'],
   'conversation-read': ['actorCode', 'key', 'operation', 'version', 'messageId', 'sequence'],
-  'conversation-pins-swap': ['actorCode', 'key', 'version', 'other', 'otherVersion'],
+  'conversation-pins-swap': ['actorCode', 'key', 'version', 'other', 'otherVersion', 'requestId'],
   'conversation-preferences-set': ['actorCode', 'key', 'version', 'field', 'value'],
   'conversation-draft': ['actorCode', 'key'],
   'conversation-draft-set': ['actorCode', 'key', 'version', 'text', 'editId'],
@@ -419,6 +419,10 @@ class FriendDirectory {
         actor TEXT NOT NULL REFERENCES people(code), client_id TEXT NOT NULL, request_hash TEXT NOT NULL,
         PRIMARY KEY(actor,client_id)
       );
+      CREATE TABLE IF NOT EXISTS friend_pin_swap_receipts (
+        actor TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE, request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+        PRIMARY KEY(actor,request_id)
+      );
     `);
     if (!this.db.prepare('PRAGMA table_info(messages)').all().some(column => column.name === 'reply_to')) {
       this.db.exec('ALTER TABLE messages ADD COLUMN reply_to TEXT REFERENCES messages(id) ON DELETE SET NULL');
@@ -450,6 +454,8 @@ class FriendDirectory {
     }
     this.db.prepare("INSERT OR IGNORE INTO settings VALUES ('browser_key', ?)").run(randomBytes(32).toString('base64url'));
     this.browserKey = this.db.prepare("SELECT value FROM settings WHERE key='browser_key'").get().value;
+    this.db.prepare("INSERT OR IGNORE INTO settings VALUES ('service_id', ?)").run(randomBytes(16).toString('hex'));
+    this.serviceId = this.db.prepare("SELECT value FROM settings WHERE key='service_id'").get().value;
     this.groups = new FriendGroups(this, dataDir, diningCatalog);
     this.media = new FriendMessageMedia(this);
     this.drafts = new FriendsDrafts(this, { invalid, conflict });
@@ -472,7 +478,7 @@ class FriendDirectory {
   watch(code, revision, signal) {
     if (!Number.isSafeInteger(revision) || revision < 0) throw invalid();
     const current = this.revision(code);
-    if (revision !== current || signal.aborted) return { revision: current };
+    if (revision !== current || signal.aborted) return { revision: current, serviceId: this.serviceId };
     let listeners = this.listeners.get(code);
     if (!listeners) this.listeners.set(code, listeners = new Set());
     if (listeners.size >= 4) throw failure(429, 'too_many_friend_watches', t('serverfriends.service.tooManyWatches'));
@@ -482,7 +488,7 @@ class FriendDirectory {
         listeners.delete(done);
         if (!listeners.size) this.listeners.delete(code);
         signal.removeEventListener('abort', done);
-        resolve({ revision: this.revision(code) });
+        resolve({ revision: this.revision(code), serviceId: this.serviceId });
       };
       const timer = setTimeout(done, 10000);
       listeners.add(done);
@@ -1551,9 +1557,20 @@ class FriendDirectory {
     return [...sources].sort();
   }
 
-  swapConversationPins(owner, { key, version, other, otherVersion }, current) {
+  swapConversationPins(owner, { key, version, other, otherVersion, requestId }, current) {
     if (key === other || ![version, otherVersion].every(n => Number.isSafeInteger(n) && n > 0)) throw invalid();
+    if (requestId !== undefined && (typeof requestId !== 'string' || requestId.length < 8 || requestId.length > 160 ||
+        !/^[A-Za-z0-9_.:-]+$/.test(requestId))) throw invalid();
+    const requestHash = requestId === undefined ? undefined : digest(JSON.stringify([key, other]));
     return this.transaction(() => {
+      if (requestId !== undefined) {
+        const receipt = this.db.prepare('SELECT request_hash FROM friend_pin_swap_receipts WHERE actor=? AND request_id=?')
+          .get(owner, requestId);
+        if (receipt) {
+          if (receipt.request_hash !== requestHash) throw conflict();
+          return { revision: this.revision(owner) };
+        }
+      }
       const devices = this.preferenceDevices(owner, current, key, other);
       for (const target of [key, other]) this.requirePreferenceAccess(owner, target, devices);
       const get = this.db.prepare('SELECT pin_order,archived FROM inbox_preferences WHERE owner=? AND key=? AND version=? AND pinned=1');
@@ -1563,6 +1580,8 @@ class FriendDirectory {
         this.db.prepare(`UPDATE ${preferenceTable(target)} SET pin_order=?,version=version+1 WHERE owner=? AND key=?`)
           .run(rank, owner, target);
       }
+      if (requestId !== undefined) this.db.prepare('INSERT INTO friend_pin_swap_receipts VALUES (?,?,?)')
+        .run(owner, requestId, requestHash);
       this.bump(owner);
       return { revision: this.revision(owner) };
     });
@@ -2326,6 +2345,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
       const profile = accounts.required ? session && { code: session.code, name: session.name } : directory.account(identity.token);
       const snapshot = (person, currentSession, token) => ({
         ...directory.state(person, Boolean(currentSession)),
+        serviceId: directory.serviceId,
         cloudAgents: true,
         cardProfiles: true,
         avatarAppearances: true,

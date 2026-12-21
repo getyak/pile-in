@@ -33,10 +33,10 @@ export function useOwnedWorkspaceSendWorker(actorCode?: string, origin?: string)
   }, [actorCode, origin]);
 }
 
-export function useOwnedWorkspaceOutbox(actorCode: string, origin?: string) {
-  const [snapshot, setSnapshot] = useState(() => ({ actorCode, origin, rows: listOwnedWorkspaceSends(actorCode, undefined, origin) }));
+export function useOwnedWorkspaceOutbox(actorCode: string | undefined, origin?: string) {
+  const [snapshot, setSnapshot] = useState(() => ({ actorCode, origin, rows: actorCode ? listOwnedWorkspaceSends(actorCode, undefined, origin) : [] }));
   useEffect(() => {
-    const refresh = () => setSnapshot({ actorCode, origin, rows: listOwnedWorkspaceSends(actorCode, undefined, origin) });
+    const refresh = () => setSnapshot({ actorCode, origin, rows: actorCode ? listOwnedWorkspaceSends(actorCode, undefined, origin) : [] });
     window.addEventListener(ownedOutboxChanged, refresh);
     window.addEventListener("storage", refresh);
     refresh();

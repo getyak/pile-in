@@ -29,6 +29,27 @@ GET-493 · 2026-11-11
 
 ## 验收入口
 
+### 本地优先收件箱与离线恢复
+
+构建 personal 后，用隔离的临时 Friends 服务、临时数据目录和 Chrome 运行：
+
+```sh
+pnpm build:personal
+AGENTROOM_EVIDENCE_DIR=/tmp/pile-in-evidence \
+AGENTROOM_FRIENDS_STATIC_DIR="$PWD/apps/personal/dist" \
+AGENTROOM_PERSONAL_STATIC_DIR="$PWD/apps/personal/dist" \
+node dev/local-first-inbox-acceptance.mjs
+```
+
+脚本通过产品界面注册并登录合成账号，覆盖：watch 实时新增会话、离线重开恢复列表/置顶顺序/归档/手动未读/已选聊天/历史/草稿且不发送已读、无闪烁帧检查、第二次离线重开保留取消置顶与草稿编辑、断网通过输入框发送好友消息及 origin 归属与离线重开保留、重连收敛不重复行（界面与服务端消息各一条）、watch 活跃延迟、10.5 秒空闲请求计数、404 watch 回退定时刷新、坏旧版 bootstrap 本地缓存回退、切换账号后重置旧账号选中会话与草稿。渲染端替身场景另见 `dev/owned-workspace-inbox-acceptance.mjs`、`dev/personal-pending-send-acceptance.mjs`、`dev/conversations-more-progress-acceptance.mjs` 与 `dev/desktop-directory-acceptance.mjs`。
+
+单元测试：
+
+```sh
+node --experimental-strip-types --test dev/owned-workspace-outbox.test.mjs dev/local-first-client.test.mjs dev/friends-account-watch.test.mjs dev/restored-view.test.mjs dev/conversation-pages.test.mjs
+node --test apps/personal/server/local-first-store.test.mjs apps/personal/server/friends-account-state.test.mjs apps/personal/server/friends-read-position.test.mjs apps/personal/server/local-draft-store.test.mjs apps/personal/server/account-draft-state.test.mjs apps/personal/server/owned-workspace-send-history.test.mjs apps/personal/server/chat-outbox.test.mjs
+```
+
 ### 不打扰日常桌面的自动验收
 
 优先运行各脚本的浏览器验收。原生入口统一使用 `dev/desktop-test-env.mjs` 的 `launchDesktopTest`，禁止直接调用 `_electron.launch` 绕过版本与互斥检查。默认保持窗口隐藏、不可获得系统焦点，不显示 Dock 图标；页面输入、切页和 renderer 截图仍然执行。自动化窗口标题固定为「Pile In · 自动化验收 · 提交前八位」，不与应用内人工使用的测试模式混淆。普通启动行为保持不变。

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { useConversationPages } from "./FriendsAccount";
+import { useConversationPages, useFriendsAccount } from "./FriendsAccount";
 import { ChevronUp } from "lucide-react";
 import { useI18n } from "./use-i18n";
 import { api, RequestError } from "./api";
+import { accountIdentity, clearLocalConversation, readLocalConversation, saveLocalConversation } from "./local-first";
 
 type Target = { code: string } | { groupId: string };
 type Message = { id: string; reactions?: { from: string; emoji: string }[] };
@@ -14,10 +15,28 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
   includeOutgoingReceipts = false) {
   const { t } = useI18n();
   const pages = useConversationPages(actorCode);
+  const { state: accountState } = useFriendsAccount();
   const key = "code" in target ? "direct/" + target.code : "group/" + target.groupId;
+  const cacheIdentity = accountIdentity(accountState?.profile?.code === actorCode ? accountState : null);
+  const cacheRef = useRef<{ identity?: { origin: string; actorCode: string }; key: string }>({ identity: cacheIdentity, key });
+  cacheRef.current = { identity: cacheIdentity, key };
+  const persist = useCallback((value: History<T>) => {
+    const cache = cacheRef.current;
+    if (!cache.identity) return;
+    void saveLocalConversation(cache.identity, cache.key, {
+      messages: value.messages.slice(-100),
+      ...(value.historyCursor ? { historyCursor: value.historyCursor } : {}),
+    });
+  }, []);
+  const forget = useCallback(() => {
+    const cache = cacheRef.current;
+    if (cache.identity) void clearLocalConversation(cache.identity, cache.key);
+  }, []);
   const readPage = useCallback(<Page extends FriendHistoryPage<T>>(request: () => Promise<Page>) =>
     pages ? pages.read(key, request) : request(), [key, pages]);
   const [history, setHistory] = useState<History<T>>(() => pages?.peek<History<T>>(key) ?? { messages: [] });
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef<{ cursor: string; controller: AbortController } | null>(null);
@@ -32,28 +51,50 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
   const clear = useCallback(() => {
     cancelOlder();
     pages?.forget(key);
+    historyRef.current = { messages: [] };
     setHistory({ messages: [] });
-  }, [cancelOlder, pages, key]);
+    forget();
+  }, [cancelOlder, pages, key, forget]);
   useEffect(() => () => pending.current?.controller.abort(), []);
+  // Reopen the last known recent messages immediately when the service is unreachable.
+  useEffect(() => {
+    const identity = cacheIdentity;
+    if (!identity) return;
+    let alive = true;
+    void readLocalConversation<History<T>>(identity, key).then(cached => {
+      if (!alive || !cached || !Array.isArray(cached.messages) || historyRef.current.messages.length) return;
+      const next: History<T> = { messages: cached.messages, ...(typeof cached.historyCursor === "string" && cached.historyCursor ? { historyCursor: cached.historyCursor } : {}) };
+      historyRef.current = next;
+      setHistory(next);
+    });
+    return () => { alive = false; };
+  }, [cacheIdentity?.origin, cacheIdentity?.actorCode, key]);
 
   const latest = useCallback((page: FriendHistoryPage<T>) => {
     const loadingBefore = pending.current?.cursor;
-    const next = { messages: page.messages, historyCursor: page.historyCursor };
-    setHistory(previous => {
-      if (!page.historyCursor || !(previous.hasOlder || (loadingBefore && loadingBefore === previous.historyCursor))) return next;
+    const previous = historyRef.current;
+    let next: History<T> = { messages: page.messages, historyCursor: page.historyCursor };
+    if (page.historyCursor && (previous.hasOlder || (loadingBefore && loadingBefore === previous.historyCursor))) {
       const overlap = previous.messages.findIndex(message => message.id === page.messages[0]?.id);
-      if (overlap < 0 || previous.messages.length - overlap > page.messages.length ||
-          previous.messages.slice(overlap).some((message, index) => message.id !== page.messages[index]?.id)) return next;
-      return { ...previous, messages: [...previous.messages.slice(0, overlap), ...page.messages] };
-    });
-  }, []);
+      if (overlap >= 0 && previous.messages.length - overlap <= page.messages.length &&
+          previous.messages.slice(overlap).every((message, index) => message.id === page.messages[index]?.id)) {
+        next = { ...previous, messages: [...previous.messages.slice(0, overlap), ...page.messages] };
+      }
+    }
+    historyRef.current = next;
+    setHistory(next);
+    persist(next);
+  }, [persist]);
 
   function updateMessages(update: (previous: History<T>) => History<T>) {
     // Keep metadata (including the group roster) and never revive an evicted page.
     const cached = pages?.peek<History<T>>(key);
-    if (cached) pages?.put(key, update(cached));
+    const next = update(cached ?? historyRef.current);
+    if (cached) pages?.put(key, next);
     else pages?.supersede(key);
-    setHistory(update);
+    historyRef.current = next;
+    setHistory(next);
+    persist(next);
   }
 
   function append(message: T) {
@@ -100,10 +141,16 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
         if (row) scroll.current = { before: cursor, row, top: row.getBoundingClientRect().top,
           focus: !page.historyCursor && Boolean(document.activeElement?.closest("[data-friend-history]")) };
       }
-      setHistory(previous => previous.historyCursor === cursor ? {
-        messages: [...page.messages, ...previous.messages], historyCursor: page.historyCursor,
-        hasOlder: true, prependedBefore: cursor,
-      } : previous);
+      const previous = historyRef.current;
+      if (previous.historyCursor === cursor) {
+        const next: History<T> = {
+          messages: [...page.messages, ...previous.messages], historyCursor: page.historyCursor,
+          hasOlder: true, prependedBefore: cursor,
+        };
+        historyRef.current = next;
+        setHistory(next);
+        persist(next);
+      }
     } catch (problem) {
       if (controller.signal.aborted) return;
       if (problem instanceof RequestError && [401, 403, 409].includes(problem.status)) {

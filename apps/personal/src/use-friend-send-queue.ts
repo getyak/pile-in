@@ -1,8 +1,13 @@
-import { useCallback, useSyncExternalStore } from "react";
-import { readChatQueue, saveChatQueue, type ChatSend } from "./chat-outbox";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { chatQueueKey, readChatQueue, saveChatQueue, type ChatSend } from "./chat-outbox";
 
 type Transfer = { id: string; progress?: number };
 const queues = new Map<string, { current: ChatSend[]; transfer?: Transfer; listeners: Set<() => void> }>();
+export const friendOutboxChanged = "agentroom:friend-outbox-changed";
+
+export function isFriendQueueMounted(scope: string) {
+  return (queues.get(scope)?.listeners.size ?? 0) > 0;
+}
 
 export function useFriendSendQueue(scope: string) {
   let current = queues.get(scope);
@@ -25,12 +30,42 @@ export function useFriendSendQueue(scope: string) {
     if (!saveChatQueue(scope, next)) return false;
     queue.current = next;
     for (const listener of queue.listeners) listener();
+    // The inbox list shows queued text before confirmation, so it refreshes after queue changes.
+    queueMicrotask(() => window.dispatchEvent(new CustomEvent(friendOutboxChanged, { detail: { scope } })));
     return true;
+  }, [queue, scope]);
+  // Another tab or the background recovery worker can commit this queue.
+  useEffect(() => {
+    const reload = () => {
+      if (queue.transfer) return;
+      const saved = readChatQueue(scope);
+      if (JSON.stringify(saved) === JSON.stringify(queue.current)) return;
+      queue.current = saved;
+      for (const listener of queue.listeners) listener();
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === chatQueueKey(scope)) reload();
+    };
+    const onChanged = (event: Event) => {
+      if ((event as CustomEvent).detail?.scope === scope) reload();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(friendOutboxChanged, onChanged);
+    reload();
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(friendOutboxChanged, onChanged);
+    };
   }, [queue, scope]);
   const enqueue = (send: ChatSend) => update([...queue.current, send]);
   const remove = useCallback((id: string) => update(queue.current.filter(send => send.clientId !== id)), [queue, update]);
-  const markAttempted = (send: ChatSend) =>
-    send.attempted || update(queue.current.map(item => item === send ? { ...item, attempted: true } : item));
+  const markAttempted = (send: ChatSend) => {
+    const next = { ...send, attempted: true as const, attemptedAt: Date.now(), lastError: undefined };
+    return update(queue.current.map(item => item.clientId === send.clientId ? next : item));
+  };
+  const markError = (clientId: string, message: string) =>
+    update(queue.current.map(item => item.clientId === clientId
+      ? { ...item, attempted: true as const, attemptedAt: Date.now(), lastError: message.slice(0, 300) } : item));
   const markStaged = (clientId: string) =>
     update(queue.current.map(item => item.clientId === clientId ? { ...item, uploading: undefined } : item));
   const markMediaExpired = (clientId: string) =>
@@ -41,5 +76,5 @@ export function useFriendSendQueue(scope: string) {
     const next = queue.current[0];
     if (!queue.listeners.size && next && !next.attempted && !queue.transfer) void transmit(next);
   };
-  return { queued, continueIfAway, transfer, setTransfer, current: queue, enqueue, remove, markAttempted, markStaged, markMediaExpired };
+  return { queued, continueIfAway, transfer, setTransfer, current: queue, enqueue, remove, markAttempted, markError, markStaged, markMediaExpired };
 }

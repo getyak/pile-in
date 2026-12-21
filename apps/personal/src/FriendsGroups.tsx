@@ -4,7 +4,8 @@ import { FriendsSyncStatus } from "./FriendsFailure";
 import { standaloneEmoji } from "./MessageMedia";
 import { GroupPeople } from "./GroupPeople";
 import { ChatHistory } from "./ChatHistory";
-import { useConversationPages } from "./FriendsAccount";
+import { useConversationPages, useFriendsAccount } from "./FriendsAccount";
+import { accountIdentity, clearLocalConversation, readLocalConversation, saveLocalConversation } from "./local-first";
 import { GroupJoin } from "./GroupJoin";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
@@ -153,6 +154,10 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
 }) {
   useI18n();
   const pages = useConversationPages(profile.code);
+  const { state: accountState } = useFriendsAccount();
+  const viewCacheIdentity = accountIdentity(accountState?.profile?.code === profile.code ? accountState : null);
+  const viewCacheRef = useRef(viewCacheIdentity);
+  viewCacheRef.current = viewCacheIdentity;
   const [view, setView] = useState<RoomDetail | null>(() =>
     listed && !requestedAgent ? pages?.peek<RoomDetail>("group/" + groupId) ?? null : null);
   const [verified, setVerified] = useState(false);
@@ -177,7 +182,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const [readFailure, setReadFailure] = useState<unknown>();
   const [leaving, setLeaving] = useState(false);
   const epoch = useRef(0);
-  const outboxScope = JSON.stringify([profile.code, "group", groupId]);
+  const outboxScope = JSON.stringify([origin || location.origin, profile.code, "group", groupId]);
   const outbox = useFriendSendQueue(outboxScope);
   const sentMedia = useSentMedia();
   const { queued, current: pending, remove: removePending } = outbox;
@@ -198,7 +203,20 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     setVerified(false);
     setView(null);
     setReplyTarget(null);
-  }, []);
+    const identity = viewCacheRef.current;
+    if (identity) void clearLocalConversation(identity, "group-view/" + groupId);
+  }, [groupId]);
+  // Offline reopening shows the last known room view until a fresh read or a
+  // permission error replaces it; it never restores send or agent authority.
+  useEffect(() => {
+    const identity = viewCacheIdentity;
+    if (!identity) return;
+    let alive = true;
+    void readLocalConversation<RoomDetail>(identity, "group-view/" + groupId).then(cached => {
+      if (alive && cached && typeof cached === "object" && cached.room) setView(current => current ?? cached);
+    });
+    return () => { alive = false; };
+  }, [viewCacheIdentity?.origin, viewCacheIdentity?.actorCode, groupId]);
   const history = useFriendHistory<RoomMessage>(profile.code, { groupId }, timeline, problem => {
     epoch.current++;
     clearAccess();
@@ -253,6 +271,11 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         ...(readPositions && { includeOutgoingReceipts: true }) }));
       if (turn === epoch.current) {
         setVerified(true); setView(room); latest(room); setReadFailure(undefined);
+        const identity = viewCacheRef.current;
+        if (identity) {
+          const { messages: _cachedMessages, ...roomView } = room;
+          void saveLocalConversation(identity, "group-view/" + groupId, roomView);
+        }
         setPinnedContext(current => current && room.messagePins?.some(pin => pin.id === current.id) ? current : null);
         if (!requestedAgent || room.agents?.some(agent => agent.id === requestedAgent && agent.access === "source" && agent.canCall)) {
           onConversationReady?.(`group/${groupId}`);
@@ -382,6 +405,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     } catch (failure) {
       if (pending.current[0]?.clientId === submission.clientId) {
         if (friendMediaNeedsReselection(failure)) outbox.markMediaExpired(clientId);
+        if (failure instanceof RequestError && [400, 403, 404, 409, 413].includes(failure.status)) outbox.markError(clientId, friendError(failure));
         const retryAfter = failure instanceof RequestError ? failure.retryAfter : undefined;
         setSendFailure({ clientId, message: friendError(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
       }
@@ -414,8 +438,15 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     fileDraft.clear();
   };
   useEffect(() => {
-    if (verified && showRoom && head && !head.attempted && !sending && pendingChatRow(messages, head, profile.code, requiresReceipt)) void transmit(head);
-  });
+    if (!verified || !showRoom || !head || head.mediaExpired || head.lastError || pending.transfer || sending) return;
+    if (!pendingChatRow(messages, head, profile.code, requiresReceipt)) return;
+    if (!head.attempted) { void transmit(head); return; }
+    const delay = Math.max(1000, 4000 - Math.max(0, Date.now() - (head.attemptedAt ?? 0)));
+    const timer = window.setTimeout(() => { if (navigator.onLine !== false) void transmit(head); }, delay);
+    return () => window.clearTimeout(timer);
+    // transmit is recreated per render; the queue row and verification state own the schedule.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verified, showRoom, head, sending, messages, pending.transfer, profile.code, requiresReceipt]);
   const add = () => void run(async () => {
     if (!selectedAgent || !recipients?.length || recipientPeople.length !== recipients.length) return;
     const { agentId } = await api<{ agentId: string }>("/friends/group-codex", { action: "add", groupId, contactId: selectedAgent.id, recipients });
@@ -551,7 +582,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         {!activeContext && outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={outbox.transfer?.id === item.clientId} progress={outbox.transfer?.id === item.clientId ? outbox.transfer.progress : undefined}
           reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(timeline.current, id)}
           retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
-          failure={sendFailure?.clientId === item.clientId ? sendFailure : undefined}
+          failure={sendFailure?.clientId === item.clientId ? sendFailure : item.lastError ? { clientId: item.clientId, message: item.lastError } : undefined}
           recoverMedia={item.mediaExpired ? () => {
             const quote = item.replyTo ? byMessageId.get(item.replyTo) : undefined;
             if (draft.trim() || replyTarget || fileDraft.files.length || Boolean(target) || item.replyTo && !quote) {

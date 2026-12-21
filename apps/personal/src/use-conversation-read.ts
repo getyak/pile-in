@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { api } from "./api";
+import { restoredReadsHeld, restoredViewTouched } from "./restored-view";
 import type { Thread } from "./types";
 
 /** A fetch or an active selection is not evidence that the owner saw a reply. */
@@ -16,7 +17,7 @@ export function useConversationRead(thread: Thread | null, visible: boolean, tim
     const check = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (disposed || document.hidden || !document.hasFocus() || document.querySelector("dialog[open]") || !node.getClientRects().length || node.clientHeight === 0) return;
+        if (disposed || restoredReadsHeld() || document.hidden || !document.hasFocus() || document.querySelector("dialog[open]") || !node.getClientRects().length || node.clientHeight === 0) return;
         // Late run replies can be rendered beside an older question, or outside
         // the paginated rows. The scroll position alone cannot prove visibility.
         const reply = [...node.querySelectorAll<HTMLElement>('[data-testid="im-message"][data-message-id]')].find(item => item.dataset.messageId === message.id);
@@ -38,12 +39,14 @@ export function useConversationRead(thread: Thread | null, visible: boolean, tim
     check();
     node.addEventListener("scroll", check, { passive: true });
     window.addEventListener("focus", check); window.addEventListener("resize", check);
+    window.addEventListener(restoredViewTouched, check);
     document.addEventListener("visibilitychange", check);
     return () => {
       disposed = true; cancelAnimationFrame(frame);
       if (recheck.current === check) recheck.current = null;
       node.removeEventListener("scroll", check);
       window.removeEventListener("focus", check); window.removeEventListener("resize", check);
+      window.removeEventListener(restoredViewTouched, check);
       document.removeEventListener("visibilitychange", check);
     };
   }, [thread, visible, timeline, onRead, renderVersion]);

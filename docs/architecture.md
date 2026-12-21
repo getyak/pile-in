@@ -1,6 +1,6 @@
 # Pile In 架构
 
-[账号会话与 Scout](personal/account-im.md)记录 Friends 消息日志、执行设备选择与旧工作区迁移。
+[账号会话与 Scout](personal/account-im.md)记录 Friends 消息日志、执行设备选择与旧工作区迁移。[本地优先收件箱](personal/local-first.md)记录账号隔离的本机快照、意图队列、草稿、历史缓存与后台 watch 同步。
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 

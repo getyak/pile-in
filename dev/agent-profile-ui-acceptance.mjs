@@ -89,6 +89,8 @@ try {
     const body = request.postDataJSON();
     const fulfill = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (request.method() === 'POST') mutations.push({ path, body });
+    // This stub speaks only the older direct API, so local-first stays disabled.
+    if (path.startsWith('/local-first/')) return fulfill({ error: { code: 'not_found', message: 'Not found' } }, 404);
     if (path === '/bootstrap') return fulfill({ threads: Object.values(threads), connections: [], memories: [], settings: { defaultMode: 'local', codexAvailable: true },
       workspace: { displayName: '你', onboardingCompleted: onboardingComplete } });
     if (path === '/workspace/onboarding' && body?.action === 'complete') {
