@@ -146,9 +146,9 @@ export function FriendRooms({ rooms, own, allRooms = rooms, friends, open, refre
   </section>;
 }
 
-export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refreshCount, listed, profile, browser, webThread, sourceAgents, origin, shareAgentId, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, requestActors, onSwitchAccount, back, refreshState, onConversationReady }: {
-  groupId: string; groupHint?: string; requestedAgent?: string; revision?: number; refreshCount: number; profile: FriendPerson; browser: boolean; webThread?: boolean; sourceAgents: SourceAgent[]; origin?: string; shareAgentId?: string; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onSwitchAccount?: () => void; back: () => void; refreshState: () => Promise<unknown>;
-  requestActors?: boolean; listed?: boolean;
+export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refreshCount, listed, listedMembers, profile, browser, webThread, sourceAgents, origin, shareAgentId, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, requestActors, onSwitchAccount, back, refreshState, onConversationReady }: {
+  groupId: string; groupHint?: string; requestedAgent?: string; revision?: number; refreshCount: number; profile: FriendPerson; browser: boolean; webThread?: boolean; sourceAgents: SourceAgent[]; origin?: string; shareAgentId?: string; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onSwitchAccount?: () => void; back: () => void; refreshState: (options?: { fresh: boolean }) => Promise<unknown>;
+  requestActors?: boolean; listed?: boolean; listedMembers?: string[];
   onConversationReady?: (key: string) => void;
 }) {
   useI18n();
@@ -210,6 +210,12 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   useEffect(() => {
     if (verified && !sending && head && !pendingChatRow(messages, head, profile.code, requiresReceipt)) removePending(head.clientId);
   }, [verified, head, messages, profile.code, removePending, requiresReceipt, sending]);
+  // A join can arrive in the open room before the inbox stream catches up.
+  const rosterKey = verified ? view?.room.avatarMembers?.join(",") : undefined;
+  const listedKey = listedMembers?.join(",");
+  useEffect(() => {
+    if (rosterKey && listedKey && rosterKey !== listedKey) void refreshState({ fresh: true });
+  }, [rosterKey, listedKey, refreshState]);
   const wasListed = useRef(listed);
   useLayoutEffect(() => {
     if (listed === false) {
@@ -484,7 +490,9 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           <button type="button" className="friends-text" onClick={() => setLeaving(true)} data-testid="friends-group-leave">{t("friends.group.leave")}</button>}</div>
         </div>
       </details>;
-  const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name))} size="small" /> : undefined;
+  const portraitCodes = view?.room.avatarMembers ?? view?.people.map(person => person.code).sort();
+  const avatar = showRoom ? <Avatar group members={portraitCodes?.map(code =>
+    friendPersonPortrait(code === profile.code ? "self" : code, view?.people.find(person => person.code === code)?.name))} size="small" /> : undefined;
   // An intervening join starts a new run even when the sender is unchanged.
   const joinBoundaries = new Set(activeContext ? [] : view?.joins?.map(item => item.afterId));
   const timelineContent = view && showRoom && <MessageActions scope={profile.code + "/" + "group/" + groupId} rows={visibleMessages}>

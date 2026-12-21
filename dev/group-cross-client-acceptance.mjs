@@ -58,6 +58,7 @@ try {
       await expect(ui('friends-group-members')).toBeVisible();
       await expect(ui('group-member-row')).toHaveCount(2, { timeout: 15000 });
       await expect(ui('friends-group-members')).toContainText(name);
+      await expect(ui('friends-group-leave')).toBeInViewport({ ratio: 1 });
       if (output && id === 'friends-group-roster-toggle') await page.screenshot({ path: join(output, file + '.png') });
       await page.keyboard.press('Escape');
       await expect(ui('group-member-row').first()).toBeHidden();
@@ -84,6 +85,7 @@ try {
   assert.ok(webId);
   await api('group-answer', { groupId: webId, decision: 'join' });
   await send(web, 'Hello from Web');
+  await expect(w('friends-group-title').getByTestId('im-group-member-avatar')).toHaveAttribute('data-member-id', owner.code);
   await roster(web, owner.name, 'web-members');
   await mac.reload();
   await m('im-friends-group-' + webId).click();
@@ -99,11 +101,19 @@ try {
   await m('im-group-name').fill('Mac weekend');
   await m('im-group-save').click();
   await expect(m('friends-group-title')).toContainText('Mac weekend', { timeout: 12000 });
+  await expect(m('im-friends-group-pane')).toBeVisible();
   const macId = await current('Mac weekend');
   assert.ok(macId && macId !== webId);
   await request('group-answer', { groupId: macId, decision: 'join' });
   await send(mac, 'Hello from Mac');
+  for (const surface of [m('friends-group-title'), m('im-friends-group-' + macId)]) {
+    await expect(surface.getByTestId('im-group-member-avatar')).toHaveAttribute('data-member-id', peer.code);
+  }
   await roster(mac, peer.name, 'mac-members');
+  await m('friends-group-back').click();
+  await expect(m('im-friends-group-pane')).toHaveCount(0);
+  await m('im-friends-group-' + macId).click();
+  await expect(m('friends-group-message').last()).toContainText('Hello from Mac');
   await web.goto(service.origin + '/app?group=' + macId);
   await expect(w('friends-group-message').last()).toContainText('Hello from Mac');
   await send(web, 'Web received Mac');

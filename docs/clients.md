@@ -18,6 +18,8 @@ On desktop and Web, a group keeps its portrait and title on the left, with histo
 
 收到完整名单的另一台 Mac 和 Web 可点标题 `im-synced-group-title` 或「…」下的 `im-group-members` 打开只读成员页 `im-synced-group-roster`。只有来源设备能编辑本地群。iPhone 的普通群、账号同步群和已加入的 Matrix 加密群可从标题 `room-group-roster-button` 和右上角 `room-group-more` 打开 `room-group-roster`，点 `room-group-roster-done` 关闭。未拿到名单时不把头像拼图当成完整成员表。
 
+Mac 从列表进入或新建好友群后，直接在主聊天区 `im-friends-group-pane` 打开群。
+
 用 `node dev/group-cross-client-acceptance.mjs` 以隔离账号在原生 Mac 和 Web 分别创建普通好友群、跨端收发、从标题及菜单查看成员并重载。用 `node dev/desktop-directory-acceptance.mjs` 验证双端群聊。构建桌面端后用 `node dev/account-group-native-acceptance.mjs` 检查 Electron 拖拽区域和菜单操作。
 
 ## Personal desktop Agent DMs
