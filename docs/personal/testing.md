@@ -141,7 +141,9 @@ node dev/agentroom-acceptance.mjs --native
 
 `dev/audit-hit.mjs` 是审计与验收共用的命中判定，作为初始化脚本安装 `window.__auditHit`、`window.__auditNeedsScroll` 和 `window.__auditTarget`。`node dev/audit-hit-acceptance.mjs` 在合成页面上检查：完整可见的控件为 `clear`，被不透明层盖住为 `covered`，中心可点而边缘被盖为 `partial`，被滚动容器裁掉为 `offscreen` 而不是 `covered`，滚动到可见后变为 `clear`，被 sticky 头部盖住仍然是 `covered`，输入框按其标签测量；同时确认审计脚本确实安装了这个共享模块。
 
-审计按「前景界面」去重：同一个弹层开在另一个页面之上时，前景控件与状态完全相同，脚本把它记入报告的 `duplicates` 并写明与哪一页相同，不再重复枚举和点击，省下的控件预算用于新的界面。`node dev/audit-screen-dedupe-acceptance.mjs` 检查没有界面被审计两次、重复到达确实被记录、并且覆盖没有因此下降。
+审计进入页面后先测量最上层弹窗或当前页面的控件，再决定是否重复执行点击。相同入口标识仍可能对应不同大小、命中区域、可读名称、焦点表现或选中状态。审计把这些特征连同目标链接、控件类型、禁用和勾选状态写入 `surfaceSig` 的计算。输入框内容、焦点位置和不影响测量的外观变化不会单独引发重复点击。
+
+报告的 `duplicates` 记录原页面序号。前景和测量结果都相同的条目标为 `same-screen`，只有测量结果相同的条目标为 `same-control-surface`。控件的 `state` 仍为页面序号，`controlState` 保留控件状态。`node dev/audit-screen-dedupe-acceptance.mjs` 验证去重、设置入口和二级页面覆盖。
 
 审计自身的验收在 CI（`typescript` 作业）的独立步骤里运行，本地可逐个执行 `node dev/<脚本名>.mjs`：`audit-hit-acceptance`、`feedback-probe-acceptance`、`audit-scroll-recheck-acceptance`、`focus-ring-acceptance` 和 `audit-focus-reveal-acceptance`。`audit-coverage-acceptance` 与 `audit-screen-dedupe-acceptance` 会各跑一遍受限预算的完整审计，耗时以分钟计且依赖点击反馈时序，仍按需手动运行。
 

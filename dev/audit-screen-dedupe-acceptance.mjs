@@ -20,7 +20,7 @@ const checks = [], failures = [];
 const check = (name, ok, detail = '') => { checks.push(name); if (ok) console.log('PASS ' + name); else { failures.push(name + (detail ? ': ' + detail : '')); console.log('FAIL ' + name + (detail ? ': ' + detail : '')); } };
 
 // The foreground of an audited screen: the top-most layer, or the whole page when no layer is open.
-const screenKey = state => JSON.stringify([state.snapshot?.url, state.snapshot?.layerTestids, state.snapshot?.dialogs, state.snapshot?.layerHash]);
+const screenKey = state => JSON.stringify([state.snapshot?.url, state.snapshot?.layerTestids, state.snapshot?.dialogs, state.snapshot?.layerHash, state.surfaceSig]);
 const keys = new Map();
 for (const state of report.states) {
   const key = screenKey(state);
@@ -28,7 +28,16 @@ for (const state of report.states) {
   keys.set(key, state.index);
 }
 check('no audited screen is audited twice', failures.length === 0, failures.join('; '));
+// The same controls in the same clickable state must not be audited twice either, however the
+// screen was reached: focus, input values and class names do not make a new control surface.
+const surfaceSigs = report.states.map(state => state.surfaceSig);
+const repeated = surfaceSigs.filter((sig, index) => surfaceSigs.indexOf(sig) !== index);
+check('no audited screen repeats a control surface', repeated.length === 0, 'repeated ' + repeated.length + ' surface signature(s)');
 check('a screen reached again is recorded as a duplicate', report.duplicates.length > 0, 'duplicates=' + report.duplicates.length);
+check('a duplicate preserves its measured target', report.duplicates.every(duplicate =>
+  duplicate.reason && report.states.some(state => state.index === duplicate.duplicateOf && state.surfaceSig === duplicate.surfaceSig)));
+check('each control retains its own state and screen index', report.states.every(state =>
+  state.controls.every(control => control.state === state.index && control.controlState && 'pressed' in control.controlState)));
 check('the summary counts the duplicates', report.summary.duplicates === report.duplicates.length);
 check('the audit still reaches a second level', report.states.some(state => state.depth >= 2));
 check('the audit still opens the settings tabs', report.states.some(state => state.controls.some(control => String(control.testid).startsWith('personal-tab-'))));
