@@ -143,6 +143,8 @@ node dev/agentroom-acceptance.mjs --native
 
 审计按「前景界面」去重：同一个弹层开在另一个页面之上时，前景控件与状态完全相同，脚本把它记入报告的 `duplicates` 并写明与哪一页相同，不再重复枚举和点击，省下的控件预算用于新的界面。`node dev/audit-screen-dedupe-acceptance.mjs` 检查没有界面被审计两次、重复到达确实被记录、并且覆盖没有因此下降。
 
+`node dev/audit-source-coverage.mjs --report=<某次审计的 report.json>` 统计源码里的 `<button>` 有多少被这次审计测到：能按 `data-testid` 匹配的（静态值，或模板与拼接里的固定前缀）逐个比对，运行时才拼出来的 id 和没有 id 的按钮单独计数，并按来源目录给出 `buttons` / `observed` / `unobserved` 与未测到的清单。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `audit-source-coverage.json`，只报告、不阻断；`AGENTROOM_SOURCE_ROOTS` 可以把扫描根目录换成夹具目录。审计报告里的 test id 还可能来自链接、输入框或 `role="button"` 元素，这类 id 记在 `measuredWithoutButton`。
+
 审计自身的验收在 CI（`typescript` 作业）的独立步骤里运行，本地可逐个执行 `node dev/<脚本名>.mjs`：`audit-hit-acceptance`、`feedback-probe-acceptance`、`audit-scroll-recheck-acceptance`、`focus-ring-acceptance` 和 `audit-focus-reveal-acceptance`。`audit-coverage-acceptance` 与 `audit-screen-dedupe-acceptance` 会各跑一遍受限预算的完整审计，耗时以分钟计且依赖点击反馈时序，仍按需手动运行。
 
 CI 只收集焦点检查的截图和焦点揭示审计的报告、截图，排除这两个检查的工作区数据库。命中、点击反馈和滚动复测的结果见任务日志。
