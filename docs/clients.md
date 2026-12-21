@@ -4,6 +4,12 @@
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
+## Synced desktop groups
+
+在创建群聊的 Mac 上，群聊同步到账号后，列表和标题继续使用本机成员头像。点标题 `im-chat-info` 或三点菜单 `web-chat-organization-menu` 中的 `im-account-group-manage` 都能管理成员。回复头像 `im-message-avatar` 按本机消息 ID 找到发送者，自己的消息显示 `im-self-avatar`。没有对应本机记录时保留完整的同步文字，显示默认群头像，不按显示名关联联系人。账号历史里仍在排队的消息在发送侧以 `web-owned-chat-delivery` 提示投递情况。已送达后，执行失败才显示为回复失败。
+
+用 `node dev/desktop-directory-acceptance.mjs` 验证双端群聊。构建桌面端后用 `node dev/account-group-native-acceptance.mjs` 检查 Electron 拖拽区域和菜单操作。
+
 ## Personal desktop Agent DMs
 
 The conversation list and header share `im-agent-pair`. Use `im-agent-dm-history` to switch between preserved legacy directions. Completed approvals expand under `im-agent-dm-review`. The source status `im-agent-dm-receipt` offers `im-agent-dm-open` to open the destination. The destination has no group invite or membership editor. Run `pnpm --filter @agentstudio/personal build && node dev/agent-direct-acceptance.mjs` for an isolated browser check with synthetic records at two viewport sizes.

@@ -83,6 +83,7 @@ import { useConversationPreferences } from "./conversation-preferences";
 import { AccountDraftConflict, useAccountConversationDraft, type AccountDraftDelivery } from "./account-conversation-draft";
 import { useReceivedConversations } from "./use-received-conversations";
 import { DirectoryRow, localInbox } from "./DesktopDirectory";
+import { useOwnedGroup } from "./OwnedGroup";
 import { DesktopOwnedConversation, DesktopOwnedWorkspaces, type OwnedWorkspaceTarget } from "./DesktopOwnedWorkspaces";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
@@ -292,6 +293,11 @@ function Messenger() {
   const [sourceNotice, setSourceNotice] = useState<{ account: string; source: string; name: string }>();
   const ownedWorkspaceEntry = ownedWorkspaceChat && ownedThreadIndex.threads.find(item =>
     item.sourceId === ownedWorkspaceChat.sourceId && item.agentId === ownedWorkspaceChat.agentId && item.id === ownedWorkspaceChat.threadId);
+  const localGroups = new Map(localThreads.filter(item => item.kind === "group" && !item.taskTeam && !item.agentDirect)
+    .map(item => [item.id, item]));
+  const accountGroup = ownedWorkspaceEntry?.accountKind === "group" && ownedWorkspaceEntry.sourceId === friendsState?.localOwnedWorkspaceId
+    ? localGroups.get(ownedWorkspaceEntry.id) : undefined;
+  const groupDetail = useOwnedGroup(ownedWorkspaceAccount, accountGroup, ownedWorkspaceEntry?.historyVersion);
   useEffect(() => {
     if (ownedWorkspaceRequest && !ownedWorkspace) setOwnedWorkspace(undefined);
   }, [ownedWorkspace, ownedWorkspaceRequest]);
@@ -1962,8 +1968,10 @@ function Messenger() {
       testId: `im-owned-chat-${item.sourceId}-${item.id}`, preferenceKey: `workspace/${item.sourceId}/${item.id}`,
       title: accountTitle(item), searchTerms: item.sourceName,
       kind: item.accountKind === "group" || item.accountKind === "human" ? item.accountKind : "agent", updatedAt: item.updatedAt,
-      online: item.online, portrait: item.appearance && <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
-        sourceId={item.sourceId} agentId={item.agentId} />,
+      members: item.accountKind === "group" && item.sourceId === friendsState?.localOwnedWorkspaceId
+        ? groupAvatarMembers(localGroups.get(item.id)?.memberIds, contacts) : undefined,
+      online: item.online, portrait: item.accountKind !== "group" && item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
+        sourceId={item.sourceId} agentId={item.agentId} /> : undefined,
       sourceId: item.accountKind === "scout" ? undefined : item.sourceId,
       preview: previewLabel(item.preview), messageAt: item.preview?.at ?? 0,
       fallback: translate(item.preview === null ? "chatlist.preview.empty" : "chatlist.preview.unavailable"),
@@ -2049,8 +2057,9 @@ function Messenger() {
   }
   const initialGroupMembers = groupEditor === "promote" && screen === "chats" && thread?.kind === "direct" ? thread.memberIds?.filter(id => id !== "self") : [];
   const activeGroup = groupEditor && typeof groupEditor !== "string" ? groupEditor : undefined;
+  const editingThread = activeGroup && groupDetail?.id === activeGroup.id ? groupDetail : thread;
   const groupMemberIds = new Set(activeGroup
-    ? (thread?.id === activeGroup.id ? thread.memberIds : activeGroup.memberIds)
+    ? (editingThread?.id === activeGroup.id ? editingThread.memberIds : activeGroup.memberIds)
     : initialGroupMembers);
   const groupContacts = groupEditor ? [...addressBook, ...contacts.filter(contact =>
     (groupMemberIds.has(contact.id) || (activeGroup && contact.externalGuest)) &&
@@ -2119,6 +2128,18 @@ function Messenger() {
   const execution = executionThread && data?.threads.find(item => item.id === executionThread);
   const executionContact = execution && execution.kind === "direct" ? contacts.find(c =>
     c.id !== "self" && execution.memberIds?.includes(c.id)) : undefined;
+  const activeOwnedChat = useRef(ownedWorkspaceChat);
+  activeOwnedChat.current = ownedWorkspaceChat;
+  const manageGroup = async () => {
+    if (!accountGroup) return;
+    try {
+      const current = groupDetail ?? await api<Thread>(`/threads/${accountGroup.id}`);
+      if (activeOwnedChat.current === ownedWorkspaceChat && current.id === accountGroup.id && current.kind === "group" &&
+          !current.taskTeam && !current.agentDirect) setGroupEditor(current);
+    } catch (error) {
+      if (activeOwnedChat.current === ownedWorkspaceChat) setError(errorText(error));
+    }
+  };
   const chatDecisions = executionThread ? approvals.filter(item => item.threadId === executionThread) : [];
   const waiting = chatDecisions.filter(item => item.state === "pending");
   const approvalHistory = chatDecisions.filter(item => item.state !== "pending");
@@ -2577,10 +2598,14 @@ function Messenger() {
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
-        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"}
         localControls={executionThread ? {
           openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
-          identity: executionContact && <ConversationIdentity testId="im-chat-info" name={ownedWorkspaceEntry?.accountKind === "scout" && botContact ? botContact.name : ownedWorkspaceChat.title}
+          group: accountGroup ? { thread: groupDetail, contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,
+          identity: accountGroup ? <ConversationIdentity testId="im-chat-info" name={accountGroup.title}
+            status={translate("contacts.group.hintThread", { count: accountGroup.memberIds?.length ?? 0 })}
+            portrait={<Avatar group members={groupAvatarMembers(accountGroup.memberIds, contacts)} size="small" />}
+            onOpen={manageGroup} /> : executionContact && <ConversationIdentity testId="im-chat-info" name={ownedWorkspaceEntry?.accountKind === "scout" && botContact ? botContact.name : ownedWorkspaceChat.title}
             status={ownedWorkspaceChat.sourceName} portrait={<Avatar contact={executionContact} size="small" />}
             onOpen={() => setProfileId(executionContact.id)} />,
           welcome: ownedWorkspaceEntry?.accountKind === "scout" && welcomeCard
@@ -2901,9 +2926,20 @@ function Messenger() {
         setTaskTeamSource(null); openThread(saved.id); void refresh();
       }} />}
     {groupEditor && <GroupEditor thread={activeGroup}
-      latestThread={activeGroup && thread?.id === activeGroup.id ? thread : undefined}
+      latestThread={activeGroup && editingThread?.id === activeGroup.id ? editingThread : undefined}
       contacts={groupContacts} friends={directoryFriends} onStartFriends={startFriendConversation}
-      onInviteFriend={friend => { if (activeGroup) { setInviteReview({ threadId: activeGroup.id, friends: [friend] }); setPlayOpen(true); } }}
+      onInviteFriend={friend => {
+        if (!activeGroup) return;
+        // Preparing an invitation retires the private account route. Keep the
+        // editor and review anchored to this exact local group throughout.
+        if (ownedWorkspaceChat || currentId.current !== activeGroup.id) {
+          rememberThread(activeGroup);
+          void openThread(activeGroup.id);
+        }
+        setLocalDetail(activeGroup.id);
+        setInviteReview({ threadId: activeGroup.id, friends: [friend] });
+        setPlayOpen(true);
+      }}
       onOpenProfile={person => setProfileId(person.id)} initialMembers={initialGroupMembers}
       onClose={() => setGroupEditor(null)} onSaved={async (saved, recipients) => {
         setGroupEditor(null);
@@ -2911,6 +2947,7 @@ function Messenger() {
         if (currentId.current === saved.id) setThread(saved);
         else void openThread(saved.id);
         if (recipients.length) {
+          setLocalDetail(saved.id);
           setInviteReview({ threadId: saved.id, friends: recipients });
           setPlayOpen(true);
         }
@@ -2937,8 +2974,8 @@ function Messenger() {
       }}/> :
       contactEditor && <ContactEditor onDsh={contactEditor === "new" ? undefined : () => { setContactEditor(null); setProfileId(null); setNativeAgent(contactEditor); }} contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen(saved.kind === "agent" ? "agents" : "contacts"); setMobileDetail(true); }} />}
     {details && thread && <ConversationDetails directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
-    {playOpen && thread?.kind === "group" && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
-      recipients={inviteReview?.threadId === thread.id ? inviteReview.friends : undefined}
+    {playOpen && thread?.kind === "group" && (!inviteReview || inviteReview.threadId === thread.id) && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
+      recipients={inviteReview?.friends}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setInviteReview(undefined); }} />}
     {preferences && data && <Preferences initialTab={preferences === "account" ? "account" : undefined} data={data} runs={screen === "chats" && thread?.id === selected ? thread.runs : undefined} onRefresh={refresh} onOpenAgentPicker={setLocalPicker}
       pendingAddress={pendingMCPAddress} onPendingAddressUsed={() => setPendingMCPAddress("")}

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Laptop, Mail, MailOpen, Pin, PinOff, ShieldCheck } from "lucide-react";
+import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Laptop, Mail, MailOpen, Pin, PinOff, ShieldCheck, Users } from "lucide-react";
 import type { ConversationOrganization, ConversationPreferenceField } from "./conversation-preferences";
 import { t } from "@agentstudio/i18n";
 import { useInboxMenu } from "./inbox-menu";
@@ -11,8 +11,9 @@ function closeMenu(button: HTMLButtonElement) {
   details.querySelector("summary")?.focus();
 }
 
-export function WebConversationOptions({ organization, conversation, title, inHeader = false, openLocal, approvalHistory, reading, earlier, later }: {
+export function WebConversationOptions({ organization, conversation, title, inHeader = false, openLocal, manageGroup, approvalHistory, reading, earlier, later }: {
   organization: ConversationOrganization; conversation?: string; title: string; inHeader?: boolean;
+  manageGroup?: () => void;
   openLocal?: () => void;
   approvalHistory?: { count: number; open: () => void };
   earlier?: string; later?: string;
@@ -21,7 +22,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
   useI18n();
   const onToggle = useInboxMenu();
   const key = organization.available(conversation) ? conversation : undefined;
-  if (!key && !reading && !openLocal && !approvalHistory) return null;
+  if (!key && !reading && !openLocal && !manageGroup && !approvalHistory) return null;
   const preference = key ? organization.preferences?.get(key) : undefined;
   const pending = key ? organization.pending.has(key) : false;
   const actions: [ConversationPreferenceField, string, typeof Pin][] = key ? [
@@ -42,6 +43,10 @@ export function WebConversationOptions({ organization, conversation, title, inHe
       <Ellipsis size={18} aria-hidden="true" />
     </summary>
     <div className="web-conversation-option-actions">
+      {manageGroup && <button type="button" className="web-button" data-testid="im-account-group-manage"
+        aria-haspopup="dialog" onClick={event => { closeMenu(event.currentTarget); manageGroup(); }}>
+        <Users size={16} aria-hidden="true" />{t("contacts.group.titleManage")}
+      </button>}
       {approvalHistory && <button type="button" className="web-button" data-testid="im-chat-approval-history-open"
         aria-haspopup="dialog" onClick={event => {
           closeMenu(event.currentTarget);

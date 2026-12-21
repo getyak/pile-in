@@ -189,6 +189,75 @@ try {
   await a.page.getByTestId('im-owned-workspace-chat').getByTestId('web-chat-organization-menu').click();
   await a.page.getByTestId('im-execution-thread').click();
   await expect(a.page.getByTestId('im-message-input')).toBeVisible();
+  // A newly created group keeps its local identity when account history takes over.
+  const members = ['codex', 'claude'].map((agent, index) => ({
+    id: 'fixture_' + agent, name: index ? 'Editor · Travel' : 'Codex', handle: 'test-' + agent,
+    kind: 'agent', binding: { type: 'local', localAgentId: agent }, avatarAgent: agent, avatar: null,
+    color: 'blue', added: true, version: 1,
+  }));
+  for (const member of members) hosts[0].store.put('contact', member);
+  const group = await a.api('chats', { kind: 'group', title: 'Travel team', clientId: crypto.randomUUID(),
+    memberIds: members.map(member => member.id) });
+  const groupRow = d => d.page.getByTestId('im-owned-chat-' + a.source + '-' + group.id);
+  const groupChat = d => d.page.getByTestId('web-owned-workspace-chat');
+  await a.page.goto(a.url + '/?thread=' + group.id);
+  await expect(groupRow(a)).toBeVisible({ timeout: 20000 });
+  await expect(groupChat(a)).toHaveAttribute('data-thread-id', group.id);
+  await expect(a.page.getByTestId('im-chat-' + group.id)).toHaveCount(0);
+  const info = a.page.getByTestId('im-chat-info');
+  for (const surface of [groupRow(a), info]) {
+    await expect(surface.getByTestId('im-group-member-avatar')).toHaveCount(3);
+    await expect(surface.getByTestId('im-avatar-image')).toHaveCount(3);
+  }
+  const createdAt = new Date().toISOString();
+  const replies = ['I can check the train times.', 'Route A · Take the early train.'];
+  hosts[0].store.put('thread', { ...hosts[0].store.require('thread', group.id), updatedAt: createdAt, messages: [
+    { id: 'hello', role: 'user', contactId: 'self', createdAt, text: 'How do we get there?' },
+    ...members.map((member, i) => ({ id: 'reply_' + i, role: 'assistant', contactId: member.id,
+      contactSnapshot: { id: member.id, name: member.name, kind: member.kind, color: member.color, avatarAgent: member.avatarAgent, avatar: null },
+      createdAt, text: replies[i] })),
+  ] });
+  await a.api('friends', { action: 'local-history-sync', expectedProfileCode: a.account,
+    origin: friends.origin, sourceId: a.source, enabled: true, accountIM: true });
+  await expect(groupChat(a).getByTestId('im-message-avatar')).toHaveCount(2, { timeout: 20000 });
+  const assertGroup = async () => {
+    await expect(groupChat(a).getByTestId('im-self-avatar')).toBeVisible();
+    for (const [i, agent] of ['codex', 'claude'].entries()) {
+      await expect(groupChat(a).getByTestId('im-message-avatar').nth(i).getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', agent);
+      await expect(groupChat(a).getByTestId('web-owned-chat-message').nth(i + 1)).toHaveText(members[i].name + replies[i]);
+    }
+  };
+  await assertGroup();
+  await groupChat(a).getByTestId('web-owned-chat-message').last().hover();
+  await groupChat(a).getByTestId('web-owned-chat-message').last().getByTestId('im-reply-message').click();
+  const preview = groupChat(a).getByTestId('im-reply-preview');
+  await expect(preview).toContainText(members[1].name);
+  await expect(preview).toContainText(replies[1]);
+  await preview.getByTestId('im-cancel-reply').click();
+  const menu = groupChat(a).getByTestId('web-chat-organization-menu');
+  await menu.click();
+  const manage = a.page.getByTestId('im-account-group-manage');
+  await expect(manage).toBeVisible();
+  if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await a.page.screenshot({ path: join(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, 'account-group.png') });
+  await manage.click();
+  await expect(a.page.getByTestId('im-group-name')).toHaveValue(group.title);
+  await a.page.getByTestId('personal-modal-close').click();
+  await a.page.reload();
+  await groupRow(a).click();
+  await assertGroup();
+  await info.click();
+  await expect(a.page.getByTestId('im-group-name')).toHaveValue(group.title);
+  await a.page.getByTestId('im-group-name').fill('Train team');
+  await a.page.getByTestId('im-group-save').click();
+  await expect(info).toContainText('Train team');
+  await expect(groupRow(a)).toContainText('Train team', { timeout: 20000 });
+  await assertGroup();
+  await focus(b.page);
+  await expect(groupRow(b)).toBeVisible({ timeout: 20000 });
+  await groupRow(b).click();
+  await expect(groupChat(b).getByTestId('im-group-artwork').first()).toBeVisible();
+  await expect(groupChat(b).getByTestId('im-group-member-avatar')).toHaveCount(0);
+  await expect(groupChat(b).getByTestId('web-owned-chat-message').last()).toHaveText(members[1].name + ' · ' + replies[1]);
   // An unrepresentable reply must never erase the last complete history.
   const original = hosts[0].store.require('setting', 'workspace-guide');
   const local = hosts[0].store.require('thread', a.id);
