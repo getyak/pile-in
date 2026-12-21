@@ -131,6 +131,8 @@ node dev/agentroom-acceptance.mjs --native
 
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
 
+默认视口只覆盖分栏布局：手机视口会渲染桌面视口不渲染的控件（例如会话详情的返回按钮 `im-back`），反过来桌面视口也会测到手机视口到不了的控件，因此单一视口的报告不能代表全部界面。用 `--viewport=390x844` 再跑一次即可覆盖单栏布局。`node dev/audit-mobile-coverage-acceptance.mjs` 在两种视口下各跑一遍受限预算的审计，要求手机视口确实测到 `im-back` 且命中清晰、桌面视口不渲染它、两次都没有死点击与页面、控制台、接口错误，并且手机视口测到了桌面视口到不了的控件。
+
 按钮审计用 `dev/feedback-probe.mjs` 记录页面收到点击到首次 DOM 变化的时间。后台更新也可能产生 DOM 变化，纯 CSS 反馈可能没有记录。需结合点击前后的界面和请求结果判断。Playwright 点击前的等待单独记为 `preClick`。观察窗口由 `--feedback-window` 指定，单位为毫秒，默认 1000，取值为 1 至 2147483647 的整数。只统计窗口内的变化，超时后没有延迟数据。`node dev/feedback-probe-acceptance.mjs` 覆盖延迟、即时、键盘激活、无变化和超出窗口的情况。
 
 `node dev/audit-coverage-acceptance.mjs` 在有限预算下运行审计，要求它确实到达设置页标签、会话视图和筛选或选择器界面，并且没有死点击与页面、控制台、接口错误。控件已声明自己处于当前态（任意取值的 `aria-current`（`false` 除外）、`aria-pressed="true"`、`aria-selected="true"` 或选中类名）时，再次激活它本来就不应改变界面，报告把这类点击记为 `expectedNoops` 并且不参与反馈评分，避免把正确行为算成缺失反馈；验收同时确认这类点击确实出现过、计数一致且没有被打分。
