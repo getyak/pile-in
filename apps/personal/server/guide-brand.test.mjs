@@ -19,7 +19,7 @@ async function fixture(t) {
   return { store, guide: new WorkspaceGuide(store, messenger) };
 }
 
-test('the first-run guide introduces itself as Scout', async t => {
+test('the first-run guide introduces itself as Pile In Bot', async t => {
   const { store, guide } = await fixture(t);
   const { contactId, threadId } = guide.sync({ agents: [] });
   assert.equal(store.require('contact', contactId).name, 'Pile In Bot');

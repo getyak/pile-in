@@ -754,3 +754,21 @@ test('Pile In Bot runs DSH skills and copies only public template files to an in
   await f.api('/threads/' + chat.id + '/messages', { text: 'BOT_PUBLIC_SKILL_TEST' });
   await f.wait(thread => thread.messages.some(message => message.text === 'Public skill loaded'), chat.id);
 });
+
+test('Bot diagnostics expose only public failure categories for this owner and reviewed docs', async () => {
+  const { dshTools } = await import(moduleRoot + 'dsh-tools.mjs');
+  const run = { id: 'current', mode: 'codex', contactId: 'bot', contactSnapshot: { modelProfileId: 'profile' } };
+  const failed = { id: 'previous', contactId: 'bot', status: 'blocked', failureCode: 'provider_rate', error: 'private response' };
+  const thread = { kind: 'direct', memberIds: ['self', 'bot'], runs: [failed, { ...failed, contactId: 'other', failureCode: 'timeout' }, run] };
+  const tools = dshTools({ store: { get: () => ({ model: 'fixture', verifiedAt: 'today', key }) },
+    chat: { context: () => ({ thread, run }) }, catalog: [] });
+  const inspect = () => tools.call({}, 'pile_diagnostics', {});
+  assert.deepEqual(await inspect(), { harness: 'dsh', model: 'fixture', verifiedAt: 'today', lastFailure: 'provider_rate' });
+  failed.failureCode = 'dsh_provider_error';
+  assert.equal((await inspect()).lastFailure, 'dsh_provider_error');
+  const docs = await tools.call({}, 'pile_docs', { topic: 'agents' });
+  assert.equal(docs.path, 'docs/getting-started.zh-CN.md');
+  await assert.rejects(tools.call({}, 'pile_docs', { topic: '../private' }));
+  thread.kind = 'group';
+  await assert.rejects(inspect(), { code: 'operation_unavailable' });
+});

@@ -114,7 +114,7 @@ try {
   await expect(a.page.getByTestId('im-chat-' + a.id).getByTestId('im-manual-unread')).toBeVisible();
   await b.page.getByTestId('im-nav-agents').click();
   const firstSource = (await b.api('friends')).desktopDirectory.find(source => source.id === a.source);
-  const guide = firstSource.contacts.find(item => item.kind === 'agent' && item.name === 'Scout');
+  const guide = firstSource.contacts.find(item => item.kind === 'agent' && item.name === 'Pile In Bot');
   assert.ok(guide);
   await expect(b.page.getByTestId('im-desktop-contact-' + a.source + '-' + guide.id)).toBeVisible();
   await b.page.getByTestId('im-desktop-pin-' + a.source + '-' + guide.id).click();
@@ -158,7 +158,7 @@ try {
   for (const d of [a, b]) {
     const state = await d.api('friends');
     assert.equal(state.ownedAgentThreads.threads.filter(row => row.title === 'Pile In Bot').length, 1);
-    assert.ok(!state.desktopDirectory.some(source => source.chats.some(chat => chat.name === 'Scout')));
+    assert.ok(!state.desktopDirectory.some(source => source.chats.some(chat => chat.name === 'Pile In Bot')));
     await d.page.reload();
     const row = d.page.getByTestId('im-owned-chat-pile-in-account-scout');
     await expect(row).toHaveCount(1);
@@ -169,6 +169,10 @@ try {
     await row.click();
     await expect(d.page.getByTestId('web-owned-workspace-chat')).toHaveAttribute('data-thread-id', 'scout');
     await expect(d.page.getByTestId('im-desktop-source-only')).toHaveCount(0);
+    await expect(d.page.getByTestId('bot-welcome')).toBeVisible();
+    await d.page.getByTestId('bot-explore').click();
+    await expect(d.page.getByTestId('bot-template')).toBeVisible();
+    await d.page.getByTestId('personal-modal-close').click();
   }
   const send = { action: 'owned-workspace-send-enqueue', ...scope, text: 'Synthetic cross-device test', clientId: crypto.randomUUID() };
   await a.api('friends', send);
@@ -177,6 +181,7 @@ try {
   assert.equal(received.filter(row => row.outgoingClientId === send.clientId).length, 1);
   await focus(b.page);
   await expect(b.page.getByTestId('web-owned-chat-message').last()).toContainText(send.text, { timeout: 12000 });
+  await expect(b.page.getByTestId('bot-welcome')).toHaveCount(0);
   await expect.poll(() => hosts.flatMap(host => host.store.list('thread')).flatMap(thread =>
     thread.messages.filter(message => message.text === send.text)).length, { timeout: 12000 }).toBe(1);
   await expect(a.page.getByTestId('im-execution-thread')).toBeHidden();

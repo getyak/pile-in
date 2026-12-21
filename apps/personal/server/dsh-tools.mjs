@@ -66,9 +66,10 @@ export function dshTools({ store, chat, mcp, catalog }) {
         return publicGuideChapter(args.topic) ?? { status: 'unavailable' };
       case 'pile_diagnostics': {
         if (!ownerWorkspaceRun(thread, run)) unavailable();
-        const previous = thread.runs.findLast(item => item.contactId === run.contactId && item.id !== run.id && item.status === 'failed');
+        const previous = thread.runs.findLast(item => item.contactId === run.contactId && item.id !== run.id && ['blocked', 'failed', 'unknown'].includes(item.status));
         const profile = store.get('dsh_profile', run.contactSnapshot.modelProfileId);
-        return { harness: 'dsh', model: profile?.model, verifiedAt: profile?.verifiedAt, lastFailure: runFailure(previous) ?? null };
+        return { harness: 'dsh', model: profile?.model, verifiedAt: profile?.verifiedAt, lastFailure: runFailure(previous) ??
+          (previous?.failureCode === 'dsh_provider_error' ? 'dsh_provider_error' : previous?.status ?? null) };
       }
       case 'pile_context': {
         const message = thread.messages.find(m => m.id === run.messageId);

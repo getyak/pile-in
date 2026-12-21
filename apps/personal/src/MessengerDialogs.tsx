@@ -23,8 +23,8 @@ const pickerAvailability = (contact: Contact) => contact.kind === "agent" && con
   ? ({ ready: t("contacts.directory.ready"), offline: t("contacts.directory.offline"), setup: t("contacts.directory.setup") })[agentDirectoryGroup(contact)]
   : availabilityLabel(contact.availability);
 
-export function ContactEditor({ contact, contacts, initialKind = "agent", onClose, onSaved, onRefresh }: {
-  contact?: Contact; contacts: Contact[]; initialKind?: "agent" | "human"; onClose: () => void; onRefresh: () => Promise<void>; onSaved: (contact: Contact) => Promise<void>;
+export function ContactEditor({ contact, contacts, onDsh, initialKind = "agent", onClose, onSaved, onRefresh }: {
+  onDsh?: () => void; contact?: Contact; contacts: Contact[]; initialKind?: "agent" | "human"; onClose: () => void; onRefresh: () => Promise<void>; onSaved: (contact: Contact) => Promise<void>;
 }) {
   useI18n();
   const [kind] = useState(contact?.kind || initialKind);
@@ -87,13 +87,15 @@ export function ContactEditor({ contact, contacts, initialKind = "agent", onClos
           {backend !== "null" && !selectedBackend && <option value={backend} disabled>{t("contacts.editor.backendMissing")}{t("contacts.editor.unavailableSuffix")}</option>}
           {backendOptions.map(c => <option key={c.id} value={JSON.stringify(c.binding)}>{contactDisplayName(c)} · {pickerAvailability(c)}</option>)}
         </select></label>
+        {contact?.systemRole === "guide" && onDsh && <button type="button" className="im-text-button" data-testid="bot-model-dsh"
+          disabled={busy || refreshing} onClick={onDsh}>{t("agentprofile.bot.dsh")}</button>}
         {isToolConnection && <>
           <label>{t("contacts.editor.chatBackend")}<select value={chatBackend} disabled={refreshing || busy} data-testid="im-contact-chat-backend" onChange={event => { setChatBackend(event.target.value); setConfiguration({ modelMode: "follow", thinking: "follow" }); }}><option value="">{t("contacts.editor.chatBackendPlaceholder")}</option>{chatBackend && !chatBackends.some(c => JSON.stringify(c.binding) === chatBackend) && <option value={chatBackend} disabled>{selectedChatBackend ? contactDisplayName(selectedChatBackend) : t("contacts.editor.chatBackendMissing")}{t("contacts.editor.unavailableSuffix")}</option>}{chatBackends.map(c => <option key={c.id} value={JSON.stringify(c.binding)}>{contactDisplayName(c)} · {pickerAvailability(c)}</option>)}</select></label>
           <p className="im-field-hint" data-testid="im-contact-chat-backend-hint">{chatBackend ? t("contacts.editor.chatBackendHintChosen") : t("contacts.editor.chatBackendHintEmpty")}</p>
         </>}
       </>}
       {kind === "agent" && (!isToolConnection || selectedChatBackend) && <AgentOptions profile={effectiveBackend?.profile} value={configuration} onChange={setConfiguration} refreshing={refreshing} onRefresh={() => void refreshProfile()} />}
-      <div className="im-identity-preview"><Avatar contact={{ name: name || "A", color, kind, icon, avatar, binding: selectedBackend?.binding || null, avatarAgent: selectedBackend?.avatarAgent, avatarService: selectedBackend?.avatarService, avatarDataUrl: selectedBackend?.avatarDataUrl }} size="large" /><span>{name || t(kind === "agent" ? "nav.agents" : "contacts.editor.newContact")}<small>@{handle}</small></span></div>
+      <div className="im-identity-preview"><Avatar contact={{ systemRole: contact?.systemRole, name: name || "A", color, kind, icon, avatar, binding: selectedBackend?.binding || null, avatarAgent: selectedBackend?.avatarAgent, avatarService: selectedBackend?.avatarService, avatarDataUrl: selectedBackend?.avatarDataUrl }} size="large" /><span>{name || t(kind === "agent" ? "nav.agents" : "contacts.editor.newContact")}<small>@{handle}</small></span></div>
       <label>{t("contacts.editor.displayName")}<input autoFocus required maxLength={80} value={name} onChange={e => setName(e.target.value)} data-testid="im-contact-name" /></label>
       {contact?.sourceName && <details className="im-contact-source" data-testid="im-contact-name-source"><summary>{t("contacts.editor.sourceName")}</summary><p>{contact.sourceName}</p>{suggestedName !== name && <button type="button" className="im-text-button" data-testid="im-contact-name-suggestion" onClick={() => setName(suggestedName)}>{t("contacts.editor.useSuggested", { name: suggestedName })}</button>}</details>}
       {kind === "agent" && <>

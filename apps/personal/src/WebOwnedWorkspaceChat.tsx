@@ -6,7 +6,9 @@ import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, Bot, Forward } from "lucide-react";
+import { BotTemplate } from "./BotTemplate";
+import { GUIDE_NAME } from "../server/guide-name.mjs";
+import { ArrowLeft, BookOpen, Bot, Forward } from "lucide-react";
 import { RequestError } from "./api";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
@@ -52,6 +54,7 @@ function failureReason(code?: string) {
 }
 
 export type LocalChatControls = {
+  welcome?: { text: string; card: ReactNode };
   openLocal: () => void;
   identity?: ReactNode;
   actions?: ReactNode;
@@ -68,7 +71,7 @@ const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: Ow
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
@@ -81,6 +84,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   appearance?: SyncedAgentAppearance | null;
   desktopToolbar?: ReactNode;
   localControls?: LocalChatControls;
+  onFeedback?: () => void;
   returnToInbox?: boolean;
   excerptTargets?: ReturnType<typeof useReceivedConversations>;
   onClose: () => void;
@@ -412,7 +416,14 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
     setExcerptAttempt(undefined);
   }
 
-  const title = visibleThread?.title || initialTitle || t("webworkspace.agents.workspace");
+  const [template, setTemplate] = useState(false);
+  const deviceBot = sourceId === "pile-in-account" && agentId === "pile-in-scout";
+  const intro = localControls?.welcome;
+  const welcome = intro && visibleThread && !visibleThread.truncated && !visibleThread.historyCursor &&
+    !outgoing.length && !pending && (visibleThread.messages.length === 0 || (visibleThread.messages.length === 1 &&
+      visibleThread.messages[0]?.role !== "user" && visibleThread.messages[0]?.text === intro.text)) ? intro.card : undefined;
+  const rawTitle = visibleThread?.title || initialTitle || t("webworkspace.agents.workspace");
+  const title = deviceBot && rawTitle === "Scout" ? GUIDE_NAME : rawTitle;
   const draftBlocked = !threadId;
   function actions(message: { id: string; text: string; role: string }) {
     const text = quotes.get(message.id)?.body ?? message.text;
@@ -448,6 +459,8 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || t("webworkspace.chat.source.fallback")}</span></div>}
       </>}
       <div className={desktopToolbar ? "im-header-actions" : "web-owned-header-actions"}>
+        {deviceBot && !desktopToolbar && <button type="button" className="web-icon-button" data-testid="web-bot-explore"
+          onClick={() => setTemplate(true)} aria-label={t("agentprofile.bot.explore")} title={t("agentprofile.bot.explore")}><BookOpen size={19}/></button>}
         {localControls?.actions}
         <ChatHistory key={visibleThread?.id} title={title} timeline={timeline} limited={visibleThread?.truncated}
           paging={{ hasMore: Boolean(thread?.historyCursor && thread.historyVersion), loading: readingOlder, older: loadEarlier }}
@@ -468,7 +481,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
         {thread?.historyCursor && thread.historyVersion ? <button type="button" className="web-button web-older"
           disabled={readingOlder} data-testid="web-owned-history-older" onClick={() => void loadEarlier()}>{t("runner.loadOlder")}</button>
           : visibleThread?.truncated && <p role="status">{t("webworkspace.chat.truncated")}</p>}
-        {visibleThread?.messages.filter(message => !message.queued || !outgoing.some(row =>
+        {welcome ?? visibleThread?.messages.filter(message => !message.queued || !outgoing.some(row =>
           ownedWorkspaceMessageConfirmsSend(row, message))).map(message => message.role === "user"
           ? <div key={message.id} className="web-owned-message-turn">
             <div className="web-owned-outgoing">
@@ -561,6 +574,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
           data-testid="web-owned-chat-input" placeholder={t("friends.chat.composerPlaceholder")} />
       </ChatComposer>
     </form>
+    {deviceBot && template && <BotTemplate onClose={() => setTemplate(false)} onFeedback={onFeedback}/>}
     {historyOpen && approvalHistory?.renderDialog(() => setHistoryOpen(false))}
     {excerptDialog && excerptTargets && <WebAgentExcerpt actorCode={actorCode} sourceId={sourceId} agentId={agentId}
       {...excerptDialog} conversations={excerptTargets.chats} hasMore={excerptTargets.hasMore} loading={excerptTargets.loading} onMore={excerptTargets.loadMore}

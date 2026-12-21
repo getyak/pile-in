@@ -1,6 +1,6 @@
 import { botIdentity, botRules } from './bot-template.mjs';
 import * as os from 'node:os';
-import { GUIDE_NAME } from './guide-name.mjs';
+import { GUIDE_NAME, botGreeting } from './guide-name.mjs';
 import { resolveExecution } from './agent-profiles.mjs';
 import { id, now } from './store.mjs';
 
@@ -124,7 +124,7 @@ export class WorkspaceGuide {
       if (!thread.messages.length) {
         thread.messages.push({ id: id('msg'), botWelcome: true, role: 'assistant', contactId: contact.id,
           contactSnapshot: { id: contact.id, kind: 'agent', systemRole: 'guide', name: contact.name, color: contact.color, avatar: contact.avatar },
-          text: `嗨，我是${contact.name}。你来得正好，我先带你认认门。想认识这台电脑上的助手，还是已经有个点子想找人一起玩？`,
+          text: botGreeting(contact.name),
           attachments: [], createdAt: now(), recipientIds: ['self', contact.id] });
         thread.summary = '认识环境，找到你的第一位伙伴';
         this.store.put('thread', thread);

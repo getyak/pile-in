@@ -157,7 +157,7 @@ try {
   await send();
   assert.ok(interrupted);
   assert.equal(sends, 1);
-  await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pile In 反馈小助手', { timeout: 18000 });
+  await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pile In Bot · 产品反馈', { timeout: 18000 });
   const pip = id('web-conversation-row').filter({ has: id('feedback-contact') });
   for (const pinned of [true, false]) {
     await id('feedback-contact').click({ button: 'right' });

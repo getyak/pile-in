@@ -2,7 +2,7 @@ import { ArrowUpRight, BadgeCheck, BookOpen, Boxes, ChevronRight, Copy, Cpu, Dow
 import portrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { botFiles, botIdentity, botRules, botSkills, botTools } from "../server/bot-template.mjs";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
-import { Modal } from "./ConversationPanels";
+import { Modal } from "./Modal";
 import { useI18n } from "./use-i18n";
 import "./bot-template.css";
 
@@ -17,7 +17,7 @@ export function BotWelcome({ onExplore, onConnect, onModel, onFeedback, model }:
     <div className="bot-start">
       <button type="button" onClick={onExplore} data-testid="bot-explore"><BookOpen />{t("agentprofile.bot.explore")}<ChevronRight /></button>
       <button type="button" onClick={onConnect} data-testid="bot-connect"><Plug />{t("agentprofile.bot.connect")}<ChevronRight /></button>
-      <button type="button" onClick={onModel} data-testid="bot-model"><Cpu />{model || t("agentprofile.bot.model")}<ChevronRight /></button>
+      <button type="button" onClick={onModel} data-testid="bot-model"><Cpu />{model ? `${t("agentprofile.model.label")} · ${model}` : t("agentprofile.bot.model")}<ChevronRight /></button>
     </div>
     {onFeedback && <button type="button" className="bot-feedback" onClick={onFeedback} data-testid="bot-feedback"><MessageSquare size={15}/>{t("agentprofile.bot.feedback")}</button>}
   </section>;

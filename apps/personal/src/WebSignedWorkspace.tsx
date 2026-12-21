@@ -68,7 +68,7 @@ const feedbackRoute: Route = { view: "chats", feedback: "pip" };
 const welcomeRoute: Route = { view: "chats", community: "official" };
 const guideRoute: Route = { view: "chats", guide: "usage" };
 const officialAgentRoute: Route = { view: "chats", agent: PILE_IN_AI_ID };
-const guideName = () => t("webchat.hosted.guide");
+const guideName = () => `${GUIDE_NAME} · ${t("webchat.hosted.guide")}`;
 const builtinAgents: Route = { view: "agents" };
 type WelcomeStatus = "joining" | "joined" | "left" | "retry";
 const connectRunner: Route = { view: "agents", runnerSetup: true };
@@ -325,10 +325,6 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
               <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
               <span><strong>{officialAgent?.name ?? guideName()}</strong>{officialAgent && <small>{t("webchat.hosted.label")}</small>}</span><ChevronRight size={17} aria-hidden="true" />
             </a></li>
-            {feedback && state.feedbackAt && <li><a href={routeHref(feedbackRoute)} data-testid="web-feedback-agent"
-              onClick={event => intercept(event, feedbackRoute, go)}>
-              <FeedbackPortrait /><span><strong>{feedbackContact.name}</strong></span><ChevronRight size={17} aria-hidden="true" />
-            </a></li>}
             {agents.filter(agent => agent.builtIn && agent.id !== officialAgent?.id).map(agent => <li key={agent.id}><a href={routeHref({ view: "chats", agent: agent.id })}
               data-testid="web-builtin-agent" data-agent-id={agent.id} onClick={event => intercept(event, { view: "chats", agent: agent.id }, go)}>
                 <span className="web-identity"><Bot size={20} aria-hidden="true" /></span>
@@ -613,6 +609,11 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const directInbox = new Map((friendInbox?.direct ?? []).map(item => [item.code, item]));
   const hints = groupHints(rooms);
   const unreadGroups = new Set(friendInbox?.groupUnread);
+  const deviceBot = owned.threads.some(item => item.accountKind === "scout");
+  const deviceBotTitle = (title: string) => {
+    const name = title === "Scout" ? GUIDE_NAME : title;
+    return officialAgent ? `${name} · ${t("devices.chats.title")}` : name;
+  };
   const listed: { kind: InboxKind; title: MessageId; rows: InboxRow[] }[] = [
     { kind: "agent", title: "webchat.chat.remote", rows: agents.filter(agent => agent.id !== officialAgent?.id && (!agent.builtIn || agent.readSequence))
       .map(agent => ({ ...agent, symbol: <Bot size={19} aria-hidden="true" />, lastAt: agent.lastTurn?.at,
@@ -621,7 +622,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     { kind: "runner", title: "runner.title", rows: runners.map(runner => ({ id: runner.id, name: runner.name, description: pairedRunnerSummary(runner),
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "profile.home.workspaceName", rows: owned.threads.map(item => ({
-      id: item.id, name: item.accountKind === "scout" && item.title === "Scout" ? GUIDE_NAME : item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: item.preview,
+      id: item.id, name: item.accountKind === "scout" ? deviceBotTitle(item.title) : item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: item.preview,
       category: item.accountKind === "human" || item.accountKind === "group" ? item.accountKind : "agent",
       preferenceKey: `workspace/${item.sourceId}/${item.id}`, status: item.online ? "online" : "offline", online: item.online,
       readSequence: item.readSequence,
@@ -663,12 +664,13 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const emptyInbox = !feedback && !officialAgent && showGuideByDefault && welcomeStatus !== "joined";
   const scout = <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />;
   // These entries use the same timeline and filters. Empty rows carry no synthetic timestamp.
-  if (officialAgent) listed.push({ kind: "agent", title: "chatlist.filter.agent", rows: [{
-    ...officialAgent, description: undefined, symbol: scout, lastAt: officialAgent.lastTurn?.at,
+  if (officialAgent && (!deviceBot || officialAgent.lastTurn || officialSelection)) listed.push({ kind: "agent", title: "chatlist.filter.agent", rows: [{
+    ...officialAgent, name: deviceBot ? `${GUIDE_NAME} · ${t("webchat.hosted.label")}` : GUIDE_NAME,
+    description: undefined, symbol: scout, lastAt: officialAgent.lastTurn?.at,
     preview: officialAgent.lastTurn && { kind: "text", text: officialAgent.lastTurn.text, mine: officialAgent.lastTurn.mine },
     turnStatus: officialAgent.lastTurn?.status,
   }] });
-  else if (!owned.threads.some(item => item.accountKind === "scout")) listed.push({ kind: "guide", title: "chatlist.filter.agent", rows: [{ id: "usage", name: guideName(), symbol: scout, route: guideRoute }] });
+  else if (!deviceBot) listed.push({ kind: "guide", title: "chatlist.filter.agent", rows: [{ id: "usage", name: guideName(), symbol: scout, route: guideRoute }] });
   if (!emptyInbox) listed.push({ kind: "community", title: "chatlist.filter.group", rows: [{
     id: "official", name: officialWelcomeName(), route: welcomeRoute, symbol: <Users size={19} />,
     preferenceKey: welcomeOrigin ? "service/community" : undefined,
@@ -931,6 +933,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         onOpenGuide={() => go(guideRoute)} onFeedback={feedback ? () => go(feedbackRoute) : undefined}
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
+          onFeedback={feedback ? () => go(feedbackRoute) : undefined}
           sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={route.thread} returnToInbox={route.fromInbox}
           sourceName={workspaceEntry?.sourceName} initialTitle={route.thread ? workspaceEntry?.title : undefined}
           indexedVersion={workspaceEntry?.historyVersion} appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
