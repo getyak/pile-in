@@ -567,6 +567,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   // A directory link has no thread parameter. Pair the matched history version with its own thread ID.
   const workspaceEntry = owned.threads.find(item => item.sourceId === workspaceSource && item.agentId === workspaceAgent &&
     (!route.thread || item.id === route.thread));
+  const workspaceThread = route.thread ?? workspaceEntry?.id;
   const hasSelection = destinationKinds.some(kind => route[kind]);
   // A deep link can outlive the conversation it names, so a group or runner is only opened while the account still
   // lists it. While the runner catalog is loading or failed, the panel keeps its own state instead of a guess.
@@ -768,7 +769,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       : row.route ?? { view: "chats", [kind]: row.id };
     const official = kind === "agent" && row.id === officialAgent?.id;
     const active = guideRow ? guideOpen : official ? officialSelection
-      : kind === "workspace" ? route.workspace === next?.workspace && route.thread === row.id
+      : kind === "workspace" ? route.workspace === next?.workspace && workspaceThread === row.id
       : kind !== "shared" && route[kind] === row.id;
     const preference = preferenceFor(row);
     const key = readKey(kind, row);
@@ -856,7 +857,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
 
   return <ForwardProvider scope={profile.code}
     current={!visible ? undefined : person ? "direct/" + person.code : route.group ? "group/" + route.group :
-      workspaceEntry && route.thread ? `workspace/${workspaceEntry.sourceId}/${route.thread}` :
+      workspaceEntry && workspaceThread ? `workspace/${workspaceEntry.sourceId}/${workspaceThread}` :
       route.runner ? "runner/" + route.runner : agent ? "agent/" + agent.id : undefined}
     targets={[
       ...owned.threads.map(item => ({ key: `workspace/${item.sourceId}/${item.id}`, title: item.title + " · " + item.sourceName,
@@ -972,7 +973,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           onFeedback={feedback ? () => go(feedbackRoute) : undefined}
-          sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={route.thread ?? workspaceEntry?.id} returnToInbox={route.fromInbox}
+          sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={workspaceThread} returnToInbox={route.fromInbox}
           sourceName={workspaceEntry?.sourceName} initialTitle={workspaceEntry?.title}
           indexedVersion={workspaceEntry?.historyVersion} appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
           onClose={route.fromInbox ? back : () => go({ view: route.thread === undefined ? "agents" : "requests" })}

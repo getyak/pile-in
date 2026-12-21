@@ -401,6 +401,23 @@ function Messenger() {
   const [discoveryOpen, setDiscoveryOpen] = useState(false);
   const replyChecks = useLocalReplyChecks();
   const [localPicker, setLocalPicker] = useState<AgentPickerTarget | "computer" | null>(null);
+  const [connectPending, setConnectPending] = useState(false);
+  useEffect(() => {
+    if (!connectPending) return;
+    // Don't dismiss an editor or approval when the browser hands off setup.
+    let dialog: HTMLDialogElement | null = null;
+    const resume = () => {
+      dialog = document.querySelector("dialog[open]");
+      if (dialog && localPicker !== "computer") {
+        dialog.addEventListener("close", resume, { once: true });
+        return;
+      }
+      setConnectPending(false);
+      setLocalPicker("computer");
+    };
+    resume();
+    return () => dialog?.removeEventListener("close", resume);
+  }, [connectPending, localPicker]);
   const [cloudOwner, setCloudOwner] = useState<string>();
   const [nativeAgent, setNativeAgent] = useState<Contact | "new" | "template" | null>(null);
   const [botTemplate, setBotTemplate] = useState(false);
@@ -1016,8 +1033,8 @@ function Messenger() {
   }, [cancelNotificationRouting, openThread]);
   useEffect(() => {
     const command = (value: string) => {
+      if (value === "connect-computer") { setConnectPending(true); return; }
       if (document.querySelector("dialog[open]")) return;
-      if (value === "connect-computer") setLocalPicker("computer");
       if (value === "new") setNewChat(true);
       if (value === "search") {
         setListHidden(false); setMobileDetail(false);

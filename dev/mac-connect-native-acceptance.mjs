@@ -23,7 +23,6 @@ try {
     await expect(page.getByTestId('friends-account-code')).toBeVisible();
     await page.getByTestId('friends-account-code').fill(code);
     await page.getByTestId('friends-account-verify').click();
-
   };
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' && { channel: 'chrome' }) });
   web = await browser.newPage({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X)' });
@@ -50,12 +49,17 @@ try {
   await mac.screenshot({ path: join(evidence, 'mac-detected.png') });
   await choose.click();
   await expect(mac.getByTestId('im-local-picker')).toHaveCount(0, { timeout: 30000 });
+  await mac.getByTestId('im-settings').click();
+  await expect(mac.getByTestId('personal-modal')).toBeVisible();
   await open(link);
+  await expect(mac.getByTestId('im-local-picker')).toHaveCount(0);
+  await mac.getByTestId('personal-modal-close').click();
   await expect(choose).toBeEnabled({ timeout: 15000 });
   await mac.getByTestId('personal-modal-close').click();
   await web.evaluate(() => window.dispatchEvent(new Event('focus')));
   const agent = web.getByTestId('web-owned-agent').filter({ hasText: 'Codex' });
   await expect(agent.getByTestId('web-owned-agent-open')).toBeVisible({ timeout: 35000 });
+  await expect(web.getByTestId('web-owned-agent-source').filter({ has: agent }).getByTestId('web-device-status')).toHaveText(/在线|Online/, { timeout: 25000 });
   await web.screenshot({ path: join(evidence, 'web-connected.png') });
   await agent.getByTestId('web-owned-agent-open').click();
   const chat = web.getByTestId('web-owned-workspace-chat');
