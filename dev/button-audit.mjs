@@ -332,6 +332,9 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   const stateFile = pad(stateIndex) + '-' + slug(state.label);
   const record = { index: stateIndex, label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, surfaceSig, snapshot: snap, controls: [], file: 'state-' + stateFile + '.png' };
   states.push(record);
+  // Enumeration and the focus-ring pass move focus across controls; let a frame settle so the
+  // screenshot shows the screen a user sees rather than a transition frame.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => done())));
   await page.screenshot({ path: join(output, record.file) });
   record.modal = enumerated.modal; record.backgroundControls = enumerated.background;
   for (const control of controls) control.stateFile = stateFile;
