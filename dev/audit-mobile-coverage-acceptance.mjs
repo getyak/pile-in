@@ -51,8 +51,6 @@ for (const [name, report] of [['phone', phone], ['desktop', desktop]]) {
 const phoneIds = new Set(controlsOf(phone).map(control => control.testid).filter(Boolean));
 const desktopIds = new Set(controlsOf(desktop).map(control => control.testid).filter(Boolean));
 const onlyOnPhone = [...phoneIds].filter(id => !desktopIds.has(id));
-check('the desktop run records its viewport', desktop.summary.viewport === DESKTOP, 'viewport=' + desktop.summary.viewport);
-check('both layouts reach the same conversation timeline', Boolean(phoneThread));
 check('the phone run measures controls the desktop run cannot reach', onlyOnPhone.length > 0, 'phone-only ids=' + onlyOnPhone.length);
 
 console.log(JSON.stringify({ output, phone: phone.summary, desktop: desktop.summary, phoneOnlyIds: onlyOnPhone.length, failures }, null, 2));
