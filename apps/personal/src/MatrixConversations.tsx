@@ -235,7 +235,7 @@ function MatrixNameEditor({ name, label, fieldLabel = label, hint, testId, optio
     <small>{hint}</small>
     {error && <p className="friends-error" role="alert">{error}</p>}
     <div className="friends-actions">
-      <button className="friends-button primary" data-testid={`${testId}-save`} disabled={pending || (!optional && !draft.trim())}>{t("common.save")}</button>
+      <button type="submit" className="friends-button primary" data-testid={`${testId}-save`} disabled={pending || (!optional && !draft.trim())}>{t("common.save")}</button>
       <button type="button" className="friends-text" data-testid={`${testId}-cancel`} disabled={pending} onClick={close}>{t("common.cancel")}</button>
     </div>
   </form>;
@@ -559,7 +559,7 @@ export function MatrixFriends({ snapshot, act, open, localContacts, bridge }: {
             onChange={event => setMembers(old => event.target.checked ? [...old, room.peerMxid!] : old.filter(member => member !== room.peerMxid))} />
           <span>{matrixRoomName(room)}</span>
         </label>)}</fieldset>
-        <div className="friends-actions"><button className="friends-button primary" data-testid="matrix-group-create" disabled={pending || !members.length}>{t("matrixconversations.friends.createEncryptedGroup")}</button></div>
+        <div className="friends-actions"><button type="submit" className="friends-button primary" data-testid="matrix-group-create" disabled={pending || !members.length}>{t("matrixconversations.friends.createEncryptedGroup")}</button></div>
       </form></details>
     </>}
     {departedChats.length > 0 && <details className="friends-card">

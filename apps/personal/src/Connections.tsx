@@ -60,7 +60,7 @@ function GatewayForm({ service, busy, cancel, connect }: {
     <p className="field-help">{service === "openclaw" && t("connections.gateway.operator")}{t("connections.gateway.help")}</p>
     <div className="form-actions">
       <button className="text-button" type="button" disabled={busy} onClick={cancel} data-testid="personal-gateway-cancel">{t("common.cancel")}</button>
-      <button className="integration-button" disabled={busy || !endpoint.trim() || !value.trim()} data-testid="personal-gateway-submit">{t("connections.connect")}</button>
+      <button type="submit" className="integration-button" disabled={busy || !endpoint.trim() || !value.trim()} data-testid="personal-gateway-submit">{t("connections.connect")}</button>
     </div>
   </form>;
 }
@@ -471,7 +471,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     {/* A refused handshake is the moment the browser route stops being a hint. */}
     {offerAuthorization && <button type="button" className="secondary-button" data-testid="personal-mcp-authorize-error" disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")}
       onClick={() => void beginOAuth({ url: url.trim(), ...(name.trim() ? { name: name.trim() } : {}) }, name.trim() || t("connections.form.thisMcpService"))}>{t("connections.form.authorizeInstead")}</button>}
-    <div className="form-actions"><button className="text-button" type="button" data-testid="personal-connection-cancel" disabled={Boolean(busy)} onClick={closeAddress}>{t("common.cancel")}</button><button className="primary-button" disabled={Boolean(busy)} data-testid="personal-connection-save">{busy === "manual" ? t("connections.form.adding") : manual === "advanced" ? t("connections.form.addAddress") : addressType === "a2a" ? t("connections.form.addAgent") : t("connections.form.addMcpTool")}</button></div>
+    <div className="form-actions"><button className="text-button" type="button" data-testid="personal-connection-cancel" disabled={Boolean(busy)} onClick={closeAddress}>{t("common.cancel")}</button><button type="submit" className="primary-button" disabled={Boolean(busy)} data-testid="personal-connection-save">{busy === "manual" ? t("connections.form.adding") : manual === "advanced" ? t("connections.form.addAddress") : addressType === "a2a" ? t("connections.form.addAgent") : t("connections.form.addMcpTool")}</button></div>
   </form>;
   const activeFlow = Boolean(flow && !terminal(flow.progress.state));
   const runtimePlatform = platformLabel[integrations?.hostPlatform ?? ""];
@@ -628,7 +628,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         {directory && <p className="field-help">{preset.account} {website && <a className="plugin-site" href={website} target="_blank" rel="noreferrer noopener">{t("catalog.setup")}<ArrowUpRight size={12} /></a>}</p>}
         <label>{t("nodes.connect.token")}<input type="password" required autoComplete="new-password" spellCheck={false} maxLength={8000} disabled={Boolean(busy)} value={presetTokens[preset.id] || ""} onChange={event => setPresetTokens(current => ({ ...current, [preset.id]: event.target.value }))} data-testid={`personal-preset-token-${preset.id}`} /></label>
         <p className="field-help">{t("connections.preset.tokenHelp")}</p>
-        <div className="form-actions"><button className="integration-button" data-testid={`personal-preset-token-save-${preset.id}`} disabled={Boolean(busy)}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button></div>
+        <div className="form-actions"><button type="submit" className="integration-button" data-testid={`personal-preset-token-save-${preset.id}`} disabled={Boolean(busy)}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button></div>
       </form>}
       {!pluginSearch && website && <a className="text-button integration-entry-link" href={website} target="_blank" rel="noreferrer noopener" data-testid={`personal-preset-website-${preset.id}`}>{linkLabel}<ArrowUpRight size={13} /></a>}
       {preset.connectionId && connectionRunFact(preset.connectionId)}
@@ -651,7 +651,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     {(current.state === "choose" ? current.choices : current.state === "waiting" ? current.actions : [])?.map(choice => <button type="button" key={choice.id} className="integration-button" data-testid="personal-integration-choice" disabled={Boolean(busy)} onClick={() => void perform(`choose-${choice.id}`, async () => applyProgress(await native({ kind: "choose", flowId: flow.flowId, choiceId: choice.id }), flow), false)}>{choice.label}</button>)}
     {current.state === "input" && <form className="integration-flow-input" onSubmit={event => { event.preventDefault(); void perform("submit-login", async () => { await applyProgress(await native({ kind: "submit", flowId: flow.flowId, value: inputValue }), flow); if (mounted.current) setInputValue(""); }, false); }}><label>{current.label || t("connections.flow.inputLabel")}<input ref={loginInput} data-testid="personal-integration-input" type={current.secret ? "password" : "text"} autoComplete={current.secret ? "new-password" : "off"} spellCheck={!current.secret} required maxLength={8000} disabled={Boolean(busy)} value={inputValue} onChange={event => setInputValue(event.target.value)} /></label>
       {current.link && webLink(current.link.url) && <a className="text-button" href={webLink(current.link.url)!} target="_blank" rel="noreferrer noopener">{current.link.label}<ArrowUpRight size={13} /></a>}
-      {current.error && <p className="error-text" role="alert">{current.error}</p>}<button className="integration-button" data-testid="personal-integration-submit" disabled={Boolean(busy) || !inputValue.trim()}>{t("connections.flow.continue")}</button></form>}
+      {current.error && <p className="error-text" role="alert">{current.error}</p>}<button type="submit" className="integration-button" data-testid="personal-integration-submit" disabled={Boolean(busy) || !inputValue.trim()}>{t("connections.flow.continue")}</button></form>}
     {flowError && <p className="error-text" role="alert">{flowError}{t("connections.flow.errorKept")}</p>}
     {!terminal(current.state) && <button type="button" className="text-button" data-testid="personal-integration-cancel" disabled={Boolean(busy)} onClick={() => void perform("cancel-login", async () => { await applyProgress(await native({ kind: flow.scope === "local" ? "local-login-cancel" : "cancel", flowId: flow.flowId }), flow); setInputValue(""); }, false)}>{t("connections.flow.cancel")}</button>}
   </div>;
@@ -794,7 +794,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
           if (containsConnectionSecret(ownUrl)) { setError(t("connections.own.secretInUrlShort")); setErrorCode(""); setErrorHint(""); return; }
           lastAddressMode.current = "mcp"; setManual("mcp"); setUrl(ownUrl); setName(""); setToken(""); setError(""); setErrorCode(""); setErrorHint(""); setOwnToken(""); setOwnOpen(false);
         }}>{t("connections.own.useMcpForm")}</button>}
-        <div className="form-actions"><button className="text-button" type="button" disabled={Boolean(busy)} onClick={() => { setOwnToken(""); setOwnOpen(false); }}>{t("common.cancel")}</button><button className="integration-button" disabled={Boolean(busy)} data-testid="personal-own-service-save">{busy === "own-service" ? t("connections.own.detecting") : t("connections.connect")}</button></div>
+        <div className="form-actions"><button className="text-button" type="button" disabled={Boolean(busy)} onClick={() => { setOwnToken(""); setOwnOpen(false); }}>{t("common.cancel")}</button><button type="submit" className="integration-button" disabled={Boolean(busy)} data-testid="personal-own-service-save">{busy === "own-service" ? t("connections.own.detecting") : t("connections.connect")}</button></div>
       </form>}
       <details className="integration-advanced" open={manual === "advanced"}>
         <summary data-testid="personal-add-connection" onClick={event => { event.preventDefault(); toggleAddress("advanced", event.currentTarget); }}>{t("connections.advanced")}</summary>

@@ -150,6 +150,7 @@ export function SignIn({
             </label>
             {!sent && (
               <button
+                type="submit"
                 data-testid="signin-send"
                 className="btn primary wide"
                 disabled={busy || !email.trim()}
@@ -173,6 +174,7 @@ export function SignIn({
                   />
                 </label>
                 <button
+                  type="submit"
                   data-testid="signin-verify"
                   className="btn primary wide"
                   disabled={busy || !code.trim()}

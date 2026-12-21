@@ -435,7 +435,7 @@ export function QuickChatTools({ threadId, onClose, onSaved, onOpenConnections }
                 maxLength={8000} value={token} disabled={locked} onChange={event => updateToken(event.target.value)} />
             </label>
           </details>
-          {(!preview || preview.type === "preset") && <button className="integration-button" data-testid="im-quick-chat-tool-preview" disabled={locked || !address.trim()}>
+          {(!preview || preview.type === "preset") && <button type="submit" className="integration-button" data-testid="im-quick-chat-tool-preview" disabled={locked || !address.trim()}>
             {busy === "preview" ? t("connections.own.detecting") : t("quicktools.action.identify")}
           </button>}
           {preview?.type === "a2a" && <p className="field-help" role="status">{t("quicktools.hint.a2a")}</p>}
