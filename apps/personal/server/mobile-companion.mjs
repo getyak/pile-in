@@ -551,8 +551,14 @@ export function createMobileCompanion({
         return [{ id: thread.id, agentId, retainHistory: true }];
       }
       if (!accountKind && [scoutAgent, dialogAgent].includes(agentId)) return [];
+      // Group portraits are derived from the same ordered member list on every client.
+      const avatarMembers = accountKind === 'group'
+        ? [...new Set((Array.isArray(thread.memberIds) ? thread.memberIds : [])
+            .filter(id => typeof id === 'string' && identifierPattern.test(id)))].slice(0, 9)
+        : [];
       return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), ...(accountKind && { accountKind }),
-        ...(agentId === dialogAgent && { audience: audienceVersion(thread) }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
+        ...(agentId === dialogAgent && { audience: audienceVersion(thread) }),
+        ...(avatarMembers.length > 0 && { avatarMembers }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
         updatedAt: Date.parse(thread.updatedAt) || Date.parse(thread.createdAt) || 0, readSequence, readBaseline }];
     }).sort((first, second) => first.id.localeCompare(second.id));
   }

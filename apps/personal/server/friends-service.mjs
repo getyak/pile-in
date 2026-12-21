@@ -122,6 +122,7 @@ export const actionFields = {
   'message-history': ['actorCode', 'code', 'groupId', 'beforeMessageId', 'includeOutgoingReceipts'],
   'mobile-history-tail': ['actorCode', 'code', 'groupId', 'afterMessageId'],
   watch: ['revision'],
+  'welcome-ack': ['actorCode', 'entry'],
   'device-rename': ['actorCode', 'code', 'name'],
   follow: ['code', 'actorCode', 'following'],
   'profile-view': ['code', 'actorCode'],
@@ -393,6 +394,12 @@ class FriendDirectory {
         archived INTEGER NOT NULL, muted INTEGER NOT NULL, pin_order INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(owner,key)
       );
+      CREATE TABLE IF NOT EXISTS friend_welcome_acknowledgements (
+        owner TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE,
+        entry TEXT NOT NULL CHECK(entry IN ('guide','community')),
+        seen_at INTEGER NOT NULL,
+        PRIMARY KEY(owner,entry)
+      );
       CREATE TABLE IF NOT EXISTS friend_list_preferences (
         owner TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE,
         key TEXT NOT NULL, version INTEGER NOT NULL, pinned INTEGER NOT NULL,
@@ -588,6 +595,21 @@ class FriendDirectory {
       this.bump(owner);
       return { contactPreference: { ...preference, version: next }, labelsSet,
         revision: this.revision(owner) };
+    });
+  }
+
+  welcomeSeen(code) {
+    return this.db.prepare('SELECT entry FROM friend_welcome_acknowledgements WHERE owner=? ORDER BY entry')
+      .all(code).map(row => row.entry);
+  }
+
+  acknowledgeWelcome(code, input) {
+    if (!['guide', 'community'].includes(input.entry)) throw invalid();
+    return this.transaction(() => {
+      const changed = this.db.prepare(`INSERT OR IGNORE INTO friend_welcome_acknowledgements(owner,entry,seen_at)
+        VALUES (?,?,?)`).run(code, input.entry, this.clock()).changes;
+      if (changed) this.bump(code);
+      return { welcomeSeen: this.welcomeSeen(code), revision: this.revision(code) };
     });
   }
 
@@ -1492,7 +1514,7 @@ class FriendDirectory {
   }
 
   requirePreferenceAccess(owner, key, deviceKeys, direct = null) {
-    if (key === 'service/pip' || key === 'service/community') {
+    if (key === 'service/pip' || key === 'service/community' || key === 'service/guide') {
       if (!this.serviceDialogs?.has(key)) throw forbidden();
       return;
     }
@@ -1816,7 +1838,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
     ? new FriendsWelcomeMatrix(accounts, welcomeConfig, welcomeMatrixFetch) : null;
   const nativeWelcome = welcomeNativeDevices && welcome;
   directory.serviceDialogs = new Set([
-    ...(feedback ? ['service/pip'] : []), ...(welcome ? ['service/community'] : []),
+    'service/guide', ...(feedback ? ['service/pip'] : []), ...(welcome ? ['service/community'] : []),
   ]);
   const managedEligibilityEnabled = matrixWebManagedEligibility === true && matrix?.homeserver.startsWith('https:');
   const matrixWebReservations = canonicalMatrixWeb && managedEligibilityEnabled ? new FriendsManagedWebReservations(directory.db) : null;
@@ -2322,6 +2344,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         ...(accounts.required && { auth: accounts.state(currentSession) }),
         ...(currentSession && person && {
           ...(feedback && { officialFeedback: true, ...feedback.activity(person.code) }),
+          accountWelcome: true, welcomeSeen: directory.welcomeSeen(person.code),
           ...(welcome && { communityRoomId: welcome.config.roomId }),
           ...(nativeWelcome && !accountIdentity.browser && { communityUserId: welcome.userId(person.code) }),
           profileAgents: directory.profileAgents(person.code),
@@ -2406,7 +2429,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
       if ((mediaAction || mediaSend) && !session) throw mustLogin();
       const accountAction = input.action === 'device-rename' || Object.hasOwn(cloudActions, input.action) || emailDiscoveryAction || sessionAction || mediaAction || Object.hasOwn(diningActions, input.action) ||
         ['contact-preferences-set', 'read-position', 'conversation-read', 'message-history', 'conversation-preferences-set', 'conversation-pins-swap',
-          'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'group-share-excerpt'].includes(input.action);
+          'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'group-share-excerpt', 'welcome-ack'].includes(input.action);
       if (accountAction && !session) throw mustLogin();
       const actorPinned = accountAction || (mediaSend && input.action !== 'group-finish') ||
         (input.actorCode !== undefined && ['request', 'respond', 'group-answer', 'invite', 'join', 'auth-logout'].includes(input.action));
@@ -2543,7 +2566,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
       if (mediaAction) checkRate(buckets, `message-media:${code}`, 900);
       else if (input.action === 'group-work') checkRate(buckets, `group-worker:${code}:${device}`, 40);
       else if (input.action === 'watch') checkRate(buckets, `watch:${digest(identity.token)}`, 36);
-      else if (['read-position', 'conversation-read', 'message-history', 'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear'].includes(input.action)) {
+      else if (['read-position', 'conversation-read', 'message-history', 'conversation-draft', 'conversation-draft-set', 'conversation-draft-clear', 'welcome-ack'].includes(input.action)) {
         checkRate(buckets, `${input.action}:${digest(identity.token)}`, 90);
       } else checkRate(buckets, `account:${code}`, 90);
       if (['request', 'join', 'lookup', 'invite'].includes(input.action)) checkRate(buckets, `contacts:${code}`, 20);
@@ -2557,6 +2580,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
       let result;
       switch (input.action) {
         case 'device-rename': result = directory.renameDevice(code, digest(accountIdentity.token), input); break;
+        case 'welcome-ack': result = directory.acknowledgeWelcome(code, input); break;
         case 'contact-preferences-set': result = directory.setContactPreferences(code, input); break;
         case 'conversation-preferences-set': result = directory.setConversationPreference(code, input, digest(accountIdentity.token)); break;
         case 'conversation-pins-swap': result = directory.swapConversationPins(code, input, digest(accountIdentity.token)); break;

@@ -1965,8 +1965,9 @@ function Messenger() {
       testId: `im-owned-chat-${item.sourceId}-${item.id}`, preferenceKey: `workspace/${item.sourceId}/${item.id}`,
       title: accountTitle(item), searchTerms: item.sourceName,
       kind: item.accountKind === "group" || item.accountKind === "human" ? item.accountKind : "agent", updatedAt: item.updatedAt,
-      members: item.accountKind === "group" && item.sourceId === friendsState?.localOwnedWorkspaceId
-        ? groupAvatarMembers(localGroups.get(item.id)?.memberIds, contacts) : undefined,
+      members: item.accountKind === "group" ? (item.sourceId === friendsState?.localOwnedWorkspaceId
+        ? groupAvatarMembers(localGroups.get(item.id)?.memberIds, contacts)
+        : item.avatarMembers?.map(code => friendPersonPortrait(code === ownedWorkspaceActor ? "self" : code))) : undefined,
       online: item.online, portrait: item.accountKind !== "group" && item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
         sourceId={item.sourceId} agentId={item.agentId} /> : undefined,
       sourceId: item.accountKind === "scout" ? undefined : item.sourceId,
@@ -2581,7 +2582,7 @@ function Messenger() {
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
-        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"} avatarMembers={ownedWorkspaceEntry?.avatarMembers}
         localControls={executionThread ? {
           openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
           group: accountGroup ? { thread: groupDetail, actions: groupDetail && groupActions(groupDetail, true), contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,

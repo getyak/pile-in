@@ -298,6 +298,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         conversationDraftPreviews={state.conversationDraftPreviews}
         receivedConversations={state.receivedConversations} receivedAgentResume={receivedAgentResume}
         receivedAgentExcerpt={state.receivedAgentExcerpt} ownedAgentThreads={state.ownedAgentThreads}
+        accountWelcome={state.accountWelcome === true} welcomeSeen={state.welcomeSeen}
         runners={runners ?? []} loadingAgents={!catalog && !error} loadingRunners={!runners && !runnerError}
         error={error} runnerError={runnerError} go={go} canOpenWelcome={canOpenWelcome} onReload={reloadInbox} reloading={inboxReloading} onRead={onRead} onSessionChanged={onSessionChanged} />
     </ErrorBoundary>}
@@ -434,8 +435,9 @@ function WebWelcome({ owner, actorCode, go, onClose, feedback, onRead }: { actor
   </section>;
 }
 
-function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, reloading, onRead, onSessionChanged }: {
+function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, profile, visible, welcomeOrigin, officialAgent, agents, people, rooms, devicePeers, friendInbox, conversationDraftPreviews, receivedConversations, receivedAgentResume, receivedAgentExcerpt, ownedAgentThreads, accountWelcome, welcomeSeen, runners, loadingAgents, loadingRunners, error, runnerError, go, canOpenWelcome, onReload, reloading, onRead, onSessionChanged }: {
   route: Route; profile: Person; visible: boolean; welcomeOrigin?: string; agents: WebAgent[]; people: Person[]; rooms: FriendRoomSummary[]; runners: PairedRunner[];
+  accountWelcome?: boolean; welcomeSeen?: readonly string[];
   devicePeers?: FriendsState["devicePeers"];
   friendInbox?: FriendsState["friendInbox"];
   conversationDraftPreviews?: FriendsState["conversationDraftPreviews"];
@@ -453,7 +455,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const retryProps = { onClick: onReload, "aria-busy": reloading || undefined, "aria-disabled": reloading || undefined };
   const [welcomeStatus, setWelcomeStatus] = useState<WelcomeStatus>("joining");
   const welcomeFrame = useRef<HTMLIFrameElement>(null);
-  const welcomeRead = useWelcomeRead(profile.code);
+  const welcomeRead = useWelcomeRead(profile.code, { supported: accountWelcome, seen: welcomeSeen });
   useEffect(() => {
     if (!welcomeOrigin) return;
     const read = (event: MessageEvent<unknown>) => {
@@ -634,7 +636,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       readSequence: item.readSequence,
       unreadCount: reading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
       route: { view: "chats", workspace: `${item.sourceId}.${item.agentId}`, thread: item.id, fromInbox: true },
-      symbol: item.accountKind === "scout" ? <img className="web-official-scout" src={guidePortrait} alt="" /> : item.accountKind === "group" ? <Avatar group size="small" /> : item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={profile.code}
+      symbol: item.accountKind === "scout" ? <img className="web-official-scout" src={guidePortrait} alt="" /> : item.accountKind === "group" ? <Avatar group size="small" members={item.avatarMembers?.map(code => friendPersonPortrait(code === profile.code ? "self" : code))} /> : item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={profile.code}
         sourceId={item.sourceId} agentId={item.agentId} size="small" /> : <Bot size={19} aria-hidden="true" />,
     })) },
     { kind: "group", title: "friends.groups.title", rows: rooms.map(room => ({ id: room.id, name: room.title, groupHint: hints.get(room.id),
@@ -974,7 +976,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           onFeedback={feedback ? () => go(feedbackRoute) : undefined}
           sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={workspaceThread} returnToInbox={route.fromInbox}
-          group={workspaceEntry?.accountKind === "group"} sourceName={workspaceEntry?.sourceName} initialTitle={workspaceEntry?.title}
+          group={workspaceEntry?.accountKind === "group"} avatarMembers={workspaceEntry?.avatarMembers} sourceName={workspaceEntry?.sourceName} initialTitle={workspaceEntry?.title}
           indexedVersion={workspaceEntry?.historyVersion} appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
           onClose={route.fromInbox ? back : () => go({ view: route.thread === undefined ? "agents" : "requests" })}
           excerptTargets={receivedAgentExcerpt ? shared : undefined}

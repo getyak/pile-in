@@ -1273,8 +1273,9 @@ struct RoomChatView: View {
         } else if showsEmptyIdentity {
             VStack(spacing: 9) {
                 if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
+                else if chat.id == RoomChat.guideID { RoomGuidePortrait(size: 52) }
                 else {
-                    RoomAvatar(name: chat.title, kind: chat.kind == .agent ? .agent : chat.avatarKind, size: 52,
+                    RoomAvatar(name: chat.title, kind: chat.avatarKind, size: 52,
                                content: store.avatar(for: chat), store: store)
                 }
                 Text(chat.title).font(.title3.weight(.semibold))

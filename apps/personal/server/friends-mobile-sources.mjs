@@ -19,7 +19,7 @@ const indexedId = value => typeof value === 'string' && sourceIdPattern.test(val
 // Both the badge and read acknowledgments must describe the same visible rows.
 // A publisher can advertise newer metadata before its final history batch arrives.
 const visibleThreads = `
-  SELECT thread.source_id,thread.thread_id,thread.agent_id,thread.account_kind,thread.title,thread.updated_at,
+  SELECT thread.source_id,thread.thread_id,thread.agent_id,thread.account_kind,thread.avatar_members,thread.title,thread.updated_at,
     CASE WHEN thread.history_version IS NULL THEN thread.read_sequence ELSE COALESCE(tail.replies,0) END AS read_sequence,
     CASE WHEN thread.history_version IS NULL THEN thread.read_baseline
       ELSE min(COALESCE(thread.read_baseline,0),COALESCE(tail.replies,0)) END AS read_baseline,
@@ -136,6 +136,7 @@ export class FriendsMobileSources {
     if (!threadColumns.includes('audience')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN audience TEXT');
     this.im = new AccountIM(db);
     if (!threadColumns.includes('read_baseline')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN read_baseline INTEGER');
+    if (!threadColumns.includes('avatar_members')) db.exec('ALTER TABLE mobile_source_threads ADD COLUMN avatar_members TEXT');
     this.migrateActivity();
   }
 
@@ -335,8 +336,8 @@ export class FriendsMobileSources {
       throw changedIndex();
     }
     const insert = this.db.prepare(`
-      INSERT OR IGNORE INTO mobile_source_threads(owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+      INSERT OR IGNORE INTO mobile_source_threads(owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience,avatar_members)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
     `);
     const prior = this.db.prepare(`
       SELECT read_baseline FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation=? AND thread_id=?
@@ -353,14 +354,14 @@ export class FriendsMobileSources {
         // send may be cancelled during upload. Negative timestamps are reserved
         // for staged rows and cannot be supplied by a publisher.
         this.db.prepare(`INSERT INTO mobile_source_threads
-          (owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience)
-          SELECT owner,source_id,?,thread_id,agent_id,title,-1,read_sequence,read_baseline,history_version,account_kind,audience
+          (owner,source_id,generation,thread_id,agent_id,title,updated_at,read_sequence,read_baseline,history_version,account_kind,audience,avatar_members)
+          SELECT owner,source_id,?,thread_id,agent_id,title,-1,read_sequence,read_baseline,history_version,account_kind,audience,avatar_members
           FROM mobile_source_threads WHERE owner=? AND source_id=? AND generation=? AND thread_id=? AND agent_id=?
           AND history_version IS NOT NULL`).run(generation, owner, sourceId, previous, thread.id, thread.agentId);
         continue;
       }
       if (!thread || typeof thread !== 'object' || Array.isArray(thread) ||
-          Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion', 'accountKind', 'audience'].includes(key)) ||
+          Object.keys(thread).some(key => !['id', 'agentId', 'title', 'updatedAt', 'readSequence', 'readBaseline', 'historyVersion', 'accountKind', 'audience', 'avatarMembers'].includes(key)) ||
           !indexedId(thread.id) || !agents.has(thread.agentId) ||
           typeof thread.title !== 'string' || !thread.title.trim() || thread.title.length > 80 ||
           !Number.isSafeInteger(thread.updatedAt) || thread.updatedAt < 0 || thread.updatedAt > 8.64e15) throw invalid();
@@ -370,6 +371,10 @@ export class FriendsMobileSources {
       if ((thread.agentId === scoutAgent) !== (thread.accountKind === 'scout') ||
           thread.accountKind !== undefined && (!['scout', 'agent', 'human', 'group', 'pair'].includes(thread.accountKind) ||
             !thread.historyVersion)) throw invalid();
+      // Group avatars carry the publisher's member identifiers; no other kind uses them.
+      if (thread.avatarMembers !== undefined && (thread.accountKind !== 'group' || !Array.isArray(thread.avatarMembers) ||
+          thread.avatarMembers.length < 1 || thread.avatarMembers.length > 9 ||
+          thread.avatarMembers.some(id => !indexedId(id)) || new Set(thread.avatarMembers).size !== thread.avatarMembers.length)) throw invalid();
       const { readSequence, readBaseline } = thread;
       if (readSequence !== undefined && (!Number.isSafeInteger(readSequence) || readSequence < 0) ||
           readBaseline !== undefined && (!Number.isSafeInteger(readBaseline) || readBaseline < 0 ||
@@ -387,7 +392,8 @@ export class FriendsMobileSources {
       const baseline = prior.get(owner, sourceId, previous, thread.id)?.read_baseline ??
         readBaseline ?? (readSequence === undefined ? null : 0);
       if (!insert.run(owner, sourceId, generation, thread.id, thread.agentId, thread.title.trim(), thread.updatedAt,
-        readSequence ?? null, baseline, thread.historyVersion ?? null, thread.accountKind ?? null, thread.audience ?? null).changes) throw invalid();
+        readSequence ?? null, baseline, thread.historyVersion ?? null, thread.accountKind ?? null, thread.audience ?? null,
+        thread.avatarMembers ? JSON.stringify(thread.avatarMembers) : null).changes) throw invalid();
     }
     if (!complete) {
       this.db.prepare('UPDATE mobile_source_thread_indexes SET next_batch=? WHERE owner=? AND source_id=?').run(batch + 1, owner, sourceId);
@@ -476,6 +482,7 @@ export class FriendsMobileSources {
         ...(row.read_sequence !== null && { readSequence: row.read_sequence, readBaseline: Math.min(row.read_baseline ?? 0, row.read_sequence) }),
         ...(central && { ...central, accountKind: row.account_kind, updatedAt: Math.max(central.updatedAt, row.updated_at),
           readBaseline: Math.min(central.readSequence, row.read_baseline ?? 0) }),
+        ...(row.account_kind === 'group' && row.avatar_members && { avatarMembers: JSON.parse(row.avatar_members) }),
         preview: preview ?? (row.history_version === emptyHistory ? null : undefined) };
     });
     const last = rows[49];

@@ -48,6 +48,7 @@ struct RoomChat: Identifiable, Hashable, Sendable {
     let unreadCount: Int
     var agentID: String? = nil
     var avatarMembers: [String] = []
+    var accountKind: String? = nil
     var workspaceOnline: Bool? = nil
     var readSequence: Int? = nil
     var manualUnread = false
@@ -56,7 +57,8 @@ struct RoomChat: Identifiable, Hashable, Sendable {
     var isUnread: Bool { unreadCount > 0 || manualUnread }
 
     var unreadBadgeCount: Int? {
-        (id.hasPrefix("DV-") || kind == .agent && id.hasPrefix("workspace/")) && unreadCount > 0 ? unreadCount : nil
+        (id.hasPrefix("DV-") || kind == .agent && id.hasPrefix("workspace/") ||
+            id == Self.guideID || id == Self.communityID) && unreadCount > 0 ? unreadCount : nil
     }
 
     var readAccessibilityValue: String? {
@@ -92,7 +94,14 @@ struct RoomChat: Identifiable, Hashable, Sendable {
 
     static let feedbackID = "service/pip"
     static let communityID = "service/community"
-    var isService: Bool { id == Self.feedbackID || id == Self.communityID }
+    static let guideID = "service/guide"
+    var isService: Bool { id == Self.feedbackID || id == Self.communityID || id == Self.guideID }
+
+    var isAccountGroup: Bool { accountKind == "group" }
+    var isAccountHuman: Bool { accountKind == "human" }
+    var isAgentCategory: Bool { kind == .agent && !isAccountGroup && !isAccountHuman }
+    var isGroupCategory: Bool { kind == .group || (kind == .agent && isAccountGroup) }
+    var isPersonCategory: Bool { kind == .friend || (kind == .agent && isAccountHuman) }
 
     var preferenceKey: String {
         if isService { return id }
@@ -100,6 +109,48 @@ struct RoomChat: Identifiable, Hashable, Sendable {
         case .friend: devicePreferenceKey ?? ("direct/" + id)
         case .group: "group/" + id
         case .agent: id
+        }
+    }
+}
+
+/// Shared rule for group portraits: 1–2 members show one person, three a triangle,
+/// four a 2×2 grid, and five to nine a centered 3-column mosaic. At most nine are kept.
+struct RoomGroupAvatarLayout: Equatable, Sendable {
+    enum Mode: Equatable, Sendable {
+        case empty
+        case single(String)
+        case triangle([String])
+        case grid(columns: Int, rows: [[String]])
+    }
+
+    let mode: Mode
+    let members: [String]
+
+    init(members: [String]) {
+        var seen = Set<String>()
+        var unique: [String] = []
+        for id in members where !id.isEmpty {
+            if seen.insert(id).inserted { unique.append(id) }
+            if unique.count == 9 { break }
+        }
+        self.members = unique
+        if unique.isEmpty {
+            mode = .empty
+        } else if unique.count <= 2 {
+            mode = .single(unique.first(where: { $0 != "self" }) ?? unique[0])
+        } else if unique.count == 3 {
+            mode = .triangle(unique)
+        } else {
+            let columns = unique.count == 4 ? 2 : 3
+            var rows: [[String]] = []
+            var offset = 0
+            while offset < unique.count {
+                let remainder = unique.count % columns
+                let length = offset == 0 ? (remainder == 0 ? columns : remainder) : columns
+                rows.append(Array(unique[offset..<min(offset + length, unique.count)]))
+                offset += length
+            }
+            mode = .grid(columns: columns, rows: rows)
         }
     }
 }
@@ -1244,6 +1295,8 @@ struct FriendState: Decodable, Sendable {
     let feedbackAt: Double?
     let communityRoomId: String?
     let communityUserId: String?
+    let accountWelcome: Bool?
+    let welcomeSeen: [String]?
     let managedMatrix: Bool?
     let messageReplies: Bool?
     let messageReceiptVersion: Int?
@@ -1925,6 +1978,10 @@ struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
         var appearance: RoomAgentAppearance? = nil
 
         var historyVersion: String? = nil
+
+        var accountKind: String? = nil
+
+        var avatarMembers: [String]? = nil
 
         var chatID: String { "workspace/" + sourceId + "/" + id }
     }
