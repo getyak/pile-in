@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { requestPileInAi } from './pile-in-ai.mjs';
 import { WebAgentService } from './web-agents.mjs';
 
 test('official AI is scoped, answers two turns, reserves budget, and retains history through rotation', async t => {
@@ -175,4 +176,23 @@ test('a long official answer is cut and says so', async t => {
   assert.equal(turn.truncated, true);
   const exported = service.act('owner', { action: 'export', agentId: 'pile-in-ai' }).turns.find(item => item.id === receipt.jobId);
   assert.equal(exported.truncated, true);
+});
+
+test('hosted failures distinguish billing, authentication and access without exposing provider details', async t => {
+  const upstream = createServer((req, res) => {
+    res.writeHead(Number(req.url.slice(1)));
+    res.end('private provider details');
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  for (const [code, category] of [[402, '余额不足'], [401, '认证失败'], [403, '权限']]) {
+    const config = { url: 'http://127.0.0.1:' + upstream.address().port + '/' + code, model: 'fixture', token: 'test-token' };
+    const result = await requestPileInAi(config, [{ role: 'user', content: 'hello' }], 'owner', new AbortController().signal);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.pause, 'paused');
+    assert.equal(result.uncharged, true);
+    assert.ok(result.error.includes(category) && result.error.includes(String(code)));
+    assert.doesNotMatch(result.error, /private|test-token/);
+  }
 });
