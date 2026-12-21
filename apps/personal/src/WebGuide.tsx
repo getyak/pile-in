@@ -24,11 +24,8 @@ export function useWelcomeRead(actor: string, sync?: { supported?: boolean; seen
   const serverKey = serverList.join(",");
   const [localState, setLocalState] = useState(() => ({ prefix, seen: readLocalSeen(prefix) }));
   const local = localState.prefix === prefix ? localState.seen : readLocalSeen(prefix);
-  const [pending, setPending] = useState<Set<Entry>>(() => {
-    if (!supported) return new Set();
-    const stored = readLocalSeen(prefix);
-    return new Set(welcomeEntries.filter(entry => stored[entry] && !serverList.includes(entry)));
-  });
+  // The migration effect below sends stored local acknowledgements; send() owns the optimistic pending state.
+  const [pending, setPending] = useState<Set<Entry>>(() => new Set());
   const pendingRef = useRef(pending);
   pendingRef.current = pending;
   const supportedRef = useRef(supported);
