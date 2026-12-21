@@ -37,7 +37,7 @@ export function canInvite(friend: DirectoryFriend) {
 
 export function chatRoute(localCount: number, friends: DirectoryFriend[]) {
   if (!friends.length) return "local";
-  if (!localCount && friends.length === 1) return "direct";
+  if (!localCount && friends.length === 1 && !friends.every(canInvite)) return "direct";
   if (!friends.every(canInvite)) return "directOnly";
   if (localCount) return "review";
   if (friends.every(f => f.kind === "matrix")) return "encrypted";

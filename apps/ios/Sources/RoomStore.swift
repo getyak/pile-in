@@ -4835,6 +4835,11 @@ final class RoomStore {
         }
     }
 
+    func accountRoster(_ chatID: String) -> [RoomRosterMember]? {
+        guard let entry = accountWorkspaceIndex[chatID], entry.accountKind == "group" else { return nil }
+        return entry.groupMembers
+    }
+
     private func avatarMemberIDs(_ members: [String]) -> [String] {
         members.map { $0 == session?.code ? "self" : $0 }
     }

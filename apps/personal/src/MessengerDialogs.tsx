@@ -201,8 +201,8 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
   const recipients = picked.map(friend => available.get(friendKey(friend)) ?? friend);
   const stale = recipients.some(friend => !available.has(friendKey(friend)));
   const count = members.length + recipients.length;
-  const pair = !thread && count < 2;
   const route = chatRoute(members.length, recipients);
+  const pair = !thread && count < 2 && route !== "friends" && route !== "encrypted";
   const review = route === "review";
   const local = route === "local" || review;
   const limit = route === "friends" ? 7 : route === "encrypted" ? 30 : review ? 10 : undefined;

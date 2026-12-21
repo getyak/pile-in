@@ -976,7 +976,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           onFeedback={feedback ? () => go(feedbackRoute) : undefined}
           sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={workspaceThread} returnToInbox={route.fromInbox}
-          group={workspaceEntry?.accountKind === "group"} avatarMembers={workspaceEntry?.avatarMembers} sourceName={workspaceEntry?.sourceName} initialTitle={workspaceEntry?.title}
+          group={workspaceEntry?.accountKind === "group"} avatarMembers={workspaceEntry?.avatarMembers} roster={workspaceEntry?.groupMembers} sourceName={workspaceEntry?.sourceName} initialTitle={workspaceEntry?.title}
           indexedVersion={workspaceEntry?.historyVersion} appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
           onClose={route.fromInbox ? back : () => go({ view: route.thread === undefined ? "agents" : "requests" })}
           excerptTargets={receivedAgentExcerpt ? shared : undefined}

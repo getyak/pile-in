@@ -51,6 +51,7 @@ export type OwnedThreadIndexEntry = {
   preview?: import("./inbox-preview").InboxPreview | null;
   accountKind?: "scout" | "agent" | "group" | "pair" | "human";
   avatarMembers?: string[];
+  groupMembers?: { id: string; name: string; kind: "human" | "agent" }[];
   historyVersion?: string;
   id: string;
   agentId: string;

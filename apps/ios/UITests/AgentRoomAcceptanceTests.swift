@@ -1765,6 +1765,50 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testCreateGroupSendAndOpenRoster() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        guard fixture.groupTimeline == true else { throw XCTSkip("Use a fresh AGENTROOM_IOS_GROUP_TIMELINE fixture.") }
+        let prepared: Status = try await read("prepare-group-peer", at: endpoint)
+        XCTAssertTrue(prepared.ok)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+        tap(tab("Chats", in: app))
+        tap(identified("room-compose", in: app))
+        tap(app.buttons["room-group-create"])
+        let field = app.textFields["room-group-title"]
+        tap(field)
+        field.typeText("iPhone acceptance group")
+        tap(app.buttons["room-group-member-" + fixture.peerCode])
+        tap(app.buttons["room-group-create-submit"])
+        wait(identified("room-chat-detail", in: app))
+        let group: Group = try await read("accept-group", at: endpoint)
+        XCTAssertTrue(group.ok)
+        wait(message("Desktop joined the group.", in: app))
+        send("iPhone joined the conversation.", in: app)
+        wait(message("iPhone joined the conversation.", in: app))
+        let receipt: Status = try await read("read-group", at: endpoint)
+        XCTAssertTrue(receipt.ok)
+        capture("Group delivery", in: app)
+        for entry in ["room-group-roster-button", "room-group-more"] {
+            tap(identified(entry, in: app))
+            wait(identified("room-roster-member-" + fixture.peerCode, in: app))
+            capture(entry, in: app)
+            tap(identified("room-group-roster-done", in: app))
+        }
+        back(in: app)
+        tap(identified("room-chat-" + group.id, in: app))
+        wait(message("iPhone joined the conversation.", in: app))
+        tap(identified("room-group-more", in: app))
+        wait(identified("room-roster-member-" + fixture.peerCode, in: app))
+    }
+
+    @MainActor
     func testFriendsGroupMessageTimes() async throws {
         continueAfterFailure = false
         let endpoint = try fixtureEndpoint()
@@ -2234,6 +2278,14 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let peerSent: Status = try await read("matrix-peer-send", at: endpoint)
         XCTAssertTrue(peerSent.ok)
         wait(app.staticTexts["Encrypted message from desktop."])
+        for entry in ["room-group-more", "room-group-roster-button"] {
+            tap(identified(entry, in: app))
+            let people = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "room-roster-member-"))
+            wait(people.firstMatch)
+            XCTAssertGreaterThanOrEqual(people.count, 2)
+            capture("Encrypted " + entry, in: app)
+            tap(identified("room-group-roster-done", in: app))
+        }
         let replyEvents: MatrixReplyEvents = try await read("matrix-peer-prepare-native-reply", at: endpoint)
         wait(identified("room-matrix-message-" + replyEvents.replyId, in: app))
         XCTAssertFalse(app.buttons["room-matrix-reply-to-" + replyEvents.replyId].exists)

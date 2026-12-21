@@ -145,6 +145,70 @@ struct RoomGroupAgentPicker: View {
     }
 }
 
+struct RoomGroupMore: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button("More actions", systemImage: "ellipsis", action: action)
+            .accessibilityHint("View group members")
+            .accessibilityIdentifier("room-group-more")
+    }
+}
+
+struct RoomReadOnlyRoster: View {
+    let members: [RoomRosterMember]?
+    let encrypted: Bool
+    var retry: (() async -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
+    @State private var loading = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if encrypted {
+                    Label("End-to-end encrypted", systemImage: "lock.fill")
+                        .foregroundStyle(.secondary).font(.footnote)
+                }
+                if let members, !members.isEmpty {
+                    Section("Members") {
+                        ForEach(members) { member in
+                            RoomIdentityRow(name: member.name, detail: encrypted ? member.id : "",
+                                            kind: member.kind == "agent" ? .agent : .person,
+                                            avatar: .init(personID: member.id))
+                                .accessibilityIdentifier("room-roster-member-" + member.id)
+                        }
+                    }
+                } else if loading {
+                    ProgressView()
+                } else {
+                    Text("Group members are unavailable.").foregroundStyle(.secondary)
+                    if let retry {
+                        Button("Try again") { Task { await reload(retry) } }
+                    }
+                }
+            }
+            .roomList()
+            .navigationTitle("Group members")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done", role: .cancel) { dismiss() }
+                        .accessibilityIdentifier("room-group-roster-done")
+                }
+            }
+        }
+        .task { if let retry { await reload(retry) } }
+        .accessibilityIdentifier("room-group-roster")
+    }
+
+    private func reload(_ retry: () async -> Void) async {
+        guard !loading else { return }
+        loading = true
+        await retry()
+        loading = false
+    }
+}
+
 struct RoomGroupRoster: View {
     let detail: FriendGroupDetail
     let store: RoomStore
@@ -159,6 +223,7 @@ struct RoomGroupRoster: View {
                         RoomIdentityRow(name: person.name, detail: person.code, kind: .person,
                                         status: person.code == detail.room.owner ? String(localized: "Group owner") : nil,
                                         avatar: .init(personID: person.code))
+                            .accessibilityIdentifier("room-roster-member-" + person.code)
                             .listRowBackground(Color.clear)
                     }
                 }
@@ -192,7 +257,10 @@ struct RoomGroupRoster: View {
             .navigationTitle("Group members")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done", role: .cancel) { dismiss() }
+                        .accessibilityIdentifier("room-group-roster-done")
+                }
             }
         }
         .accessibilityIdentifier("room-group-roster")

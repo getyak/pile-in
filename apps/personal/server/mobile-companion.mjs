@@ -556,7 +556,13 @@ export function createMobileCompanion({
         ? [...new Set((Array.isArray(thread.memberIds) ? thread.memberIds : [])
             .filter(id => typeof id === 'string' && identifierPattern.test(id)))].slice(0, 9)
         : [];
-      return [{ id: thread.id, agentId, ...(historyVersion && { historyVersion }), ...(accountKind && { accountKind }),
+      const groupMembers = accountKind === 'group' ? thread.memberIds.flatMap(id => {
+        const contact = store.get('contact', id);
+        const name = contact?.name?.trim().slice(0, 80).toWellFormed();
+        return name && identifierPattern.test(id) ? [{ id, name, kind: contact.kind === 'agent' ? 'agent' : 'human' }] : [];
+      }) : [];
+      return [{ id: thread.id, agentId, ...(groupMembers.length && groupMembers.length <= 31 &&
+        groupMembers.length === thread.memberIds.length && { groupMembers }), ...(historyVersion && { historyVersion }), ...(accountKind && { accountKind }),
         ...(agentId === dialogAgent && { audience: audienceVersion(thread) }),
         ...(avatarMembers.length > 0 && { avatarMembers }), title: directoryContactName(store, requireAgent(agentId), thread.title?.trim() || requireAgent(agentId).name) || 'Agent',
         updatedAt: Date.parse(thread.updatedAt) || Date.parse(thread.createdAt) || 0, readSequence, readBaseline }];
@@ -638,9 +644,10 @@ export function createMobileCompanion({
       const fingerprint = digest(JSON.stringify([input, threadSnapshot, desktopHash, partial]));
       if (fingerprint === lastPublished && Date.now() - publishedAt < 30_000) return;
       const receipt = await publishCatalog(input, config.ownerCode);
-      const compatible = receipt?.historyProtocol === 1 ? threads : threads.map(({ historyVersion, ...thread }) => thread);
+      const supported = receipt?.groupRosterVersion === 1 ? threads : threads.map(({ groupMembers, ...thread }) => thread);
+      const compatible = receipt?.historyProtocol === 1 ? supported : supported.map(({ historyVersion, ...thread }) => thread);
       const publishedThreads = receipt?.threadReadSequences === true ? compatible
-        : threadSnapshot.map(({ readSequence, historyVersion, ...thread }) => thread);
+        : threadSnapshot.map(({ readSequence, historyVersion, groupMembers, ...thread }) => thread);
       const publishedSnapshot = publishedThreads.map(({ readBaseline, ...thread }) => thread);
       await uploadThreadIndex(input.sourceId, receipt?.threadIndexGeneration, publishedThreads, digest(JSON.stringify(publishedSnapshot)), histories);
       if (rows && receipt?.desktopGeneration !== undefined &&

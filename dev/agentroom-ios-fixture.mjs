@@ -403,6 +403,8 @@ codes.delete(emails.phone);
 if (process.env.AGENTROOM_MATRIX_TEST_PYTHON) {
   const { openMatrixFixture } = await import('./agentroom-ios-matrix-fixture.mjs');
   matrix = await openMatrixFixture(directory, process.env.AGENTROOM_MATRIX_TEST_PYTHON, freePort, {
+    // The media journey publishes multiple positive and negative events back to back.
+    historyBurst: true,
     prepareBackup: process.env.AGENTROOM_MATRIX_TEST_BACKUP === '1',
     federated: process.env.AGENTROOM_MATRIX_TEST_FEDERATION === '1',
   });
@@ -816,6 +818,12 @@ control = createServer(async (request, response) => {
       while (deliveredGroupPortraits.size < count && !response.destroyed && Date.now() < deadline) await delay(100);
       if (!response.destroyed) return responseJSON(response, { ok: deliveredGroupPortraits.size >= count });
       return;
+    }
+    if (command === 'prepare-group-peer' && groupTimelineEnabled) {
+      const { relationship } = await friend({ action: 'request', code: peer.profile.code, version: 0 },
+        { bearer: phone.sessionToken });
+      await friend({ action: 'respond', code: phone.profile.code, version: relationship.version, decision: 'accept' }, peerAuth);
+      return responseJSON(response, { ok: true });
     }
     if (command === 'send-group-timeline-messages' && groupTimelineEnabled) {
       const groupId = await createPhoneGroup('Island weekend');

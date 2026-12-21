@@ -558,15 +558,20 @@ struct RoomChatView: View {
                     titleDisclosure(purpose: "View contact details", action: openContact)
                         .accessibilityIdentifier("room-chat-contact")
                 }
-            } else if groupDetail != nil {
+            } else if chat.isGroupCategory {
                 ToolbarItem(placement: .principal) {
-                    titleDisclosure(purpose: "View group members") { showsGroupRoster = true }
+                    titleDisclosure(purpose: "View group members", action: openRoster)
                         .accessibilityIdentifier("room-group-roster-button")
                 }
             } else if chat.kind == .agent, let id = chat.agentID {
                 ToolbarItem(placement: .principal) {
                     titleDisclosure(purpose: "View Agent details") { openProfile(id, true) }
                         .accessibilityIdentifier("room-chat-agent")
+                }
+            }
+            if chat.isGroupCategory {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RoomGroupMore(action: openRoster)
                 }
             }
             if !store.deviceAgents(chat.id).isEmpty {
@@ -623,12 +628,14 @@ struct RoomChatView: View {
         }
         .onChange(of: isActiveChat) { _, active in
             if !active {
+                showsGroupRoster = false
                 opensFilesAfterPanel = false
                 composerSheet = nil
             }
         }
         .onChange(of: store.accountSessionID) { _, _ in
             selectedMember = nil
+            showsGroupRoster = false
             sendingAgentID = nil
             uncertainAgentRemoval = nil
             opensFilesAfterPanel = false
@@ -644,7 +651,15 @@ struct RoomChatView: View {
             }
         }
         .sheet(isPresented: $showsGroupRoster) {
-            if let groupDetail { RoomGroupRoster(detail: groupDetail, store: store) }
+            if chat.isAccountGroup {
+                RoomReadOnlyRoster(members: store.accountRoster(chat.id), encrypted: false)
+            } else if let groupDetail {
+                RoomGroupRoster(detail: groupDetail, store: store)
+            } else {
+                RoomReadOnlyRoster(members: nil, encrypted: false, retry: {
+                    _ = await store.loadMessages(chat: chat)
+                })
+            }
         }
         .sheet(isPresented: Binding(get: { viewingPhoto != nil }, set: { if !$0 { photoViewer = RoomChatPhotoViewer() } })) {
             RoomFriendPhotoPreview(photo: photoViewer.photo, image: photoViewer.image, error: photoViewer.error) {
@@ -889,6 +904,11 @@ struct RoomChatView: View {
               let pins = groupDetail?.messagePins, groupPinRequest == nil else { return nil }
         let pinned = pins.contains { $0.id == message.id }
         return (pinned, { changeGroupPin(message.id, pinned: !pinned, access: access) })
+    }
+
+    private func openRoster() {
+        composerFocused = false
+        showsGroupRoster = true
     }
 
     private func titleDisclosure(purpose: LocalizedStringKey, action: @escaping () -> Void) -> some View {

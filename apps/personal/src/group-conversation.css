@@ -144,3 +144,32 @@ header[data-group-header]:has(details[open]) { position: relative; z-index: 6; }
 }
 [data-group-message="in"] { --group-start: 7px; }
 [data-group-message="out"] { --group-end: 7px; }
+
+.group-synced-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  background: none;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  text-align: start;
+}
+.group-synced-title > span:last-child { display: grid; min-width: 0; }
+.group-synced-title strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.group-synced-title small { color: var(--group-muted); }
+.group-synced-roster {
+  width: min(420px, 90vw);
+  max-height: 80dvh;
+  padding: 18px;
+  margin: auto;
+  color: var(--im-ink, var(--web-ink));
+  background: var(--im-paper, var(--web-panel));
+  border: 0;
+  border-radius: 16px;
+}
+.group-synced-roster::backdrop { background: #18203855; }
+.group-synced-roster header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.group-synced-roster strong { overflow-wrap: anywhere; }

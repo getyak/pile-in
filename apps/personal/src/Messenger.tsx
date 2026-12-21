@@ -2071,7 +2071,7 @@ function Messenger() {
     const first = friends[0];
     if (!first || friends.some(item => item.kind !== first.kind || item.account !== first.account ||
         (friends.length > 1 && !canInvite(item)))) throw new Error(translate("messenger.error.friend.relationshipChanged"));
-    if (friends.length === 1) openDirectoryChat(first);
+    if (friends.length === 1 && !canInvite(first)) openDirectoryChat(first);
     else if (first.kind === "matrix") {
       const result = await matrix.act({ action: "group-create", title, members: friends.map(f => f.id),
         expectedAccount: first.account, expectedDeviceId: first.deviceId }).catch((error: unknown) => {
@@ -2582,7 +2582,7 @@ function Messenger() {
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
-        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"} avatarMembers={ownedWorkspaceEntry?.avatarMembers}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"} avatarMembers={ownedWorkspaceEntry?.avatarMembers} roster={ownedWorkspaceEntry?.groupMembers}
         localControls={executionThread ? {
           openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
           group: accountGroup ? { thread: groupDetail, actions: groupDetail && groupActions(groupDetail, true), contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,

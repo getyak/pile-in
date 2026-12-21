@@ -1965,6 +1965,12 @@ struct RoomAccountWorkspaceResult: Decodable, Sendable {
     }
 }
 
+struct RoomRosterMember: Identifiable, Decodable, Sendable, Hashable {
+    let id: String
+    let name: String
+    let kind: String
+}
+
 struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
     struct Entry: Decodable, Sendable {
         let sourceId: String
@@ -1982,6 +1988,7 @@ struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
         var accountKind: String? = nil
 
         var avatarMembers: [String]? = nil
+        var groupMembers: [RoomRosterMember]? = nil
 
         var chatID: String { "workspace/" + sourceId + "/" + id }
     }

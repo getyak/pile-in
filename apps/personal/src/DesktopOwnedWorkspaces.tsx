@@ -13,11 +13,12 @@ type OwnedWorkspaceAgent = { sourceId: string; sourceName: string; agentId: stri
 
 export type OwnedWorkspaceTarget = OwnedWorkspaceAgent & { threadId?: string; title: string };
 
-export function DesktopOwnedConversation({ actorCode, chat, group, avatarMembers, appearance, indexedVersion, toolbar, localControls, onBack, onSessionChanged, onConversationReady }: {
+export function DesktopOwnedConversation({ actorCode, chat, group, avatarMembers, roster, appearance, indexedVersion, toolbar, localControls, onBack, onSessionChanged, onConversationReady }: {
   actorCode: string;
   chat: OwnedWorkspaceTarget;
   group?: boolean;
   avatarMembers?: string[];
+  roster?: import("./web-agent-api").OwnedThreadIndexEntry["groupMembers"];
   indexedVersion?: string;
   appearance?: SyncedAgentAppearance | null;
   toolbar: ReactNode;
@@ -28,7 +29,7 @@ export function DesktopOwnedConversation({ actorCode, chat, group, avatarMembers
 }) {
   return <div className="im-owned-workspace-chat im-owned-workspace-pane" data-testid="im-owned-workspace-chat">
     <WebOwnedWorkspaceChat actorCode={actorCode} sourceId={chat.sourceId} sourceName={chat.sourceName} agentId={chat.agentId}
-      group={group} avatarMembers={avatarMembers} initialThreadId={chat.threadId} indexedVersion={indexedVersion} initialTitle={chat.title} appearance={appearance} desktopToolbar={toolbar} localControls={localControls} returnToInbox onClose={onBack}
+      group={group} avatarMembers={avatarMembers} roster={roster} initialThreadId={chat.threadId} indexedVersion={indexedVersion} initialTitle={chat.title} appearance={appearance} desktopToolbar={toolbar} localControls={localControls} returnToInbox onClose={onBack}
       onSessionChanged={onSessionChanged} onConversationReady={onConversationReady} />
   </div>;
 }

@@ -1,3 +1,4 @@
+import { GroupPeople } from "./GroupPeople";
 import { useGroupMentions } from "./GroupMentions";
 import { MessageTools } from "./MessageTools";
 import { ChatHistory } from "./ChatHistory";
@@ -9,7 +10,7 @@ import { AccountDraftConflict, useAccountConversationDraft } from "./account-con
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { BotTemplate } from "./BotTemplate";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
-import { ArrowLeft, BookOpen, Bot, Forward, RotateCcw, Undo2, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Bot, Forward, RotateCcw, Undo2, Users, X } from "lucide-react";
 import { RequestError } from "./api";
 import { GroupSender, useGroupAuthors, type LocalGroup } from "./OwnedGroup";
 import { Avatar, friendPersonPortrait, type SyncedAgentAppearance } from "./ContactAvatar";
@@ -74,7 +75,7 @@ const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: Ow
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, group, avatarMembers, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, group, avatarMembers, roster, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
@@ -86,6 +87,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   initialDirectory?: string;
   group?: boolean;
   avatarMembers?: string[];
+  roster?: import("./web-agent-api").OwnedThreadIndexEntry["groupMembers"];
   appearance?: SyncedAgentAppearance | null;
   desktopToolbar?: ReactNode;
   localControls?: LocalChatControls;
@@ -144,6 +146,10 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   const isGroup = group ?? indexed?.accountKind === "group";
   const groupMembers = (avatarMembers ?? indexed?.avatarMembers)?.map(code => friendPersonPortrait(code === actorCode ? "self" : code));
   const localGroup = localControls?.group;
+  const memberDialog = useRef<HTMLDialogElement>(null);
+  const members = isGroup && !localGroup && account?.profile?.code === actorCode ? indexed?.groupMembers ?? roster : undefined;
+  const showMembers = () => memberDialog.current?.showModal();
+  const memberAction = { id: "im-group-members", label: t("friends.group.details"), icon: <Users size={16} />, open: showMembers };
   const { self, authors } = useGroupAuthors(localGroup, localGroup && visibleThread?.messages);
   const quotes = resolveMessages(visibleThread?.messages ?? []);
   const outbox = useOwnedWorkspaceOutbox(actorCode, accountOrigin);
@@ -491,14 +497,18 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
         aria-label={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")} title={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")}
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
       {desktopToolbar}
-      {localControls?.identity ?? <>
+      {localControls?.identity ?? (members ? <button type="button" className="group-synced-title"
+        onClick={showMembers} data-testid="im-synced-group-title" aria-haspopup="dialog">
+        <Avatar group size="small" members={groupMembers} />
+        <span><strong dir="auto">{title}</strong><small>{t("friends.chat.memberCount", { count: members.length })}</small></span>
+      </button> : <>
         <span className="web-identity" aria-hidden="true">{isGroup ? <Avatar group size="small" members={groupMembers} /> : portrait
           ? <SyncedAgentAvatar name={title} appearance={portrait} actorCode={actorCode} sourceId={sourceId} agentId={agentId} size="small" />
           : <Bot size={21} aria-hidden="true" />}</span>
         {desktopToolbar
           ? <div className="im-header-copy"><strong dir="auto">{title}</strong><small>{sourceName || t("webworkspace.chat.source.fallback")}</small></div>
           : <div className="web-chat-heading"><h2>{title}</h2><span>{sourceName || t("webworkspace.chat.source.fallback")}</span></div>}
-      </>}
+      </>)}
       <div className={desktopToolbar ? "im-header-actions" : "web-owned-header-actions"}>
         {deviceBot && !desktopToolbar && <button type="button" className="web-icon-button" data-testid="web-bot-explore"
           onClick={() => setTemplate(true)} aria-label={t("agentprofile.bot.explore")} title={t("agentprofile.bot.explore")}><BookOpen size={19}/></button>}
@@ -509,7 +519,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
             at: message.createdAt, name: senderName(message), portrait: authors.get(message.id)?.contact }))} />
         {(thread || localControls) && <WebConversationOptions organization={organization} title={thread?.title ?? title} inHeader
           approvalHistory={approvalHistory && { count: approvalHistory.count, open: () => setHistoryOpen(true) }}
-          groupActions={isGroup ? localGroup?.actions ?? [] : undefined} manageGroup={localGroup?.manage} openLocal={localControls?.openLocal} conversation={thread ? `workspace/${sourceId}/${thread.id}` : undefined} />}
+          groupActions={members ? [memberAction] : isGroup ? localGroup?.actions ?? [] : undefined} manageGroup={localGroup?.manage} openLocal={localControls?.openLocal} conversation={thread ? `workspace/${sourceId}/${thread.id}` : undefined} />}
       </div>
     </header>
     <div className="web-chat-scroll" ref={timeline} onScroll={event => {
@@ -628,6 +638,18 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
       </ChatComposer>
     </form>
     {deviceBot && template && <BotTemplate onClose={() => setTemplate(false)} onFeedback={onFeedback}/>}
+    {members && <dialog key={JSON.stringify([actorCode, sourceId, threadId])} ref={memberDialog} className="group-synced-roster"
+      aria-label={t("friends.group.details")} data-testid="im-synced-group-roster">
+      <header><strong dir="auto">{title}</strong>
+        <button type="button" className="web-icon-button" data-testid="im-synced-group-close" aria-label={t("common.close")}
+          onClick={() => memberDialog.current?.close()}><X size={18} /></button>
+      </header>
+      <GroupPeople people={members.map(person => ({
+        key: person.id, name: person.name, server: sourceName || t("webworkspace.chat.source.fallback"),
+        row: <div className="friends-portrait-label"><Avatar size="small" contact={{ ...friendPersonPortrait(person.id, person.name), kind: person.kind }} />
+          <strong dir="auto">{person.name}</strong></div>,
+      }))} />
+    </dialog>}
     {historyOpen && approvalHistory?.renderDialog(() => setHistoryOpen(false))}
     {excerptDialog && excerptTargets && <WebAgentExcerpt actorCode={actorCode} sourceId={sourceId} agentId={agentId}
       {...excerptDialog} conversations={excerptTargets.chats} hasMore={excerptTargets.hasMore} loading={excerptTargets.loading} onMore={excerptTargets.loadMore}
