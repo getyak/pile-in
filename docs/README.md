@@ -13,7 +13,7 @@
 | 主题 | 文档 |
 | --- | --- |
 | 下载与首次体验 | [中文 README](../README.zh-CN.md)、[发布说明](releases/0.2.0-alpha.1.md) |
-| 桌面与对话 | [使用说明](personal/README.md)、[联系人和会话](personal/messenger.md) |
+| 桌面与对话 | [使用说明](personal/README.md)、[联系人和会话](personal/messenger.md)、[本地优先收件箱](personal/local-first.md) |
 | Kit与测试 | [重新引导与独立资料](personal/testing.md) |
 | 接入助手 | [连接设计](personal/connection-design.md)、[连接器](connectors.md) |
 | 网页、好友与邀请 | [独立 Web 工作区](personal/web-workspace.md)、[使用和部署好友服务](personal/friends.md) |

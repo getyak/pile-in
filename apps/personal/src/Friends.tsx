@@ -24,7 +24,7 @@ import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButto
 import { ChatWebLink } from "./ChatWebLink";
 import { isLoopbackHost } from "./loopback.mjs";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
-import { useFriendsAccount } from "./FriendsAccount";
+import { useAccountRevisionWatch, useFriendsAccount } from "./FriendsAccount";
 import { FriendsDiagnostic, FriendsFailure, FriendsSyncStatus } from "./FriendsFailure";
 import { friendsConnectionFailure, friendRequestReceipt, friendsUnconfigured, retryFriendsRead, sendFriendRequestWithReadback } from "./friends-diagnostics";
 import { ContactLabels, friendLabelTarget } from "./ContactLabels";
@@ -91,6 +91,7 @@ export type FriendsState = {
   origin?: string;
   macDownloadUrl?: string;
   revision?: number;
+  serviceId?: string;
   rooms?: FriendRoomSummary[];
   auth?: { required: boolean; available: boolean; signedIn: boolean; providers?: FriendsProvider[] };
   emailDiscovery?: boolean;
@@ -277,8 +278,8 @@ type FriendChatMedia = {
 
 type WorkspaceFriendChat = { toolbar: ReactNode; onBack: () => void; covered: boolean };
 
-function FriendChat({ profile, device, friend, friendshipAt, workspace, webThread, social, revision, refreshCount, accountRefreshes, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, onBack, handoff, media, contact, onConversationReady }: {
-  device?: DevicePeer; profile: Person; friend: Person; friendshipAt?: string; workspace?: WorkspaceFriendChat; webThread?: boolean;
+function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, webThread, social, revision, refreshCount, accountRefreshes, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, onBack, handoff, media, contact, onConversationReady }: {
+  device?: DevicePeer; profile: Person; origin?: string; friend: Person; friendshipAt?: string; workspace?: WorkspaceFriendChat; webThread?: boolean;
   social: boolean; revision?: number; refreshCount: number;
   accountRefreshes?: boolean; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onBack: () => void; handoff?: FriendChatDraft;
   media?: FriendChatMedia;
@@ -307,7 +308,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [readFailure, setReadFailure] = useState<unknown>();
-  const outboxScope = JSON.stringify([profile.code, "direct", friend.code, handoff?.clientId ?? null]);
+  const outboxScope = JSON.stringify([origin || location.origin, profile.code, "direct", friend.code, handoff?.clientId ?? null]);
   const outbox = useFriendSendQueue(outboxScope);
   const sentMedia = useSentMedia();
   const { queued, current: pending, remove: removePending } = outbox;
@@ -461,6 +462,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
     } catch (failure) {
       if (active.current && pending.current[0]?.clientId === submission.clientId && !upload.current?.signal.aborted) {
         if (friendMediaNeedsReselection(failure)) outbox.markMediaExpired(clientId);
+        if (failure instanceof RequestError && [400, 403, 404, 409, 413].includes(failure.status)) outbox.markError(clientId, errorText(failure));
         const retryAfter = failure instanceof RequestError ? failure.retryAfter : undefined;
         setSendFailure({ clientId, message: errorText(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
       }
@@ -503,8 +505,15 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
     fileDraft.clear();
   };
   useEffect(() => {
-    if (accessVerified && head && !head.attempted && !busy && pendingChatRow(messages, head, profile.code, requiresReceipt)) void transmit(head);
-  });
+    if (!accessVerified || !head || head.mediaExpired || head.lastError || pending.transfer || busy || (handoff && !handoff.canSend())) return;
+    if (!pendingChatRow(messages, head, profile.code, requiresReceipt)) return;
+    if (!head.attempted) { void transmit(head); return; }
+    const delay = Math.max(1000, 4000 - Math.max(0, Date.now() - (head.attemptedAt ?? 0)));
+    const timer = window.setTimeout(() => { if (navigator.onLine !== false) void transmit(head); }, delay);
+    return () => window.clearTimeout(timer);
+    // transmit is recreated per render; the queue row and access state own the schedule.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessVerified, head, busy, messages, pending.transfer, profile.code, requiresReceipt, handoff]);
   const consumeAutomaticSend = handoff?.consumeAutomaticSend;
   useEffect(() => {
     if (consumeAutomaticSend?.()) composerForm.current?.requestSubmit();
@@ -609,7 +618,7 @@ function FriendChat({ profile, device, friend, friendshipAt, workspace, webThrea
       {outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={outbox.transfer?.id === item.clientId} progress={outbox.transfer?.id === item.clientId ? outbox.transfer.progress : undefined} portrait={ownPortrait}
         reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(list.current, id)}
         retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
-        failure={sendFailure?.clientId === item.clientId ? sendFailure : undefined}
+        failure={sendFailure?.clientId === item.clientId ? sendFailure : item.lastError ? { clientId: item.clientId, message: item.lastError } : undefined}
         recoverMedia={item.mediaExpired ? () => {
           const quote = item.replyTo ? byMessageId.get(item.replyTo) : undefined;
           if (draft.trim() || replyTarget || fileDraft.files.length || item.replyTo && !quote) {
@@ -781,7 +790,7 @@ export function FriendDraftHandoff({ scope, threadId, text, send, onClose, onDel
 
   if (invalid || !profile) return null;
   if (targetError) return <p role="alert" className="friends-muted">{targetError}</p>;
-  if (recipient) return <FriendChat key={JSON.stringify([accountKey(state), recipient.code, send?.clientId])} profile={profile} friend={recipient} social={Boolean(state?.socialProfile)}
+  if (recipient) return <FriendChat key={JSON.stringify([accountKey(state), recipient.code, send?.clientId])} profile={profile} origin={state?.origin || location.origin} friend={recipient} social={Boolean(state?.socialProfile)}
     revision={state?.revision} refreshCount={0} onBack={onClose} messageReplies={state?.messageReplies} messageReceiptVersion={state?.messageReceiptVersion} readPositions={state?.readPositions}
     handoff={{ text, canSend: () => maySend(recipient.code), clientId: send?.clientId, consumeAutomaticSend: () => consumeInitialSend(recipient.code),
       onDelivered: () => onDelivered?.(recipient.name) }} />;
@@ -827,7 +836,8 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
 }) {
   useI18n();
   const { state, error: accountError, failure: accountFailure, setState, refresh, getSnapshot, refreshCount, unconfirmedRequests, manualRefreshing: refreshing } = useFriendsAccount();
-  const watchInWorkspace = Boolean(webWorkspace);
+  const accountRevisionWatch = useAccountRevisionWatch();
+  const watchInWorkspace = Boolean(webWorkspace) || accountRevisionWatch;
   const profileCode = state?.profile?.code;
   const activeAccountKey = accountKey(state);
   const supportsEmailDiscovery = state?.auth?.signedIn === true && typeof state.emailDiscovery === "boolean";
@@ -1506,7 +1516,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
       receivedInvitations={profileRelationship ? hasNames => receivedInvitations(profileFriend, hasNames) : undefined}
       onFollow={following => followPerson(profileFriend, following)} onMessage={profileOverChat ? closeProfile : () => openMessage(profileFriend)} />}
     {selectedFriend && (!profileFriend || profileOverChat) && <FriendChat key={JSON.stringify(["chat", activeAccountKey, selectedFriend.code])} profile={state.profile}
-      friend={{ ...selectedFriend, name: contactName(selectedFriend) }} friendshipAt={imageRelationship?.updatedAt}
+      origin={state.origin || location.origin} friend={{ ...selectedFriend, name: contactName(selectedFriend) }} friendshipAt={imageRelationship?.updatedAt}
       workspace={workspaceChat} webThread={Boolean(webWorkspace?.onCloseChat)} social={socialEnabled}
       revision={state.revision} refreshCount={refreshCount} accountRefreshes={watchInWorkspace}
       device={selectedDevice} messageReactions={!selectedDevice && state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} onConversationReady={onConversationReady}

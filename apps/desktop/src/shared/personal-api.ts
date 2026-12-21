@@ -73,6 +73,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     new RegExp(`^/api/threads/${opaqueId}/append-options$`),
     /^\/api\/workspace\/status$/,
     /^\/api\/(health|connections|memories)$/,
+    /^\/api\/local-first\/state$/,
     /^\/api\/bootstrap(?:\?discover=0)?$/,
     /^\/api\/integrations$/,
     /^\/api\/agent-onboarding(?:\/context)?$/,
@@ -97,6 +98,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     /^\/api\/working-directories$/,
     /^\/api\/friends$/,
     /^\/api\/friends\/(watch|group-codex|direct-image)$/,
+    /^\/api\/local-first\/(snapshot|intent|intent-next|intent-resolve|intent-requeue|ui|draft|cache|conversation)$/,
     /^\/api\/assistants\/(refresh|install)$/,
     new RegExp(`^/api/mcp/access/${opaqueId}$`),
     new RegExp(`^/api/mcp/access/${opaqueId}/agent/${opaqueId}$`),
@@ -186,7 +188,9 @@ export function readPersonalRequest(value: unknown): PersonalRequest {
   if (method === "POST") {
     if (!input.body || typeof input.body !== "object" || Array.isArray(input.body)) throw new Error("A JSON object is required");
     const maxBytes = chatAttachmentUpload.test(input.path) ? Math.ceil(matrixMediaLimit / 3) * 4 + 4096
-      : input.path === "/api/friends/direct-image" ? friendImageBodyLimit : 2_000_000;
+      : input.path === "/api/friends/direct-image" ? friendImageBodyLimit
+      : input.path === "/api/local-first/snapshot" ? 8_500_000
+      : input.path === "/api/local-first/cache" ? 4_500_000 : 2_000_000;
     if (new TextEncoder().encode(JSON.stringify(input.body)).byteLength > maxBytes) throw new Error("Personal request is too large");
   } else if (input.body !== undefined) throw new Error("This personal method does not accept a body");
   return { path: input.path, method, ...(input.body === undefined ? {} : { body: input.body }) };

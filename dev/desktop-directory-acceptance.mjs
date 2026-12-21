@@ -315,6 +315,17 @@ try {
   await expect.poll(async () => (await read(b)).thread.messages.some(row => row.text === 'Still available')).toBe(true);
   assert.equal((await readHuman()).version, humanBefore.version);
   assert.equal((await read(b)).thread.messages.filter(row => row.outgoingClientId === send.clientId).length, 1);
+  await a.page.goto(a.url);
+  const refresh = a.page.getByTestId('im-refresh');
+  const syncError = refresh.getByTestId('im-account-history-error');
+  await expect(syncError).toBeVisible();
+  await expect(refresh).toHaveAttribute('title', /Chat sync is incomplete|部分聊天尚未同步|一部のチャットは未同期/);
+  if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await a.page.screenshot({ path: join(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, 'sync-error.png') });
+  hosts[0].store.put('thread', local);
+  await refresh.click();
+  await expect(syncError).toHaveCount(0, { timeout: 15000 });
+  await expect(refresh).not.toHaveAttribute('title', /Chat sync is incomplete|部分聊天尚未同步|一部のチャットは未同期/);
+  assert.equal((await a.api('friends')).accountSyncFailed, false);
   assert.deepEqual(errors, []);
   console.log('PASS two desktop hosts, directory, pins, read, recovery, one Scout, durable sends, local controls and oversized history');
 } finally {

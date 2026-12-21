@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { restoredReadsHeld, restoredViewTouched } from "./restored-view";
 
 type Target = { id: string; key: string; sequence: number };
 
@@ -20,7 +21,7 @@ export function useVisibleAgentRead(target: Target | undefined, timeline: RefObj
       if (disposed || waiting || retry) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (disposed || confirmed.current === request || document.hidden || !document.hasFocus() || !node.isConnected) return;
+        if (disposed || restoredReadsHeld() || confirmed.current === request || document.hidden || !document.hasFocus() || !node.isConnected) return;
         const dialog = [...document.querySelectorAll("dialog[open]")].at(-1);
         if (dialog && !dialog.contains(node)) return;
         const reply = node.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
@@ -60,6 +61,7 @@ export function useVisibleAgentRead(target: Target | undefined, timeline: RefObj
     window.addEventListener("focus", wake);
     window.addEventListener("online", wake);
     window.addEventListener("resize", check);
+    window.addEventListener(restoredViewTouched, wake);
     document.addEventListener("close", check, true);
     document.addEventListener("visibilitychange", wake);
     return () => {
@@ -71,6 +73,7 @@ export function useVisibleAgentRead(target: Target | undefined, timeline: RefObj
       window.removeEventListener("focus", wake);
       window.removeEventListener("online", wake);
       window.removeEventListener("resize", check);
+      window.removeEventListener(restoredViewTouched, wake);
       document.removeEventListener("close", check, true);
       document.removeEventListener("visibilitychange", wake);
     };

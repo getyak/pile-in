@@ -154,9 +154,21 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
   const withOrigin = (state: FriendsState | null) =>
     state && !state.origin && snapshot.state?.origin ? { ...state, origin: snapshot.state.origin } : state;
 
+  const staleRevision = (current: FriendsState | null, incoming: FriendsState | null) => {
+    if (!current || !incoming || current.profile?.code !== incoming.profile?.code || current.origin !== incoming.origin) return false;
+    if (incoming.serviceId && current.serviceId && incoming.serviceId !== current.serviceId) return false;
+    return Number.isSafeInteger(incoming.revision) && Number.isSafeInteger(current.revision) &&
+      (incoming.revision as number) < (current.revision as number);
+  };
   return {
     getSnapshot: () => snapshot,
     unconfirmedRequests,
+    // Publish a validated, same-machine account snapshot before any network read.
+    // Cache has no authority: a later sign-out or fresh server answer replaces it.
+    hydrate(state: FriendsState) {
+      if (snapshot.state || browserAuthPending || !state || state.sessionExpired) return;
+      publish(withOrigin(state));
+    },
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -203,7 +215,9 @@ export function createFriendsAccountState(load: (active: () => boolean) => Promi
           // page. Revision changes and recovery still revalidate the view.
           const revalidate = pending?.revalidate || snapshot.failure != null;
           pending = undefined;
-          return publish(withOrigin(state), "", snapshot.refreshCount + Number(revalidate));
+          const next = withOrigin(state);
+          if (staleRevision(snapshot.state, next)) return snapshot.state;
+          return publish(next, "", snapshot.refreshCount + Number(revalidate));
         },
         error => {
           if (current === version) {

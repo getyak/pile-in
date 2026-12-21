@@ -28,13 +28,40 @@ type OutboxStorage = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "r
 // a targeted message after dropping the field it does not understand.
 const storagePrefix = "agentroom.owned-workspace-outbox.";
 const directoryPrefix = "pile-in.directory-outbox.";
+const orderPrefix = "agentroom.owned-outbox-order.";
 const validDirectoryKey = (key: unknown) => typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
 export const ownedOutboxChanged = "agentroom:owned-workspace-outbox";
 const prefixFor = (actorCode: string, origin?: string, targeted = false) =>
   (targeted ? directoryPrefix : storagePrefix) + encodeURIComponent(JSON.stringify([origin ?? "", actorCode])) + ".";
+const orderKey = (actorCode: string, origin?: string) =>
+  orderPrefix + encodeURIComponent(JSON.stringify([origin ?? "", actorCode]));
 const keyFor = (row: Pick<OwnedWorkspaceSend, "actorCode" | "accountOrigin" | "clientId" | "directoryKey">) =>
   prefixFor(row.actorCode, row.accountOrigin, row.directoryKey !== undefined) + row.clientId;
 const localSendLifetime = 6 * 24 * 60 * 60 * 1000;
+
+type OutboxOrder = { last: number; ids: Record<string, number> };
+function readOrder(storage: OutboxStorage, actorCode: string, origin?: string): OutboxOrder {
+  try {
+    const value: unknown = JSON.parse(storage.getItem(orderKey(actorCode, origin)) ?? "null");
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const parsed = value as Partial<OutboxOrder>;
+      const ids: Record<string, number> = {};
+      if (parsed.ids && typeof parsed.ids === "object") {
+        for (const [id, seq] of Object.entries(parsed.ids)) {
+          if (Number.isSafeInteger(seq) && (seq as number) > 0) ids[id] = seq as number;
+        }
+      }
+      const last = Number.isSafeInteger(parsed.last) && (parsed.last as number) > 0 ? parsed.last as number : 0;
+      return { last: Math.max(last, ...Object.values(ids), 0), ids };
+    }
+  } catch { /* Rebuild order from timestamps if the sidecar is damaged. */ }
+  return { last: 0, ids: {} };
+}
+
+function writeOrder(storage: OutboxStorage, actorCode: string, origin: string | undefined, order: OutboxOrder) {
+  try { storage.setItem(orderKey(actorCode, origin), JSON.stringify(order)); return true; }
+  catch { return false; }
+}
 
 function readRow(value: string | null, actorCode: string): OwnedWorkspaceOutboxRow | undefined {
   const row = JSON.parse(value ?? "null");
@@ -59,7 +86,10 @@ export function listOwnedWorkspaceSends(actorCode: string, storage?: OutboxStora
         if (row && keyFor(row) === key) rows.push(row);
       } catch { /* A damaged record cannot block other messages. */ }
     }
-    return rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.clientId.localeCompare(b.clientId));
+    const order = readOrder(stored, actorCode, origin);
+    const sequence = (row: OwnedWorkspaceOutboxRow) => order.ids[row.clientId] ?? 0;
+    return rows.sort((a, b) => sequence(a) - sequence(b) ||
+      a.createdAt.localeCompare(b.createdAt) || a.clientId.localeCompare(b.clientId));
   } catch { return []; }
 }
 
@@ -83,7 +113,23 @@ function current(row: OwnedWorkspaceSend, storage?: OutboxStorage) {
 
 export function queueOwnedWorkspaceSend(send: OwnedWorkspaceSend, storage?: OutboxStorage) {
   if (send.directoryKey !== undefined && !validDirectoryKey(send.directoryKey)) return false;
-  return current(send, storage) === undefined && update({ ...send, state: "local" }, storage);
+  if (current(send, storage) !== undefined) return false;
+  const stored = storage ?? localStorage;
+  // The durable row is written first; the ordering sidecar lands after it so
+  // older readers scanning the directory prefix never mistake metadata for a send.
+  if (!update({ ...send, state: "local" }, storage)) return false;
+  try {
+    const order = readOrder(stored, send.actorCode, send.accountOrigin);
+    const sequence = order.last + 1;
+    order.last = sequence;
+    order.ids[send.clientId] = sequence;
+    if (!writeOrder(stored, send.actorCode, send.accountOrigin, order)) {
+      const saved = current(send, storage);
+      if (saved) update(saved, storage, true);
+      return false;
+    }
+    return true;
+  } catch { return false; }
 }
 
 // Account history retains rejected queue entries. Keep only a marker in
@@ -147,39 +193,71 @@ export function reconcileOwnedWorkspaceRow(row: OwnedWorkspaceOutboxRow,
   return Boolean(saved && ownedWorkspaceMessageConfirmsSend(saved, message) && update(saved, storage, true));
 }
 
+function conversationKey(row: OwnedWorkspaceSend) {
+  return JSON.stringify([row.sourceId, row.agentId, row.threadId]);
+}
+
 export async function flushOwnedWorkspaceSends(actorCode: string, transport: OwnedWorkspaceSendTransport,
   signal: AbortSignal, storage?: OutboxStorage, origin?: string) {
-  for (const row of listOwnedWorkspaceSends(actorCode, storage, origin)) {
-    if (signal.aborted) return;
-    const saved = current(row, storage);
-    if (!saved || saved.state === "delivered" || saved.state === "unavailable" || saved.state === "canceled") continue;
-    const age = Date.now() - Date.parse(saved.createdAt);
-    const canEnqueue = saved.state === "local" && age >= 0 && age < localSendLifetime;
-    const action = saved.cancelRequested ? "cancel" : canEnqueue ? "enqueue" : "status";
-    if (action === "enqueue" && !saved.attempted && !update({ ...saved, attempted: true }, storage)) continue;
-    let next: OwnedWorkspaceSendResult;
-    try {
-      next = await transport[action](saved, signal);
-    } catch (error) {
-      if (signal.aborted) return;
-      const failure = typeof error === "object" && error ? error as { status?: number; code?: string } : undefined;
-      if (failure?.code === "friend_login_changed") continue;
-      if (action === "status" && failure?.status === 404) next = { state: "unknown" };
-      else if (action === "enqueue" && [400, 403, 404, 409, 413].includes(failure?.status ?? 0)) {
-        next = { state: saved.attempted ? "unknown" : "unavailable" };
-      } else continue;
-    }
-    if (signal.aborted) return;
-    const latest = current(saved, storage);
-    if (!latest || latest.state === "delivered" || latest.state === "unavailable" || latest.state === "canceled") continue;
-    // A different tab may have just learned that the source already claimed this message.
-    if (latest.state === "delivering" && next.state === "queued") continue;
-    const preserveCancel = action !== "cancel" && (next.state === "queued" || next.state === "unknown");
-    const updated = { ...latest, ...next, cancelRequested: preserveCancel ? latest.cancelRequested : undefined };
-    if (next.state === "canceled") update(updated, storage, true);
-    else if (latest.state !== next.state || latest.cancelRequested !== updated.cancelRequested ||
-      (next.state === "queued" || next.state === "delivering") && (!("sourceOnline" in latest) || latest.sourceOnline !== next.sourceOnline)) {
-      update(updated, storage);
-    }
+  const rows = listOwnedWorkspaceSends(actorCode, storage, origin);
+  if (!rows.length) return;
+  const groups = new Map<string, OwnedWorkspaceOutboxRow[]>();
+  for (const row of rows) {
+    const key = conversationKey(row);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
   }
+  const halt = { stopped: false };
+  const chain = async (group: OwnedWorkspaceOutboxRow[]) => {
+    for (const row of group) {
+      if (signal.aborted || halt.stopped) return;
+      const saved = current(row, storage);
+      if (!saved || saved.state === "delivered" || saved.state === "unavailable" || saved.state === "canceled") continue;
+      const age = Date.now() - Date.parse(saved.createdAt);
+      const canEnqueue = saved.state === "local" && age < localSendLifetime;
+      const action = saved.cancelRequested ? "cancel" : canEnqueue ? "enqueue" : "status";
+      if (action === "enqueue" && !saved.attempted && !update({ ...saved, attempted: true }, storage)) return;
+      let next: OwnedWorkspaceSendResult | undefined;
+      let transient = false;
+      try {
+        next = await transport[action](saved, signal);
+      } catch (error) {
+        if (signal.aborted) return;
+        const failure = typeof error === "object" && error ? error as { status?: number; code?: string } : undefined;
+        if (failure?.code === "friend_login_changed") { halt.stopped = true; return; }
+        if (action === "status" && failure?.status === 404) next = { state: "unknown" };
+        else if (action === "enqueue" && [400, 403, 404, 409, 413].includes(failure?.status ?? 0)) {
+          next = { state: saved.attempted ? "unknown" : "unavailable" };
+        } else transient = true;
+      }
+      if (signal.aborted || halt.stopped) return;
+      if (!next) {
+        if (transient) return;
+        continue;
+      }
+      const latest = current(saved, storage);
+      if (!latest || latest.state === "delivered" || latest.state === "unavailable" || latest.state === "canceled") continue;
+      // A different tab may have just learned that the source already claimed this message.
+      if (latest.state === "delivering" && next.state === "queued") continue;
+      const preserveCancel = action !== "cancel" && (next.state === "queued" || next.state === "unknown");
+      const updated = { ...latest, ...next, cancelRequested: preserveCancel ? latest.cancelRequested : undefined };
+      if (next.state === "canceled") update(updated, storage, true);
+      else if (latest.state !== next.state || latest.cancelRequested !== updated.cancelRequested ||
+        (next.state === "queued" || next.state === "delivering") && (!("sourceOnline" in latest) || latest.sourceOnline !== next.sourceOnline)) {
+        update(updated, storage);
+      }
+      // A message whose outcome is unknown stays at the head of its
+      // conversation: a later message must not overtake it until reconciled.
+      if (next.state === "unknown") return;
+    }
+  };
+  const tasks = [...groups.entries()].map(([key, group]) => {
+    const run = () => chain(group);
+    const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+    return locks
+      ? locks.request("owned-outbox:" + encodeURIComponent(JSON.stringify([origin ?? "", actorCode, key])), run).catch(() => {})
+      : run();
+  });
+  await Promise.allSettled(tasks);
 }

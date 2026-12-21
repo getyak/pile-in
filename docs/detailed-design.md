@@ -109,6 +109,8 @@ stateDiagram-v2
 
 实现：[store recovery](../apps/personal/server/store.mjs)、[runtime](../apps/personal/server/runtime.mjs)、[CLI adapters](../apps/personal/server/local-agents.mjs)。
 
+收件箱的本地优先状态另有持久边界：账号快照、待同步意图、草稿、UI 快照与最近历史按 [origin, actorCode] 隔离，设备 bootstrap/联系人缓存归 device；缓存没有授权和已读效力，恢复动作不发送已读或自动执行。服务重建通过 `serviceId` 与 `revision` 区分，账号 watch 每个可见账号只保留一条长轮询，旧服务回退定时刷新。发送队列按会话保序，未知结果只核对原 ID；附件、撤权与专用授权保留人工恢复。详见[本地优先收件箱](personal/local-first.md)。
+
 ## 群目录与消息权限
 
 所有已采用的自有 Agent 在本人私聊、或仅有本人和自有 Agent 的聊天中，共用本人名下群聊的目录权限，不要求先加入目标群。目录包括群名、公开成员、版本、加入状态与正文读取能力；不包含消息正文、摘要、身份指令或凭据。未接入工具的 ACP 普通聊天上下文提供轻量 `groupDirectory`（群名、成员数量和访问状态），目录条目最多 16,000 字节，以 `totalGroups` / `complete` 明确完整性；工具通道按需分页查询，避免目录体积影响普通消息发送。`list_rooms` 分页发现，`get_room_members` 查询成员；其他私聊不因目录权限开放。

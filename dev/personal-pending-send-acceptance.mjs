@@ -109,16 +109,15 @@ try {
   await page.getByTestId(`im-chat-${original.id}`).click();
   await expect(page.getByTestId('im-pending-chat-error')).toHaveText('发送尚未确认');
   await expect(input).toHaveValue(nextDraft);
+  // A plain-text local send recorded by this client is safely recovered on restart with the same client ID.
   await page.reload();
-  await expect(page.getByTestId('im-pending-chat-error')).toHaveText('发送尚未确认');
-  await send.click();
   await expect(pending).toHaveCount(0);
   await expect(messages(text)).toHaveCount(1);
   await expect(input).toHaveValue(nextDraft);
   assert.equal(attempts.length, 2);
   assert.deepEqual(attempts[0], attempts[1]);
   assert.equal((await request(`/threads/${original.id}`)).messages.filter(message => message.text === text).length, 1);
-  console.log('PASS the other chat stays clean, and retrying an unconfirmed send preserves both drafts and the original client ID');
+  console.log('PASS the other chat stays clean, and restart recovery of an unconfirmed send preserves both drafts and the original client ID');
 
   await request(messagePath, { text: duplicate, clientId: 'first-equal-text' });
   await expect(messages(duplicate)).toHaveCount(1);

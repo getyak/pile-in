@@ -1,4 +1,5 @@
 import { activeLocale } from "@agentstudio/i18n";
+import { api, RequestError } from "./api";
 import type { createFriendsAccountState } from "./friends-account-state";
 import { subscribeBrowserFriendsAuth } from "./friends-browser-auth";
 
@@ -24,14 +25,14 @@ async function watchRevision(revision: number, signal: AbortSignal): Promise<Wat
   return isRevision(result?.revision) ? result.revision : "unsupported";
 }
 
-function waitForRetry(signal: AbortSignal) {
+function waitForRetry(signal: AbortSignal, delay = fallbackInterval) {
   return new Promise<void>(resolve => {
     const done = () => {
       window.clearTimeout(timer);
       signal.removeEventListener("abort", done);
       resolve();
     };
-    const timer = window.setTimeout(done, fallbackInterval);
+    const timer = window.setTimeout(done, delay);
     signal.addEventListener("abort", done, { once: true });
   });
 }
@@ -66,6 +67,107 @@ async function follow(account: Account, code: string, signal: AbortSignal) {
       await waitForRetry(signal);
     }
   }
+}
+
+const accountWatchFallback = 10_000;
+
+type AccountWatchResult = { revision?: unknown; serviceId?: unknown };
+
+async function followAccountWatch(account: Account, signal: AbortSignal) {
+  let supported = true;
+  let failures = 0;
+  while (!signal.aborted) {
+    const state = account.getSnapshot().state;
+    if (state?.auth?.signedIn !== true) {
+      await waitForRetry(signal, 2000);
+      continue;
+    }
+    const revision = state.revision;
+    if (!supported || !isRevision(revision)) {
+      await waitForRetry(signal, supported ? 2000 : accountWatchFallback);
+      if (!signal.aborted) await account.refresh({ background: true });
+      continue;
+    }
+    const started = Date.now();
+    let result: { revision: number; serviceId?: string } | "unsupported";
+    try {
+      const response = await api<AccountWatchResult>("/friends/watch", { revision }, "POST", signal);
+      result = isRevision(response?.revision)
+        ? { revision: response.revision, ...(typeof response.serviceId === "string" && response.serviceId ? { serviceId: response.serviceId } : {}) }
+        : "unsupported";
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof RequestError && ([404, 405, 501].includes(error.status) ||
+          (error.status === 400 && error.code === "invalid_input"))) {
+        supported = false;
+        continue;
+      }
+      if (error instanceof RequestError && (error.status === 401 || error.code === "friend_login_changed" ||
+          error.code === "friend_login_required")) {
+        await account.refresh({ fresh: true });
+        failures++;
+        await waitForRetry(signal, Math.min(10_000, 1000 * failures));
+        continue;
+      }
+      failures++;
+      await waitForRetry(signal, Math.min(10_000, 1000 * failures));
+      continue;
+    }
+    if (signal.aborted) return;
+    if (result === "unsupported") {
+      supported = false;
+      continue;
+    }
+    failures = 0;
+    const latest = account.getSnapshot().state;
+    if (latest?.auth?.signedIn !== true) continue;
+    const rebuilt = Boolean(result.serviceId && latest.serviceId && result.serviceId !== latest.serviceId);
+    if (result.revision === latest.revision && !rebuilt) {
+      // A heartbeat that confirms our revision needs no account read. Guard
+      // against an older service answering immediately and spinning the loop.
+      if (Date.now() - started < 1000) await waitForRetry(signal, 1000);
+      continue;
+    }
+    await account.refresh({ fresh: true });
+    const after = account.getSnapshot().state;
+    const converged = after?.revision === result.revision && (!rebuilt || after?.serviceId === result.serviceId);
+    if (!converged) {
+      failures++;
+      await waitForRetry(signal, Math.min(10_000, 1000 * failures));
+    }
+  }
+}
+
+// Keep one long-poll per visible, signed-in account. Revision gaps and service
+// rebuilds trigger a fresh snapshot; unsupported older services fall back to a
+// periodic refresh without sending concurrent reads.
+export function startFriendsRevisionWatch(account: Account) {
+  let active: { code: string; controller: AbortController } | undefined;
+  const reconcile = () => {
+    const state = account.getSnapshot().state;
+    const code = !document.hidden && state?.auth?.signedIn === true ? state.profile?.code : undefined;
+    if (active?.code === code) return;
+    active?.controller.abort();
+    if (!code) {
+      active = undefined;
+      return;
+    }
+    const controller = new AbortController();
+    active = { code, controller };
+    void followAccountWatch(account, controller.signal);
+  };
+  const onVisibility = () => {
+    reconcile();
+    if (!document.hidden) void account.refresh({ fresh: true });
+  };
+  const unsubscribe = account.subscribe(reconcile);
+  document.addEventListener("visibilitychange", onVisibility);
+  reconcile();
+  return () => {
+    unsubscribe();
+    document.removeEventListener("visibilitychange", onVisibility);
+    active?.controller.abort();
+  };
 }
 
 export function startBrowserFriendsWatch(account: Account, watchRevisions = true) {

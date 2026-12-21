@@ -57,12 +57,15 @@ function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) 
   return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={t("nav.unread", { count })}>{count > 99 ? "99+" : count}</span> : null;
 }
 
-export function NavigationRail({ onPlans, page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, refreshing = false, updateControl }: {
+export function NavigationRail({ onPlans, page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, refreshing = false, syncFailed = false, updateControl }: {
   onPlans?: () => void; page: MessengerScreen; owner: string; ownerContact?: Contact; pending: number; unread?: number; friendsUnread?: boolean;
-  onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; refreshing?: boolean; updateControl?: ReactNode;
+  onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; refreshing?: boolean; syncFailed?: boolean; updateControl?: ReactNode;
 }) {
   const { t } = useI18n();
   const separator = t("common.separator");
+  const refreshLabel = syncFailed
+    ? [t("nav.refresh"), t("webworkspace.owned.syncFailed")].join(" — ")
+    : t("nav.refresh");
   const [pinned, setPinned] = useState(savedPages);
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
@@ -113,7 +116,14 @@ export function NavigationRail({ onPlans, page, owner, ownerContact, pending, un
         </div>)}
       </div>
     </div>
-    <div className="im-rail-bottom">{updateControl}<button type="button" className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh" aria-disabled={refreshing || undefined} aria-busy={refreshing || undefined} onClick={onRefresh}><RefreshCw size={18} className={refreshing ? "working" : undefined} /></button><button type="button" className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
+    <div className="im-rail-bottom">{updateControl}
+      <button type="button" className="im-icon" aria-label={refreshLabel} title={refreshLabel} data-testid="im-refresh"
+        aria-disabled={refreshing || undefined} aria-busy={refreshing || undefined} onClick={onRefresh}>
+        <RefreshCw size={18} className={refreshing ? "working" : undefined} />
+        {syncFailed && <span className="im-sync-error" aria-hidden="true" data-testid="im-account-history-error" />}
+      </button>
+      <span className="sr-only" role="status">{syncFailed && t("webworkspace.owned.syncFailed")}</span>
+      <button type="button" className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;
 }
 
@@ -247,9 +257,10 @@ function conversationPreviewSource(text: string) {
   // If the limit cuts through a URL, show the link label or image alt text.
   return prefix.replace(/!?\[([^\]\r\n]*)\]\(<?https?:\/\/[^\s)`]*$/i, "$1");
 }
-export function ConversationList({ sourceId, localSourceId, directTitles, showArchive = false, threads, contacts, otherConversations = [], search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId, accountDirectory, devices }: {
+export function ConversationList({ sourceId, localSourceId, directTitles, showArchive = false, threads, contacts, otherConversations = [], pendingPreviews, search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId, accountDirectory, devices }: {
   sourceId?: string; localSourceId?: string;
   directTitles?: ReadonlyMap<string, string>; showArchive?: boolean; threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
+  pendingPreviews?: ReadonlyMap<string, string>;
   search: string; filter: string; selected: string | null; loading: boolean;
   onOpen: (id: string) => Promise<boolean> | void; onNew: () => void; notifications?: ConversationNotifications;
   organization?: ConversationOrganization;
@@ -296,7 +307,9 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
       contact, participantKinds: participants.map(person => person.kind),
       members: chat.kind === "group" ? groupAvatarMembers(chat.memberIds, contacts) : undefined,
       messageAt: chat.lastMessage ? Date.parse(chat.lastMessage.createdAt ?? chat.updatedAt) : 0,
-      preview: savedTo ? t("timeline.agentDM.saved", { title: savedTo }) : chat.lastMessage ? previewLabel({
+      preview: pendingPreviews?.has(chat.id)
+        ? previewLabel({ kind: "text", text: pendingPreviews.get(chat.id)!, mine: true })
+        : savedTo ? t("timeline.agentDM.saved", { title: savedTo }) : chat.lastMessage ? previewLabel({
         kind: "text", text: chat.lastMessage.text, mine: chat.lastMessage.contactId ? chat.lastMessage.contactId === "self" : Boolean(chat.lastMessage.mine), name: sender?.name,
       }) : undefined, status: chat.status,
       unreadCount: reading?.unreadCount(chat.conversationPreferenceKey, chat.readSequence, chat.readBaseline, chat.unreadCount) ?? chat.unreadCount,
@@ -566,8 +579,11 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
   return <>
     {saveError && <p className="im-list-note" role="status">{t("chatlist.note.pinSaveFailed")}</p>}
     {notificationError && <p className="im-list-note" role="status">{t("chatlist.note.notificationSaveFailed")}</p>}
-    {organization?.error && <p className="im-list-note" role="alert">{organization.error}</p>}
-    {readError && <p className="im-list-note" role="alert">{readError}</p>}
+    {organization?.error && <p className="im-list-note" role="alert" data-testid="im-preference-error">{organization.error}
+      {organization.retry && <button type="button" className="im-text-button" data-testid="im-preference-retry" onClick={() => void organization.retry?.()}>{t("common.retry")}</button>}</p>}
+    {readError && <p className="im-list-note" role="alert" data-testid="im-read-error">{readError}
+      {(reading?.retry || localReading?.retry) && <button type="button" className="im-text-button" data-testid="im-read-retry"
+        onClick={() => { void reading?.retry?.(); void localReading?.retry?.(); }}>{t("common.retry")}</button>}</p>}
     {grid && devices?.(deviceHistory.length ? <section data-testid="im-device-history" aria-label={t("devices.chats.title")}>
       {deviceHistory.map(chat => renderRow(chat, pinnedIds.has(chat.id)))}
     </section> : null)}

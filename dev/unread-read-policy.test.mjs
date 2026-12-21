@@ -46,6 +46,7 @@ function harness({ situation = 'visible', deferred = false } = {}) {
       addEventListener() {}, removeEventListener() {},
     },
     window: { addEventListener() {}, removeEventListener() {} },
+    restoredReadsHeld: () => false, restoredViewTouched: 'restored-view-touched',
   });
   vm.runInContext(`${hookSource}\nglobalThis.hook = useConversationRead;`, context);
   function flushFrames() {

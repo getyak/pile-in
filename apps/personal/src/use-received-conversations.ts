@@ -1,11 +1,13 @@
 import { usePageWindow } from "./ConversationMore";
 import { useEffect, useMemo, useState } from "react";
+import { readCursorPages } from "./conversation-pages";
 import { useI18n } from "./use-i18n";
 import { friendError } from "./friend-api";
 import { receivedAgents, type ReceivedAgentCursor, type ReceivedAgentInvitation, type ReceivedAgentPage } from "./received-agent-api";
 
 type Conversation = ReceivedAgentInvitation & { conversationId: string; url: string };
 type Index = { actor: string; revision: number; chats: ReceivedAgentInvitation[]; next?: ReceivedAgentCursor; error?: string };
+const cursorKey = (cursor?: ReceivedAgentCursor) => cursor ? JSON.stringify([cursor.createdAt, cursor.id]) : "";
 
 export function useReceivedConversations(actorCode: string | undefined, initial?: ReceivedAgentPage) {
   const { t } = useI18n();
@@ -24,7 +26,7 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
     if (!actorCode || revision === undefined || !cursor || limit < 2) { markReading(false); return; }
     const controller = new AbortController();
     markReading(true);
-    const settle = () => { if (controller.signal.aborted) return; markReading(false); };
+    const settle = () => { if (!controller.signal.aborted) markReading(false); };
     // A read that cannot be used keeps the pages the reader already has and says why, instead of emptying the list.
     const keep = (error: string) => {
       if (controller.signal.aborted) return;
@@ -34,22 +36,20 @@ export function useReceivedConversations(actorCode: string | undefined, initial?
         return { actor: actorCode, revision, next: mine?.next ?? cursor, error, chats: mine?.chats ?? [] };
       });
     };
-    const load = async () => {
-      const chats: ReceivedAgentInvitation[] = [];
-      let next: ReceivedAgentCursor | undefined = cursor;
-      for (let offset = 1; offset < limit && next; offset++) {
-        const page = await receivedAgents(actorCode, next, controller.signal, "conversations");
-        if (controller.signal.aborted) return;
-        // The account moved on while this page was read, so these rows no longer belong to the first page the reader has.
-        if (page.revision !== revision) return keep(t("requests.error.listUpdated"));
-        chats.push(...page.invitations);
-        next = page.nextCursor;
-      }
-      if (!controller.signal.aborted) setIndex({ actor: actorCode, revision, chats, next });
-    };
-    const timer = globalThis.setTimeout(() => void load().catch(error => keep(friendError(error))).finally(settle), 250);
-    return () => { globalThis.clearTimeout(timer); controller.abort(); };
-  }, [actorCode, attempt, cursor, limit, revision, markReading]);
+    const timer = globalThis.setTimeout(() => void readCursorPages<ReceivedAgentPage, ReceivedAgentInvitation, ReceivedAgentCursor>({
+      first: cursor, limit, signal: controller.signal, cursorKey,
+      read: next => receivedAgents(actorCode, next, controller.signal, "conversations"),
+      items: page => page.invitations,
+      next: page => page.nextCursor,
+      classify: page => page.revision === revision ? "keep" : "stale",
+    }).then(result => {
+      if (result.status === "aborted") return;
+      if (result.status === "stale") { keep(t("requests.error.listUpdated")); return; }
+      if (controller.signal.aborted) return;
+      setIndex({ actor: actorCode, revision, chats: result.items, next: result.next });
+    }).catch(error => keep(friendError(error))).finally(settle), 250);
+    return () => { globalThis.clearTimeout(timer); controller.abort(); markReading(false); };
+  }, [actorCode, attempt, cursor, limit, revision, markReading, t]);
   const next = fresh ? fresh.next : cursor;
   const loadMore = () => { if (next) request(Boolean(fresh?.error)); };
   const chats = actorCode ? [...(initial?.invitations ?? []), ...(current?.chats ?? [])] : [];

@@ -6,9 +6,9 @@ import "./inbox-source-filter.css";
 import type { OwnedThreadIndexEntry } from "./web-agent-api";
 
 export function useInboxSourceFilter(account: string | undefined, threads: OwnedThreadIndexEntry[],
-  peers?: DevicePeer[], desktops?: { id: string; name: string }[], localId?: string) {
+  peers?: DevicePeer[], desktops?: { id: string; name: string }[], localId?: string, preferredId?: string) {
   const { t } = useI18n();
-  const [choice, setChoice] = useState<{ account?: string; id: string }>();
+  const [choice, setChoice] = useState<{ account?: string; id?: string }>();
   const sources = new Map<string, string>();
   for (const thread of threads) {
     // Scout follows the account across execution devices.
@@ -35,8 +35,9 @@ export function useInboxSourceFilter(account: string | undefined, threads: Owned
     if (localId && ids.includes(localId)) sources.set(localId, name + " · " + t("contacts.presence.thisDevice"));
     if (remote.length > 1) remote.forEach((id, i) => sources.set(id, name + " · " + (i + 1)));
   }
-  const id = choice && choice.account === account && sources.has(choice.id) ? choice.id : undefined;
-  return { sources, peerIds, id, name: id ? sources.get(id) ?? "" : "", select: (id?: string) => setChoice(id ? { account, id } : undefined) };
+  const chosen = choice && choice.account === account ? choice.id : preferredId;
+  const id = chosen && sources.has(chosen) ? chosen : undefined;
+  return { sources, peerIds, id, name: id ? sources.get(id) ?? "" : "", select: (id?: string) => setChoice({ account, id }) };
 }
 
 export type SourceFilter = ReturnType<typeof useInboxSourceFilter>;

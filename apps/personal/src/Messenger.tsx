@@ -6,6 +6,13 @@ import { useActionFeedback } from "./use-action-feedback";
 import { lastLocalReply, useLocalReplyChecks } from "./local-agent-registration";
 import { groupPortraits } from "./MatrixGroupInfo";
 import { useInboxSourceFilter } from "./InboxSourceFilter";
+import { useLocalFirst } from "./local-first-context";
+import { saveLocalCache, validBootstrapCache, validContactsCache } from "./local-first";
+import { useLocalThreadSendWorker, useLocalThreadPendingPreviews } from "./use-local-thread-outbox";
+import { localThreadOutboxEvent, markLocalThreadSend, readLocalThreadDraft, unmarkLocalThreadSend } from "./local-thread-outbox";
+import { pendingFriendPreviews } from "./friend-outbox-recovery";
+import { friendOutboxChanged } from "./use-friend-send-queue";
+import { holdRestoredReads, releaseRestoredReads } from "./restored-view";
 import { previewLabel } from "./inbox-preview";
 import { ChatHistory, ThreadHistory } from "./ChatHistory";
 import { ReplyPreview } from "./MessageReply";
@@ -81,11 +88,12 @@ import { friendDraftScope, friendDraftSendIntent } from "./friend-draft-handoff"
 import { FriendsAccountProvider, useFriendsAccount } from "./FriendsAccount";
 import { useConversationPreferences } from "./conversation-preferences";
 import { AccountDraftConflict, useAccountConversationDraft, type AccountDraftDelivery } from "./account-conversation-draft";
+import type { AccountDraftReceipt } from "./account-draft-state";
 import { useReceivedConversations } from "./use-received-conversations";
 import { DirectoryRow, localInbox } from "./DesktopDirectory";
 import { useOwnedGroup } from "./OwnedGroup";
 import { DesktopOwnedConversation, DesktopOwnedWorkspaces, type OwnedWorkspaceTarget } from "./DesktopOwnedWorkspaces";
-import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
+import { useOwnedWorkspaceOutbox, useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
 import { hasSyncedContactLabels } from "./friends-account-state";
 import { isEstablishedMatrixContact, MatrixChat, MatrixConnectionSettings, MatrixContactCard, MatrixFriends, MatrixRoomRow, matrixPeer, matrixRoomName, useManagedMatrix, useMatrix } from "./MatrixConversations";
@@ -132,6 +140,33 @@ const read = <T,>(name: string, fallback: T): T => {
 const write = (name: string, value: unknown) => {
   try { localStorage.setItem(`agentstudio.messenger.${name}`, JSON.stringify(value)); return true; } catch { return false; }
 };
+const savedUiRecord = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const savedString = (value: unknown): string | undefined =>
+  typeof value === "string" && value ? value : undefined;
+type SavedFriendsChat = { actorCode: string; origin?: string } &
+  ({ code: string; groupId?: never } | { groupId: string; code?: never });
+const savedFriendsChat = (value: unknown): SavedFriendsChat | undefined => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const item = value as Record<string, unknown>;
+  if (typeof item.actorCode !== "string" || !item.actorCode) return;
+  const origin = typeof item.origin === "string" && item.origin ? { origin: item.origin } : {};
+  if (typeof item.code === "string" && item.code && item.groupId === undefined) return { actorCode: item.actorCode, ...origin, code: item.code };
+  if (typeof item.groupId === "string" && item.groupId && item.code === undefined) return { actorCode: item.actorCode, ...origin, groupId: item.groupId };
+  return undefined;
+};
+const savedFilter = (value: unknown): string =>
+  typeof value === "string" && ["all", "unread", "agent", "human", "group", "pinned", "attention"].includes(value) ? value : "all";
+const savedOwnedChat = (value: unknown, account: string | undefined): OwnedWorkspaceTarget | undefined => {
+  if (!account || !value || typeof value !== "object" || Array.isArray(value)) return;
+  const item = value as Record<string, unknown>;
+  if (["sourceId", "sourceName", "agentId", "threadId"].some(key => typeof item[key] !== "string" || !item[key])) return;
+  if (typeof item.title !== "string") return;
+  return { sourceId: item.sourceId as string, sourceName: item.sourceName as string, agentId: item.agentId as string,
+    threadId: item.threadId as string, title: item.title };
+};
+const validCachedBootstrap = (value: unknown): Bootstrap | null => validBootstrapCache(value) ? value : null;
+const validCachedContacts = (value: unknown): Contact[] | null => validContactsCache(value) ? value : null;
 // Keep only the replay identity. A response can be lost after the task has already removed the entry.
 type Withdrawal = { threadId: string; messageId: string; clientId: string };
 function pendingWithdrawal(storageKey: string) {
@@ -195,12 +230,22 @@ function CommunityConnection({ connecting, failed, retry, feedback }: {
 
 function Messenger() {
   const desktop = desktopBridge();
+  const localFirst = useLocalFirst();
+  const localFirstRef = useRef(localFirst);
+  localFirstRef.current = localFirst;
+  const savedUi = savedUiRecord(localFirst?.ui);
+  const initialUrlTarget = useRef((() => {
+    const url = new URL(location.href);
+    return url.searchParams.has("thread") || url.searchParams.has("artifact") || url.searchParams.has("material") || url.hash.startsWith("#thr_");
+  })()).current;
+  const savedSelection = !initialUrlTarget ? savedString(savedUi.selected) : undefined;
   // The inbox labels follow the active language, so its memo has to depend on it.
   const { locale, t: translate } = useI18n();
   const labels = useContactLabels();
   const hasLabelFilter = Boolean(labels?.active.length);
   const { state: accountState, error: friendsError, refresh: refreshFriends, getSnapshot: getFriendsSnapshot, browserAuthEpoch } = useFriendsAccount();
   const friendsState = accountState ?? undefined;
+  const savedFriendChat = !initialUrlTarget ? savedFriendsChat(savedUi.friendsChat) : undefined;
   const communityId = supportsFeedback(true, friendsState?.origin) ? friendsState?.communityRoomId : undefined;
   const communityOwner = communityId && friendsState?.profile?.code
     ? JSON.stringify([friendsState.origin, friendsState.profile.code, communityId]) : undefined;
@@ -236,10 +281,11 @@ function Messenger() {
     const params = new URL(location.href).searchParams;
     return params.has("artifact") || params.has("material") ? "library" : "chats";
   });
-  const [data, setData] = useState<Bootstrap | null>(read("bootstrap", null));
+  const [data, setData] = useState<Bootstrap | null>(() =>
+    validCachedBootstrap(localFirst?.cache?.bootstrap) ?? validCachedBootstrap(read<unknown>("bootstrap", null)));
   const [contactRecords, setContacts] = useState<Contact[]>(() => {
-    const cached = read<unknown>("contacts", null);
-    return Array.isArray(cached) ? cached.filter(item => typeof item?.id === "string" && typeof item.name === "string").map(cachedContact) : [];
+    const cached = validCachedContacts(localFirst?.cache?.contacts) ?? validCachedContacts(read<unknown>("contacts", null));
+    return cached ? cached.map(cachedContact) : [];
   });
   const [serviceAvatars, setServiceAvatars] = useState<Record<string, PersonalServiceId>>({});
   const [serviceImages, setServiceImages] = useState<Record<string, string>>({});
@@ -277,13 +323,24 @@ function Messenger() {
   const [collaborationApprovals, setCollaborationApprovals] = useState<CollaborationApprovals[]>([]);
   const ownedWorkspaceActor = desktop && friendsState?.auth?.signedIn ? friendsState.profile?.code : undefined;
   useOwnedWorkspaceSendWorker(ownedWorkspaceActor, friendsState?.origin);
+  useLocalThreadSendWorker();
+  const ownedOutbox = useOwnedWorkspaceOutbox(ownedWorkspaceActor, friendsState?.origin);
   const ownedWorkspaceAccount = ownedWorkspaceActor ? JSON.stringify([friendsState?.origin, ownedWorkspaceActor]) : undefined;
-  const [ownedWorkspaceRequest, setOwnedWorkspace] = useState<{ account: string; chat?: OwnedWorkspaceTarget }>();
+  const [ownedWorkspaceRequest, setOwnedWorkspace] = useState<{ account: string; chat?: OwnedWorkspaceTarget } | undefined>(() => {
+    if (initialUrlTarget || !ownedWorkspaceAccount || savedUi.ownedWorkspaceAccount !== ownedWorkspaceAccount) return undefined;
+    const chat = savedOwnedChat(savedUi.ownedWorkspaceChat, ownedWorkspaceAccount);
+    return chat ? { account: ownedWorkspaceAccount, chat } : undefined;
+  });
   const ownedWorkspace = ownedWorkspaceRequest?.account === ownedWorkspaceAccount ? ownedWorkspaceRequest : undefined;
   const ownedWorkspaceChat = ownedWorkspace?.chat;
+  const restoredView = useRef<boolean | undefined>(undefined);
+  if (restoredView.current === undefined) {
+    restoredView.current = Boolean(!initialUrlTarget && (savedSelection || savedFriendChat || ownedWorkspaceChat));
+    if (restoredView.current) holdRestoredReads();
+  }
   const ownedThreadIndex = useOwnedWorkspaceThreads(ownedWorkspaceActor, friendsState?.ownedAgentThreads);
   const sources = ownedWorkspaceActor ? friendsState?.desktopDirectory : undefined;
-  const sourceFilter = useInboxSourceFilter(ownedWorkspaceAccount, ownedThreadIndex.threads, friendsState?.devicePeers, sources, friendsState?.localOwnedWorkspaceId);
+  const sourceFilter = useInboxSourceFilter(ownedWorkspaceAccount, ownedThreadIndex.threads, friendsState?.devicePeers, sources, friendsState?.localOwnedWorkspaceId, savedString(savedUi.sourceId));
   const localSource = sources?.find(source => source.id === friendsState?.localOwnedWorkspaceId);
   const remoteSources = (sources ?? []).filter(source => source !== localSource);
   const accountScout = ownedThreadIndex.threads.find(item => item.accountKind === "scout");
@@ -319,9 +376,24 @@ function Messenger() {
     friendsState?.receivedConversations,
   );
   const friendsOffline = Boolean(friendsError);
-  const [selected, setSelected] = useState<string | null>(selectedId);
+  const [selected, setSelected] = useState<string | null>(() => selectedId() ?? savedSelection ?? null);
+  const localPendingPreviews = useLocalThreadPendingPreviews();
+  const [friendOutboxTick, setFriendOutboxTick] = useState(0);
+  useEffect(() => {
+    const refresh = () => setFriendOutboxTick(value => value + 1);
+    window.addEventListener(friendOutboxChanged, refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      window.removeEventListener(friendOutboxChanged, refresh);
+      window.removeEventListener("storage", refresh);
+    };
+  }, []);
   const currentId = useRef(selected); currentId.current = selected;
-  const [thread, setThread] = useState<Thread | null>(null);
+  const [thread, setThread] = useState<Thread | null>(() => {
+    if (!selected || selected === "new") return null;
+    const cached = read<Thread | null>(`thread.${selected}`, null);
+    return cached && cached.id === selected && Array.isArray(cached.messages) ? cached : null;
+  });
   // Avoid parsing an entire conversation from localStorage on every click.
   const recentThreads = useRef(new Map<string, Thread>());
   const rememberThread = useCallback((value: Thread) => {
@@ -337,9 +409,14 @@ function Messenger() {
   const error = banner.message;
   const setError = useCallback((message: string) => setBanner({ message, refresh: false }), []);
   const [draftWarning, setDraftWarning] = useState(false);
-  const [showArchive, setShowArchive] = useState(false);
-  useEffect(() => { setShowArchive(false); }, [screen, conversationOrganization.actorCode]);
-  const [search, setSearch] = useState(""), [filter, setFilter] = useState("all");
+  const [showArchive, setShowArchive] = useState(() => !initialUrlTarget && savedUi.showArchive === true);
+  const initialViewEffect = useRef(true);
+  useEffect(() => {
+    if (initialViewEffect.current) { initialViewEffect.current = false; return; }
+    setShowArchive(false);
+  }, [screen, conversationOrganization.actorCode]);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState(() => !initialUrlTarget ? savedFilter(savedUi.filter) : "all");
   const [discoveryQuery, setDiscoveryQuery] = useState("");
   const discoveryInput = useRef<HTMLInputElement>(null);
   const [quickToolsThread, setQuickToolsThread] = useState<string>();
@@ -429,8 +506,66 @@ function Messenger() {
   const [friendsLookupCode, setFriendsLookupCode] = useState<string>();
   const [friendDraft, setFriendDraft] = useState<{ scope: string; threadId: string; text: string;
     send?: NonNullable<ReturnType<typeof friendDraftSendIntent>> & { revision: number } }>();
-  const [friendsChat, setFriendsChat] = useState<{ actorCode: string; origin?: string } &
-    ({ code: string; groupId?: never } | { groupId: string; code?: never })>();
+  const [friendsChat, setFriendsChat] = useState<SavedFriendsChat | undefined>(() =>
+    savedFriendChat && friendsState?.profile?.code === savedFriendChat.actorCode &&
+    (!savedFriendChat.origin || savedFriendChat.origin === friendsState?.origin) ? savedFriendChat : undefined);
+  const restoredUiOwner = useRef(localFirst?.uiOwner);
+  useEffect(() => {
+    if (!localFirst || localFirst.uiOwner === restoredUiOwner.current) return;
+    const previousOwner = restoredUiOwner.current;
+    restoredUiOwner.current = localFirst.uiOwner;
+    // Signing in from a signed-out window keeps the user's current view (such
+    // as the sign-in dialog). Account-to-account and sign-out transitions
+    // replace the previous account's private selection instead.
+    if (previousOwner === "device" || previousOwner === undefined) return;
+    const ui = savedUiRecord(localFirst.ui);
+    const identity = localFirst.identity;
+    const nextSelected = selectedId() ?? (!initialUrlTarget ? savedString(ui.selected) : undefined) ?? null;
+    currentId.current = nextSelected;
+    setSelected(nextSelected);
+    const cachedThread = nextSelected && nextSelected !== "new"
+      ? recentThreads.current.get(nextSelected) ?? read<Thread | null>(`thread.${nextSelected}`, null) : null;
+    setThread(cachedThread && cachedThread.id === nextSelected && Array.isArray(cachedThread.messages) ? cachedThread : null);
+    const nextDraft = nextSelected && nextSelected !== "new" ? drafts.read(nextSelected) : emptyDraft();
+    draftRef.current = nextDraft;
+    setDraftState(nextDraft);
+    setShowArchive(!initialUrlTarget && ui.showArchive === true);
+    setFilter(savedFilter(ui.filter));
+    const nextFriend = !initialUrlTarget ? savedFriendsChat(ui.friendsChat) : undefined;
+    setFriendsChat(nextFriend && identity && nextFriend.actorCode === identity.actorCode &&
+      (!nextFriend.origin || nextFriend.origin === identity.origin) ? nextFriend : undefined);
+    setFriendsOpen(false);
+    const account = identity ? JSON.stringify([identity.origin, identity.actorCode]) : undefined;
+    const nextOwned = !initialUrlTarget && account && ui.ownedWorkspaceAccount === account
+      ? savedOwnedChat(ui.ownedWorkspaceChat, account) : undefined;
+    setOwnedWorkspace(nextOwned ? { account: account!, chat: nextOwned } : undefined);
+    setFriendsContact(undefined);
+    pendingReadOpen.current = undefined;
+    if (nextSelected && nextSelected !== "new" || nextFriend || nextOwned) holdRestoredReads();
+    if (nextSelected && nextSelected !== "new") {
+      void loadThread(nextSelected).catch(error => { if (currentId.current === nextSelected) setError(errorText(error)); });
+    }
+    // Only the UI owner transition triggers this restore; the remaining values are read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localFirst?.uiOwner]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const context = localFirstRef.current;
+      if (!context) return;
+      const accountScoped = Boolean(context.identity && friendsState?.auth?.signedIn && friendsState?.profile?.code);
+      void context.saveUi({
+        selected: selected ?? null, showArchive, filter, sourceId: sourceFilter.id ?? null,
+        friendsChat: accountScoped ? friendsChat ?? null : null,
+        ownedWorkspaceAccount: accountScoped ? ownedWorkspaceAccount ?? null : null,
+        ownedWorkspaceChat: accountScoped ? ownedWorkspaceChat ?? null : null,
+      }).then(saved => {
+        if (!saved) context.warn(translate("chatlist.note.localSaveFailed"));
+      });
+    }, 120);
+    return () => window.clearTimeout(timer);
+    // The context object changes after every write; the state values below are the durable snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, showArchive, filter, sourceFilter.id, friendsChat, ownedWorkspaceAccount, ownedWorkspaceChat, friendsState?.auth?.signedIn, friendsState?.profile?.code, translate]);
   const [friendsContact, setFriendsContact] = useState<{ actorCode: string; person: { code: string; name: string } }>();
   const [friendShare, setFriendShare] = useState<{ target: FriendShareTarget; sequence: number } | null>(null);
   const [shareAgentId, setShareAgentId] = useState<string>();
@@ -611,6 +746,8 @@ function Messenger() {
       ? { ...emptyDraft(), mode: draft.mode, connectionId: draft.connectionId }
       : { ...draft, pending: undefined });
   }, [confirmedText, draft, selected, sending, friendsState, friendsError, accountDraft.clearSent]);
+  const persistDraftRef = useRef(persistDraft);
+  persistDraftRef.current = persistDraft;
   const paste = useComposerPaste(input, composerText, text => editDraft({ text }));
   const controlDraft = hasControlCharacters(composerText);
   const editDraft = (patch: Partial<Draft>) => {
@@ -668,7 +805,10 @@ function Messenger() {
     const workspace = api<Bootstrap>(desktop ? "/bootstrap?discover=0" : "/bootstrap").then(value => {
       if (!current()) return false;
       setData(value);
-      write("bootstrap", value);
+      const savedLocal = write("bootstrap", value);
+      void saveLocalCache("bootstrap", value).then(saved => {
+        if (!saved && !savedLocal && current()) localFirstRef.current?.warn(translate("chatlist.note.localSaveFailed"));
+      });
       setConnected(true);
       setLoading(false);
       return true;
@@ -691,7 +831,11 @@ function Messenger() {
         if (!current()) return;
         setInventoryRevision(inventoryRevision ?? null);
         setContacts(contacts);
-        write("contacts", contacts.map(cachedContact));
+        const cachedContacts = contacts.map(cachedContact);
+        const savedLocal = write("contacts", cachedContacts);
+        void saveLocalCache("contacts", cachedContacts).then(saved => {
+          if (!saved && !savedLocal && current()) localFirstRef.current?.warn(translate("chatlist.note.localSaveFailed"));
+        });
         setContactsObserved(true);
       }, error => {
         if (current()) setContactsObserved(false);
@@ -720,7 +864,24 @@ function Messenger() {
     await Promise.allSettled([refresh(), refreshFriends(), matrix.enabled ? matrix.act({ action: "status" }) : undefined]);
   };
   const refreshSafely = useCallback(() => void refresh().catch(e => { if (mounted.current) setError(errorText(e)); }), [refresh]);
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ threadId?: unknown; ok?: unknown; error?: unknown; accountDraft?: AccountDraftReceipt }>).detail;
+      if (!detail || typeof detail.threadId !== "string") return;
+      const id = detail.threadId;
+      const stored = readLocalThreadDraft(id);
+      persistDraftRef.current(id, stored ?? emptyDraft());
+      if (detail.accountDraft) accountDraft.clearSent({ receipt: detail.accountDraft });
+      if (detail.ok === true) {
+        if (currentId.current === id) void loadThread(id).catch(error => { if (currentId.current === id) setError(errorText(error)); });
+        refreshSafely();
+      } else if (typeof detail.error === "string" && currentId.current === id) setError(detail.error);
+    };
+    window.addEventListener(localThreadOutboxEvent, handler);
+    return () => window.removeEventListener(localThreadOutboxEvent, handler);
+  }, [accountDraft.clearSent, loadThread, refreshSafely]);
   const openThread = useCallback((id: string, push = true, fromNotification = false) => {
+    releaseRestoredReads();
     setLocalDetail(fromNotification ? id : undefined);
     setAgentActivity(undefined);
     setMatrixRoomId(null);
@@ -1206,8 +1367,10 @@ function Messenger() {
     let clearedDraftGeneration: number | undefined;
     if (retried && !persistDraft(id, { ...snapshot, pending: retried }, true)) return;
     if (!snapshot.pending) {
+      const safeRecovery = isLocalText && !task && !request.create && !steer && !handoff && !retried &&
+        !request.workingDirectoryRejected && !snapshot.attachments.length && !snapshot.workspaceFiles?.length;
       const queued = { ...snapshot, text: "", replyTo: undefined, attachments: [], workspaceFiles: undefined, artifactHandoff: undefined,
-        pending: isLocalText ? { ...request, localTextPreview: true as const, timeline: timelinePosition() } : request };
+        pending: isLocalText ? { ...request, localTextPreview: true as const, ...(safeRecovery && { outbox: true as const }), timeline: timelinePosition() } : request };
       if (!persistDraft(id, queued, true)) return;
       pendingFiles.current = !task && snapshot.attachments.length ? {
         thread: id, clientId: request.body.clientId, files: snapshot.attachments, caption: !!text.trim(),
@@ -1219,6 +1382,8 @@ function Messenger() {
       }
       nearBottom.current = true;
     }
+    const localClientId = typeof request.body.clientId === "string" ? request.body.clientId : undefined;
+    if (!request.create && localClientId) markLocalThreadSend(id, localClientId);
     sendingRef.current = true; setSendingScope({ threadId: id, clientId: request.body.clientId }); setError("");
     try {
       const result = await api<Thread>(request.create ? "/threads" : `/threads/${id}/messages`, request.body);
@@ -1263,7 +1428,10 @@ function Messenger() {
         } else setError(errorText(e));
       }
     }
-    finally { sendingRef.current = false; setSendingScope(undefined); }
+    finally {
+      if (!request.create && localClientId) unmarkLocalThreadSend(id, localClientId);
+      sendingRef.current = false; setSendingScope(undefined);
+    }
   };
   const react = async (message: Message, emoji: string, active: boolean) => {
     if (!thread) return;
@@ -1601,8 +1769,14 @@ function Messenger() {
     try {
       await refreshFeedback.run(async () => {
         setBanner(current => current.refresh ? { message: "", refresh: false } : current);
-        await api("/integrations/refresh", {});
-        return refreshWorkspace();
+        await api("/integrations/refresh", { retryAccountSync: accountState?.accountSyncFailed });
+        const result = await refreshWorkspace();
+        if (accountState?.accountSyncFailed) {
+          await refreshFriends({ fresh: true });
+          const snapshot = getFriendsSnapshot();
+          if (snapshot.error || snapshot.state?.accountSyncFailed) return "failed";
+        }
+        return result;
       });
     } catch (e) {
       setBanner({ message: errorText(e), refresh: true });
@@ -1754,6 +1928,15 @@ function Messenger() {
     }),
   ] : [];
   const friendsActorCode = friendsState?.profile?.code;
+  const friendPreviews = friendsActorCode && friendsState?.origin
+    ? pendingFriendPreviews(friendsActorCode, friendsState.origin) : { direct: new Map(), groups: new Map() };
+  const ownedPreviews = new Map<string, string>();
+  for (const row of ownedOutbox) {
+    const text = row.text.trim();
+    if (!text) continue;
+    ownedPreviews.set(JSON.stringify([row.sourceId, row.agentId, row.threadId]), text);
+  }
+  void friendOutboxTick;
   const cloudActor = friendsActorCode && friendsState?.auth?.signedIn && friendsState.cloudAgents && !friendsOffline ? friendsActorCode : undefined;
   useEffect(() => { if (cloudOwner !== cloudActor) setCloudOwner(undefined); }, [cloudActor, cloudOwner]);
   const createWithAPI = () => { setNewChat(false); setLocalPicker(null); setPreferences(false); setNativeAgent("new"); };
@@ -1816,11 +1999,13 @@ function Messenger() {
   };
 
   const openFriendGroup = (actor: string, groupId: string, ready?: () => void) => {
+    releaseRestoredReads();
     pendingReadOpen.current = { key: "group/" + groupId, ready };
     openPeer(actor, { groupId });
   };
 
   const openFriendChat = (person: { code: string }, ready?: () => void) => {
+    releaseRestoredReads();
     const device = friendsState?.devicePeers?.some(peer => peer.code === person.code);
     if (!friendsActorCode || (!device && !officialFriends.has(person.code) && !(canReport && person.code === feedbackContact.code))) return;
     const key = `direct/${person.code}`;
@@ -1846,26 +2031,38 @@ function Messenger() {
       indexedDirect.set(code, { code, lastMessageAt: 0, unread: false });
     }
   }
+  for (const code of friendPreviews.direct.keys()) {
+    if (!indexedDirect.has(code) && officialFriends.has(code) && !friendPreferences.get(code)?.hidden) {
+      indexedDirect.set(code, { code, lastMessageAt: 0, unread: false });
+    }
+  }
   const socialConversations: ConversationEntry[] = friendsActorCode && screen === "chats" ? [...indexedDirect.values()].flatMap(({ code, lastMessageAt, unread, preview }) => {
     const person = officialFriends.get(code);
     if (!person) return [];
     const title = friendPreferences.get(code)?.alias || person.name;
     const acceptedAt = Date.parse(acceptedFriends.get(code)?.updatedAt ?? "");
     const showWelcome = Number.isFinite(acceptedAt) && lastMessageAt < acceptedAt;
+    const pendingPreview = friendPreviews.direct.get(code);
+    const pendingAt = pendingPreview ? Date.parse(pendingPreview.createdAt) || 0 : 0;
+    const updatedAt = showWelcome ? acceptedAt : lastMessageAt;
     return [{ id: JSON.stringify(["friends-social", friendsActorCode, code]), testId: `friends-social-chat-${code}`,
       preferenceKey: `direct/${code}`,
-      title, searchTerms: `${person.name} ${code}`, kind: "human", updatedAt: showWelcome ? acceptedAt : lastMessageAt, unread,
+      title, searchTerms: `${person.name} ${code}`, kind: "human", updatedAt: Math.max(updatedAt, pendingAt), unread,
       contact: friendPersonPortrait(code, title),
-      preview: previewLabel(preview), messageAt: lastMessageAt,
+      preview: pendingPreview ? previewLabel({ kind: "text", text: pendingPreview.text, mine: true }) : previewLabel(preview), messageAt: Math.max(lastMessageAt, pendingAt),
       selected: activeFriend?.code === code,
       onOpen: ready => openFriendChat(person, ready),
     }];
   }) : [];
   const deviceConversations: ConversationEntry[] = (friendsState?.devicePeers ?? []).flatMap(peer => {
-    if (peer.lastMessageAt === undefined && !peer.unread) return [];
+    const pendingPreview = friendPreviews.direct.get(peer.code);
+    if (peer.lastMessageAt === undefined && !peer.unread && !pendingPreview) return [];
+    const pendingAt = pendingPreview ? Date.parse(pendingPreview.createdAt) || 0 : 0;
     return [{ id: peer.code, sourceId: sourceFilter.peerIds.get(peer.code), deviceOnly: true, testId: "device-chat-" + peer.code, preferenceKey: peer.preferenceKey, title: peer.name, kind: "human",
-      updatedAt: peer.lastMessageAt ?? 0, unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0),
-      online: peer.online, portrait: <DeviceIcon kind={peer.kind} />, preview: previewLabel(peer.preview),
+      updatedAt: Math.max(peer.lastMessageAt ?? 0, pendingAt), unreadCount: peer.unreadCount ?? (peer.unread ? 1 : 0),
+      online: peer.online, portrait: <DeviceIcon kind={peer.kind} />,
+      preview: pendingPreview ? previewLabel({ kind: "text", text: pendingPreview.text, mine: true }) : previewLabel(peer.preview),
+      messageAt: pendingAt,
       selected: activeFriend?.code === peer.code, onOpen: () => openFriendChat(peer) }];
   });
   const botContact = contacts.find(c => c.id === guideContactId);
@@ -1914,6 +2111,7 @@ function Messenger() {
     },
   })) : [];
   const openOwnedWorkspace = (chat?: OwnedWorkspaceTarget) => {
+    releaseRestoredReads();
     if (!ownedWorkspaceAccount) return;
     cancelNotificationRouting();
     setLocalDetail(undefined);
@@ -1969,18 +2167,22 @@ function Messenger() {
     item.accountKind === "scout" && item.title === "Scout" ? GUIDE_NAME : item.title;
   const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor ? ownedThreadIndex.threads
     .filter(item => item.accountKind || item.sourceId !== friendsState?.localOwnedWorkspaceId)
-    .map(item => ({
+    .map(item => {
+      const pending = ownedPreviews.get(JSON.stringify([item.sourceId, item.agentId, item.id]));
+      const pendingAt = pending ? Date.now() : 0;
+      return {
       id: JSON.stringify(["owned-workspace", ownedWorkspaceAccount, item.sourceId, item.id]),
       testId: `im-owned-chat-${item.sourceId}-${item.id}`, preferenceKey: `workspace/${item.sourceId}/${item.id}`,
       title: accountTitle(item), searchTerms: item.sourceName,
-      kind: item.accountKind === "group" || item.accountKind === "human" ? item.accountKind : "agent", updatedAt: item.updatedAt,
+      kind: item.accountKind === "group" || item.accountKind === "human" ? item.accountKind : "agent", updatedAt: Math.max(item.updatedAt, pendingAt),
       members: item.accountKind === "group" ? (item.sourceId === friendsState?.localOwnedWorkspaceId
         ? groupAvatarMembers(localGroups.get(item.id)?.memberIds, contacts)
         : item.avatarMembers?.map(code => friendPersonPortrait(code === ownedWorkspaceActor ? "self" : code))) : undefined,
       online: item.online, portrait: item.accountKind !== "group" && item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
         sourceId={item.sourceId} agentId={item.agentId} /> : undefined,
       sourceId: item.accountKind === "scout" ? undefined : item.sourceId,
-      preview: previewLabel(item.preview), messageAt: item.preview?.at ?? 0,
+      preview: pending ? previewLabel({ kind: "text", text: pending, mine: true }) : previewLabel(item.preview),
+      messageAt: pending ? pendingAt : item.preview?.at ?? 0,
       fallback: translate(item.preview === null ? "chatlist.preview.empty" : "chatlist.preview.unavailable"),
       readSequence: item.readSequence, unreadCount: ownedUnread(item),
       selected: ownedWorkspaceChat?.sourceId === item.sourceId && ownedWorkspaceChat?.threadId === item.id,
@@ -1988,7 +2190,7 @@ function Messenger() {
         pendingReadOpen.current = { key: `workspace/${item.sourceId}/${item.id}`, ready };
         openOwnedWorkspace({ sourceId: item.sourceId, sourceName: item.sourceName, agentId: item.agentId, threadId: item.id, title: accountTitle(item) });
       },
-    })) : [];
+    }; }) : [];
   const routedKeys = new Set(ownedConversations.map(item => item.preferenceKey));
   const otherDesktopChats: ConversationEntry[] = ownedWorkspaceAccount ? remoteSources.flatMap(source =>
     source.chats.flatMap((row): ConversationEntry[] => {
@@ -2003,8 +2205,12 @@ function Messenger() {
     })) : [];
   const friendsGroups: ConversationEntry[] = friendsActorCode && screen === "chats" ? (friendsState?.rooms ?? []).flatMap(room => {
     if (room.membership !== "joined") return [];
+    const pendingPreview = friendPreviews.groups.get(room.id);
+    const pendingAt = pendingPreview ? Date.parse(pendingPreview.createdAt) || 0 : 0;
     return [{ id: JSON.stringify(["friends-group", friendsActorCode, room.id]), testId: `im-friends-group-${room.id}`,
-      preferenceKey: `group/${room.id}`, title: room.title, kind: "group", updatedAt: room.lastMessageAt ?? 0, preview: previewLabel(room.preview),
+      preferenceKey: `group/${room.id}`, title: room.title, kind: "group", updatedAt: Math.max(room.lastMessageAt ?? 0, pendingAt),
+      preview: pendingPreview ? previewLabel({ kind: "text", text: pendingPreview.text, mine: true }) : previewLabel(room.preview),
+      messageAt: pendingAt,
       unread: friendsState?.friendInbox?.groupUnread.includes(room.id),
       members: room.avatarMembers?.map(code => friendPersonPortrait(code === friendsActorCode ? "self" : code)),
       selected: activeGroupId === room.id,
@@ -2298,7 +2504,8 @@ function Messenger() {
         Boolean(conversationReading.enabled && friendsState?.conversationReads?.some(item => item.manualUnread)) ||
         localThreads.some(item => !localAccountThreads.has(item.id) && !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
-      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
+      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} syncFailed={accountState?.accountSyncFailed}
+      onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
       setDraftWarning(true);
@@ -2321,8 +2528,6 @@ function Messenger() {
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
-        {accountState?.accountSyncFailed && <div className="im-list-note" role="status" data-testid="im-account-history-error">
-          {translate("webworkspace.owned.syncFailed")}</div>}
         {(directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
           <div className="im-list-note" role="status" data-testid="im-account-sync">
             {translate(friendsOffline && accountRetry.state !== "busy" ? "contacts.desktop.offline" : "contacts.desktop.syncing")}
@@ -2335,7 +2540,7 @@ function Messenger() {
               }).catch(() => {})}>{translate("contacts.desktop.retry")}</button>}
           </div>}
         {screen === "chats" && <ConversationList sourceId={sourceFilter.id} localSourceId={friendsState?.localOwnedWorkspaceId} directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => !localAccountThreads.has(item.id) && (search.trim() || !item.taskTeam?.finishedAt))} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
-          search={search} filter={filter} selected={matrixRoomId || matrixAgent || activeFriend || activeGroupId || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
+          search={search} filter={filter} pendingPreviews={localPendingPreviews} selected={matrixRoomId || matrixAgent || activeFriend || activeGroupId || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
           devices={history => <DeviceChats key={ownedWorkspaceAccount} peers={friendsState?.devicePeers} open={openFriendChat}>{history}</DeviceChats>}
           onOpen={async id => {
             pendingReadOpen.current = undefined;
@@ -2424,6 +2629,7 @@ function Messenger() {
         onShowList={listHidden || mobileDetail ? () => { setListHidden(false); setMobileDetail(false); } : undefined}>
       {() => <>
       {(!connected && !loading) && <div className="im-connection-warning" role="status" data-testid="im-connection-warning"><WifiOff size={16} aria-hidden="true" /><span>{desktop ? translate("messenger.connection.localUnavailable") : translate("messenger.connection.dropped")}</span><button type="button" data-testid="im-reconnect" disabled={busy === "reconnect"} onClick={() => void reconnect()}>{busy === "reconnect" ? translate("messenger.connection.restoring") : translate("connections.services.reconnect")}</button></div>}
+      {localFirst?.warning && <div className="im-error-banner" role="status" data-testid="im-local-save-warning">{localFirst.warning}<IconButton label={translate("messenger.banner.dismiss")} testId="im-dismiss-local-warning" onClick={() => localFirst.clearWarning()}><X size={16} /></IconButton></div>}
       {error && <div className="im-error-banner" role="alert" data-testid="im-error">{error}<IconButton label={translate("messenger.banner.dismiss")} testId="im-dismiss-error" onClick={() => setError("")}><X size={16} /></IconButton></div>}
       {screen === "approvals" && approvalNotice && <div className="im-approval-receipt">
         <span role="status" data-testid="im-approval-receipt">{approvalNotice.message}</span>
@@ -2656,6 +2862,7 @@ function Messenger() {
         </button>}
         {notificationNotice && <p className="im-notification-notice" data-testid="im-notification-notice" role="status">{notificationNotice}</p>}
         <AgentMessageList desktop list={bindTimeline} onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
+          {selected && selected !== "new" && !thread && !loading && !visiblePendingText && <div className="im-conversation-start" data-testid="im-history-unavailable"><p>{translate("messenger.conversation.historyUnavailable")}</p></div>}
           {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2>{directContact?.replyCheck && thread.kind === "direct" ? <p data-testid="im-local-check-example">{translate("localagents.check.passed")} · {translate(`localagents.example.${directContact.replyCheck.example}`)}</p>
             : <p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p>}</div>}
           {showBotWelcome && welcomeCard}

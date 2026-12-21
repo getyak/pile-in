@@ -53,6 +53,7 @@ import { RemoteNodes } from './remote-nodes.mjs';
 import { DesktopSharing } from './desktop-sharing.mjs';
 import { GroupSharing } from './group-sharing.mjs';
 import { FriendsClient } from './friends-client.mjs';
+import { LocalFirstStore } from './local-first-store.mjs';
 import { directImageBodyLimit, directImagePath, isProfileScopedRequest } from './friends-service.mjs';
 import { FriendsAgentHost } from './friends-agent-host.mjs';
 import { AgentCardHost } from './agent-card-host.mjs';
@@ -304,6 +305,7 @@ export async function createPersonalServer(options = {}) {
       notify({ agentCardInbox: true, friendsAccountChanged: true });
     },
   });
+  const localFirst = new LocalFirstStore(store);
   const prepareContactPortrait = options.prepareContactPortrait ?? nativeContactPhoto;
   const friendsAgentHost = new FriendsAgentHost(store, friends, messenger, localAgentDeps, prepareContactPortrait);
   const agentCardHost = new AgentCardHost(store, friends, messenger, { deps: localAgentDeps, notify,
@@ -881,6 +883,96 @@ export async function createPersonalServer(options = {}) {
       if (threadRoute && store.get('thread', threadRoute[1])?.purpose === matrixOwnAgentPurpose) throw new APIError(404, 'not_found', t('servercore.request.recordNotFound'));
       const method = request.method;
       let match;
+      if (path === '/api/local-first/state' && method === 'GET') {
+        return json(response, 200, localFirst.readState(friends));
+      }
+      if (path.startsWith('/api/local-first/')) {
+        const activeIdentity = () => {
+          const active = localFirst.activeAccount(friends);
+          if (!active) throw new APIError(401, 'friend_login_required', t('servercore.friends.loginRequired'));
+          return active;
+        };
+        const requireActive = body => {
+          const active = activeIdentity();
+          if (body.actorCode !== active.actorCode || body.origin !== active.origin) throw new APIError(409, 'friend_login_changed', t('contactprefs.prefs.loginChanged'));
+          return active;
+        };
+        const invalidLocal = error => {
+          if (error instanceof APIError) throw error;
+          throw new APIError(400, 'bad_request', error instanceof Error ? error.message : 'Local-first request failed');
+        };
+        if (path === '/api/local-first/snapshot' && method === 'POST') {
+          const body = await readJSON(request, 8_500_000);
+          const active = requireActive(body);
+          try {
+            const result = localFirst.saveSnapshot({ origin: active.origin, actorCode: active.actorCode, state: body.state, serviceId: body.serviceId, revision: body.revision });
+            return json(response, 200, result);
+          } catch (error) { invalidLocal(error); }
+        }
+        if (path === '/api/local-first/intent' && method === 'POST') {
+          const body = await readJSON(request);
+          const active = requireActive(body);
+          try {
+            const intent = localFirst.enqueueIntent(active.scope, body);
+            const account = localFirst.readAccount(active.scope);
+            return json(response, 200, { intent, overlay: account?.overlay, intents: account?.intents ?? [] });
+          } catch (error) { invalidLocal(error); }
+        }
+        if (path === '/api/local-first/intent-next' && method === 'POST') {
+          const body = await readJSON(request);
+          const active = requireActive(body);
+          try { return json(response, 200, { intent: localFirst.claimNext(active.scope, body.owner, body.leaseMs) }); }
+          catch (error) { invalidLocal(error); }
+        }
+        if (path === '/api/local-first/intent-resolve' && method === 'POST') {
+          const body = await readJSON(request);
+          const active = requireActive(body);
+          try {
+            const account = localFirst.resolveIntent(active.scope, body.id, { state: body.state, error: body.error });
+            return json(response, 200, { overlay: account?.overlay, intents: account?.intents ?? [] });
+          } catch (error) { invalidLocal(error); }
+        }
+        if (path === '/api/local-first/intent-requeue' && method === 'POST') {
+          const body = await readJSON(request);
+          const active = requireActive(body);
+          try {
+            const account = localFirst.requeueIntent(active.scope, body.id);
+            return json(response, 200, { overlay: account?.overlay, intents: account?.intents ?? [] });
+          } catch (error) { invalidLocal(error); }
+        }
+        if (path === '/api/local-first/ui' && method === 'POST') {
+          const body = await readJSON(request);
+          try {
+            const active = localFirst.activeAccount(friends);
+            if (body.accountScoped === true && !active) throw new APIError(401, 'friend_login_required', t('servercore.friends.loginRequired'));
+            const scope = active && body.accountScoped !== false ? active.scope : 'device';
+            return json(response, 200, { ui: localFirst.saveUi(scope, body.ui) });
+          } catch (error) { invalidLocal(error); }
+        }
+        if (path === '/api/local-first/draft' && method === 'POST') {
+          const body = await readJSON(request);
+          const active = requireActive(body);
+          try { return json(response, 200, { draft: localFirst.saveDraft(active.scope, body.key, body.draft) }); }
+          catch (error) { invalidLocal(error); }
+        }
+        if (path === '/api/local-first/cache' && method === 'POST') {
+          const body = await readJSON(request, 4_500_000);
+          try { localFirst.saveCache(body.kind, body.value); return json(response, 200, { ok: true }); }
+          catch (error) { invalidLocal(error); }
+        }
+        if (path === '/api/local-first/conversation' && method === 'POST') {
+          const body = await readJSON(request);
+          const active = requireActive(body);
+          try {
+            if (body.action === 'get') return json(response, 200, { conversation: localFirst.readConversation(active.scope, body.key) });
+            if (body.action === 'save') return json(response, 200, localFirst.saveConversation(active.scope, body.key, body.value));
+            if (body.action === 'clear') return json(response, 200, localFirst.clearConversation(active.scope, body.key));
+            if (body.action === 'clear-all') return json(response, 200, localFirst.clearConversations(active.scope));
+            throw new Error('invalid_conversation_action');
+          } catch (error) { invalidLocal(error); }
+        }
+        throw new APIError(404, 'not_found', t('servercore.request.recordNotFound'));
+      }
       if (path === '/api/friends') {
         if (method === 'GET') {
           const state = await friends.state();
@@ -1428,6 +1520,7 @@ export async function createPersonalServer(options = {}) {
       if ((method === 'GET' && path === '/api/integrations') || (method === 'POST' && path === '/api/integrations/refresh')) {
         const action = method === 'POST' ? await readJSON(request) : null;
         const background = registry && action?.background === true;
+        if (action?.retryAccountSync === true && mobileCompanion?.accountSyncFailed()) await mobileCompanion.retryAccountSync();
         if (background) registry.refresh(!action.changedOnly);
         const detected = registry?.started && (!action || background)
           ? registry.snapshot() : await localAgents(Boolean(action), !registry && Boolean(action));

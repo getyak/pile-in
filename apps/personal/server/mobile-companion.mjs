@@ -1171,6 +1171,14 @@ export function createMobileCompanion({
     historySync: () => Boolean(config.syncHistory),
     accountIM: () => Boolean(config.accountIM),
     accountSyncFailed: () => Boolean(config.accountIM && accountSyncFailed),
+    async retryAccountSync() {
+      if (!config.accountIM || !accountSyncFailed || closing) return;
+      if (!catalogTask) {
+        lastPublished = undefined;
+        publish();
+      }
+      await catalogTask;
+    },
     setHistorySync(enabled, accountIM = false) {
       config.accountIM = accountIM;
       config.syncHistory = enabled;

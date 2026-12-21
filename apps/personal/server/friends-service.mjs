@@ -450,6 +450,8 @@ class FriendDirectory {
     }
     this.db.prepare("INSERT OR IGNORE INTO settings VALUES ('browser_key', ?)").run(randomBytes(32).toString('base64url'));
     this.browserKey = this.db.prepare("SELECT value FROM settings WHERE key='browser_key'").get().value;
+    this.db.prepare("INSERT OR IGNORE INTO settings VALUES ('service_id', ?)").run(randomBytes(16).toString('hex'));
+    this.serviceId = this.db.prepare("SELECT value FROM settings WHERE key='service_id'").get().value;
     this.groups = new FriendGroups(this, dataDir, diningCatalog);
     this.media = new FriendMessageMedia(this);
     this.drafts = new FriendsDrafts(this, { invalid, conflict });
@@ -472,7 +474,7 @@ class FriendDirectory {
   watch(code, revision, signal) {
     if (!Number.isSafeInteger(revision) || revision < 0) throw invalid();
     const current = this.revision(code);
-    if (revision !== current || signal.aborted) return { revision: current };
+    if (revision !== current || signal.aborted) return { revision: current, serviceId: this.serviceId };
     let listeners = this.listeners.get(code);
     if (!listeners) this.listeners.set(code, listeners = new Set());
     if (listeners.size >= 4) throw failure(429, 'too_many_friend_watches', t('serverfriends.service.tooManyWatches'));
@@ -482,7 +484,7 @@ class FriendDirectory {
         listeners.delete(done);
         if (!listeners.size) this.listeners.delete(code);
         signal.removeEventListener('abort', done);
-        resolve({ revision: this.revision(code) });
+        resolve({ revision: this.revision(code), serviceId: this.serviceId });
       };
       const timer = setTimeout(done, 10000);
       listeners.add(done);
@@ -2326,6 +2328,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
       const profile = accounts.required ? session && { code: session.code, name: session.name } : directory.account(identity.token);
       const snapshot = (person, currentSession, token) => ({
         ...directory.state(person, Boolean(currentSession)),
+        serviceId: directory.serviceId,
         cloudAgents: true,
         cardProfiles: true,
         avatarAppearances: true,

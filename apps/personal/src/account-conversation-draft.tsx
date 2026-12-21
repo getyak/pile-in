@@ -8,6 +8,7 @@ import { desktopBridge } from "./native";
 import { editAccountDraft, keepLocalAccountDraft, observeAccountDraft, pendingAccountDraft, saveAccountDraft,
   useOtherAccountDraft, type AccountDraftReceipt, type AccountDraftState, type AccountDraftValue } from "./account-draft-state";
 import { useI18n } from "./use-i18n";
+import { useLocalFirst } from "./local-first-context";
 
 type DraftReply = { draft: AccountDraftValue & { key: string } };
 type LocalDraft = { text: string; release: () => void };
@@ -26,14 +27,15 @@ function readLocalDraft(scope: string) {
     const value = JSON.parse(draftStorage().getItem(storageKey(scope)) ?? "null");
     if (typeof value?.text === "string") return {
       text: value.text as string, version: typeof value.version === "number" ? value.version as number : undefined,
-      dirty: true, editId: typeof value.editId === "string" ? value.editId as string : undefined,
+      dirty: typeof value.dirty === "boolean" ? value.dirty : true,
+      editId: typeof value.editId === "string" ? value.editId as string : undefined,
     };
   } catch { /* The in-memory draft remains usable when tab storage is unavailable. */ }
 }
 
 function storeLocalDraft(scope: string, draft: AccountDraftState, editId?: string) {
   try {
-    if (draft.dirty) draftStorage().setItem(storageKey(scope), JSON.stringify({ text: draft.text, version: draft.version, editId }));
+    if (draft.text) draftStorage().setItem(storageKey(scope), JSON.stringify({ text: draft.text, version: draft.version, dirty: draft.dirty, editId }));
     else draftStorage().removeItem(storageKey(scope));
     return true;
   } catch { /* The in-memory draft remains usable when tab storage is unavailable. */ }
@@ -45,6 +47,9 @@ function receiptScope(receipt: AccountDraftReceipt) { return JSON.stringify([rec
 export function useAccountConversationDraft(actorCode: string | undefined, key: string | undefined, initialText = "",
   migrateLocalDraft?: () => LocalDraft | undefined) {
   const account = useFriendsAccount();
+  const localFirst = useLocalFirst();
+  const localFirstRef = useRef(localFirst);
+  localFirstRef.current = localFirst;
   const identity = ownDraftScope(account.state);
   const scope = identity && account.state?.conversationDrafts && account.state.profile?.code === actorCode && key
     ? JSON.stringify([identity, key])
@@ -76,7 +81,15 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
     }
     if (restoredEditId) editId.current = restoredEditId;
     model.current = next;
-    if (activeScope.current) storeLocalDraft(activeScope.current, next, editId.current);
+    if (activeScope.current) {
+      storeLocalDraft(activeScope.current, next, editId.current);
+      const context = localFirstRef.current;
+      if (context?.identity) {
+        void context.saveDraft(activeScope.current, next.text
+          ? { text: next.text, version: next.version, editId: editId.current, dirty: next.dirty }
+          : null);
+      }
+    }
     render(next);
   }, []);
 
@@ -106,7 +119,10 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
     if (!scope || !key) return;
     const remembered = recent.values.get(scope);
     recent.values.delete(scope);
-    const saved = readLocalDraft(scope);
+    const stored = localFirstRef.current?.drafts?.[scope];
+    const saved = readLocalDraft(scope) ?? (stored ? {
+      text: stored.text, version: stored.version, dirty: stored.dirty ?? true, editId: stored.editId,
+    } : undefined);
     const cached = saved ? { draft: saved, editId: saved.editId } : remembered;
     if (cached && !model.current.dirty) apply(() => cached.draft, true, cached.editId);
     const local = !cached && !model.current.dirty ? localDraft.current?.() : undefined;
@@ -212,7 +228,10 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
       const remembered = recentDrafts.current.values.get(savedScope);
       if ((local && (!receipt.editId || local.editId !== receipt.editId)) ||
           (remembered?.draft.dirty && (!receipt.editId || remembered.editId !== receipt.editId))) return;
-      if (local) storeLocalDraft(savedScope, { text: "", dirty: false });
+      if (local) {
+        storeLocalDraft(savedScope, { text: "", dirty: false });
+        void localFirstRef.current?.saveDraft(savedScope, null);
+      }
       if (remembered && (receipt.editId && receipt.editId === remembered.editId ||
           !remembered.draft.dirty && receipt.version !== undefined && receipt.version === remembered.draft.version)) {
         recentDrafts.current.values.delete(savedScope);

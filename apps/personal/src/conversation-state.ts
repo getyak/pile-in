@@ -17,7 +17,7 @@ export type ConversationDraft = {
   connectionId?: string;
   recoveryError?: string;
   revision: number;
-  pending?: { body: Record<string, unknown>; revision: number; create?: boolean; localTextPreview?: true; timeline?: Omit<PendingConversationMessage, "clientId">; accountDraft?: AccountDraftReceipt; workingDirectoryRejected?: true };
+  pending?: { body: Record<string, unknown>; revision: number; create?: boolean; localTextPreview?: true; outbox?: true; timeline?: Omit<PendingConversationMessage, "clientId">; accountDraft?: AccountDraftReceipt; workingDirectoryRejected?: true };
 };
 export const emptyDraft = (): ConversationDraft => ({ text: "", attachments: [], revision: 0 });
 

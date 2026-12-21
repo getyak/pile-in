@@ -326,3 +326,22 @@ test('auth transitions and failed reads release manual progress for the current 
   assert.equal(account.getSnapshot().state.profile.code, 'Bob');
   assert.equal(account.getSnapshot().error, 'offline');
 });
+
+test('a lower revision from the same service is rejected while a rebuilt service is accepted', async () => {
+  const reads = [
+    { ...signedIn('Alice'), revision: 10, serviceId: 'svc-one' },
+    { ...signedIn('Alice'), revision: 9, serviceId: 'svc-one' },
+    { ...signedIn('Alice'), revision: 11, serviceId: 'svc-one' },
+    { ...signedIn('Alice'), revision: 1, serviceId: 'svc-two' },
+  ];
+  const account = createFriendsAccountState(async () => reads.shift());
+  await account.refresh();
+  assert.equal(account.getSnapshot().state.revision, 10);
+  await account.refresh({ fresh: true });
+  assert.equal(account.getSnapshot().state.revision, 10);
+  await account.refresh({ fresh: true });
+  assert.equal(account.getSnapshot().state.revision, 11);
+  await account.refresh({ fresh: true });
+  assert.equal(account.getSnapshot().state.revision, 1);
+  assert.equal(account.getSnapshot().state.serviceId, 'svc-two');
+});

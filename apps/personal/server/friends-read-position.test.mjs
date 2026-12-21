@@ -172,7 +172,9 @@ test('DM read positions are private to one account and older retries leave its s
   const before = await phone.revision(), peerBefore = await peer.revision();
   const watched = web.act('watch', { revision: before });
   assert.deepEqual(await phone.read({ code: peer.code, messageId: later.id }), { messageId: later.id });
-  assert.deepEqual(await watched, { revision: before + 1 });
+  const watchedResult = await watched;
+  assert.equal(watchedResult.revision, before + 1);
+  assert.equal(typeof watchedResult.serviceId, 'string');
   assert.deepEqual(await web.read({ code: peer.code, messageId: earlier.id }), { messageId: later.id });
   assert.deepEqual(await phone.read({ code: peer.code }), { messageId: later.id });
   const fromPhone = (await phone.act('mobile-inbox')).entries.find(entry => entry.code === peer.code);
@@ -310,7 +312,9 @@ test('conversation drafts sync privately across devices and reject stale writes 
   const revision = await web.revision(), peerRevision = await peer.revision();
   const watch = web.act('watch', { revision });
   assert.deepEqual((await write(phone, 0, first.text)).body.draft, first);
-  assert.deepEqual(await watch, { revision: revision + 1 });
+  const watchResult = await watch;
+  assert.equal(watchResult.revision, revision + 1);
+  assert.equal(typeof watchResult.serviceId, 'string');
   assert.deepEqual((await read(web)).body.draft, first);
   assert.deepEqual((await read(mac)).body.draft, first);
   assert.equal(await peer.revision(), peerRevision);
@@ -457,7 +461,9 @@ test('conversation preferences disappear when group, received Agent or owned wor
   const before = await web.revision();
   const watched = web.act('watch', { revision: before });
   await phone.act('mobile-source-remove', { sourceId });
-  assert.deepEqual(await watched, { revision: before + 1 });
+  const watchedResult = await watched;
+  assert.equal(watchedResult.revision, before + 1);
+  assert.equal(typeof watchedResult.serviceId, 'string');
   assert.deepEqual(await keys(), []);
   assert.deepEqual((await web.act('card-received', { actorCode: web.code, scope: 'conversations' })).invitations, []);
   assert.deepEqual((await web.act()).conversationPreferenceSources, []);
