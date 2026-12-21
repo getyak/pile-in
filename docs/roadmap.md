@@ -6,7 +6,7 @@
 
 请在 [getyak/pile-in 的发布页](https://github.com/getyak/pile-in/releases)选择版本，核对对应的安装包、SHA-256 和 `release.json`。本机构建和正式分发使用不同的[签名与更新流程](../apps/desktop/README.md#macos-updates)。
 
-- [Mac alpha.28](https://github.com/getyak/pile-in/releases/tag/v0.2.0-alpha.28) 的发布回执记录了证书签名和公证。[版本说明](releases/0.2.0-alpha.28.md)介绍了账号会话同步、联网搜索、群聊本地化和反馈小狐狸。安装及升级仍需按具体版本验证。
+- [Mac alpha.29](releases/0.2.0-alpha.29.md) 增加了 Agent 计划中心、聊天内审批历史和按设备筛选会话。Apple Silicon 版 Core 的签名、公证和校验信息见[对应发布页](https://github.com/getyak/pile-in/releases/tag/v0.2.0-alpha.29)的 `release.json`。
 - 个人桌面支持[加密 Matrix 会话](matrix-events.md)和[普通好友服务](personal/friends.md)。旧 Go 桥接的 `nocrypto` 构建仅描述[兼容栈](legacy-matrix.md)。
 - [原生 iPhone 客户端](../apps/ios/README.md)已有独立实现。编译、真机验收与公开分发各自记录。
 
