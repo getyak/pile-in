@@ -480,10 +480,15 @@ final class RoomStore {
                 feedbackHistory = nil
                 messages.removeValue(forKey: RoomChat.feedbackID)
             }
-            communityRoomID = contactState?.communityRoomId
+            let nextRoom = contactState?.communityRoomId
+            if communityRoomID != nextRoom {
+                communityRoomID = nextRoom
+                communityJoined = false
+            }
             communityUserID = contactState?.communityUserId
             let at = contactState?.feedbackAt ?? 0
             feedbackTime = at > 0 ? Date(timeIntervalSince1970: at / 1000) : nil
+            applyWelcomeState(contactState)
         }
     }
     private(set) var offersFeedback = false
@@ -493,13 +498,139 @@ final class RoomStore {
     private var feedbackTime: Date?
     var canReportFeedback: Bool { offersFeedback && officialAccount }
 
+    private static let welcomeEntries = ["guide", "community"]
+    private(set) var accountWelcomeSupported = false
+    private(set) var accountWelcomeSeen: Set<String> = []
+    private(set) var pendingWelcomeSeen: Set<String> = []
+    private var localWelcomeSeen: Set<String> = []
+    private(set) var communityJoined = false
+    @ObservationIgnored private var welcomeAckTasks: [String: Task<Void, Never>] = [:]
+
+    private struct RoomWelcomeAcknowledgement: Decodable, Sendable {
+        let welcomeSeen: [String]
+        let revision: Int?
+    }
+
+    private static func welcomeDefaultsKey(_ account: String, _ entry: String) -> String {
+        "room.welcome." + account + "." + entry
+    }
+
+    private static func localWelcomeEntries(_ account: String) -> Set<String> {
+        Set(welcomeEntries.filter { UserDefaults.standard.bool(forKey: welcomeDefaultsKey(account, $0)) })
+    }
+
+    private func applyWelcomeState(_ state: FriendState?) {
+        let supported = state?.accountWelcome == true
+        let confirmed = Set(state?.welcomeSeen ?? [])
+        let code = state?.profile?.code ?? session?.code
+        let local = code.map(Self.localWelcomeEntries) ?? []
+        if accountWelcomeSupported != supported { accountWelcomeSupported = supported }
+        if accountWelcomeSeen != confirmed { accountWelcomeSeen = confirmed }
+        if localWelcomeSeen != local { localWelcomeSeen = local }
+        pendingWelcomeSeen.subtract(confirmed)
+        guard supported, let code else { return }
+        // Older clients kept acknowledgements only on this device. Move them to the account.
+        for entry in Self.welcomeEntries where local.contains(entry) && !confirmed.contains(entry) {
+            if !pendingWelcomeSeen.contains(entry) { sendWelcomeAcknowledgement(entry, accountCode: code) }
+        }
+    }
+
+    func welcomeEntrySeen(_ entry: String) -> Bool {
+        if accountWelcomeSupported {
+            return accountWelcomeSeen.contains(entry) || pendingWelcomeSeen.contains(entry)
+        }
+        return localWelcomeSeen.contains(entry)
+    }
+
+    func markWelcomeSeen(_ entry: String) {
+        guard Self.welcomeEntries.contains(entry), let code = session?.code, account != nil else { return }
+        let key = Self.welcomeDefaultsKey(code, entry)
+        if !UserDefaults.standard.bool(forKey: key) { UserDefaults.standard.set(true, forKey: key) }
+        if !localWelcomeSeen.contains(entry) { localWelcomeSeen.insert(entry) }
+        guard accountWelcomeSupported else { return }
+        sendWelcomeAcknowledgement(entry, accountCode: code)
+    }
+
+    private func sendWelcomeAcknowledgement(_ entry: String, accountCode code: String) {
+        guard let current = account, current.profile.code == code, welcomeAckTasks[entry] == nil else { return }
+        pendingWelcomeSeen.insert(entry)
+        let sessionID = accountSessionID
+        let http = self.http
+        welcomeAckTasks[entry] = Task { [weak self] in
+            var delay = Duration.seconds(1)
+            var confirmed = false
+            defer {
+                if let self, self.accountSessionID == sessionID {
+                    self.welcomeAckTasks.removeValue(forKey: entry)
+                    if !confirmed, !self.accountWelcomeSeen.contains(entry) {
+                        self.pendingWelcomeSeen.remove(entry)
+                    }
+                }
+            }
+            for _ in 0..<8 {
+                if Task.isCancelled { return }
+                guard let self, self.isCurrentWelcomeAccount(current, sessionID: sessionID) else { return }
+                let service = FriendsTransport(http: http, origin: current.origin)
+                if let result = try? await service.action(RoomWelcomeAcknowledgement.self, "welcome-ack",
+                    token: current.token, fields: ["actorCode": code, "entry": entry]),
+                   result.welcomeSeen.contains(entry) {
+                    guard self.isCurrentWelcomeAccount(current, sessionID: sessionID) else { return }
+                    self.accountWelcomeSeen.formUnion(result.welcomeSeen)
+                    self.pendingWelcomeSeen.remove(entry)
+                    confirmed = true
+                    return
+                }
+                do { try await Task.sleep(for: delay) } catch { return }
+                delay = min(delay * 2, .seconds(30))
+            }
+        }
+    }
+
+    private func isCurrentWelcomeAccount(_ current: AccountCredentials, sessionID: UUID) -> Bool {
+        accountSessionID == sessionID && account?.token == current.token && session?.code == current.profile.code
+    }
+
+    func updateCommunityJoined(_ joined: Bool) {
+        let value = joined && officialAccount && communityRoomID != nil
+        if communityJoined != value { communityJoined = value }
+    }
+
+    private var hasScoutThread: Bool {
+        chats.contains { $0.accountKind == "scout" } ||
+            accountWorkspaceIndex.values.contains { $0.accountKind == "scout" } ||
+            accountWorkspaceRecent.values.contains { $0.accountKind == "scout" } ||
+            contactState?.ownedAgentThreads?.threads.contains { $0.accountKind == "scout" } == true
+    }
+
+    var welcomeFirstVisit: Bool {
+        account != nil && session != nil && chats.isEmpty && !hasScoutThread && !checkingInitialDirectory
+    }
+
+    private var guideChat: RoomChat? {
+        guard officialAccount, account != nil, session != nil, !hasScoutThread, feedbackTime == nil else { return nil }
+        let owner = session?.name ?? ""
+        let summary = owner.isEmpty
+            ? String(localized: "Connect the computer that runs your Agent, and you can chat with it here.")
+            : String(localized: "Hi, \(owner)!")
+        return RoomChat(id: RoomChat.guideID, title: String(localized: "Pile In Bot · User guide"), summary: summary,
+                        kind: .agent, time: nil,
+                        unreadCount: welcomeFirstVisit && !welcomeEntrySeen("guide") ? 1 : 0)
+    }
+
+    private var communityChat: RoomChat? {
+        guard officialAccount, communityRoomID != nil else { return nil }
+        let summary = communityJoined ? String(localized: "Welcome! What did your Agent help you do today?") : ""
+        let unread = welcomeFirstVisit && communityJoined && !welcomeEntrySeen("community") ? 1 : 0
+        return RoomChat(id: RoomChat.communityID, title: String(localized: "Might as Well"), summary: summary,
+                        kind: .group, time: nil, unreadCount: unread)
+    }
+
     var serviceChats: [RoomChat] {
         guard officialAccount else { return [] }
         var rows: [RoomChat] = []
-        if let feedbackChat { rows.append(feedbackChat) }
-        if communityRoomID != nil {
-            rows.append(RoomChat(id: RoomChat.communityID, title: String(localized: "Might as Well"), summary: "", kind: .group, time: nil, unreadCount: 0))
-        }
+        if let guideChat { rows.append(guideChat) }
+        if feedbackTime != nil, let feedbackChat { rows.append(feedbackChat) }
+        if let communityChat { rows.append(communityChat) }
         return rows
     }
 
@@ -4692,11 +4823,25 @@ final class RoomStore {
     }
 
     func avatar(for chat: RoomChat) -> RoomAvatarContent {
+        let source = chats.first { $0.id == chat.id } ?? chat
         switch chat.kind {
         case .friend: return .init(personID: chat.id)
-        case .group: return .init(members: (chats.first { $0.id == chat.id } ?? chat).avatarMembers)
-        case .agent: return chat.agentID.map { agentAvatar($0) } ?? .init()
+        case .group: return .init(members: avatarMemberIDs(source.avatarMembers))
+        case .agent:
+            // Account groups share the same member list as friend groups; their owner portrait is the
+            // green "self" asset used by Mac and Web.
+            if chat.isAccountGroup { return .init(members: avatarMemberIDs(source.avatarMembers)) }
+            return chat.agentID.map { agentAvatar($0) } ?? .init()
         }
+    }
+
+    private func avatarMemberIDs(_ members: [String]) -> [String] {
+        members.map { $0 == session?.code ? "self" : $0 }
+    }
+
+    private func avatarPerson(_ id: String?) -> String? {
+        guard let id, !id.isEmpty else { return nil }
+        return id == session?.code ? "self" : id
     }
 
     func agentAvatar(_ id: String) -> RoomAvatarContent {
@@ -4729,12 +4874,12 @@ final class RoomStore {
     }
 
     func avatar(for message: RoomMessage, in chat: RoomChat) -> RoomAvatarContent {
-        if message.isMine { return .init(personID: session?.code) }
+        if message.isMine { return .init(personID: "self") }
         if chat.kind == .agent { return avatar(for: chat) }
         if chat.kind == .group, message.isAgent, let id = message.senderId {
             return groupAgentAvatar(id, groupID: chat.id)
         }
-        return .init(personID: message.senderId ?? (chat.kind == .friend ? chat.id : nil))
+        return .init(personID: avatarPerson(message.senderId ?? (chat.kind == .friend ? chat.id : nil)))
     }
 
     func canLoadPortrait(_ request: RoomPortraitRequest) -> Bool {
@@ -6029,6 +6174,13 @@ final class RoomStore {
         friendsMetadataNeedsRefresh = false
         deferredInviteURL = nil
         contactState = nil
+        for task in welcomeAckTasks.values { task.cancel() }
+        welcomeAckTasks.removeAll()
+        pendingWelcomeSeen = []
+        accountWelcomeSupported = false
+        accountWelcomeSeen = []
+        localWelcomeSeen = []
+        communityJoined = false
         supportsFriendReplies = false
         supportsFriendReactions = false
         supportsFriendImageWrites = false
@@ -6599,7 +6751,9 @@ final class RoomStore {
         return RoomChat(id: thread.chatID, title: thread.title, summary: preview ?? messages[thread.chatID]?.last?.chatPreview ?? "", kind: .agent,
                         time: thread.updatedAt,
                         unreadCount: workspaceUnreadCount(chatID: thread.chatID, sequence: sequence, baseline: thread.readBaseline),
-                        agentID: thread.sourceId + "/" + thread.agentId, workspaceOnline: accountWorkspaceOnline(thread.sourceId),
+                        agentID: thread.sourceId + "/" + thread.agentId,
+                        avatarMembers: thread.avatarMembers ?? [], accountKind: thread.accountKind,
+                        workspaceOnline: accountWorkspaceOnline(thread.sourceId),
                         readSequence: sequence, manualUnread: hasManualReminder(thread.chatID))
     }
 
@@ -6608,9 +6762,12 @@ final class RoomStore {
         let chatID = "workspace/" + route.sourceID + "/" + thread.id
         let activity = [thread.updatedAt, thread.messages?.last?.createdAt, accountWorkspaceIndex[chatID]?.updatedAt,
                         accountWorkspaceRecent[chatID]?.updatedAt].compactMap { $0 }.max()
+        let indexed = accountWorkspaceIndex[chatID] ?? accountWorkspaceRecent[chatID]
         let record = AccountWorkspaceThread(sourceId: route.sourceID, id: thread.id, agentId: route.agentID,
                                             title: thread.title, updatedAt: activity ?? Date(), readSequence: thread.readSequence,
-                                            readBaseline: thread.readBaseline)
+                                            readBaseline: thread.readBaseline, appearance: indexed?.appearance,
+                                            historyVersion: indexed?.historyVersion, accountKind: indexed?.accountKind,
+                                            avatarMembers: indexed?.avatarMembers)
         accountWorkspaceRecent[chatID] = record
         let chat = relayChat(record, preview: thread.messages?.last?.text ?? "")
         retainWorkspaceTimeline(thread, chat: chat, outgoingClientID: outgoingClientID)

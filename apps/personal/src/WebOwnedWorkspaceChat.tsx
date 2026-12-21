@@ -12,7 +12,7 @@ import { GUIDE_NAME } from "../server/guide-name.mjs";
 import { ArrowLeft, BookOpen, Bot, Forward, RotateCcw, Undo2, X } from "lucide-react";
 import { RequestError } from "./api";
 import { GroupSender, useGroupAuthors, type LocalGroup } from "./OwnedGroup";
-import { Avatar, type SyncedAgentAppearance } from "./ContactAvatar";
+import { Avatar, friendPersonPortrait, type SyncedAgentAppearance } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { readChatSend, saveChatSend } from "./chat-outbox";
 import { clearOwnedWorkspaceRow, isRetriedWorkspaceEcho, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow,
@@ -74,7 +74,7 @@ const ownedSendScope = ({ actorCode, sourceId, agentId, threadId, clientId }: Ow
 const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON.stringify([sourceId, agentId, threadId]);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, group, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, group, avatarMembers, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
@@ -85,6 +85,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   initialTitle?: string;
   initialDirectory?: string;
   group?: boolean;
+  avatarMembers?: string[];
   appearance?: SyncedAgentAppearance | null;
   desktopToolbar?: ReactNode;
   localControls?: LocalChatControls;
@@ -141,6 +142,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   }
   const [replyTarget, setReplyTarget] = useState<ReplyTarget>();
   const isGroup = group ?? indexed?.accountKind === "group";
+  const groupMembers = (avatarMembers ?? indexed?.avatarMembers)?.map(code => friendPersonPortrait(code === actorCode ? "self" : code));
   const localGroup = localControls?.group;
   const { self, authors } = useGroupAuthors(localGroup, localGroup && visibleThread?.messages);
   const quotes = resolveMessages(visibleThread?.messages ?? []);
@@ -490,7 +492,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
       {desktopToolbar}
       {localControls?.identity ?? <>
-        <span className="web-identity" aria-hidden="true">{isGroup ? <Avatar group size="small" /> : portrait
+        <span className="web-identity" aria-hidden="true">{isGroup ? <Avatar group size="small" members={groupMembers} /> : portrait
           ? <SyncedAgentAvatar name={title} appearance={portrait} actorCode={actorCode} sourceId={sourceId} agentId={agentId} size="small" />
           : <Bot size={21} aria-hidden="true" />}</span>
         {desktopToolbar

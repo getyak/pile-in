@@ -992,3 +992,13 @@
 "Request a chat with %@" = "申请与 %@ 对话";
 "Might as Well" = "来都来了";
 "Pile In Bot · Product feedback" = "Pile In Bot · 产品反馈";
+"Pile In Bot · User guide" = "Pile In Bot · 使用指南";
+"Hi, %@" = "嗨，%@！";
+"Connect the computer that runs your Agent, and you can chat with it here." = "把运行 Agent 的电脑连进来，就能在这里和它聊天。";
+"macOS, Windows (WSL 2) or Linux" = "macOS、Windows（WSL 2）或 Linux";
+"Official group chat" = "官方群聊";
+"Built-in Agents" = "内置 Agent";
+"Welcome! What did your Agent help you do today?" = "欢迎入群！今天你的 Agent 帮你做了什么？";
+"Message someone you know" = "和认识的人聊天";
+"Tell us what to improve" = "告诉我们哪里可以更好";
+"Product feedback" = "产品反馈";

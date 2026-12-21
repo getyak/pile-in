@@ -2361,6 +2361,81 @@ test('a rejected account send changes the history version and advances the accou
   assert.equal(await revision(), queuedRevision + 1);
 });
 
+
+test('account welcome acknowledgements sync across devices and survive restart', async t => {
+  const { call, login, addTime, restart, origin } = await fixture(t);
+  const first = await login('welcome-owner');
+  addTime(61_000);
+  const second = await login('welcome-owner', true);
+  const other = await login('welcome-other');
+  const state = async device => {
+    const response = await fetch(origin() + '/api/friends', { headers: device.cookie
+      ? { Origin: origin(), Cookie: device.cookie } : { Authorization: 'Bearer ' + device.token } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const initial = await state(first);
+  assert.equal(initial.accountWelcome, true);
+  assert.deepEqual(initial.welcomeSeen, []);
+  assert.equal((await call('welcome-ack', null, { actorCode: first.code, entry: 'guide' })).status, 401);
+  assert.equal((await call('welcome-ack', first.token, { actorCode: other.code, entry: 'guide' })).status, 409);
+  assert.equal((await call('welcome-ack', first.token, { actorCode: first.code, entry: 'other' })).status, 400);
+  assert.equal((await call('welcome-ack', first.token, { actorCode: first.code, entry: 'guide', extra: true })).status, 400);
+  const ack = await call('welcome-ack', first.token, { actorCode: first.code, entry: 'guide' });
+  assert.equal(ack.status, 200);
+  assert.deepEqual(ack.welcomeSeen, ['guide']);
+  assert.equal(ack.revision, initial.revision + 1);
+  assert.deepEqual((await state(second)).welcomeSeen, ['guide']);
+  assert.deepEqual((await state(other)).welcomeSeen, []);
+  assert.equal((await call('welcome-ack', null, { actorCode: first.code, entry: 'community' }, second)).status, 200);
+  await restart();
+  assert.deepEqual((await state(first)).welcomeSeen, ['community', 'guide']);
+  const beforeRepeat = (await state(first)).revision;
+  const repeat = await call('welcome-ack', first.token, { actorCode: first.code, entry: 'guide' });
+  assert.equal(repeat.status, 200);
+  assert.equal(repeat.revision, beforeRepeat);
+  assert.deepEqual(repeat.welcomeSeen, ['community', 'guide']);
+  assert.equal((await call('conversation-preferences-set', first.token, { actorCode: first.code,
+    key: 'service/guide', version: 0, field: 'pinned', value: true })).status, 200);
+});
+
+test('account group thread indexes carry ordered avatar members only for groups', async t => {
+  const { call, login, now, addTime, restart } = await fixture(t);
+  const mac = await login('group-owner');
+  addTime(61_000);
+  const browser = await login('group-owner', true);
+  const actorCode = mac.code;
+  const sourceId = 'group-source';
+  const agentId = 'pile-in-dialog';
+  const generation = randomUUID();
+  const message = { id: 'group-message', role: 'assistant', text: 'Welcome', createdAt: new Date(now()).toISOString() };
+  const historyVersion = digest(digest('') + JSON.stringify(message));
+  const base = { id: 'group-thread', agentId, title: 'Project room', updatedAt: now(), readSequence: 1, historyVersion,
+    accountKind: 'group', audience: 'a'.repeat(64) };
+  const agents = [{ id: agentId, name: 'Pile In', description: '', status: 'ready' },
+    { id: 'agent_pi', name: 'Pi', description: '', status: 'ready' }];
+  const publish = () => call('mobile-source-publish', mac.token, { sourceId, sourceOrigin, sourceName: 'Owner Mac', agents });
+  const write = threads => call('mobile-source-thread-index', mac.token, { actorCode, sourceId, generation,
+    previous: null, batch: 0, threads, complete: true });
+  const index = () => call('owned-agent-thread-index', null, { actorCode }, browser);
+  assert.equal((await publish()).status, 200);
+  assert.equal((await write([{ ...base, avatarMembers: [] }])).status, 400);
+  assert.equal((await write([{ ...base, avatarMembers: ['self', 'self'] }])).status, 400);
+  assert.equal((await write([{ ...base, avatarMembers: ['bad id'] }])).status, 400);
+  assert.equal((await write([{ ...base, avatarMembers: Array.from({ length: 10 }, (_, i) => 'member_' + i) }])).status, 400);
+  assert.equal((await write([{ ...base, avatarMembers: [1] }])).status, 400);
+  assert.equal((await write([{ id: 'agent-thread', agentId: 'agent_pi', title: 'Not a group', updatedAt: now(),
+    historyVersion, accountKind: 'agent', avatarMembers: ['self'] }])).status, 400);
+  assert.equal((await write([{ ...base, avatarMembers: ['self', 'AR-AAAA-BBBB-CCCC', 'agent_pi'] }])).status, 200);
+  assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
+  const listed = await index();
+  assert.equal(listed.threads.length, 1);
+  assert.equal(listed.threads[0].accountKind, 'group');
+  assert.deepEqual(listed.threads[0].avatarMembers, ['self', 'AR-AAAA-BBBB-CCCC', 'agent_pi']);
+  await restart();
+  assert.deepEqual((await index()).threads[0].avatarMembers, ['self', 'AR-AAAA-BBBB-CCCC', 'agent_pi']);
+});
+
 test('an expired queued account send advances the account revision', async t => {
   const { call, login, now, addTime, origin } = await fixture(t);
   const mac = await login('owner');

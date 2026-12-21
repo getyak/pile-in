@@ -137,6 +137,7 @@ Synapse 使用 `jwt_config.enabled: true`、`algorithm: HS256`、`issuer: agentr
 | `send` | `code, text, clientId, actorCode?, replyTo?`，相同标识、正文和回复目标重试返回原消息 |
 | `read-position` | `actorCode, code 或 groupId, messageId?`，查询或推进自己的已读位置 |
 | `conversation-read` | `actorCode, key, operation, version?, messageId?, sequence?`，同步会话的手动未读和 Agent 阅读位置，返回 `{read,revision}` |
+| `welcome-ack` | `actorCode, entry`，`entry` 为 `guide` 或 `community`；把使用指南或官方群的欢迎提示记为账号已读，返回 `{welcomeSeen,revision}`，重复提交不推进修订号 |
 | `react` | `code, actorCode, messageId, emoji, clientId`，设置私信回应 |
 | `group-react` | `groupId, actorCode, messageId, emoji, clientId`，设置好友群消息回应 |
 
@@ -223,6 +224,8 @@ iPhone 的 Friends 私信在前台且会话底部可见时提交已读位置。�
 `mobileHistoryTail` 声明 `mobile-history-tail {actorCode, code|groupId, afterMessageId}`。已验证的原生会话按服务端顺序读取锚点之后最多 50 条，并用 `more` 指示后续页。可访问会话的锚点失效时返回 `reset: true`，客户端重读近期窗口；未获授权的会话继续返回拒绝。群聊状态、详情和尾页中的 `historyScope` 标识同一账号的加入窗口。
 
 `mobileCatalogRevision` 与 `mobile-source-list` 的 `catalogRevision` 标识账号授权发布的 Agent 目录。目录内容变化会唤醒账号监听，单纯重复心跳沿用原版本。手机在确认版本后可以展示本机目录，在线状态继续从当前来源刷新。
+
+已登录账号快照包含 `accountWelcome: true` 和 `welcomeSeen`（按名称排序的 `guide` / `community`）。客户端先用该状态决定使用指南和官方群的新手角标，再在打开对应入口时调用 `welcome-ack`。旧服务没有这两个字段时，客户端继续使用本机已读记录。三个客户端共用 `service/guide` 作为使用指南的服务会话键；会话偏好接口接受该键，并把 `service/guide` 始终列入可用服务会话，即使服务没有启用产品反馈或官方群。
 
 
 读取和推进均核对当前私聊权限或群成员身份。群消息及其来源都必须在本次加入后可见。其他成员只能读取自己的位置。读取和推进合计每个登录凭据每分钟最多 90 次，发送消息和处理申请有自己的账号额度。

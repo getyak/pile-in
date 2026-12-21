@@ -70,6 +70,7 @@ struct RoomRootView: View {
             tab = .chats
         }
         .onChange(of: visibleDeviceID, initial: true) { _, id in store.visibleDeviceChatID = id }
+        .onChange(of: communityJoined, initial: true) { _, joined in store.updateCommunityJoined(joined) }
         .onChange(of: store.returningChat?.id) { _, _ in restoreChatIfAvailable() }
         .onChange(of: tab != .chats || !chatPath.isEmpty || sheet != nil) { _, navigating in
             if navigating { store.finishChatReturn() }
@@ -170,6 +171,14 @@ struct RoomRootView: View {
                          friend: { sheet = .addFriend })
     }
 
+    private var communityJoined: Bool {
+        guard store.officialAccount, let roomID = store.communityRoomID,
+              let owner = store.matrixOwner, matrix.owner == owner,
+              let userID = store.communityUserID, matrix.account?.userId == userID,
+              matrix.hasSynced else { return false }
+        return matrix.rooms.contains { $0.id == roomID && $0.kind == .standard }
+    }
+
     private func workspace(at now: Date) -> some View {
         let pendingRequests = store.approvals.filter(\.isRoomPending)
         let invitationCount = store.pendingReceivedAgentCount(at: now)
@@ -183,6 +192,10 @@ struct RoomRootView: View {
                         RoomChatList(store: store, matrix: matrix, isActive: tab == .chats && chatPath.isEmpty,
                                      welcome: welcome,
                                      openChat: showChat,
+                                     openGuide: {
+                                         store.markWelcomeSeen("guide")
+                                         if chatPath.last != .guide { chatPath.append(.guide) }
+                                     },
                                      openRoom: { chatPath.append(.encryptedRoom($0, store.accountSessionID)) },
                                      openEncryptedChats: { chatPath.append(.encryptedChats($0)) })
                     }
@@ -318,6 +331,24 @@ struct RoomRootView: View {
         switch destination {
         case .agentInvitations:
             RoomAgentInvitations(store: store)
+        case .guide:
+            RoomAccountGuideView(store: store,
+                                 connect: { sheet = .computer },
+                                 openAgents: {
+                                     path.wrappedValue.removeAll()
+                                     sheet = nil
+                                     tab = .agents
+                                 },
+                                 openCommunity: {
+                                     guard store.officialAccount, let roomID = store.communityRoomID else { return }
+                                     store.beganOpening(roomID)
+                                     path.wrappedValue.append(.encryptedRoom(roomID, store.accountSessionID))
+                                 },
+                                 addFriend: { sheet = .addFriend },
+                                 openFeedback: {
+                                     guard let chat = store.feedbackChat else { return }
+                                     showChat(chat)
+                                 })
         case .encryptedRoom(let roomID, let sessionID):
             if sessionID == store.accountSessionID, let owner = store.matrixOwner, matrix.owner == owner {
                 if store.officialAccount, store.communityRoomID == roomID,
@@ -325,6 +356,10 @@ struct RoomRootView: View {
                    matrix.hasSynced, let room = matrix.rooms.first(where: { $0.id == roomID && $0.kind == .standard }) {
                     RoomMatrixChatView(matrix: matrix, owner: owner, room: room, store: store)
                         .id(roomID)
+                        .task(id: isActive) {
+                            guard isActive else { return }
+                            store.markWelcomeSeen("community")
+                        }
                 } else if matrix.isBusy || (matrix.account != nil && !matrix.hasSynced && !matrix.initialSyncFailed && matrix.errorMessage == nil) {
                     ProgressView().accessibilityIdentifier("room-group-connecting")
                 } else {
@@ -606,6 +641,7 @@ private struct RoomChatVisit: Hashable {
 
 private enum RoomWorkspaceDestination: Hashable {
     case agentInvitations
+    case guide
     case encryptedRoom(String, UUID)
     case chat(RoomChatVisit)
     case contact(RoomContactRoute)
@@ -729,9 +765,9 @@ private enum RoomChatFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: true
         case .unread: chat.isUnread
-        case .agents: chat.isRoomAgent
-        case .people: chat.kind == .friend
-        case .groups: chat.kind == .group
+        case .agents: chat.isAgentCategory
+        case .people: chat.isPersonCategory
+        case .groups: chat.isGroupCategory
         }
     }
 }
@@ -742,6 +778,7 @@ private struct RoomChatList: View {
     let isActive: Bool
     let welcome: RoomAgentWelcome
     let openChat: (RoomChat) -> Void
+    let openGuide: () -> Void
     let openRoom: (String) -> Void
     let openEncryptedChats: (RoomMatrixOwner) -> Void
 
@@ -805,6 +842,7 @@ private struct RoomChatList: View {
                             RoomPinnedIdentity(name: store.displayTitle(for: chat), unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
                                                presence: chat.directoryPresence) {
                                 if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
+                                else if chat.id == RoomChat.guideID { RoomGuidePortrait(size: RoomDirectoryMetrics.pinnedPortraitSize) }
                                 else { RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomDirectoryMetrics.pinnedPortraitSize,
                                                  content: store.avatar(for: chat), store: store) }
                             }
@@ -826,6 +864,11 @@ private struct RoomChatList: View {
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                 } else {
+                    if showsInlineWelcome {
+                        welcome
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                    }
                     ForEach(chats.filter { !pinnedIDs.contains($0.id) }) { chat in
                         chatRow(chat)
                     }
@@ -906,9 +949,16 @@ private struct RoomChatList: View {
         .accessibilityIdentifier("room-chat-filter")
     }
 
+    private var showsInlineWelcome: Bool {
+        query.isEmpty && filter == .all && !showsArchived && store.chats.isEmpty &&
+            !(store.busy || store.checkingInitialDirectory)
+    }
+
     private func openServiceOrChat(_ chat: RoomChat) {
         if chat.id == RoomChat.communityID {
             if let roomID = store.communityRoomID { store.beganOpening(roomID); openRoom(roomID) }
+        } else if chat.id == RoomChat.guideID {
+            openGuide()
         } else {
             openChat(chat)
         }
@@ -918,9 +968,9 @@ private struct RoomChatList: View {
         let preference = store.organization(of: chat)
         let previewRequest = isActive && !chat.isService ? store.chatPreviewRequest(for: chat) : nil
         return Group {
-            if chat.id == RoomChat.communityID {
+            if chat.id == RoomChat.communityID || chat.id == RoomChat.guideID {
                 Button { openServiceOrChat(chat) } label: {
-                    RoomChatRow(chat: chat, store: store, muted: false)
+                    RoomChatRow(chat: chat, store: store, muted: preference?.muted == true)
                 }.buttonStyle(.plain)
             } else {
                 NavigationLink(value: RoomWorkspaceDestination.chat(.init(chat, store: store))) {
@@ -1038,6 +1088,7 @@ private struct RoomChatRow: View {
         let presence = device.flatMap { store.deviceOnline($0) }.map { $0 ? RoomDirectoryPresence.online : .offline }
         RoomDirectoryRowLayout(presence: presence ?? chat.directoryPresence) {
             if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
+            else if chat.id == RoomChat.guideID { RoomGuidePortrait(size: RoomDirectoryMetrics.portraitSize) }
             else if let device {
                 RoomDeviceIcon(device: device.identity, current: false)
             } else {
@@ -2733,17 +2784,15 @@ extension RoomChat {
     }
 
     var avatarKind: RoomAvatar.Kind {
+        if isAccountGroup { return .group }
         switch kind {
-        case .agent: .agent
-        case .friend: .person
-        case .group: .group
+        case .agent: return .agent
+        case .friend: return .person
+        case .group: return .group
         }
     }
 
-    var isRoomAgent: Bool {
-        if case .agent = kind { return true }
-        return false
-    }
+    var isRoomAgent: Bool { isAgentCategory }
 }
 
 extension RoomStore {

@@ -6,6 +6,8 @@ import Security
 // login credential is needed while the phone is locked.
 enum RoomPortraitIdentity {
     static func person(_ id: String) -> String {
+        // The signed-in owner always uses the green portrait used on Mac and Web.
+        if id == "self" { return "PersonGreen" }
         let people = ["PersonCoral", "PersonSky", "PersonAmber", "PersonViolet", "PersonSilver"]
         let hash = id.unicodeScalars.reduce(UInt32(2_166_136_261)) { ($0 ^ $1.value) &* 16_777_619 }
         return people[Int(hash) % people.count]

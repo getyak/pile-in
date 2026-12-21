@@ -79,7 +79,7 @@ struct RoomAvatar: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(kind == .inbox ? RoomTheme.secondarySurface : RoomTheme.avatarSurface)
+            shape.fill(backgroundFill)
             switch kind {
             case .person:
                 if let id = content.personID, !id.isEmpty {
@@ -100,20 +100,13 @@ struct RoomAvatar: View {
                     symbol("sparkle")
                 }
             case .group:
-                let members = Array(Set(content.members)).sorted().prefix(4)
-                if members.isEmpty {
-                    symbol("person.2.fill")
-                } else if members.count == 1, let id = members.first {
-                    person(id)
-                } else {
-                    groupCollage(Array(members))
-                }
+                groupPortrait
             case .inbox:
                 symbol("tray").foregroundStyle(.secondary)
             }
         }
         .frame(width: size, height: size)
-        .clipShape(.circle)
+        .clipShape(shape)
         .overlay {
             if kind == .agent && !isProfile {
                 Circle().strokeBorder(RoomTheme.accent.opacity(0.35), lineWidth: max(1, size * 0.035))
@@ -164,47 +157,131 @@ struct RoomAvatar: View {
               blue: Double(rgb & 0xFF) / 255, opacity: 1)
     }
 
-    /// Compact collage for 2–4 members: two halves, one large plus two stacked, or a 2×2 grid.
-    @ViewBuilder
-    private func groupCollage(_ members: [String]) -> some View {
-        if members.isEmpty {
-            symbol("person.2").foregroundStyle(.secondary)
-        } else {
-            GeometryReader { proxy in
-            let width = proxy.size.width
-            let height = proxy.size.height
-            switch members.count {
-            case 2:
-                HStack(spacing: 1) {
-                    tile(members[0], width: (width - 1) / 2, height: height)
-                    tile(members[1], width: (width - 1) / 2, height: height)
-                }
-            case 3:
-                HStack(spacing: 1) {
-                    tile(members[0], width: (width - 1) / 2, height: height)
-                    VStack(spacing: 1) {
-                        tile(members[1], width: (width - 1) / 2, height: (height - 1) / 2)
-                        tile(members[2], width: (width - 1) / 2, height: (height - 1) / 2)
-                    }
-                }
-            default:
-                VStack(spacing: 1) {
-                    HStack(spacing: 1) {
-                        tile(members[0], width: (width - 1) / 2, height: (height - 1) / 2)
-                        tile(members[1], width: (width - 1) / 2, height: (height - 1) / 2)
-                    }
-                    HStack(spacing: 1) {
-                        tile(members[2], width: (width - 1) / 2, height: (height - 1) / 2)
-                        tile(members[3], width: (width - 1) / 2, height: (height - 1) / 2)
-                    }
-                }
-            }
-            }
+    private var shape: AnyShape {
+        kind == .group
+            ? AnyShape(RoundedRectangle(cornerRadius: groupCorner, style: .circular))
+            : AnyShape(Circle())
+    }
+
+    private var groupCorner: CGFloat {
+        if size >= 76 { return 14 }
+        if size <= 44 { return 6 }
+        return 8
+    }
+
+    private var backgroundFill: Color {
+        switch kind {
+        case .inbox: return RoomTheme.secondarySurface
+        case .group: return groupBackground
+        default: return RoomTheme.avatarSurface
         }
     }
 
-    private func tile(_ id: String, width: CGFloat, height: CGFloat) -> some View {
-        person(id).frame(width: width, height: height).clipped()
+    private var groupBackground: Color {
+        Color(uiColor: UIColor { traits in
+            let rgb: UInt32 = traits.userInterfaceStyle == .dark ? 0x35383B : 0xE6E6E6
+            return UIColor(red: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                           blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+        })
+    }
+
+    /// Group portraits follow the shared Web/Mac rule: an empty 2×2 artwork, one person for
+    /// one or two members, a triangle for three, and a centered mosaic for four to nine.
+    @ViewBuilder
+    private var groupPortrait: some View {
+        let layout = RoomGroupAvatarLayout(members: content.members)
+        switch layout.mode {
+        case .empty:
+            groupArtwork
+        case .single(let id):
+            person(id).frame(width: size, height: size).clipped()
+        case .triangle(let members):
+            trianglePortrait(members)
+        case .grid(let columns, let rows):
+            gridPortrait(columns: columns, rows: rows)
+        }
+    }
+
+    private var groupArtwork: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let padding = width * 0.03
+            let gap = width * 0.03
+            let cell = (width - padding * 2 - gap) / 2
+            let corner = max(1.5, width * 0.043)
+            let artwork = ["PersonCoral", "PersonSky", "PersonAmber", "PersonViolet"]
+            ZStack(alignment: .topLeading) {
+                ForEach(0..<4, id: \.self) { index in
+                    Image(artwork[index])
+                        .resizable().scaledToFill()
+                        .frame(width: cell, height: cell)
+                        .clipShape(RoundedRectangle(cornerRadius: corner, style: .circular))
+                        .offset(x: padding + CGFloat(index % 2) * (cell + gap),
+                                y: padding + CGFloat(index / 2) * (cell + gap))
+                }
+            }
+            .frame(width: width, height: height, alignment: .topLeading)
+        }
+    }
+
+    private func trianglePortrait(_ members: [String]) -> some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let side = min(width, height) * 0.53
+            let border = max(1, min(width, height) * 0.028)
+            let corner = max(2, min(8, min(width, height) * 0.105))
+            ZStack(alignment: .topLeading) {
+                triangleTile(members[0], side: side, corner: corner, border: border)
+                    .offset(x: width * 0.235, y: height * 0.01).zIndex(1)
+                triangleTile(members[1], side: side, corner: corner, border: border)
+                    .offset(x: width * 0.01, y: height * 0.46).zIndex(2)
+                triangleTile(members[2], side: side, corner: corner, border: border)
+                    .offset(x: width * 0.46, y: height * 0.46).zIndex(3)
+            }
+            .frame(width: width, height: height, alignment: .topLeading)
+        }
+    }
+
+    private func triangleTile(_ id: String, side: CGFloat, corner: CGFloat, border: CGFloat) -> some View {
+        person(id)
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .circular))
+            .overlay {
+                RoundedRectangle(cornerRadius: corner, style: .circular)
+                    .strokeBorder(groupBackground, lineWidth: border)
+            }
+    }
+
+    private func gridPortrait(columns: Int, rows: [[String]]) -> some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            let padding = width * 0.03
+            let gap = width * 0.03
+            let count = CGFloat(columns)
+            let cell = (width - padding * 2 - gap * (count - 1)) / count
+            let rowCount = CGFloat(rows.count)
+            let contentHeight = rowCount * cell + max(0, rowCount - 1) * gap
+            let top = padding + (height - padding * 2 - contentHeight) / 2
+            let corner = max(1.5, width * 0.043)
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(rows.indices), id: \.self) { rowIndex in
+                    let row = rows[rowIndex]
+                    let rowWidth = CGFloat(row.count) * cell + CGFloat(max(0, row.count - 1)) * gap
+                    let left = padding + (width - padding * 2 - rowWidth) / 2
+                    ForEach(Array(row.indices), id: \.self) { columnIndex in
+                        person(row[columnIndex])
+                            .frame(width: cell, height: cell)
+                            .clipShape(RoundedRectangle(cornerRadius: corner, style: .circular))
+                            .offset(x: left + CGFloat(columnIndex) * (cell + gap),
+                                    y: top + CGFloat(rowIndex) * (cell + gap))
+                    }
+                }
+            }
+            .frame(width: width, height: height, alignment: .topLeading)
+        }
     }
 
     private func symbol(_ name: String) -> some View {
