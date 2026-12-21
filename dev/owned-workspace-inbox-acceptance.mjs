@@ -140,7 +140,7 @@ try {
                 '游客中心和码头旁边各有一个。', '把集合地点定在游客中心吧。', '好。沿湖步道有两段在修，建议从东侧绕行。',
                 '能不能把路线缩短一点？', '可以从木桥折返，全程约三公里。', '那就从木桥折返。再帮我看看天气。'];
               messages.splice(0, 1, ...chat.map((text, index) => ({ id: 'walk-' + index, text, createdAt,
-                role: index % 2 ? 'assistant' : 'user' })));
+                role: index % 2 ? 'assistant' : 'user', ...(index === 0 && { queued: true, executionState: 'failed' }) })));
             }
             if (sent.has(row.id)) {
               const outgoing = sent.get(row.id);
@@ -224,6 +224,8 @@ try {
   await groupRow.click();
   const groupMessages = pane.getByTestId('web-owned-chat-message');
   await expect(groupMessages).toHaveCount(11);
+  await expect(pane.getByTestId('web-owned-chat-delivery')).toHaveText('无法送达');
+  await expect(pane.getByTestId('web-owned-chat-execution')).toHaveCount(0);
   await expect(pane.getByTestId('personal-decision')).toHaveCount(1);
   await expect(pane.getByTestId('personal-decision-scope')).toHaveText('https://weather.example.test/path?view=full');
   await pane.getByTestId('personal-decision-reject').click();

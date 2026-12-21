@@ -634,7 +634,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       readSequence: item.readSequence,
       unreadCount: reading.unreadCount(`workspace/${item.sourceId}/${item.id}`, item.readSequence, item.readBaseline),
       route: { view: "chats", workspace: `${item.sourceId}.${item.agentId}`, thread: item.id, fromInbox: true },
-      symbol: item.accountKind === "scout" ? <img className="web-official-scout" src={guidePortrait} alt="" /> : item.accountKind === "group" && !item.appearance ? <Avatar group size="small" /> : item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={profile.code}
+      symbol: item.accountKind === "scout" ? <img className="web-official-scout" src={guidePortrait} alt="" /> : item.accountKind === "group" ? <Avatar group size="small" /> : item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={profile.code}
         sourceId={item.sourceId} agentId={item.agentId} size="small" /> : <Bot size={19} aria-hidden="true" />,
     })) },
     { kind: "group", title: "friends.groups.title", rows: rooms.map(room => ({ id: room.id, name: room.title, groupHint: hints.get(room.id),
@@ -974,7 +974,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           onFeedback={feedback ? () => go(feedbackRoute) : undefined}
           sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={workspaceThread} returnToInbox={route.fromInbox}
-          sourceName={workspaceEntry?.sourceName} initialTitle={workspaceEntry?.title}
+          group={workspaceEntry?.accountKind === "group"} sourceName={workspaceEntry?.sourceName} initialTitle={workspaceEntry?.title}
           indexedVersion={workspaceEntry?.historyVersion} appearance={workspaceEntry ? workspaceEntry.appearance ?? null : undefined}
           onClose={route.fromInbox ? back : () => go({ view: route.thread === undefined ? "agents" : "requests" })}
           excerptTargets={receivedAgentExcerpt ? shared : undefined}

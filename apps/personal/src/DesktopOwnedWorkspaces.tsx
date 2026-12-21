@@ -13,9 +13,10 @@ type OwnedWorkspaceAgent = { sourceId: string; sourceName: string; agentId: stri
 
 export type OwnedWorkspaceTarget = OwnedWorkspaceAgent & { threadId?: string; title: string };
 
-export function DesktopOwnedConversation({ actorCode, chat, appearance, indexedVersion, toolbar, localControls, onBack, onSessionChanged, onConversationReady }: {
+export function DesktopOwnedConversation({ actorCode, chat, group, appearance, indexedVersion, toolbar, localControls, onBack, onSessionChanged, onConversationReady }: {
   actorCode: string;
   chat: OwnedWorkspaceTarget;
+  group?: boolean;
   indexedVersion?: string;
   appearance?: SyncedAgentAppearance | null;
   toolbar: ReactNode;
@@ -26,7 +27,7 @@ export function DesktopOwnedConversation({ actorCode, chat, appearance, indexedV
 }) {
   return <div className="im-owned-workspace-chat im-owned-workspace-pane" data-testid="im-owned-workspace-chat">
     <WebOwnedWorkspaceChat actorCode={actorCode} sourceId={chat.sourceId} sourceName={chat.sourceName} agentId={chat.agentId}
-      initialThreadId={chat.threadId} indexedVersion={indexedVersion} initialTitle={chat.title} appearance={appearance} desktopToolbar={toolbar} localControls={localControls} returnToInbox onClose={onBack}
+      group={group} initialThreadId={chat.threadId} indexedVersion={indexedVersion} initialTitle={chat.title} appearance={appearance} desktopToolbar={toolbar} localControls={localControls} returnToInbox onClose={onBack}
       onSessionChanged={onSessionChanged} onConversationReady={onConversationReady} />
   </div>;
 }

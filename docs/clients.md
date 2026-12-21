@@ -1,5 +1,9 @@
 # Clients: screens, behaviour and test ids
 
+在创建群聊的 Mac 上，群聊同步到账号后，列表和标题继续使用本机成员头像。点标题 `im-chat-info` 或三点菜单 `web-chat-organization-menu` 中的 `im-account-group-manage` 都能管理成员。回复头像 `im-message-avatar` 按本机消息 ID 找到发送者，自己的消息显示 `im-self-avatar`。没有对应本机记录时保留完整的同步文字，显示默认群头像，不按显示名关联联系人。账号历史里仍在排队的消息在发送侧以 `web-owned-chat-delivery` 提示投递情况。已送达后，执行失败才显示为回复失败。
+
+用 `node dev/desktop-directory-acceptance.mjs` 验证双端群聊。构建桌面端后用 `node dev/account-group-native-acceptance.mjs` 检查 Electron 拖拽区域和菜单操作。
+
 启用[账号会话](personal/account-im.md)后，桌面和 Web 的 Pile In Bot 使用同一个历史视图。桌面列表项为 `im-owned-chat-pile-in-account-scout`，正文容器为 `web-owned-workspace-chat`。已有工作区在 `im-history-sync` 确认迁移。原有授权可用 `im-legacy-history-sync` 关闭。本机附件和操作入口移至右上角 `web-chat-organization-menu` 内的 `im-execution-thread`。执行设备上的账号聊天沿用本机私聊的身份、模型切换和联网权限控件。待处理卡片为 `im-inline-decision`，历史记录从右上角 `web-chat-organization-menu` 的 `im-chat-approval-history-open` 打开，在 `im-chat-approval-history` 中仅显示当前会话的记录 `im-chat-approval-record`。网页请求可显示域名 `im-chat-approval-host`，完整参数按需展开。无历史时不显示该菜单项。同步未完成显示 `im-account-history-error`。
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)

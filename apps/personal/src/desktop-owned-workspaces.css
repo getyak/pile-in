@@ -1,3 +1,4 @@
+.web-owned-delivery { align-self: flex-end; font-size: 12px; color: var(--web-muted); }
 .im-app .im-dialog.im-owned-workspaces.modal {
   width: min(680px, calc(100vw - 28px));
 }
@@ -50,3 +51,16 @@
 .im-history-sync label { display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
 .im-history-sync input { accent-color: var(--im-accent); margin: 0; }
 .im-history-sync small { display: block; margin: 4px 0 0 22px; line-height: 1.5; color: var(--im-muted); }
+
+/* Electron treats the title bar as a drag surface, including native summaries. */
+.im-native .im-header .web-conversation-options-header,
+.im-native .im-header .web-conversation-options-header summary { -webkit-app-region: no-drag; }
+.im-owned-workspace-pane .web-owned-group-reply { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.web-owned-group-reply > .im-message-avatar { flex: none; }
+.web-owned-group-reply .group-message-sender { color: var(--im-muted); font-size: 12px; margin-bottom: 4px; }
+.web-owned-message-turn:has(> .im-self-avatar) {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 10px;
+}
+.web-owned-message-turn > .im-self-avatar { padding-top: 4px; }
+.web-owned-message-turn:has(> .im-self-avatar) > .web-owned-outgoing { justify-self: end; align-self: start; }
+.web-owned-message-turn:has(> .im-self-avatar) > .web-owned-delivery { justify-self: end; }
