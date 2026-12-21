@@ -110,15 +110,18 @@ for (const root of roots) {
 // Credit each measured id to the most specific source that can produce it.
 const attributed = new Set();
 for (const id of measuredList) {
-  const exact = claims.filter(claim => claim.kind === 'exact' && claim.value === id);
+  const eligible = measuredTags.get(id).has('button') ? claims : claims.filter(claim => claim.element !== 'button');
+  const exact = eligible.filter(claim => claim.kind === 'exact' && claim.value === id);
   if (exact.length) {
-    for (const claim of exact) { claim.ids.add(id); attributed.add(id); }
+    attributed.add(id);
+    if (exact.length === 1) exact[0].ids.add(id);
+    else for (const claim of exact) claim.ambiguousIds.add(id);
     continue;
   }
   const headLength = claim => claim.kind === 'prefix' ? (id.startsWith(claim.value) ? claim.value.length : 0)
     : claim.kind === 'dynamic' ? Math.max(0, ...claim.heads.filter(head => id.startsWith(head)).map(head => head.length))
       : 0;
-  const candidates = claims.filter(claim => headLength(claim) > 0);
+  const candidates = eligible.filter(claim => headLength(claim) > 0);
   if (!candidates.length) continue;
   const longest = Math.max(...candidates.map(claim => headLength(claim)));
   const winners = candidates.filter(claim => headLength(claim) === longest);
@@ -128,9 +131,9 @@ for (const id of measuredList) {
 }
 
 for (const button of buttons) {
-  if (button.kind === 'exact') button.observed = measuredTags.has(button.value);
-  else if (button.kind === 'prefix') button.observed = button.ids.size > 0 ? true : button.ambiguousIds.size > 0 ? null : false;
-  else button.observed = null;
+  button.ambiguous = button.ids.size === 0 && button.ambiguousIds.size > 0 &&
+    (button.kind === 'exact' || button.kind === 'prefix');
+  button.observed = button.kind === 'dynamic' || button.kind === 'none' || button.ambiguous ? null : button.ids.size > 0;
 }
 
 const counts = { buttons: buttons.length, exact: 0, prefix: 0, dynamic: 0, none: 0, observed: 0, unobserved: 0, ambiguous: 0 };
@@ -138,11 +141,11 @@ for (const button of buttons) {
   counts[button.kind] += 1;
   if (button.observed === true) counts.observed += 1;
   if (button.observed === false) counts.unobserved += 1;
-  if (button.observed === null && button.kind === 'prefix') counts.ambiguous += 1;
+  if (button.ambiguous) counts.ambiguous += 1;
 }
 const describe = button => ({ where: button.where, area: button.area, kind: button.kind, match: button.value });
 const unobserved = buttons.filter(button => button.observed === false).map(describe);
-const ambiguous = buttons.filter(button => button.observed === null && button.kind === 'prefix')
+const ambiguous = buttons.filter(button => button.ambiguous)
   .map(button => ({ ...describe(button), ids: [...button.ambiguousIds].sort() }));
 const areas = {};
 for (const button of buttons) {
@@ -150,7 +153,7 @@ for (const button of buttons) {
   area.buttons += 1;
   if (button.observed === true) area.observed += 1;
   if (button.observed === false) area.unobserved += 1;
-  if (button.observed === null && button.kind === 'prefix') area.ambiguous += 1;
+  if (button.ambiguous) area.ambiguous += 1;
   if (button.kind === 'dynamic') area.dynamic += 1;
   if (button.kind === 'none') area.none += 1;
 }

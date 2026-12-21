@@ -143,3 +143,31 @@ test('a runtime expression that can build the same id keeps a template uncredite
   assert.equal(result.measuredUnattributedIds, 0);
   assert.equal(result.observedTestIds, 0);
 });
+
+test('identical static IDs stay ambiguous and non-button tags never cover buttons', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'audit-duplicate-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'controls.tsx'), [
+    'export const F = <div>',
+    '  <button data-testid="retry">Retry</button>',
+    '  <button data-testid="retry">Again</button>',
+    '  <button data-testid="account">Account</button>',
+    '  <button data-testid={`row-${id}`}>Row</button>',
+    '</div>;',
+  ].join('\n'));
+  const reportPath = join(root, 'report.json');
+  await writeFile(reportPath, JSON.stringify({ states: [{ controls: [
+    { testid: 'retry', tag: 'button' }, { testid: 'account', tag: 'a' }, { testid: 'row-7', tag: 'input' },
+  ] }] }));
+  execFileSync(process.execPath, [script, '--report=' + reportPath], {
+    env: { ...process.env, AGENTROOM_SOURCE_ROOTS: root, AGENTROOM_EVIDENCE_DIR: root },
+  });
+  const result = JSON.parse(await readFile(join(root, 'audit-source-coverage.json'), 'utf8'));
+  assert.equal(result.counts.observed, 0);
+  assert.equal(result.observedTestIds, 0);
+  assert.deepEqual(result.ambiguous.map(entry => entry.match), ['retry', 'retry']);
+  assert.deepEqual(result.unobserved.map(entry => entry.match), ['account', 'row-']);
+  assert.equal(result.measuredButtonIds, 1);
+  assert.equal(result.measuredNonButtonIds, 2);
+  assert.equal(Object.values(result.areas)[0].ambiguous, 2);
+});

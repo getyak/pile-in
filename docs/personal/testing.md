@@ -145,7 +145,7 @@ node dev/agentroom-acceptance.mjs --native
 
 `node dev/audit-source-coverage.mjs --report=<某次审计的 report.json>` 统计源码里的 `<button>` 有多少被这次审计测到。单位是源码里 `<button>` 的出现次数（`.tsx` 里的小写 `<button>` 字面量），不是页面上的实例数，也不含渲染 `<button>` 的上层组件；匹配只说明审计测量过这个控件，不证明它被点击过，也不代表全部动态实例都被覆盖。
 
-匹配按「最具体的来源」归属：实测 id 先归给源码里任意元素上的静态 `data-testid`（链接、输入框、`summary` 都算；没有表达式的模板、两侧都是字面量的拼接也算静态值），没有静态来源时归给固定头最长的模板或 `+` 拼接前缀；同一个 id 能被多个来源产生（两个模板共用前缀，或另一个运行时表达式里有同样的固定头）时，这些按钮记为 `ambiguous`，不算测到也不算未测到。因此 `buttons = exact + prefix + dynamic + none`，`exact + prefix = observed + unobserved + ambiguous`；`dynamic` 与 `none` 的状态未知，不进这两栏。
+只有报告中出现过原生 `button` 标签的 ID 才能计入按钮覆盖。匹配时优先考虑最具体的来源。实测 id 先归给源码里任意元素上的静态 `data-testid`（链接、输入框、`summary` 都算；没有表达式的模板、两侧都是字面量的拼接也算静态值），没有静态来源时归给固定头最长的模板或 `+` 拼接前缀；同一个 id 能被多个来源产生（多处相同的静态 ID、两个模板共用前缀，或另一个运行时表达式里有同样的固定头）时，这些按钮记为 `ambiguous`，不算测到也不算未测到。因此 `buttons = exact + prefix + dynamic + none`，`exact + prefix = observed + unobserved + ambiguous`；`dynamic` 与 `none` 的状态未知，不进这两栏。
 
 结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output/playwright` 下的 `audit-source-coverage.json`，只报告、不阻断；`AGENTROOM_SOURCE_ROOTS` 可以把扫描根目录换成夹具目录。报告按来源根目录给出 `buttons` / `observed` / `unobserved` / `ambiguous`。实测 id 按报告里记录的元素标签分类：`measuredButtonIds` 是至少有一个 `<button>` 控件的 id 数，`measuredNonButtonIds` 是其余 id 数（链接、输入框、`summary`、`select`、`textarea` 等），`measuredUnattributedIds` 是没有任何源码来源能解释的 id 数（运行时拼出的 id），`observedTestIds` 是归给源码按钮的唯一 id 数。
 
