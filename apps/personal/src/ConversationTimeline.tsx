@@ -70,7 +70,8 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
-export function ConversationTimeline({ onChatTools, directTitles, thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
+export function ConversationTimeline({ planDrafts, onChatTools, directTitles, thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
+  planDrafts?: readonly import("./agent-control-types").AgentControl[];
   directTitles?: ReadonlyMap<string, string>;
   directoryRecovery?: { runId: string; content: ReactNode }; directoryFailureIds?: string[];
   onChatTools?: () => void; viewerId?: string; ownerControls?: boolean; onOpenGroup?: (threadId: string) => void;
@@ -97,7 +98,7 @@ export function ConversationTimeline({ onChatTools, directTitles, thread, direct
   continueWithResult?: (run: Run) => { action: () => void; label: string } | undefined;
 }) {
   useI18n();
-  const planCards = useChatPlans(thread, ownerControls && viewerId === "self");
+  const planCards = useChatPlans(thread, ownerControls && viewerId === "self", planDrafts);
   // Automatically granted calls keep their receipt in Approvals and chat details.
   const allRows = useMemo(() => (orderedRows ?? conversationRows(thread, pending)).filter(row =>
     row.type !== "decision" || !row.decision.webPermission || !row.decision.decision?.basis?.startsWith("web_")),

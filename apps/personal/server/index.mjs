@@ -1343,7 +1343,7 @@ export async function createPersonalServer(options = {}) {
         notify({ threadId });
         return json(response, 200, result);
       }
-      if (method === 'GET' && path === '/api/approvals') return json(response, 200, { approvals: decisions.read(), collaboration: creation.approvalInbox() });
+      if (method === 'GET' && path === '/api/approvals') return json(response, 200, { approvals: decisions.read(), collaboration: creation.approvalInbox(), planDrafts: scheduler.pendingDrafts() });
       if (method === 'GET' && path === '/api/agent-plans') return json(response, 200, { plans: scheduler.overview() });
       if (method === 'GET' && path === '/api/agent-work') {
         const threads = store.list('thread');

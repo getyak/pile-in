@@ -13,6 +13,7 @@ const staticDir = resolve(process.env.AGENTSTUDIO_AGENT_PROFILE_DIST_DIR || 'app
 const output = resolve(process.env.AGENTSTUDIO_AGENT_PROFILE_EVIDENCE_DIR || 'output/playwright/agent-profile-ui');
 await mkdir(output, { recursive: true });
 const checks = [], errors = [], mutations = [];
+let holdCatalog;
 let friendsSession = 'signed-in';
 let friendIdentity = { code: 'AR-1111-2222-3333', name: '测试账号' };
 let onboardingComplete = true;
@@ -96,7 +97,8 @@ try {
     }
     if (path === '/contacts') return fulfill({ contacts });
     if (path === '/contact-labels' && request.method() === 'GET') return fulfill({ revision: 0, labels: [], assignments: {} });
-    if (path === '/approvals') return fulfill({ approvals: ['researcher', 'remote'].map(id => ({
+    if (path === '/approvals') return fulfill({
+      planDrafts: controls.researcher.plans?.filter(plan => plan.draft) || [], approvals: ['researcher', 'remote'].map(id => ({
       id: `decision_${id}`, title: `测试审批 ${id}`, state: 'pending', preview: '{}',
       choices: [{ key: 'approve', label: '确认' }], threadId: 'thr_group', threadTitle: '合成讨论室',
       contact: contacts.find(person => person.id === id),
@@ -161,7 +163,10 @@ try {
     if (controlMatch) {
       const [, id, action] = controlMatch;
       const primary = controls[id];
-      if (request.method() === 'GET') return fulfill(primary);
+      if (request.method() === 'GET') {
+        if (holdCatalog) await holdCatalog.promise;
+        return fulfill(primary);
+      }
       let control = primary;
       if (body.planId && body.planId !== 'default') {
         primary.plans ||= [];
@@ -326,9 +331,30 @@ try {
   controls.researcher.plans.push(draft, morning);
   draft.goal.title = '每周阅读回顾';
   threads.thr_direct.runs.find(run => run.id === 'draft_run').scheduleDraftIds = [planId, 'plan_morning'];
+  holdCatalog = Promise.withResolvers();
+  try {
+    await page.reload();
+    await expect(page.getByTestId('im-plan-card')).toHaveCount(2);
+  } finally {
+    holdCatalog.resolve();
+    holdCatalog = undefined;
+  }
+  await expect(page.getByTestId('im-plan-chat-enable').last()).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('im-nav-plans')).toHaveCount(0);
+  await page.getByTestId('im-nav-more').click();
+  await page.screenshot({ path: join(output, 'rail-options.png') });
+  await page.getByTestId('im-pin-nav-plans').check();
   await page.reload();
-  await expect(page.getByTestId('im-plan-card')).toHaveCount(2);
-  await page.getByTestId('im-plan-card').last().scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('im-nav-plans')).toBeVisible();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-pin-nav-plans').uncheck();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('im-nav-plans')).toHaveCount(0);
+  await page.getByTestId('im-nav-approvals').click();
+  await page.getByTestId('im-approval-plan-plan_morning').click();
+  await expect(page.getByTestId('im-plan-chat-enable')).toBeVisible();
+  await page.getByTestId('im-nav-chats').click();
+  await expect(page.getByTestId('im-plan-chat-enable').last()).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: join(output, 'chat-plans.png') });
   await page.getByTestId('im-plan-chat-enable').last().click();
   await expect(page.getByTestId('im-plan-card').last()).toContainText('已启用');
@@ -340,7 +366,8 @@ try {
   controls.remote.goal = { title: '晚间总结', text: '整理项目进度', status: 'active' };
   controls.remote.scheduler = { ...controls.remote.scheduler, enabled: true, mode: 'daily', time: '21:00' };
   controls.remote.state = 'scheduled';
-  await page.getByTestId('im-nav-plans').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-plans').click();
   await expect(page.getByTestId('im-plan-open-remote-default')).toContainText('远端伙伴');
   await expect(page.getByTestId('im-plan-center')).toContainText('检查行程冲突');
   await page.screenshot({ path: join(output, 'plan-center.png') });
@@ -393,6 +420,10 @@ try {
     scheduler: { ...morning.scheduler, time: '21:00', enabled: false }, goal: { title: '写读书心得', text: '提醒我写一句读书心得', status: 'paused' } });
   await page.reload();
   await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(1);
+  threads.thr_direct.runs.find(run => run.id === 'no-answer').status = 'failed';
+  await page.reload();
+  await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(1);
+  check('a persisted proposal survives a failed final reply');
   await page.getByTestId('im-plan-chat-decline').click();
   await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(0);
   check('a silent proposal stays actionable beneath its original user message');

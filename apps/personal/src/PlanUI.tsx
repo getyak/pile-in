@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CalendarClock, ChevronRight } from "lucide-react";
 import { activeLocale, t, type MessageId } from "@agentstudio/i18n";
 import { api, key, RequestError } from "./api";
@@ -57,7 +57,7 @@ export function PlanRow({ plan, agent }: { plan: AgentControl; agent?: string })
 }
 
 // One read per conversation, even when several turns edited the same plan.
-export function useChatPlans(thread: Thread, owner: boolean) {
+export function useChatPlans(thread: Thread, owner: boolean, drafts: readonly AgentControl[] = []) {
   const proposals = new Map<string, string>();
   // A tool call may finish with just a reaction or silence. Anchor it to the owner's message then.
   const replies = new Map<string, string>();
@@ -70,7 +70,8 @@ export function useChatPlans(thread: Thread, owner: boolean) {
   if (owner && thread.kind === "direct") for (const run of thread.runs) {
     if (run.agentSchedule) executions.push([run.id, run.status]);
     const source = replies.get(run.id) ?? run.messageId;
-    if (!run.contactId || !source || run.status !== "completed") continue;
+    // A saved draft survives a later model failure or cancellation.
+    if (!run.contactId || !source) continue;
     for (const id of run.scheduleDraftIds ?? (run.scheduleDraftId ? [run.scheduleDraftId] : [])) {
       proposals.set(id, source);
       contactId = run.contactId;
@@ -99,6 +100,11 @@ export function useChatPlans(thread: Thread, owner: boolean) {
   }, [contactId, signature, revision]);
   const plans = new Map((catalog && catalog.contactId === contactId ? [catalog, ...(catalog.plans ?? [])] : [])
     .map(plan => [plan.planId, plan]));
+  // The approval snapshot may arrive before the catalog or while it is unavailable.
+  for (const draft of drafts) {
+    if (draft.contactId === contactId && draft.planId && draft.version > (plans.get(draft.planId)?.version ?? -1))
+      plans.set(draft.planId, draft);
+  }
   const bySource = new Map<string, string[]>();
   for (const [planId, source] of proposals) bySource.set(source, [...(bySource.get(source) ?? []), planId]);
   return (messageId: string, open: (id: string, planId?: string) => void) =>
@@ -106,7 +112,17 @@ export function useChatPlans(thread: Thread, owner: boolean) {
       <ChatPlan key={id} plan={plans.get(id)} onReview={() => open(contactId!, id)} />);
 }
 
-function ChatPlan({ plan, onReview }: { plan?: AgentControl; onReview: () => void }) {
+export function ChatPlan({ plan, onReview }: { plan?: AgentControl; onReview: () => void }) {
+  const card = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = card.current;
+    if (!node) return;
+    const follow = () => node.dispatchEvent(new Event("pile-plan-layout", { bubbles: true }));
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [plan?.planId]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<{ version: number; enable: boolean; clientId: string } | null>(null);
@@ -131,9 +147,9 @@ function ChatPlan({ plan, onReview }: { plan?: AgentControl; onReview: () => voi
   };
   const review = <button type="button" className="im-text-button" data-testid="im-plan-review" onClick={onReview}>
     {t("agentprofile.schedule.review")}<ChevronRight size={14} /></button>;
-  if (!plan) return <div className="plan-card">{review}</div>;
+  if (!plan) return <div className="plan-card"><CalendarClock size={16} /> {review}</div>;
   const next = plan.draft ? plan.firstRunAt : plan.nextRunAt;
-  return <section className="plan-card" data-testid="im-plan-card">
+  return <section ref={card} className="plan-card" data-testid="im-plan-card">
     <header><CalendarClock size={18} /><strong>{planName(plan.goal)}</strong>
       <small className="plan-state" data-state={plan.draft ? "draft" : plan.state}>{planState(plan)}</small></header>
     <b>{cadence(plan.scheduler)}</b> · {plan.scheduler.timeZone}

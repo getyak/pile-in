@@ -90,13 +90,15 @@ try {
   await page.evaluate(() => { document.documentElement.dir = ''; });
   await page.keyboard.press('Escape');
 
-  await page.getByTestId('im-nav-discover').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-discover').click();
   await expectAtLeast('discover directory link', 'discovery-public-directory');
   await expectAtLeast('discover more methods', 'discovery-more-methods');
   await expect(page.getByTestId('discovery-more-methods')).toHaveCSS('display', 'list-item');
   await expect(page.getByTestId('discovery-more-methods')).not.toHaveCSS('list-style-type', 'none');
 
-  await page.getByTestId('im-nav-plugins').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-plugins').click();
   await expectAtLeast('integration site link', /^personal-preset-website-/);
   await expectAtLeast('integration group action', /^im-plugins-(more-|add-custom)/);
 

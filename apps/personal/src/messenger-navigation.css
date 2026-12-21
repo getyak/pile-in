@@ -175,3 +175,17 @@
 .im-notification-unchecked { visibility: hidden; }
 
 .im-filter-options .im-archive-option { margin-top: 4px; box-shadow: 0 -1px var(--im-line); }
+
+.im-rail .rail-options {
+  position: fixed; inset: auto auto auto 58px; margin: 0; padding: 7px;
+  width: min(236px, calc(100vw - 68px)); max-height: calc(100dvh - 16px); overflow: auto;
+  border: 1px solid var(--im-line); border-radius: 15px; background: var(--im-paper);
+  color: var(--im-ink); box-shadow: 0 8px 32px #14193324; -webkit-app-region: no-drag;
+}
+.rail-options strong { display: block; padding: 7px 10px; font-size: 12px; color: var(--im-muted); }
+.rail-options > div, .rail-options button, .rail-options label { display: flex; align-items: center; }
+.rail-options button, .rail-options label { min-height: 40px; border-radius: 9px; cursor: pointer; }
+.rail-options button { flex: 1; gap: 10px; padding: 0 10px; color: inherit; font-size: 14px; }
+.rail-options label { width: 40px; justify-content: center; }
+.rail-options input { width: 16px; height: 16px; accent-color: var(--im-blue); cursor: pointer; }
+.rail-options :is(button, label):hover { background: var(--im-hover); }

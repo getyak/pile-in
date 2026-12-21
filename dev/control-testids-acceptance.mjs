@@ -25,7 +25,8 @@ try {
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
 
-  await page.getByTestId('im-nav-discover').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-discover').click();
   for (const id of ['catalog.image', 'catalog.web', 'catalog.flights']) {
     const shortcut = page.getByTestId('discovery-shortcut-' + id);
     await expect(shortcut).toBeVisible();

@@ -122,7 +122,8 @@ try {
     row.key === `directory/${a.source}/${guide.id}` && row.pinned)).toBe(true);
   await b.page.getByTestId('im-nav-contacts').click();
   await expect(b.page.getByTestId('im-desktop-contact-' + a.source + '-person')).toContainText('Alex');
-  await b.page.getByTestId('im-nav-plugins').click();
+  await b.page.getByTestId('im-nav-more').click();
+  await b.page.getByTestId('im-more-plugins').click();
   await b.page.getByTestId('im-account-source-' + a.source).click();
   await expect(b.page.getByTestId('im-account-connection-' + a.source + '-tools')).toContainText('Calendar');
   await b.page.getByTestId('im-connection-pin-' + a.source + '-tools').click();

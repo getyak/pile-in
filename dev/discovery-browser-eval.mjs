@@ -160,7 +160,8 @@ async function workspacePage(options) {
   return tab;
 }
 async function openDiscovery(tab) {
-  await tab.getByTestId('im-nav-discover').click();
+  await tab.getByTestId('im-nav-more').click();
+  await tab.getByTestId('im-more-discover').click();
   const search = tab.getByTestId('discovery-search');
   await expect(search).toBeVisible();
   return search;
@@ -444,7 +445,8 @@ try {
   await page.route(recoveryRoute, route => route.fulfill({ json: { records: [{
     id: 'pending', integrationId: 'fixture', status: 'needs_reconciliation',
   }] } }));
-  await page.getByTestId('im-nav-plugins').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-plugins').click();
   const plugins = page.getByTestId('im-plugins');
   await expect(plugins.getByTestId('im-plugins-all')).toHaveAttribute('aria-pressed', 'true');
   await plugins.getByTestId('im-plugins-category-research').click();
@@ -580,7 +582,8 @@ try {
   step = 'use Plugins to reconnect a preset without granting chat access';
   await dialog.getByTestId('personal-modal-close').click();
   await page.setViewportSize({ width: 1100, height: 720 });
-  await page.getByTestId('im-nav-plugins').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-plugins').click();
   await plugins.getByTestId('personal-preset-disconnect-exa').click();
   await expect.poll(presetConnection).toBeUndefined();
   await plugins.getByTestId('im-plugins-all').click();

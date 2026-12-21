@@ -28,7 +28,7 @@ export function ApprovalInboxRow({ entry, selected, select }: { entry: ApprovalI
   const fullTime = entry.occurredAt && dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(entry.occurredAt));
   return <button type="button" className={`im-chat-row im-approval-entry ${selected ? "selected" : ""}`}
     data-testid={entry.testId} data-approval-key={entry.key} aria-current={selected || undefined} onClick={select}>
-    {entry.kind === "operation" && entry.contact ? <Avatar contact={{ ...entry.contact, name: entry.actor }} />
+    {(entry.kind === "operation" || entry.kind === "plan") && entry.contact ? <Avatar contact={{ ...entry.contact, name: entry.actor }} />
       : <span className="im-avatar im-avatar-group" aria-hidden="true"><Icon size={19} /></span>}
     <span className="im-row-copy">
       <span className="im-approval-entry-primary">

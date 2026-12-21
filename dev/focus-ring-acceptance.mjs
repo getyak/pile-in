@@ -48,7 +48,8 @@ try {
   await measureFocusRings(page, controls);
   for (const control of controls) check(control.label + ' shows a ring', control.focusRing, true);
 
-  await page.getByTestId('im-nav-discover').click();
+  await page.getByTestId('im-nav-more').click();
+  await page.getByTestId('im-more-discover').click();
   const summary = page.getByTestId('discovery-more-methods');
   await summary.waitFor();
   await summary.evaluate(element => element.setAttribute('data-audit-id', '4'));

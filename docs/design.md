@@ -243,3 +243,9 @@ Pile In Bot 和反馈服务共享上手说明。Pile In Bot 按问题带入随 M
 ### 计划的确认与回看
 
 私聊内每份计划在最近一次提议下方展示一张卡片。卡片和名片、计划中心采用相同状态，草稿优先显示「待确认」。名称与给 Agent 的详细指令分开。列表把时间与周期放在第一列，右侧用文字和色点共同表示状态。名片可以修改名称、目标、频率和工具授权，次数限制收在高级设置里。按钮随内容滚动，避免遮挡输入。点击左侧日历时钟可按 Agent 或目标搜索并按状态筛选。执行结果标注触发来源，可直接回看计划。
+
+### 聊天里的计划审批
+
+私聊中提出的计划在原回复下显示，静默提案跟随原请求。聊天和审批列表共用草稿及版本校验，启用或拒绝后原卡片显示结果。计划中心用于跨会话管理。侧栏固定聊天，默认显示联系人、Agent、审批和资料库。三点菜单可直接打开其他页面，也可勾选常驻项。
+
+操作位置参考 [Telegram inline keyboards](https://core.telegram.org/bots/features#inline-keyboards)，卡片原位更新参考 [Mattermost interactive messages](https://developers.mattermost.com/integrate/plugins/interactive-messages/)。本机审批继续使用已有的所有者权限和计划接口，无需引入外部回调。
