@@ -140,6 +140,11 @@ test("the same native tour ships on all four homepages", async () => {
       assert.ok(html.includes("tour/" + lang + ".vtt"));
       assert.match(await readOutput("tour/" + lang + ".vtt"), /^WEBVTT/);
     }
-    assert.ok(html.includes("pile-in-film.mp4"));
+    assert.equal((html.match(/<track [^>]* default>/g) || []).length, 1);
+    assert.ok(html.includes(`tour/${language}.vtt" default>`));
+    for (const asset of ["pile-in-film.mp4", "pile-in-film-poster.webp"]) {
+      assert.ok(html.includes(asset));
+      assert.ok((await stat(new URL("./dist/" + asset, import.meta.url))).size > 0);
+    }
   }
 });

@@ -50,6 +50,8 @@ test("header switches languages within each page", async () => {
       const html = await read(pageFile(page, locale));
       const menu = html.match(/<details class="languages".*?<\/details>/s)?.[0];
       assert.ok(menu, url);
+      const logo = html.match(/class="wordmark" href="([^"]+)"/)?.[1];
+      assert.equal(new URL(logo, url).href, pageUrl(pages[0], locale));
       for (const language of page.locales) {
         const href = menu.match(new RegExp('hreflang="' + language + '" href="([^"]+)"'))?.[1];
         assert.equal(new URL(href, url).href, pageUrl(page, language));
