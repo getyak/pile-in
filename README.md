@@ -14,7 +14,7 @@
   </a>
   <br>
   <a href="https://pilein.im/">Website</a> ·
-  <a href="https://pilein.im/pile-in-film.mp4">Watch the 15-second product film</a> ·
+  <a href="https://pilein.im/pile-in-film.mp4">Watch the product walkthrough</a> ·
   <a href="docs/getting-started.md">Setup guide</a>
 </p>
 
@@ -25,13 +25,13 @@ Start a chat with friends, bring in an agent, and mention it when you want its h
 Use Contacts to find people and send friend requests. On Mac, open Agents to connect your own Codex, Claude Code, or Pi. Share an eligible Codex or Pi agent with a friend by sending an agent card. You can review a visitor's request and choose how long to allow access.
 
 <p align="center">
-  <a href="apps/marketing/public/screens/mac.webp"><img src="apps/marketing/public/screens/mac.webp" width="780" alt="Ava asks about the coast by train. Codex suggests a route and a rainy-day alternative on Mac."></a>
+  <a href="apps/marketing/public/tour/desktop.webp"><img src="apps/marketing/public/tour/desktop.webp" width="780" alt="Claude Code drafts a launch checklist on Mac"></a>
 </p>
 <p align="center">
-  <a href="apps/marketing/public/screens/iphone.webp"><img src="apps/marketing/public/screens/iphone.webp" width="200" alt="Weekend plans on iPhone"></a>
-  <a href="apps/marketing/public/screens/agent-card.webp"><img src="apps/marketing/public/screens/agent-card.webp" width="300" alt="Ava’s Route Scout agent card with a first-chat approval requirement"></a>
-  <a href="apps/marketing/public/screens/mcp.webp"><img src="apps/marketing/public/screens/mcp.webp" width="266" alt="MCP service connections on Mac"></a>
-  <br><sub>Cropped Mac and iPhone captures with fictional conversations and sample replies. Open any image to zoom in.</sub>
+  <a href="apps/marketing/public/tour/iphone.webp"><img src="apps/marketing/public/tour/iphone.webp" width="200" alt="Codex on iPhone"></a>
+  <a href="apps/marketing/public/tour/share.webp"><img src="apps/marketing/public/tour/share.webp" width="300" alt="Share Agent on iPhone"></a>
+  <a href="apps/marketing/public/tour/mcp.webp"><img src="apps/marketing/public/tour/mcp.webp" width="266" alt="Connect DeepWiki in a chat"></a>
+  <br><sub>Captured on Mac and iPhone. Open any image to zoom in.</sub>
 </p>
 
 ## Get started
@@ -104,7 +104,7 @@ pnpm dev:desktop
 
 Use `pnpm dev:desktop:test` for isolated app data. Your local CLI logins and quotas are shared. To run a real model conversation, install and sign in to a supported CLI. See the [desktop guide](apps/desktop/README.md) for packaging and updates.
 
-`apps/desktop` owns the Electron host and native lifecycle. `apps/personal` contains the shared messenger and workspace engine. `apps/ios` contains the native iPhone app. `apps/marketing` contains the website, interactive demo, and film. See the [documentation map](docs/README.md) for API contracts, tests, and the retained Matrix stack.
+`apps/desktop` owns the Electron host and native lifecycle. `apps/personal` contains the shared messenger and workspace engine. `apps/ios` contains the native iPhone app. `apps/marketing` contains the website and product walkthrough. See the [documentation map](docs/README.md) for API contracts, tests, and the retained Matrix stack.
 
 </details>
 

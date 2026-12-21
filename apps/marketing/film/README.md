@@ -1,14 +1,17 @@
-# Pile In product demo
+# Pile In walkthrough
 
-This 14.8-second launch film follows Weekend plans from group creation to a saved shared note. The English interface reconstructs the supported visitor workflow with synthetic people and a fictional trip. The [guest group documentation](../../../docs/personal/guest-playrooms.md) describes the corresponding product controls.
+The 64-second English cut uses an isolated Mac profile and a physical iPhone.
+Capture the native app in English, checking that no other conversations,
+personal links, identifiers, invitations or QR codes appear. Use the desktop
+test launcher for isolated capture. Keep raw recordings out of Git.
 
-The four HyperFrames scenes live in `compositions/`. Open the project with `hyperframes preview apps/marketing/film` from the repository root. The score is original, and `make-score.py` generates its raw mono PCM.
+1. Open Claude Code from Agents on Mac and choose Chat tools.
+2. Select DeepWiki for this chat. Ask about the main and renderer processes
+   in the public electron/electron repository. Review the destination and
+   query before approving this single call. Capture the answer and follow-up.
+3. In a separate Codex chat on iPhone, ask for a sharing checklist. Show only
+   the bottom of the sharing sheet. A contact card does not authorize chat.
 
-```sh
-python3 apps/marketing/film/make-score.py |
-  ffmpeg -f s16le -ar 44100 -ac 1 -i - -c:a aac -b:a 96k apps/marketing/film/assets/score.m4a
-hyperframes check apps/marketing/film
-hyperframes render apps/marketing/film --workers 1 --crf 22 --output apps/marketing/public/pile-in-film.mp4
-```
-
-On shared hosts, make a managed external copy of the film project for checks, snapshots and rendering, then copy the reviewed compact media back to the public directory.
+The edit combines window recordings and still details, with waiting time
+removed. Export H.264 at 1920 × 1080, 24 fps with AAC and fast start.
+Match all four WebVTT files to the cut and check playback in a browser.

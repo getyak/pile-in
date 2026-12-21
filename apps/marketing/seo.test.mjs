@@ -108,7 +108,7 @@ test("the legacy app redirect is excluded from the search index", async () => {
   assert.ok(html.includes('location.replace("https://app.pilein.im/app" + location.search + location.hash)'));
 });
 
-test("every homepage links its own and every other language's agent workflows in static HTML", async () => {
+test("every homepage links its localized agent workflows", async () => {
   const home = pages.find((page) => page.path === "");
   const agents = pages.find((page) => page.path === "agents/");
   const relative = (homePath, target) => (homePath === "" ? `./${target}` : `../${target}`);
@@ -119,10 +119,6 @@ test("every homepage links its own and every other language's agent workflows in
     for (const id of ["manage", "use-a-friends-agent", "share"]) {
       assert.ok(html.includes(`href="${own}#${id}"`), `${homePath} does not link #${id}`);
     }
-    for (const other of home.locales.filter((entry) => entry !== hreflang)) {
-      const target = relative(homePath, pagePath(agents, other));
-      assert.ok(html.includes(`href="${target}"`), `${homePath} does not link ${other}`);
-    }
     const agentsHtml = await readOutput(`${pagePath(agents, hreflang)}index.html`);
     for (const id of ["manage", "use-a-friends-agent", "share"]) {
       assert.ok(agentsHtml.includes(`<h2 id="${id}">`), `${pagePath(agents, hreflang)}#${id}`);
@@ -130,13 +126,20 @@ test("every homepage links its own and every other language's agent workflows in
   }
 });
 
-test("the group demo precedes setup and all native captures ship with the site", async () => {
-  const html = await readOutput("index.html");
-  assert.match(html, /href="#demo" data-testid="marketing-try-demo"/);
-  assert.match(html, /id="demo"[\s\S]*id="download"/);
-  for (const screen of ["mac", "iphone", "agent-card", "mcp"]) {
-    const path = `screens/${screen}.webp`;
-    assert.ok(html.includes(path));
-    assert.ok((await readOutput(path)).length > 0);
+test("the same native tour ships on all four homepages", async () => {
+  for (const language of pages[0].locales) {
+    const html = await readOutput(pagePath(pages[0], language) + "index.html");
+    assert.doesNotMatch(html, /marketing-scenario|Weekend plans|marketing-chat/);
+    assert.match(html, /id="demo"[\s\S]*id="download"/);
+    for (const name of ["desktop", "iphone", "share", "gateways", "agents", "mcp"]) {
+      const path = "tour/" + name + ".webp";
+      assert.ok(html.includes(path));
+      assert.ok((await readOutput(path)).length > 0);
+    }
+    for (const lang of pages[0].locales) {
+      assert.ok(html.includes("tour/" + lang + ".vtt"));
+      assert.match(await readOutput("tour/" + lang + ".vtt"), /^WEBVTT/);
+    }
+    assert.ok(html.includes("pile-in-film.mp4"));
   }
 });

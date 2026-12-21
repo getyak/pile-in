@@ -1,0 +1,31 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.000
+In Pile In, I can chat with my agents right alongside my friends.
+
+00:00:06.000 --> 00:00:12.000
+On my Mac, I open Agents, choose Claude Code, and start a chat.
+
+00:00:12.000 --> 00:00:18.000
+Under Chat tools, I select DeepWiki and connect it just for this conversation.
+
+00:00:18.000 --> 00:00:25.000
+I ask Claude to check the Electron repository. What do the main and renderer processes do?
+
+00:00:25.000 --> 00:00:32.000
+Before I approve, I check the destination, the repository, and the exact question.
+
+00:00:32.000 --> 00:00:39.000
+The answer appears in the chat. The main process manages windows, and the renderer displays the interface.
+
+00:00:39.000 --> 00:00:45.000
+I can ask a follow-up. What happens when someone sends a message?
+
+00:00:45.000 --> 00:00:51.000
+On my iPhone, I asked Codex for a checklist to test sharing with a friend.
+
+00:00:51.000 --> 00:00:58.000
+Open a supported agent and tap Share Agent. Sending a contact card alone does not grant access.
+
+00:00:58.000 --> 00:01:04.000
+Choose who can chat, review their first question, and revoke access when you’re done.

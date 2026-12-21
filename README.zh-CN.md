@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://pilein.im/#demo"><img src="docs/media/github-social.png" alt="四把彩色椅子围着蓝色圆桌，Route Scout 保存了周六的计划。" width="780"></a>
   <br>
-  <a href="https://pilein.im/">官网</a> · <a href="https://pilein.im/pile-in-film.mp4">观看 15 秒产品短片</a> · <a href="docs/getting-started.zh-CN.md">上手与部署</a>
+  <a href="https://pilein.im/">官网</a> · <a href="https://pilein.im/pile-in-film.mp4">观看英文上手视频</a> · <a href="docs/getting-started.zh-CN.md">上手与部署</a>
 </p>
 
 ## 在聊天里一起把事做完
@@ -20,13 +20,13 @@
 - **回到聊天就能找到结果。** 在群里提出文档或网站方案，确认参与者，再预览保存的版本。遇到需要你决定的操作，可以从原对话或审批箱打开，看清来源、目标和具体内容。
 
 <p align="center">
-  <a href="apps/marketing/public/screens/mac.webp"><img src="apps/marketing/public/screens/mac.webp" width="780" alt="Mac 群聊中，Ava 询问周六去海边的路线，Codex 给出集合时间和雨天备选。"></a>
+  <a href="apps/marketing/public/tour/desktop.webp"><img src="apps/marketing/public/tour/desktop.webp" width="780" alt="Mac 上的 Claude Code 列出发布清单"></a>
 </p>
 <p align="center">
-  <a href="apps/marketing/public/screens/iphone.webp"><img src="apps/marketing/public/screens/iphone.webp" width="200" alt="iPhone 上的周末计划群聊"></a>
-  <a href="apps/marketing/public/screens/agent-card.webp"><img src="apps/marketing/public/screens/agent-card.webp" width="300" alt="Ava 分享的 Route Scout 名片和访问要求"></a>
-  <a href="apps/marketing/public/screens/mcp.webp"><img src="apps/marketing/public/screens/mcp.webp" width="266" alt="Mac 的 MCP 服务授权列表"></a>
-  <br><sub>Mac 和 iPhone 原生界面截取，使用虚构对话和示例回复。点击图片可以放大。</sub>
+  <a href="apps/marketing/public/tour/iphone.webp"><img src="apps/marketing/public/tour/iphone.webp" width="200" alt="iPhone 上的 Codex"></a>
+  <a href="apps/marketing/public/tour/share.webp"><img src="apps/marketing/public/tour/share.webp" width="300" alt="iPhone 上的分享入口"></a>
+  <a href="apps/marketing/public/tour/mcp.webp"><img src="apps/marketing/public/tour/mcp.webp" width="266" alt="在聊天中接入 DeepWiki"></a>
+  <br><sub>Mac 与 iPhone 真机截图。点击可放大。</sub>
 </p>
 
 ## 开始使用
@@ -98,7 +98,7 @@ pnpm dev:desktop
 
 用 `pnpm dev:desktop:test` 可以隔离应用资料，本机 CLI 登录和额度仍会沿用。要发送真实模型请求，请安装并登录受支持的 CLI。打包和更新见[桌面指南](apps/desktop/README.md)。
 
-`apps/desktop` 管理 Electron 宿主和原生生命周期，`apps/personal` 包含共享聊天界面和工作区引擎，`apps/ios` 是原生 iPhone 客户端，`apps/marketing` 包含官网、互动演示和短片。[文档索引](docs/README.md)列有 API、测试和原有 Matrix 模式的说明。
+`apps/desktop` 管理 Electron 宿主和原生生命周期，`apps/personal` 包含共享聊天界面和工作区引擎，`apps/ios` 是原生 iPhone 客户端，`apps/marketing` 包含官网和上手视频。[文档索引](docs/README.md)列有 API、测试和原有 Matrix 模式的说明。
 
 </details>
 
