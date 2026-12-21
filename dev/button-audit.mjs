@@ -10,6 +10,7 @@ import { createPersonalServer } from '../apps/personal/server/index.mjs';
 import { installAuditHit } from './audit-hit.mjs';
 import { measureFocusRings } from './focus-ring.mjs';
 import { armFeedbackProbe, feedbackProbeSettled, installFeedbackProbe, readFeedbackProbe } from './feedback-probe.mjs';
+import { surfaceKey } from './audit-surface.mjs';
 import { scoreControl } from './button-audit-score.mjs';
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
@@ -179,7 +180,7 @@ const ENUMERATE = () => {
       rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       hit, focusable, focusRing: null, tabIndex: element.tabIndex,
       iconOnly: !text && Boolean(element.querySelector('svg, img')),
-      state: { pressed: element.getAttribute('aria-pressed'), expanded: element.getAttribute('aria-expanded'), checked: element.getAttribute('aria-checked') || (element.checked === true ? 'true' : null),
+      state: { nativeChecked: element.checked, pressed: element.getAttribute('aria-pressed'), expanded: element.getAttribute('aria-expanded'), checked: element.getAttribute('aria-checked') || (element.checked === true ? 'true' : null),
         selected: element.getAttribute('aria-selected'), current: element.getAttribute('aria-current'), disabled: element.getAttribute('aria-disabled') },
       cursor: style.cursor, pointerEvents: style.pointerEvents,
       inDialog: Boolean(element.closest('dialog[open], [role="dialog"], [role="menu"], [role="listbox"], .im-menu, .im-popover')),
@@ -198,7 +199,7 @@ const SNAPSHOT = () => {
   const parts = [];
   for (const element of document.querySelectorAll('[data-testid], [role], button, a, input, select, textarea, details, summary')) {
     if (!visible(element)) continue;
-    parts.push([element.tagName, element.className, element.getAttribute('aria-expanded'), element.getAttribute('aria-pressed'), element.getAttribute('aria-selected'), element.getAttribute('aria-checked'), element.getAttribute('aria-current'), element.open === true ? 'open' : '', element.disabled ? 'disabled' : '', element.value || ''].join('~'));
+    parts.push([element.tagName, element.className, element.getAttribute('aria-expanded'), element.getAttribute('aria-pressed'), element.getAttribute('aria-selected'), element.getAttribute('aria-checked'), element.checked, element.getAttribute('aria-disabled'), element.getAttribute('aria-current'), element.open === true ? 'open' : '', element.disabled ? 'disabled' : '', element.value || ''].join('~'));
   }
   const joined = parts.join('|');
   let stateHash = 5381;
@@ -209,7 +210,7 @@ const SNAPSHOT = () => {
   const layerParts = [];
   for (const element of layer.querySelectorAll('[data-testid], [role], button, a, input, select, textarea, details, summary')) {
     if (!visible(element)) continue;
-    layerParts.push([element.tagName, element.className, element.getAttribute('aria-expanded'), element.getAttribute('aria-pressed'), element.getAttribute('aria-selected'), element.getAttribute('aria-checked'), element.getAttribute('aria-current'), element.open === true ? 'open' : '', element.disabled ? 'disabled' : '', element.value || ''].join('~'));
+    layerParts.push([element.tagName, element.className, element.getAttribute('aria-expanded'), element.getAttribute('aria-pressed'), element.getAttribute('aria-selected'), element.getAttribute('aria-checked'), element.checked, element.getAttribute('aria-disabled'), element.getAttribute('aria-current'), element.open === true ? 'open' : '', element.disabled ? 'disabled' : '', element.value || ''].join('~'));
   }
   const layerJoined = layerParts.join('|');
   let layerHash = 5381;
@@ -223,14 +224,6 @@ const SNAPSHOT = () => {
 };
 const signature = snap => hash([snap.url, snap.testids.join(','), snap.dialogs.join(','), snap.stateHash].join('|'));
 const screenSignature = snap => hash([snap.url, snap.layerTestids.join(','), snap.dialogs.join(','), snap.layerHash].join('|'));
-// The layer hash also covers focus, input values and class names, so the same screen reached
-// over another control can look new. The control surface is what the audit actually measures
-// and presses: the same controls in the same clickable state.
-const surfaceSignature = (snap, enumerated) => hash([snap.url, enumerated.modal,
-  enumerated.controls.map(control => [control.testid || control.css, control.disabled ? 'disabled' : 'enabled',
-    control.state?.pressed ?? '', control.state?.expanded ?? '', control.state?.checked ?? '',
-    control.state?.selected ?? '', control.state?.current ?? ''].join('~')).sort().join('|')].join('|'));
-
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
 const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: viewportWidth, height: viewportHeight }, locale: 'zh-CN' });
 await context.route('**/*', route => {
@@ -306,7 +299,7 @@ const annotate = async (controls, stateFile) => {
   await page.evaluate(() => document.getElementById('__audit_layer')?.remove());
 };
 
-const states = [], visited = new Set(), issues = [], duplicates = [], screens = new Map(), surfaces = new Map();
+const states = [], issues = [], duplicates = [], surfaces = new Map();
 const queue = [{ id: 'root', label: '会话列表', steps: [], depth: 0 }];
 let controlCount = 0;
 
@@ -318,32 +311,29 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   }
   const snap = await snapshot();
   state.sig = signature(snap);
-  if (visited.has(state.sig)) continue;
-  visited.add(state.sig);
+  // A matching DOM snapshot alone cannot rule out a newly covered, smaller
+  // or unnamed control. Compare the measured foreground before skipping it.
   const screenSig = screenSignature(snap);
-  if (screens.has(screenSig)) {
-    // Reached again over another page: the audited screen already covers these controls.
-    duplicates.push({ label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, reason: 'same-screen', duplicateOf: screens.get(screenSig) });
-    continue;
-  }
   const enumerated = await page.evaluate(ENUMERATE);
   const controls = enumerated.controls;
-  const surfaceSig = surfaceSignature(snap, enumerated);
-  if (surfaces.has(surfaceSig)) {
-    // Same controls in the same clickable state: only focus or a layer attribute moved.
-    duplicates.push({ label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, surfaceSig, reason: 'same-control-surface', duplicateOf: surfaces.get(surfaceSig) });
+  controls.forEach((control, index) => { control.index = index + 1; });
+  await measureFocusRings(page, controls);
+  const surfaceSig = hash(surfaceKey(snap.url, enumerated));
+  const prior = surfaces.get(surfaceSig);
+  if (prior) {
+    const reason = prior.screenSig === screenSig ? 'same-screen' : 'same-control-surface';
+    duplicates.push({ label: state.label, depth: state.depth, steps: state.steps, sig: state.sig,
+      screenSig, surfaceSig, reason, duplicateOf: prior.index });
     continue;
   }
   const stateIndex = states.length + 1;
-  screens.set(screenSig, stateIndex);
-  surfaces.set(surfaceSig, stateIndex);
+  surfaces.set(surfaceSig, { index: stateIndex, screenSig });
   const stateFile = pad(stateIndex) + '-' + slug(state.label);
   const record = { index: stateIndex, label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, surfaceSig, snapshot: snap, controls: [], file: 'state-' + stateFile + '.png' };
   states.push(record);
   await page.screenshot({ path: join(output, record.file) });
   record.modal = enumerated.modal; record.backgroundControls = enumerated.background;
-  controls.forEach((control, index) => { control.index = index + 1; control.stateFile = stateFile; });
-  await measureFocusRings(page, controls);
+  for (const control of controls) control.stateFile = stateFile;
   await annotate(controls, stateFile);
   let clicks = 0;
   // Keep all the other rows in the report even when only one chat can open.
@@ -360,7 +350,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   for (const control of ordered) {
     if (controlCount >= maxControls) break;
     controlCount += 1;
-    const entry = { ...control, state: stateIndex };
+    const entry = { ...control, controlState: control.state, state: stateIndex };
     const locator = control.testid ? page.getByTestId(control.testid) : null;
     if (locator) entry.present = await locator.count() === 1;
     if (locator && entry.present) {
@@ -473,8 +463,7 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
           const closed = await snapshot();
           entry.escapeClosed = closed.dialogs.length <= before.dialogs.length;
         }
-        const nextSig = signature(after);
-        if (entry.clicked && entry.outcome !== 'none' && entry.outcome !== 'error' && state.depth < maxDepth && !visited.has(nextSig) && !screens.has(screenSignature(after))) {
+        if (entry.clicked && entry.outcome !== 'none' && entry.outcome !== 'error' && state.depth < maxDepth) {
           queue.push({ id: state.id + '>' + (control.testid || control.accessibleName || control.index), label: (control.accessibleName || control.testid || '控件') + ' → ' + state.label,
             steps: [...state.steps, { testid: control.testid, name: control.accessibleName || control.testid }], depth: state.depth + 1, parent: stateIndex });
         }

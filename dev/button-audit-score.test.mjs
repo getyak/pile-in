@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { surfaceKey } from './audit-surface.mjs';
 import { scoreControl } from './button-audit-score.mjs';
 
 // A large, clearly hit, named, keyboard-reachable control that was never clicked.
@@ -117,4 +118,18 @@ test('an offscreen control is scored from the dimensions that remain', () => {
   assert.equal(smaller.dims.size, 3);
   // Only size and name remain, so a 3/5 size weighs half of the score: 80.
   assert.equal(smaller.score, 80);
+});
+
+test('audit deduplication preserves changes that can alter activation or a score', () => {
+  const key = changes => surfaceKey('/inbox', { modal: 'picker', controls: [
+    control({ testid: 'save', kind: 'button', disabled: false, state: {}, ...changes }),
+  ] });
+  const base = key({});
+  assert.equal(key({ className: 'cosmetic', value: 'edited' }), base);
+  for (const change of [
+    { rect: { width: 16, height: 16 } }, { hit: 'covered' }, { accessibleName: '' }, { nameSource: 'title' },
+    { focusable: false }, { focusRing: false }, { disabled: true }, { className: 'tab selected' },
+    { state: { checked: 'true' } }, { state: { nativeChecked: true } }, { state: { disabled: 'true' } },
+    { kind: 'link', href: '/other' }, { pointerEvents: 'none' },
+  ]) assert.notEqual(key(change), base, JSON.stringify(change));
 });
