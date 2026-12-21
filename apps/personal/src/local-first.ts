@@ -57,6 +57,13 @@ export function accountIdentity(state: FriendsState | null | undefined) {
   return { origin: state.origin, actorCode: state.profile.code };
 }
 
+// A new account reads its first snapshot only when the local-first store already
+// points at that same identity; an unrelated in-flight read would otherwise
+// outlive an account switch and publish the previous account's state.
+export function needsFirstSnapshotRefresh(identityKey: string | undefined, storedKey: string | undefined, hasSnapshot: boolean) {
+  return Boolean(identityKey && storedKey === identityKey && !hasSnapshot);
+}
+
 export async function loadLocalFirstState(): Promise<LocalFirstState | null> {
   try {
     const value = await api<LocalFirstState>("/local-first/state");

@@ -942,7 +942,7 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 新版服务在已验证账号快照中返回 `dialogList: [{key,activityAt,pinOrder?,hasDraft?}]`。列表按置顶位置降序、草稿优先、活动毫秒数降序、会话键升序排列。归档按以下偏好单独筛选。客户端从原数据源读取标题、消息和路由。未加载的普通历史仍可续页，已置顶的自有线程与共享会话随首页返回，不占普通页的游标名额。自有线程的置顶集合变化时重新读取快照。
 
-`conversation-pins-swap` 接受 `{actorCode,key,version,other,otherVersion}`，两项都必须可读、已置顶且归档状态一致。事务交换位置、递增两项版本，返回 `{revision}`。过期返回 409。结果未知时先刷新列表。旧服务缺少 `dialogList` 时不提交交换。
+`conversation-pins-swap` 接受 `{actorCode,key,version,other,otherVersion,requestId?}`，两项都必须可读、已置顶且归档状态一致。事务交换位置、递增两项版本，返回 `{revision}`。过期返回 409。结果未知时先刷新列表。旧服务缺少 `dialogList` 时不提交交换。可选的 `requestId`（8–160 个字符，`A-Za-z0-9_.:-`）在同一账号内幂等：相同交换对用同一 `requestId` 重放返回当前 `{revision}`，不再次交换也不递增版本；不同交换对复用同一 `requestId` 返回 409。响应丢失后重试应复用同一 `requestId`，旧调用方仍可省略。
 
 有消息的设备对从 `devicePeers[].preferenceKey` 得到 `device/<不透明标识>`，仅两个有效登录可置顶和归档。不得将其用作收发路由、草稿、静音或会话已读键。目录的 `agentDirectoryPins: [{key,version,pinned}]` 按已置顶优先、新置顶在前排列。已发布 Agent 使用 `directory/<来源ID>/<Agent ID>`，接收的 Agent 使用 `directory-shared/<接收会话ID>`。目录只接受下述操作中的 `pinned`，不影响原线程。详见[同步边界与回退](personal/dialog-sync.md)。
 

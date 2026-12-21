@@ -10,7 +10,7 @@ import { createFriendsAccountState } from "./friends-account-state";
 import { desktopBridge } from "./native";
 import { RequestError, retryFriendsRead } from "./friends-diagnostics";
 import { accountIdentity, applyLocalOverlay, claimLocalIntent, enqueueLocalIntent, loadLocalFirstState,
-  requeueLocalIntent, resolveLocalIntent, saveLocalDraft, saveLocalSnapshot, saveLocalUi,
+  needsFirstSnapshotRefresh, requeueLocalIntent, resolveLocalIntent, saveLocalDraft, saveLocalSnapshot, saveLocalUi,
   type LocalDraftRecord, type LocalIntent, type LocalIntentKind, type LocalIntentResolution } from "./local-first";
 import { LocalFirstContext, type LocalFirstContextValue } from "./local-first-context";
 import type { Bootstrap, Contact } from "./types";
@@ -133,7 +133,10 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
       // A new account with no local snapshot yet still needs its first snapshot
       // stored under its own scope; otherwise the local-first state would keep
       // describing the previous account until an unrelated refresh happens.
-      if (currentKey && !hasSnapshot && refreshedIdentity.current !== currentKey) {
+      // Only do this when the server's active local-first identity already agrees:
+      // otherwise the extra read would outlive the account switch and the next
+      // focus refresh would join it, publishing the previous account's state.
+      if (needsFirstSnapshotRefresh(currentKey, storedKey, hasSnapshot) && refreshedIdentity.current !== currentKey) {
         refreshedIdentity.current = currentKey;
         void account.refresh({ fresh: true });
       } else if (currentKey && hasSnapshot) {

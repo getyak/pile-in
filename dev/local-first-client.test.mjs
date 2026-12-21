@@ -357,3 +357,13 @@ test('pending previews are origin/account scoped and prefer the newest visible q
   assert.deepEqual([...previews.direct.entries()].map(([code, value]) => [code, value.text]), [['peer', 'latest']]);
   assert.deepEqual([...previews.groups.entries()].map(([id, value]) => [id, value.text]), [['room-1', 'group text']]);
 });
+
+test('first snapshot refresh only follows an account the local-first store already points at', () => {
+  const mod = loadTs('apps/personal/src/local-first.ts', {}, ['needsFirstSnapshotRefresh']);
+  const key = '["https://friends.example.test","AR-1"]';
+  assert.equal(mod.needsFirstSnapshotRefresh(key, key, false), true);
+  assert.equal(mod.needsFirstSnapshotRefresh(key, key, true), false);
+  assert.equal(mod.needsFirstSnapshotRefresh(key, undefined, false), false);
+  assert.equal(mod.needsFirstSnapshotRefresh(key, '["https://friends.example.test","AR-2"]', false), false);
+  assert.equal(mod.needsFirstSnapshotRefresh(undefined, key, false), false);
+});

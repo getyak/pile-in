@@ -920,9 +920,15 @@ test('one ordered inbox across native and browser sessions, including atomic mov
   assert.equal((await mac.call('conversation-pins-swap', swapRequest)).status, 200);
   assert.equal(await phone.revision(), revision + 1);
   assert.deepEqual(await list(mac), [b, a]);
+  // A retry after a fresh snapshot carries the new versions and must still hit the receipt.
+  assert.equal((await mac.call('conversation-pins-swap', { ...swapRequest, version: 2, otherVersion: 2 })).status, 200);
+  assert.equal(await phone.revision(), revision + 1);
+  assert.deepEqual(await list(mac), [b, a]);
   // A different payload reusing the same request id is rejected rather than replayed.
   assert.equal((await mac.call('conversation-pins-swap', { ...swapRequest, key: b, other: a })).status, 409);
   assert.deepEqual(await list(mac), [b, a]);
+  assert.equal((await mac.call('conversation-pins-swap', { ...swapRequest, requestId: 'short' })).status, 400);
+  assert.equal((await mac.call('conversation-pins-swap', { ...swapRequest, requestId: 'not a valid id!' })).status, 400);
   assert.equal((await move(web)).status, 409);
   assert.deepEqual(await list(web), [b, a]);
   assert.deepEqual(await list(phone), [b, a]);
@@ -948,6 +954,28 @@ test('one ordered inbox across native and browser sessions, including atomic mov
   await set(phone, key, 2, false);
   assert.deepEqual(await list(mac), [a, key, b]);
   assert.deepEqual(await list(alice), ['direct/' + mac.code]);
+});
+
+test('a pin swap request id is scoped to one actor', async t => {
+  const login = await fixture(t);
+  const first = await login('swap-owner-a'), second = await login('swap-owner-b');
+  const firstA = await login('swap-friend-a1'), firstB = await login('swap-friend-a2');
+  const secondA = await login('swap-friend-b1'), secondB = await login('swap-friend-b2');
+  const requestId = randomUUID();
+  for (const [owner, friends] of [[first, [firstA, firstB]], [second, [secondA, secondB]]]) {
+    for (const friend of friends) await befriend(owner, friend);
+    const keys = friends.map(friend => 'direct/' + friend.code);
+    await owner.act('conversation-preferences-set', { actorCode: owner.code, key: keys[1], version: 0, field: 'pinned', value: true });
+    await owner.act('conversation-preferences-set', { actorCode: owner.code, key: keys[0], version: 0, field: 'pinned', value: true });
+    assert.deepEqual((await owner.act()).dialogList.map(row => row.key), keys);
+    assert.equal((await owner.call('conversation-pins-swap', { actorCode: owner.code, key: keys[0], version: 1,
+      other: keys[1], otherVersion: 1, requestId })).status, 200);
+    assert.deepEqual((await owner.act()).dialogList.map(row => row.key), [keys[1], keys[0]]);
+    // Replaying with the refreshed versions still hits this actor's own receipt.
+    assert.equal((await owner.call('conversation-pins-swap', { actorCode: owner.code, key: keys[0], version: 2,
+      other: keys[1], otherVersion: 2, requestId })).status, 200);
+    assert.deepEqual((await owner.act()).dialogList.map(row => row.key), [keys[1], keys[0]]);
+  }
 });
 
 test('two Macs share the desktop directory, pins and read cursor without granting execution or drafts', async t => {
