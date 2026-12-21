@@ -630,6 +630,14 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
     var queued: Bool? = nil
     var executionState: String? = nil
     var replyRetryRunId: String? = nil
+    // Account history resolves Markdown quotes against the original, attributed text.
+    var attributedQuoteSource: String? = nil
+
+    func quotedReply(_ draft: String) -> String {
+        let quote = (attributedQuoteSource ?? text).split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "> " + $0 }.joined(separator: "\n")
+        return quote + "\n\n" + draft
+    }
 
     var timelineID: String { outgoingClientID.map { "outgoing/" + $0.lowercased() } ?? id }
 
@@ -1731,6 +1739,7 @@ struct SourceState: Decodable, Sendable {
             let id: String
             let role: String
             let text: String
+            let groupAuthor: RoomRosterMember?
             let createdAt: Date?
             let textAttachments: [RoomOwnedTextAttachmentSummary]
 
@@ -1740,7 +1749,7 @@ struct SourceState: Decodable, Sendable {
             let executionState: String?
             let replyRetryRunId: String?
             private enum CodingKeys: String, CodingKey {
-                case id, role, text, createdAt, textAttachments, reactions, outgoingClientId
+                case id, role, text, groupAuthor, createdAt, textAttachments, reactions, outgoingClientId
                 case queued, executionState, replyRetryRunId
             }
 
@@ -1748,6 +1757,7 @@ struct SourceState: Decodable, Sendable {
                 let value = try decoder.container(keyedBy: CodingKeys.self)
                 id = try value.decode(String.self, forKey: .id)
                 role = try value.decode(String.self, forKey: .role)
+                groupAuthor = try value.decodeIfPresent(RoomRosterMember.self, forKey: .groupAuthor)
                 text = try value.decode(String.self, forKey: .text)
                 createdAt = try value.decodeIfPresent(Date.self, forKey: .createdAt)
                 reactions = try value.decodeIfPresent([RoomFriendReaction].self, forKey: .reactions)
@@ -1965,6 +1975,12 @@ struct RoomAccountWorkspaceResult: Decodable, Sendable {
     }
 }
 
+struct RoomRosterMember: Identifiable, Decodable, Sendable, Hashable {
+    let id: String
+    let name: String
+    let kind: String
+}
+
 struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
     struct Entry: Decodable, Sendable {
         let sourceId: String
@@ -1982,6 +1998,7 @@ struct RoomAccountWorkspaceThreadIndex: Decodable, Sendable {
         var accountKind: String? = nil
 
         var avatarMembers: [String]? = nil
+        var groupMembers: [RoomRosterMember]? = nil
 
         var chatID: String { "workspace/" + sourceId + "/" + id }
     }

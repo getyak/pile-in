@@ -14,9 +14,13 @@ On desktop and Web, a group keeps its portrait and title on the left, with histo
 
 ## Synced desktop groups
 
-在创建群聊的 Mac 上，群聊同步到账号后，列表和标题继续使用本机成员头像。点标题 `im-chat-info` 或三点菜单 `web-chat-organization-menu` 中的 `im-account-group-manage` 都能管理成员。回复头像 `im-message-avatar` 按本机消息 ID 找到发送者，自己的消息显示 `im-self-avatar`。没有对应本机记录时保留完整的同步文字，显示默认群头像，不按显示名关联联系人。账号历史里仍在排队的消息在发送侧以 `web-owned-chat-delivery` 提示投递情况。已送达后，执行失败才显示为回复失败。
+在创建群聊的 Mac 上，群聊同步到账号后，列表和标题继续使用本机成员头像。点标题 `im-chat-info` 或三点菜单 `web-chat-organization-menu` 中的 `im-account-group-manage` 都能管理成员。回复头像 `im-message-avatar` 按本机消息 ID 找到发送者，自己的消息显示 `im-self-avatar`。没有对应本机记录时使用来源端提供的发言人信息。旧版来源缺少发言人信息时保留完整的同步文字，显示默认群头像，不按显示名关联联系人。账号历史里仍在排队的消息在发送侧以 `web-owned-chat-delivery` 提示投递情况。已送达后，执行失败才显示为回复失败。
 
-用 `node dev/desktop-directory-acceptance.mjs` 验证双端群聊。构建桌面端后用 `node dev/account-group-native-acceptance.mjs` 检查 Electron 拖拽区域和菜单操作。
+收到完整名单的另一台 Mac 和 Web 可点标题 `im-synced-group-title` 或「…」下的 `im-group-members` 打开只读成员页 `im-synced-group-roster`。只有来源设备能编辑本地群。iPhone 的普通群、账号同步群和已加入的 Matrix 加密群可从标题 `room-group-roster-button` 和右上角 `room-group-more` 打开 `room-group-roster`，点 `room-group-roster-done` 关闭。未拿到名单时不把头像拼图当成完整成员表。
+
+Mac 从列表进入或新建好友群后，直接在主聊天区 `im-friends-group-pane` 打开群。
+
+用 `node dev/group-cross-client-acceptance.mjs` 以隔离账号在原生 Mac 和 Web 分别创建普通好友群、跨端收发、从标题及菜单查看成员并重载。用 `node dev/desktop-directory-acceptance.mjs` 验证双端群聊。构建桌面端后用 `node dev/account-group-native-acceptance.mjs` 检查 Electron 拖拽区域和菜单操作。
 
 ## Personal desktop Agent DMs
 
@@ -849,7 +853,7 @@ Pile In Bot uses the standard `im-contact-<contactId>` and `im-chat-<threadId>` 
 
 `im-group-editor` is a bounded two-pane picker (stacked below 680px). `im-group-search` receives focus after opening and searches display names, original source names and @handles without submitting on Enter. `im-group-filter-all`, `im-group-filter-agent`, and `im-group-filter-human` expose `aria-pressed`. `im-group-results` contains stable `im-picker-contact-<id>` rows and native `im-member-<id>` checkboxes. Friends and local people appear before ready Agents. Offline and setup entries are initially collapsed behind `im-group-unavailable-toggle`. Search expands matching unavailable entries. `im-group-empty` and `im-group-reset-filters` provide recovery.
 
-New chats, the contact directory and the group picker share a directory keyed by account and delivery address. `im-new-group` starts empty. `im-promote-group` preselects the current local peer. The picker supports `im-member-friend-<code>` and `im-member-matrix-<mxid>` with matching `im-selected-` and `im-member-remove-` suffixes. Selecting one opens a DM. Multiple friends on one service use its native group creation. Mixed groups open a private sharing review with per-recipient delivery controls. Mutual follows without friendship can start DMs only. Hidden, archived or removal-pending entries are excluded from the picker.
+New chats, the contact directory and the group picker share a directory keyed by account and delivery address. `im-new-group` starts empty. `im-promote-group` preselects the current local peer. The picker supports `im-member-friend-<code>` and `im-member-matrix-<mxid>` with matching `im-selected-` and `im-member-remove-` suffixes. From New group, selecting one or more eligible friends on the same service uses its native group creation. A single local contact still opens a DM. Mixed groups open a private sharing review with per-recipient delivery controls. Mutual follows without friendship can start DMs only. Hidden, archived or removal-pending entries are excluded from the picker.
 
 When editing an existing local group, the people filter includes accepted Pile In and established Matrix friends and accepts their friend code or Matrix ID as a search term. `im-group-invite-friend` opens the scoped sharing review with the selected recipient (`group-invite-recipient`). Once the invite is published and its guest network is reachable, `group-send-friend-invite` sends a link to the friend's existing DM. `group-invite-delivered` confirms sending and the recipient opens it through `group-invitation-link`. The group roster adds the guest when they accept the invitation in the browser.
 

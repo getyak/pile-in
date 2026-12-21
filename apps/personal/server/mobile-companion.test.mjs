@@ -4,10 +4,24 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createMobileCompanion, readMobileCompanionConfig, verifyCompanionOwner } from './mobile-companion.mjs';
+import { createMobileCompanion, readMobileCompanionConfig, threadIndexBatches, verifyCompanionOwner } from './mobile-companion.mjs';
 import { APIError, PersonalStore, digest } from './store.mjs';
 import { Messenger } from './messenger.mjs';
 import { Decisions } from './decisions.mjs';
+
+test('group indexes fit the UTF-8 request limit and commit exactly once, including empty catalogs', () => {
+  const groupMembers = Array.from({ length: 30 }, (_, id) => ({ id: String(id).padStart(31, '0'), name: '群'.repeat(24), kind: 'agent' }));
+  const threads = Array.from({ length: 50 }, (_, id) => ({ id, groupMembers }));
+  const pages = [...threadIndexBatches(threads)];
+  assert.ok(pages.length > 1);
+  assert.deepEqual(pages.flatMap(page => page.threads), threads);
+  pages.forEach((page, index) => {
+    assert.equal(page.complete, index === pages.length - 1);
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) < 192_000);
+  });
+  assert.deepEqual([...threadIndexBatches([])], [{ threads: [], complete: true }]);
+  assert.deepEqual([...threadIndexBatches(Array(51).fill({}))].map(page => page.threads.length), [50, 1]);
+});
 
 const ownerCode = 'AR-0123-4567-89AB';
 const publicOrigin = 'https://source.example';

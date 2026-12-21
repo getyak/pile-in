@@ -156,7 +156,9 @@ try {
   await expect(ui('im-group-selection-count')).toHaveText('0');
   await ui('im-member-friend-' + peer.code).check();
   await ui('im-group-save').click();
-  await expect(ui('friends-chat')).toBeVisible();
+  await expect(ui('friends-group-input')).toBeVisible();
+  await expect(ui('friends-group-title')).toContainText('已添加好友');
+  await expect(ui('friends-chat')).toHaveCount(0);
   await picker.close();
   await owner.goto(`${origin}/?thread=${thread.id}`);
   await owner.getByTestId('im-chat-info').click();

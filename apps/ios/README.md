@@ -197,6 +197,10 @@ Run `AgentRoomUITests/AgentRoomAcceptanceTests/testOwnedChatVisuals` with the re
 
 Run `AgentRoomUITests/AgentRoomAcceptanceTests/testOwnedAgentMarkdownBlocks` with a fresh real-model fixture to verify rendered headings, lists, quotes and code blocks in the paired iPhone conversation. The host regression in `Tests/RoomAgentMarkdownTest.swift` covers parsing, including nesting and inline formatting. Compile it with `Sources/RoomAgentMarkdown.swift` using `swiftc -parse-as-library -swift-version 6`.
 
+Tap the group title or the top-right ellipsis to see members. Friends groups also show shared Agents. Synced groups use a read-only list from the source Mac when available. Joined encrypted rooms use the current Matrix timeline and display the full Matrix ID beside each joined member.
+
+Run `AgentRoomUITests/AgentRoomAcceptanceTests/testCreateGroupSendAndOpenRoster` with a fresh `AGENTROOM_IOS_GROUP_TIMELINE=1` fixture to create a group, receive and send, open both member controls and reopen the chat. The encrypted journey checks both controls on an existing joined room.
+
 Run `AgentRoomUITests/AgentRoomAcceptanceTests/testFriendsGroupMessageTimes` with a fresh `AGENTROOM_IOS_GROUP_TIMELINE=1` fixture to review timestamp placement. Three verified Friends accounts create a group, and the fixture verifies the same-minute, next-minute, and changed-sender messages against the Friends server. The fixture adds a 20-minute gap before the last message. The test checks the time dividers and spoken timestamps, keyboard avoidance, sending with Return, long-press actions, and staging a contact link without sending.
 
 Set `AGENTROOM_MATRIX_TEST_BACKUP=1` to create a historical encrypted message and backup before the iPhone connects, then verify recovery as part of the same test.

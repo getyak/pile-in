@@ -252,6 +252,6 @@ Pile In Bot 和反馈服务共享上手说明。Pile In Bot 按问题带入随 M
 
 ## Group conversations on desktop and Web
 
-Group titles open details. Search and the overflow button stay at the trailing edge, above the pinned-message strip. The menu exposes only the actions available for this conversation. A task team can open its work records, a guest can inspect the shared roster, and an encrypted room can manage participating Agents. The room's encryption indicator remains visible separately from its controls.
+The explicit New group command can start an invitation with one accepted friend. Choosing a single local contact still opens a direct chat. Group titles open details. Search and the overflow button stay at the trailing edge, above the pinned-message strip. The menu exposes only the actions available for this conversation. A task team can open its work records, a guest can inspect the shared roster, and an encrypted room can manage participating Agents. The room's encryption indicator remains visible separately from its controls.
 
 Use the same reading order for local, synced, Friends and encrypted conversations. Incoming messages have a portrait, sender and text. Outgoing messages align to the opposite edge. Grouping adjacent messages must preserve attribution. Attachments, verification, room membership and delivery stay with the service that owns them. The source Mac can supply its own group member picker for a synced conversation. A remote client must not infer identity from a name.

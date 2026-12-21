@@ -1,3 +1,4 @@
+import { directoryContactName } from './desktop-directory.mjs';
 import { runFailure } from './execution-failure.mjs';
 import { scoutAgent, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
@@ -9,6 +10,16 @@ const deferredSendKind = 'owned_workspace_deferred_send';
 const durableReceiptKind = 'owned_workspace_send_receipt';
 const terminalRunFailures = new Set(['failed', 'blocked', 'cancelled']);
 const temporaryExecutionErrors = new Set(['agent_unavailable', 'unknown_execution', 'local_agent_stop_unconfirmed']);
+
+// Use the same safe label for membership and the generated author prefix.
+export function workspaceMember(store, id, snapshot) {
+  const current = store.get('contact', id);
+  const contact = snapshot || current;
+  if (!contact || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return;
+  const name = directoryContactName(store, current?.binding ? current : contact, snapshot?.name || current?.name);
+  if (!name) return;
+  return { id, name, kind: (contact.kind ?? current?.kind) === 'agent' ? 'agent' : 'human' };
+}
 
 export function audienceVersion(thread) {
   return digest(JSON.stringify([thread.version, thread.memberIds, thread.members]));
@@ -111,7 +122,7 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
     return run.status === 'completed' ? {} : { executionState: 'waiting-agent' };
   }
 
-  function threadDetail(thread, beforeMessageId, includeOutgoingReceipts = false, fullHistory = false) {
+  function threadDetail(thread, beforeMessageId, includeOutgoingReceipts = false, fullHistory = false, includeGroupAuthors = false) {
     const messages = (thread.messages || []).filter(message => ['user', 'assistant'].includes(message.role) && typeof message.text === 'string');
     const end = beforeMessageId === undefined ? messages.length : messages.findIndex(message => message.id === beforeMessageId);
     if (end < 0) throw missing();
@@ -126,9 +137,11 @@ export function createWorkspaceAgentChats({ store, messenger, selectedAgents, ac
       const receipt = scope && (message.ownedWorkspaceExecution || agentId === dialogAgent) && store.get(durableReceiptKind, id);
       const outgoingClientId = receipt?.ownerCode === scope?.ownerCode && receipt?.sourceId === scope?.sourceId ? receipt?.clientId : undefined;
       const author = agentId === dialogAgent && role === 'assistant' && message.contactId &&
-        (message.contactSnapshot?.name || store.get('contact', message.contactId)?.name);
-      const display = author ? author.slice(0, 80).toWellFormed() + ' · ' + text : text;
-      return { id, role, text: display, createdAt, ...executionStatus(thread, message, contact), ...(outgoingClientId && { outgoingClientId }) };
+        workspaceMember(store, message.contactId, message.contactSnapshot);
+      const display = author ? author.name + ' · ' + text : text;
+      return { id, role, text: display, createdAt,
+        ...(includeGroupAuthors && author && author.id !== 'self' && thread.kind === 'group' && !thread.agentDirect && { groupAuthor: author }),
+        ...executionStatus(thread, message, contact), ...(outgoingClientId && { outgoingClientId }) };
     });
     // Read metadata belongs to the newest page, where the current reply can be visible.
     const summary = projectWorkspaceAgentThread(store, thread, agentId, { includeReadPosition: beforeMessageId === undefined });

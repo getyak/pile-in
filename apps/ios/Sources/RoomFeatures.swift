@@ -558,15 +558,20 @@ struct RoomChatView: View {
                     titleDisclosure(purpose: "View contact details", action: openContact)
                         .accessibilityIdentifier("room-chat-contact")
                 }
-            } else if groupDetail != nil {
+            } else if chat.isGroupCategory {
                 ToolbarItem(placement: .principal) {
-                    titleDisclosure(purpose: "View group members") { showsGroupRoster = true }
+                    titleDisclosure(purpose: "View group members", action: openRoster)
                         .accessibilityIdentifier("room-group-roster-button")
                 }
             } else if chat.kind == .agent, let id = chat.agentID {
                 ToolbarItem(placement: .principal) {
                     titleDisclosure(purpose: "View Agent details") { openProfile(id, true) }
                         .accessibilityIdentifier("room-chat-agent")
+                }
+            }
+            if chat.isGroupCategory {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RoomGroupMore(action: openRoster)
                 }
             }
             if !store.deviceAgents(chat.id).isEmpty {
@@ -623,12 +628,14 @@ struct RoomChatView: View {
         }
         .onChange(of: isActiveChat) { _, active in
             if !active {
+                showsGroupRoster = false
                 opensFilesAfterPanel = false
                 composerSheet = nil
             }
         }
         .onChange(of: store.accountSessionID) { _, _ in
             selectedMember = nil
+            showsGroupRoster = false
             sendingAgentID = nil
             uncertainAgentRemoval = nil
             opensFilesAfterPanel = false
@@ -644,7 +651,15 @@ struct RoomChatView: View {
             }
         }
         .sheet(isPresented: $showsGroupRoster) {
-            if let groupDetail { RoomGroupRoster(detail: groupDetail, store: store) }
+            if chat.isAccountGroup {
+                RoomReadOnlyRoster(members: store.accountRoster(chat.id), encrypted: false)
+            } else if let groupDetail {
+                RoomGroupRoster(detail: groupDetail, store: store)
+            } else {
+                RoomReadOnlyRoster(members: nil, encrypted: false, retry: {
+                    _ = await store.loadMessages(chat: chat)
+                })
+            }
         }
         .sheet(isPresented: Binding(get: { viewingPhoto != nil }, set: { if !$0 { photoViewer = RoomChatPhotoViewer() } })) {
             RoomFriendPhotoPreview(photo: photoViewer.photo, image: photoViewer.image, error: photoViewer.error) {
@@ -889,6 +904,11 @@ struct RoomChatView: View {
               let pins = groupDetail?.messagePins, groupPinRequest == nil else { return nil }
         let pinned = pins.contains { $0.id == message.id }
         return (pinned, { changeGroupPin(message.id, pinned: !pinned, access: access) })
+    }
+
+    private func openRoster() {
+        composerFocused = false
+        showsGroupRoster = true
     }
 
     private func titleDisclosure(purpose: LocalizedStringKey, action: @escaping () -> Void) -> some View {
@@ -1337,6 +1357,7 @@ struct RoomChatView: View {
 
     private func avatarAction(for message: RoomMessage) -> (() -> Void)? {
         guard !message.isMine else { return nil }
+        if chat.isAccountGroup { return openRoster }
         switch chat.kind {
         case .friend: return openContact
         case .agent:
@@ -1380,10 +1401,10 @@ struct RoomChatView: View {
         let reactions = reactionControls(for: message)
         let excerptOrigin = offersExcerpt ? store.agentExcerptOrigin(chat: chat, message: message) : nil
         let request = RoomChatShareRequest(messageID: message.id, sessionID: store.accountSessionID, text: message.text)
-        let showsSender = startsGroup && !message.isMine && (chat.kind == .group || message.sender != chat.title)
+        let showsSender = startsGroup && !message.isMine && (chat.isGroupCategory || message.sender != chat.title)
         RoomMessageBubble(message: message, showsSender: showsSender, quote: quote,
                 avatar: endsGroup ? store.avatar(for: message, in: chat) : nil,
-                senderKind: message.isAgent || (chat.kind == .agent && !message.isMine) ? .agent : .person, store: store,
+                senderKind: message.isAgent || (chat.isAgentCategory && !message.isMine) ? .agent : .person, store: store,
                 usesMarkdownBlocks: message.isAgent || (chat.kind == .agent && !message.isMine),
                 onJump: {
                     if let quote {
@@ -1861,9 +1882,7 @@ struct RoomChatView: View {
 
     private var outgoingText: String {
         guard chat.kind == .agent, let replyTarget else { return draft }
-        let quote = replyTarget.text.split(separator: "\n", omittingEmptySubsequences: false)
-            .map { "> " + $0 }.joined(separator: "\n")
-        return quote + "\n\n" + draft
+        return replyTarget.quotedReply(draft)
     }
 
     // Keep the image in place while its pending row becomes a measured photo.

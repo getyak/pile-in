@@ -1613,6 +1613,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
       <FriendRoom key={JSON.stringify([accountKey(state), room.groupId, room.agentId, state.rooms?.find(item => item.id === room.groupId)?.historyScope])} groupId={room.groupId} requestedAgent={room.agentId}
         groupHint={groupHints(state.rooms ?? []).get(room.groupId)}
         revision={state.revision} refreshCount={refreshCount} profile={state.profile} browser={browser} webThread={Boolean(webWorkspace?.groupId)} sourceAgents={sourceAgents}
+        listedMembers={state.rooms?.find(candidate => candidate.id === room.groupId)?.avatarMembers}
         listed={state.rooms?.some(candidate => candidate.id === room.groupId && candidate.membership === "joined")}
         messageReactions={state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} requestActors={state.requestActors}
         origin={state.origin || (browser ? location.origin : undefined)} shareAgentId={shareAgentId}

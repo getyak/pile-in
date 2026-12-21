@@ -44,6 +44,7 @@ export type OwnedWorkspaceThread = {
   readSequence?: number;
   readBaseline?: number;
   messages: { id: string; role: "user" | "assistant"; text: string; createdAt: string;
+    groupAuthor?: { id: string; name: string; kind: "agent" | "human" };
     queued?: boolean; executionState?: AgentExecutionState; failureCode?: string; localRetry?: boolean; replyRetryRunId?: string; outgoingClientId?: string }[];
 };
 
@@ -51,6 +52,7 @@ export type OwnedThreadIndexEntry = {
   preview?: import("./inbox-preview").InboxPreview | null;
   accountKind?: "scout" | "agent" | "group" | "pair" | "human";
   avatarMembers?: string[];
+  groupMembers?: { id: string; name: string; kind: "human" | "agent" }[];
   historyVersion?: string;
   id: string;
   agentId: string;

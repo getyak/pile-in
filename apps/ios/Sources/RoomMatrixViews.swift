@@ -489,6 +489,8 @@ struct RoomMatrixChatView: View {
         nonmutating set { matrix.setComposer(newValue, in: room.id, owner: owner) }
     }
     @State private var friendsSessionID: UUID
+    @State private var showsRoster = false
+    @State private var roster: [RoomRosterMember]?
     @State private var replyForegroundGeneration = UUID()
     @State private var reacting = false
     @State private var selectionStart: RoomMatrixMessage?
@@ -541,6 +543,17 @@ struct RoomMatrixChatView: View {
 
     private var displayTitle: String {
         room.id == store.communityRoomID ? String(localized: "Might as Well") : room.title
+    }
+
+    private var rosterTimeline: UUID? {
+        guard hasCurrentReplyOwner, room.kind == .standard else { return nil }
+        return matrix.openTimelineID(roomID: room.id, owner: owner)
+    }
+
+    private func showMembers() {
+        composerFocused = false
+        roster = nil
+        showsRoster = true
     }
 
     private var pinTimelineID: UUID? {
@@ -608,11 +621,40 @@ struct RoomMatrixChatView: View {
         .refreshable { _ = await matrix.loadMessages(roomId: room.id, owner: owner) }
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room)
-                    Text(displayTitle).font(.headline).lineLimit(1)
+                if room.kind == .standard {
+                    Button(action: showMembers) {
+                        HStack(spacing: 6) {
+                            RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room)
+                            Text(displayTitle).font(.headline).lineLimit(1)
+                            Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary)
+                                .accessibilityLabel("End-to-end encrypted")
+                        }.frame(minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("room-group-roster-button")
+                    .accessibilityHint("View group members")
+                } else {
+                    HStack(spacing: 6) {
+                        RoomMatrixAvatarView(matrix: matrix, owner: owner, room: room)
+                        Text(displayTitle).font(.headline).lineLimit(1)
+                    }
                 }
             }
+            if room.kind == .standard {
+                ToolbarItem(placement: .topBarTrailing) { RoomGroupMore(action: showMembers) }
+            }
+        }
+        .sheet(isPresented: $showsRoster) {
+            RoomReadOnlyRoster(members: rosterTimeline == nil ? nil : roster, encrypted: true) {
+                guard let id = rosterTimeline else { return }
+                let people = await matrix.groupRoster(roomID: room.id, owner: owner, timelineID: id)
+                guard !Task.isCancelled, rosterTimeline == id else { return }
+                roster = people
+            }.id(rosterTimeline)
+        }
+        .onChange(of: rosterTimeline) { _, current in
+            roster = nil
+            if current == nil { showsRoster = false }
         }
         .onDisappear {
             composerFocused = false
@@ -858,7 +900,7 @@ struct RoomMatrixChatView: View {
     /// another message, and no time divider separates them.
     private static func continuesRun(_ later: RoomMatrixMessage?, after earlier: RoomMatrixMessage?,
                                      calendar: Calendar) -> Bool {
-        guard let later, let earlier else { return false }
+        guard let later, let earlier, later.joinedMember == nil, earlier.joinedMember == nil else { return false }
         return RoomChatTimeGrouping.continuesRun(
             sameAuthor: later.isMine == earlier.isMine && later.sender == earlier.sender,
             laterQuotes: later.replyTo != nil, earlierQuotes: earlier.replyTo != nil,

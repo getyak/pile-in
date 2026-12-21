@@ -2426,7 +2426,12 @@ test('account group thread indexes carry ordered avatar members only for groups'
   assert.equal((await write([{ ...base, avatarMembers: [1] }])).status, 400);
   assert.equal((await write([{ id: 'agent-thread', agentId: 'agent_pi', title: 'Not a group', updatedAt: now(),
     historyVersion, accountKind: 'agent', avatarMembers: ['self'] }])).status, 400);
-  assert.equal((await write([{ ...base, avatarMembers: ['self', 'AR-AAAA-BBBB-CCCC', 'agent_pi'] }])).status, 200);
+  const groupMembers = [{ id: 'self', name: 'Owner', kind: 'human' },
+    { id: 'AR-AAAA-BBBB-CCCC', name: 'Pat', kind: 'human' }, { id: 'agent_pi', name: 'Pat', kind: 'agent' }];
+  const roster = { ...base, avatarMembers: groupMembers.map(person => person.id), groupMembers };
+  assert.equal((await write([{ ...roster, groupMembers: groupMembers.slice(1) }])).status, 400);
+  assert.equal((await write([{ ...roster, groupMembers: groupMembers.map(person => ({ ...person, note: 'private' })) }])).status, 400);
+  assert.equal((await write([roster])).status, 200);
   assert.equal((await call('owned-workspace-claim', mac.token, { actorCode, sourceId, epoch: 1, claim: randomToken() })).status, 200);
   const listed = await index();
   assert.equal(listed.threads.length, 1);
@@ -2434,6 +2439,7 @@ test('account group thread indexes carry ordered avatar members only for groups'
   assert.deepEqual(listed.threads[0].avatarMembers, ['self', 'AR-AAAA-BBBB-CCCC', 'agent_pi']);
   await restart();
   assert.deepEqual((await index()).threads[0].avatarMembers, ['self', 'AR-AAAA-BBBB-CCCC', 'agent_pi']);
+  assert.deepEqual((await index()).threads[0].groupMembers, groupMembers);
 });
 
 test('an expired queued account send advances the account revision', async t => {

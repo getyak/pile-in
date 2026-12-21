@@ -283,10 +283,19 @@ try {
   // The second Mac receives the same group member list for its header portrait.
   await expect(groupChat(b).getByTestId('im-group-member-avatar')).toHaveCount(3);
   await expect(groupChat(b).getByTestId('im-group-artwork')).toHaveCount(0);
+  await groupChat(b).getByTestId('im-synced-group-title').click();
+  const roster = groupChat(b).getByTestId('im-synced-group-roster');
+  await expect(roster.getByTestId('group-member-row')).toHaveCount(3);
+  await expect(roster).toContainText(members[1].name);
+  await roster.getByTestId('im-synced-group-close').click();
+  await groupChat(b).getByTestId('web-chat-organization-menu').click();
+  await groupChat(b).getByTestId('im-group-members').click();
+  await expect(roster).toBeVisible();
+  await b.page.keyboard.press('Escape');
   await expect(groupChat(b).getByTestId('im-mention-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('group-sharing-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('im-account-group-manage')).toHaveCount(0);
-  await expect(groupChat(b).getByTestId('web-owned-chat-message').last()).toHaveText(members[1].name + ' · ' + replies[1]);
+  await expect(groupChat(b).getByTestId('web-owned-chat-message').last()).toHaveText(members[1].name + replies[1]);
   // An unrepresentable reply must never erase the last complete history.
   const original = hosts[0].store.require('setting', 'workspace-guide');
   const local = hosts[0].store.require('thread', a.id);

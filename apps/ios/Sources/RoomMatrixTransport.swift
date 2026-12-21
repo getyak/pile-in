@@ -557,6 +557,22 @@ final class RoomMatrixTransport {
         return selection.id
     }
 
+    func groupRoster(roomID: String, owner: RoomMatrixOwner, timelineID: UUID) async -> [RoomRosterMember]? {
+        guard openTimelineID(roomID: roomID, owner: owner) == timelineID,
+              let room = selectedTimeline?.room, let iterator = try? await room.members() else { return nil }
+        var people: [RoomRosterMember] = []
+        while let chunk = iterator.nextChunk(chunkSize: 100), !chunk.isEmpty {
+            guard !Task.isCancelled else { return nil }
+            for member in chunk where member.membership == .join {
+                let name = member.displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                people.append(.init(id: member.userId, name: name.isEmpty ? member.userId : name, kind: "human"))
+            }
+            await Task.yield()
+        }
+        guard openTimelineID(roomID: roomID, owner: owner) == timelineID else { return nil }
+        return people.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     private func refreshMessagePins(in selection: MatrixOpenTimeline, epoch currentEpoch: UUID) async {
         guard let room = selection.room, let session, selection.contactScope == nil,
               openTimelineID(roomID: selection.roomId, owner: session.owner) == selection.id else { return }
