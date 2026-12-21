@@ -1028,6 +1028,8 @@ All marketing pages expose `marketing-language` for switching languages. On the 
 
 `marketing-manage-agents`, `marketing-use-friends-agent` and `marketing-share-agent` open the matching localized guide sections. `marketing-mac-install`, `marketing-iphone-install` and `marketing-web` go to releases, TestFlight and Web.
 
+Every sticky header has `marketing-download` pointing to the localized homepage’s `marketing-download-section` (#download). The optional `marketing-runner` (#runner) has native disclosure controls `marketing-windows` (WSL 2) and `marketing-linux` (Linux and macOS), with links `marketing-runner-archive`, `marketing-runner-checksum` and `marketing-runner-setup` for pairing in Web.
+
 ### Caller folder controls in verified Pi conversations
 
 The optional native project selector uses `matrix-agent-folder`. A granted turn has `matrix-agent-folder-review` and, while running, `matrix-agent-folder-stop`. Each proposed change is a `matrix-agent-folder-draft` with `matrix-agent-folder-preview`, `matrix-agent-folder-apply` and `matrix-agent-folder-dismiss`. The native consent prompt is owned by Electron. The owner sees `matrix-agent-approval-folder`. A stale selection can be removed with `matrix-agent-folder-clear`.

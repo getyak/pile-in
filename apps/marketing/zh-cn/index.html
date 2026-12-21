@@ -55,6 +55,7 @@
     <header class="top shell">
       <a class="wordmark" href="./"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Pile In</a>
       <nav><a href="#share">分享 Agent</a><a href="../guide/zh-cn/">使用指南</a><a href="https://github.com/getyak/pile-in">GitHub ↗</a>
+        <a class="download-nav" data-testid="marketing-download" href="#download">下载</a>
         <a class="web" data-testid="marketing-open-web" href="https://app.pilein.im/app">打开网页版 ↗</a>
         <details class="languages" data-testid="marketing-language"><summary>简体中文 <span aria-hidden="true">⌄</span></summary><div><a lang="en" hreflang="en" href="../">English</a><a lang="zh-CN" hreflang="zh-CN" href="../zh-cn/" aria-current="page">简体中文</a><a lang="zh-TW" hreflang="zh-TW" href="../zh-tw/">繁體中文</a><a lang="ja" hreflang="ja" href="../ja/">日本語</a></div></details>
       </nav>
@@ -79,6 +80,7 @@
           <div><h3>自托管网关</h3><p>OpenClaw · Hermes Agent</p></div>
           <div><h3>关联账号</h3><p>Grok Bot · Muse · ChatGPT Dots · Cue</p></div>
         </div>
+        <p class="compat"><a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md">网关和账号连接器需要使用兼容版。 ↗</a></p>
         <div class="gallery">
           <a data-testid="marketing-agents" href="../tour/agents.webp"><img loading="lazy" src="../tour/agents.webp" alt="">Mac 上的 Agent ↗</a>
           <a data-testid="marketing-gateways" href="../tour/gateways.webp"><img loading="lazy" src="../tour/gateways.webp" alt="">OpenClaw 和 Hermes ↗</a>
@@ -107,11 +109,42 @@
         </div>
         <figure><img src="../tour/share.webp" width="1078" height="494" alt="iPhone 分享面板" loading="lazy"></figure>
       </section>
-      <section class="download shell" id="download">
-        <h2>开始使用 Pile In</h2>
-        <div><a data-testid="marketing-mac-install" href="https://github.com/getyak/pile-in/releases">macOS · Apple Silicon ↗</a></div>
-        <div id="ios-testflight"><a data-testid="marketing-iphone-install" href="https://testflight.apple.com/join/tJZmGNks">iPhone · TestFlight ↗</a></div>
-        <div><a data-testid="marketing-web" href="https://app.pilein.im/app">打开网页版 ↗</a></div>
+      <section class="download shell" id="download" data-testid="marketing-download-section">
+        <h2>下载 Pile In</h2>
+        <div class="platforms">
+          <article>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="5" width="24" height="18" rx="3"/><path d="M2 27h28M13 9h6"/></svg>
+            <h3>macOS</h3>
+            <p>适用于 Apple Silicon。解压 Core 版 ZIP，将应用拖入「应用程序」。从兼容版切换前，请先备份个人资料并保留旧版应用。</p>
+            <a data-testid="marketing-mac-install" href="https://github.com/getyak/pile-in/releases">查看 Mac 发布版 ↗</a>
+          </article>
+          <article id="ios-testflight">
+            <img src="../iphone-testflight-qr.png" width="88" height="88" loading="lazy" alt="">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="2" width="18" height="28" rx="4"/><path d="M14 6h4m-5 20h6"/></svg>
+            <h3>iPhone</h3>
+            <p>用 iPhone 扫码或直接打开邀请链接。需要 iOS 26 或更高版本。</p>
+            <a data-testid="marketing-iphone-install" href="https://testflight.apple.com/join/tJZmGNks">加入 TestFlight ↗</a>
+          </article>
+          <article>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><ellipse cx="16" cy="16" rx="6" ry="13"/><path d="M3 16h26"/></svg>
+            <h3>网页版</h3>
+            <p>在 Windows、Linux、Android 或 Mac 上打开浏览器即可聊天，无需安装。</p>
+            <a data-testid="marketing-web" href="https://app.pilein.im/app">打开网页版 ↗</a>
+          </article>
+        </div>
+        <div id="runner" data-testid="marketing-runner">
+          <div>
+            <h3>在本机运行 Agent</h3>
+            <p>把 Codex 或 Pi 配对到网页版。先在运行 Agent 的电脑上安装 Node.js 22.13 或更高版本，并登录 Codex 或 Pi。</p>
+            <a data-testid="marketing-runner-setup" href="https://app.pilein.im/app?view=agents&amp;setup=runner">去网页版配对 ↗</a>
+          </div>
+          <div>
+            <details data-testid="marketing-windows"><summary>Windows · WSL 2</summary><p>在 PowerShell 运行 <code>wsl --list --verbose</code> 确认版本为 2。Node.js、Agent 和 Runner 都要放在同一个 WSL 发行版里。 解压后进入 <code>agentroom-runner</code> 目录，运行 <code>node runner.mjs doctor</code>，再按网页版提示完成配对。</p></details>
+            <details data-testid="marketing-linux"><summary>Linux · macOS</summary><p>用平时运行 Codex 或 Pi 的账号打开终端。 解压后进入 <code>agentroom-runner</code> 目录，运行 <code>node runner.mjs doctor</code>，再按网页版提示完成配对。</p></details>
+            <a data-testid="marketing-runner-archive" href="https://app.pilein.im/downloads/pile-in-runner">下载 Runner ↓</a>
+            <a data-testid="marketing-runner-checksum" href="https://app.pilein.im/downloads/pile-in-runner-checksum">SHA-256 ↓</a>
+          </div>
+        </div>
       </section>
     </main>
     <footer class="shell"><strong>Pile In</strong><a href="../guide/zh-cn/">使用指南</a><a href="../agents/zh-cn/">Agents</a><a href="https://github.com/getyak/pile-in">GitHub</a><a href="https://github.com/getyak/pile-in/blob/main/LICENSE">Apache 2.0</a></footer>

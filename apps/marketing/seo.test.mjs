@@ -148,3 +148,26 @@ test("the same native tour ships on all four homepages", async () => {
     }
   }
 });
+
+test("download navigation stays localized and distinguishes clients from Runner", async () => {
+  for (const language of pages[0].locales) {
+    const home = pageUrl(pages[0], language);
+    for (const page of pages) {
+      const html = await readOutput(pagePath(page, language) + "index.html");
+      const href = html.match(/data-testid="marketing-download" href="([^"]+)"/)?.[1];
+      assert.equal(new URL(href, pageUrl(page, language)).href, home + "#download");
+    }
+    const html = await readOutput(pagePath(pages[0], language) + "index.html");
+    const section = html.split('id="download"')[1].split("</section>")[0];
+    assert.match(section, /id="ios-testflight"[\s\S]*iphone-testflight-qr.png/);
+    assert.match(section, /id="runner"[\s\S]*Windows · WSL 2[\s\S]*Linux · macOS/);
+    for (const [id, url] of Object.entries({
+      "mac-install": "https://github.com/getyak/pile-in/releases",
+      "iphone-install": "https://testflight.apple.com/join/tJZmGNks",
+      web: "https://app.pilein.im/app",
+      "runner-setup": "https://app.pilein.im/app?view=agents&amp;setup=runner",
+      "runner-archive": "https://app.pilein.im/downloads/pile-in-runner",
+      "runner-checksum": "https://app.pilein.im/downloads/pile-in-runner-checksum",
+    })) assert.ok(section.includes(`data-testid="marketing-${id}" href="${url}"`), id);
+  }
+});
