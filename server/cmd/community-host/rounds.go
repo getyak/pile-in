@@ -41,8 +41,12 @@ func initRounds(db *sql.DB, now time.Time) error {
 // Only the time of a live participant message is needed to avoid talking
 // over the group. Never forward the message to a model or store its sender.
 func (h *host) observeChat(e *event.Event, now time.Time) {
-	if !h.rounds || e.Type != event.EventMessage || !e.Mautrix.WasEncrypted || e.Timestamp <= 0 ||
-		e.Content.AsMessage().MsgType != event.MsgText {
+	if !h.rounds || e.Type != event.EventMessage || !e.Mautrix.WasEncrypted || e.Timestamp <= 0 {
+		return
+	}
+	switch e.Content.AsMessage().MsgType {
+	case event.MsgText, event.MsgEmote, event.MsgImage, event.MsgAudio, event.MsgVideo, event.MsgFile, event.MsgLocation:
+	default:
 		return
 	}
 	for _, key := range []string{"com.pilein.host", "com.agentstudio.own_agent.v1", "m.new_content", "com.agentstudio.group.turn.v1"} {
@@ -51,9 +55,19 @@ func (h *host) observeChat(e *event.Event, now time.Time) {
 		}
 	}
 	stamp := min(now.Unix(), e.Timestamp/1000)
-	if _, err := h.db.Exec("UPDATE round_clock SET busy=max(busy,?), streak=CASE WHEN ?>last_post THEN 0 ELSE streak END WHERE id=1", stamp, stamp); err != nil {
+	if _, err := h.db.Exec("UPDATE round_clock SET busy=max(busy,?), streak=CASE WHEN ?>=last_post THEN 0 ELSE streak END WHERE id=1", stamp, stamp); err != nil {
 		logRoundError()
 	}
+}
+
+func paused() bool {
+	_, err := os.Stat("rounds.pause")
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+func quietSlot(now time.Time, busy int64) bool {
+	hour := now.In(communityZone).Hour()
+	return hour >= 9 && hour < 22 && now.Unix()-busy >= 600
 }
 
 func (h *host) roundTick(ctx context.Context, now time.Time) error {
@@ -67,7 +81,7 @@ func (h *host) roundTick(ctx context.Context, now time.Time) error {
 	if due > now.Unix() {
 		return nil
 	}
-	if _, err := os.Stat("rounds.pause"); !errors.Is(err, os.ErrNotExist) {
+	if paused() {
 		return nil
 	}
 	turn, err := reserveRound(h.db, now)
@@ -108,7 +122,7 @@ func reserveRound(db *sql.DB, now time.Time) (*round, error) {
 	if local.Format(time.DateOnly) != time.Unix(last, 0).In(communityZone).Format(time.DateOnly) {
 		streak = 0
 	}
-	if local.Hour() < 9 || local.Hour() >= 22 || at-due > 120 || at-busy < 600 || streak >= 2 || at-last < 1800 {
+	if !quietSlot(now, busy) || at-due > 120 || streak >= 2 || at-last < 1800 {
 		return nil, tx.Commit()
 	}
 	used := map[string]int64{}
@@ -188,9 +202,30 @@ func (h *host) sendRound(ctx context.Context, turn round) error {
 	if err != nil {
 		return err
 	}
+	// A joined member can be between registration and their first device upload.
+	store := h.helper.Machine().CryptoStore
+	readable := false
+	for user := range joined.Joined {
+		if user == h.User {
+			continue
+		}
+		devices, err := store.GetDevices(ctx, user)
+		if err == nil && reachable(ctx, store, user, devices, encrypted.SessionID) {
+			readable = true
+			break
+		}
+	}
+	if !readable {
+		h.recipients = nil
+		return errors.New("no reachable participant")
+	}
 	var busy int64
-	if err = h.db.QueryRow("SELECT busy FROM round_clock WHERE id=1").Scan(&busy); err != nil || busy >= turn.at {
+	if err = h.db.QueryRow("SELECT busy FROM round_clock WHERE id=1").Scan(&busy); err != nil {
 		return err
+	}
+	now := time.Now()
+	if !quietSlot(now, busy) || paused() || now.Unix()-h.synced.Load() > 120 {
+		return nil
 	}
 	key := digest("community-round:" + h.Room.String() + ":" + time.Unix(turn.at, 0).UTC().Format(time.RFC3339))
 	if err = h.post(ctx, key, "round", encrypted); err != nil {

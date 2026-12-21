@@ -213,6 +213,7 @@ func (h *host) deliver(ctx context.Context, key, kind string, ref id.EventID) er
 		if err != nil {
 			return err
 		}
+		h.observeChat(clear, time.Now())
 		job.Question = question(clear, h.User, h.rounds)
 		if job.Question == "" {
 			return nil

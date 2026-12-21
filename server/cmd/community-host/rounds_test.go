@@ -138,3 +138,25 @@ func TestDisabledOrOffline(t *testing.T) {
 		}
 	}
 }
+
+func TestChatDuringDispatch(t *testing.T) {
+	now := time.Date(2026, 12, 21, 10, 0, 0, 0, communityZone)
+	db := testClock(t, now)
+	h := &host{db: db, rounds: true}
+	if quietSlot(now, now.Unix()-1) || quietSlot(now.Add(12*time.Hour), 0) || !quietSlot(now, now.Unix()-600) {
+		t.Fatal("dispatch guard")
+	}
+	for _, kind := range []event.MessageType{event.MsgText, event.MsgImage, event.MsgFile, event.MsgAudio, event.MsgVideo, event.MsgLocation, event.MsgEmote} {
+		if _, err := db.Exec("UPDATE round_clock SET streak=2,busy=0,last_post=?", now.Unix()); err != nil {
+			t.Fatal(err)
+		}
+		e := &event.Event{Type: event.EventMessage, Timestamp: now.UnixMilli() + 200, Content: event.Content{Parsed: &event.MessageEventContent{MsgType: kind}}}
+		e.Mautrix.WasEncrypted = true
+		h.observeChat(e, now.Add(time.Second))
+		var busy int64
+		var streak int
+		if err := db.QueryRow("SELECT busy,streak FROM round_clock").Scan(&busy, &streak); err != nil || busy != now.Unix() || streak != 0 {
+			t.Fatal("missed same-second activity", kind)
+		}
+	}
+}
