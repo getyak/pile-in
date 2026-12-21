@@ -19,7 +19,7 @@ export const copiedRuntimeFiles = Object.freeze([
   'contact-labels.mjs', 'contact-names.mjs', 'conversation-codex.mjs', 'conversation-order.mjs',
   'conversation-pi.mjs', 'conversation-sessions.mjs', 'creation-service.mjs', 'decision-views.mjs',
   'decisions.mjs', 'desktop-directory.mjs', 'desktop-sharing.mjs', 'device-network.mjs',
-  'dialog-list.mjs', 'dsh-tools.mjs', 'dsh.mjs', 'execution-directory-host.mjs',
+  'dialog-list.mjs', 'dsh-tools.mjs', 'dsh.mjs', 'execution-directory-host.mjs', 'execution-failure.mjs',
   'federated-agent-artifacts.mjs', 'federated-agent-directory.mjs', 'federated-agent-host.mjs', 'federated-agent-utility.mjs',
   'federated-workspace-edits.mjs', 'friend-agent-roster.mjs', 'friends-account.mjs', 'friends-agent-host.mjs',
   'friends-client.mjs', 'friends-dining.mjs', 'friends-drafts.mjs', 'friends-groups.mjs',

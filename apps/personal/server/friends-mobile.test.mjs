@@ -1764,7 +1764,7 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
     const generation = randomUUID();
     const target = { actorCode, sourceId, threadId, agentId };
     const message = { id: 'same-id', role: 'assistant', text: sourceId,
-      createdAt: new Date(now() - (sourceId === 'mac-b' ? 86400000 : 0)).toISOString() };
+      createdAt: new Date(now() - (sourceId === 'mac-b' ? 86400000 : 0)).toISOString().replace('Z', '+0000') };
     const historyVersion = digest(digest('') + JSON.stringify(message));
     const post = (action, fields) => call(action, device.token, { actorCode, sourceId, ...fields });
     const ordinary = Array.from({ length: 100 }, (_, i) => ({ ...agent, id: 'agent-' + i }));

@@ -27,6 +27,8 @@ function probeError(error) {
     case 'authentication_required': case 'authentication_unknown': return problem('login');
     case 'provider_authentication_failed': return problem('credentials');
     case 'provider_unreachable': return problem('network');
+    case 'provider_rate': return problem('rate');
+    case 'provider_quota': return problem('quota');
     case 'provider_limit': return problem('limit');
     case 'timeout': case 'acp_setup_timeout': return problem('timeout');
     case 'stop_unconfirmed': return problem('stop');

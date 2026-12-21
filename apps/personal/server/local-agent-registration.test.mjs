@@ -221,7 +221,7 @@ test('failed candidates keep only an actionable category until the model changes
   });
   const current = async () => (await f.contacts()).find(c => c.id === 'agent_codex');
   for (const [cause, reason] of [['model_unavailable','model'], ['provider_authentication_failed','credentials'],
-    ['provider_limit','limit'], ['provider_unreachable','network'], ['timeout','timeout']]) {
+    ['provider_limit','limit'], ['provider_rate','rate'], ['provider_quota','quota'], ['provider_unreachable','network'], ['timeout','timeout']]) {
     code = cause;
     const result = await f.add({ agentIds: ['codex'], clientId: randomUUID() });
     assert.equal(result.error.code, 'local_check_' + reason);

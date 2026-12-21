@@ -10,7 +10,10 @@ const appearance = { color: 'teal', icon: 'auto', avatar: null, avatarAgent: 'ag
 const guide = { id: scoutAgent, name: 'Scout', description: '', status: 'ready', appearance };
 // Keep the append sequence for synchronization and read counts. Imported
 // Scout history uses event time, with the append sequence breaking ties.
-const eventTime = "julianday(json_extract(payload,'$.createdAt'))";
+// Some older publishers used +0000 instead of +00:00. Never let a
+// previously accepted date produce a NULL key that breaks tuple pagination.
+const timestamp = "json_extract(payload,'$.createdAt')";
+const eventTime = `coalesce(julianday(${timestamp}), julianday(substr(${timestamp},1,length(${timestamp}) - 2) || ':' || substr(${timestamp},-2)), 0)`;
 const chronological = `${eventTime} DESC, sequence DESC`;
 const conversation = (source, thread, agent) => agent === scoutAgent ? [accountSource, scoutThread] : [source, thread];
 
