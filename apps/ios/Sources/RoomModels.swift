@@ -1731,6 +1731,7 @@ struct SourceState: Decodable, Sendable {
             let id: String
             let role: String
             let text: String
+            let groupAuthor: RoomRosterMember?
             let createdAt: Date?
             let textAttachments: [RoomOwnedTextAttachmentSummary]
 
@@ -1740,7 +1741,7 @@ struct SourceState: Decodable, Sendable {
             let executionState: String?
             let replyRetryRunId: String?
             private enum CodingKeys: String, CodingKey {
-                case id, role, text, createdAt, textAttachments, reactions, outgoingClientId
+                case id, role, text, groupAuthor, createdAt, textAttachments, reactions, outgoingClientId
                 case queued, executionState, replyRetryRunId
             }
 
@@ -1748,6 +1749,7 @@ struct SourceState: Decodable, Sendable {
                 let value = try decoder.container(keyedBy: CodingKeys.self)
                 id = try value.decode(String.self, forKey: .id)
                 role = try value.decode(String.self, forKey: .role)
+                groupAuthor = try value.decodeIfPresent(RoomRosterMember.self, forKey: .groupAuthor)
                 text = try value.decode(String.self, forKey: .text)
                 createdAt = try value.decodeIfPresent(Date.self, forKey: .createdAt)
                 reactions = try value.decodeIfPresent([RoomFriendReaction].self, forKey: .reactions)

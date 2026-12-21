@@ -4880,6 +4880,7 @@ final class RoomStore {
 
     func avatar(for message: RoomMessage, in chat: RoomChat) -> RoomAvatarContent {
         if message.isMine { return .init(personID: "self") }
+        if chat.isAccountGroup, let id = message.senderId { return .init(personID: id) }
         if chat.kind == .agent { return avatar(for: chat) }
         if chat.kind == .group, message.isAgent, let id = message.senderId {
             return groupAgentAvatar(id, groupID: chat.id)
@@ -6793,9 +6794,13 @@ final class RoomStore {
         }
         return (thread.messages ?? []).map { item in
             let mine = ["owner", "user", "human"].contains(item.role)
-            return RoomMessage(id: item.id, text: item.text, sender: mine ? session?.name ?? "You" : thread.title,
+            let author = item.role == "assistant" ? item.groupAuthor : nil
+            let prefix = author.map { $0.name + " · " } ?? ""
+            let body = item.text.hasPrefix(prefix) ? String(item.text.dropFirst(prefix.count)) : item.text
+            return RoomMessage(id: item.id, text: body, sender: mine ? session?.name ?? "You" : author?.name ?? thread.title,
                                isMine: mine, time: item.createdAt,
                                outgoingClientID: mine ? (item.outgoingClientId ?? (item.id == thread.sentMessageId ? outgoingClientID : nil)) : nil,
+                               isAgent: author?.kind == "agent", senderId: author?.id,
                                trackableRun: mine ? runsByMessage[item.id] : nil, textAttachments: item.textAttachments,
                                pairedReactions: thread.supportsReactions == true && ["user", "assistant"].contains(item.role) ? item.reactions ?? [] : nil,
                                ownedAgentReplyID: item.role == "assistant" ? thread.agentId : nil,

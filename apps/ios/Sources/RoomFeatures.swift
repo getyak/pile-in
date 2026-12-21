@@ -1357,6 +1357,7 @@ struct RoomChatView: View {
 
     private func avatarAction(for message: RoomMessage) -> (() -> Void)? {
         guard !message.isMine else { return nil }
+        if chat.isAccountGroup { return openRoster }
         switch chat.kind {
         case .friend: return openContact
         case .agent:
@@ -1400,7 +1401,7 @@ struct RoomChatView: View {
         let reactions = reactionControls(for: message)
         let excerptOrigin = offersExcerpt ? store.agentExcerptOrigin(chat: chat, message: message) : nil
         let request = RoomChatShareRequest(messageID: message.id, sessionID: store.accountSessionID, text: message.text)
-        let showsSender = startsGroup && !message.isMine && (chat.kind == .group || message.sender != chat.title)
+        let showsSender = startsGroup && !message.isMine && (chat.kind == .group || message.senderId != nil || message.sender != chat.title)
         RoomMessageBubble(message: message, showsSender: showsSender, quote: quote,
                 avatar: endsGroup ? store.avatar(for: message, in: chat) : nil,
                 senderKind: message.isAgent || (chat.kind == .agent && !message.isMine) ? .agent : .person, store: store,

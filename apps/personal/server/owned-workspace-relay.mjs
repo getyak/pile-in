@@ -181,11 +181,17 @@ function projectedResult(value, request) {
       identifier.test(message.replyRetryRunId) ? message.replyRetryRunId : undefined;
     const outgoingClientId = message.role === 'user' && typeof message.outgoingClientId === 'string' &&
       receipt.test(message.outgoingClientId) ? message.outgoingClientId : undefined;
+    const author = message.groupAuthor;
+    if (author !== undefined && (!request.group || message.role !== 'assistant' || !author ||
+        typeof author.id !== 'string' || !identifier.test(author.id) || author.id === 'self' ||
+        typeof author.name !== 'string' || !author.name || author.name.length > 80 ||
+        !['agent', 'human'].includes(author.kind) || !message.text.startsWith(author.name + ' · '))) throw invalid();
     return { id: message.id, role: message.role, text: message.text, createdAt: message.createdAt,
       ...(executionState && { executionState }),
       ...(executionState === 'failed' && publicFailure(message.failureCode) && { failureCode: message.failureCode }),
       ...(replyRetryRunId && { replyRetryRunId }),
-      ...(outgoingClientId && { outgoingClientId }) };
+      ...(outgoingClientId && { outgoingClientId }),
+      ...(author && { groupAuthor: { id: author.id, name: author.name, kind: author.kind } }) };
   });
   const { historyCursor, readSequence, readBaseline } = thread;
   if (historyCursor !== undefined && (historyCursor !== messages[0]?.id || !identifier.test(historyCursor))) throw invalid();
@@ -430,7 +436,7 @@ export class OwnedWorkspaceRelay {
         position = replies = 0;
       } else if (!cursor || cursor.hash !== previousHash) throw conflicted();
       const canonical = projectedResult({ thread: { id: threadId, title: indexed.title, agentId, messages } },
-        { agent_id: agentId, thread_id: threadId, operation: 'read' }).thread.messages;
+        { agent_id: agentId, thread_id: threadId, operation: 'read', group: indexed.account_kind === 'group' }).thread.messages;
       let hash = previousHash;
       const insert = this.db.prepare('INSERT OR IGNORE INTO workspace_history VALUES (?,?,?,?,?,?,?,?,1,?)');
       for (const message of canonical) {

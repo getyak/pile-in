@@ -3,11 +3,11 @@ import { t } from "@agentstudio/i18n";
 import { api } from "./api";
 import type { PersonalServiceId } from "./desktop-contract";
 import { connectionAvatar, messageSender } from "./AgentDirect";
-import { Avatar, type AvatarContact } from "./ContactAvatar";
+import { Avatar, friendPersonPortrait, type AvatarContact } from "./ContactAvatar";
 import type { Contact, Thread, ThreadSummary } from "./types";
 import type { OwnedWorkspaceThread } from "./web-agent-api";
 
-// Only the publishing Mac has an authoritative roster and sender snapshots.
+// Only the publishing Mac can edit its contacts and inspect execution details.
 // Never join a remote conversation to this Mac by title, display name or ID alone.
 export function useOwnedGroup(account: string | undefined, summary: ThreadSummary | undefined, version?: string) {
   const [loaded, setLoaded] = useState<{ account: string; group: Thread }>();
@@ -48,6 +48,11 @@ export function useGroupAuthors(group?: LocalGroup, rows?: Row[]) {
     const replies = new Map(messages?.filter(row => row.role === "assistant").map(row => [row.id, row]));
     const self: AvatarContact = byId.get("self") ?? { id: "self", kind: "human", name: t("nav.me"), color: "teal" };
     function author(row: Row) {
+      const remote = row.groupAuthor;
+      if (!group && remote && row.text.startsWith(remote.name + " · ")) {
+        return { contact: { ...friendPersonPortrait(remote.id, remote.name), id: remote.id, kind: remote.kind },
+          body: row.text.slice(remote.name.length + 3), profile: undefined };
+      }
       const local = replies.get(row.id);
       if (!local?.contactId || local.contactId === "self" || local.createdAt !== row.createdAt) return;
       const current = byId.get(local.contactId);
@@ -60,9 +65,9 @@ export function useGroupAuthors(group?: LocalGroup, rows?: Row[]) {
       const avatar = connection && contacts && services && images ? connectionAvatar(connection, contacts, services, images) : undefined;
       return { contact: { ...sender, ...avatar, id: local.contactId }, body: local.text, profile: current?.id };
     }
-    const authors = new Map(messages && rows?.filter(row => row.role === "assistant").map(row => [row.id, author(row)]));
+    const authors = new Map(rows?.filter(row => row.role === "assistant").map(row => [row.id, author(row)]));
     return { self, authors };
-  }, [contacts, messages, runs, services, images, rows]);
+  }, [group, contacts, messages, runs, services, images, rows]);
 }
 
 export function GroupSender({ sender, open }: { sender?: AvatarContact; open?: () => void }) {

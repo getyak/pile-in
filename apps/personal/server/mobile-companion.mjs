@@ -257,6 +257,7 @@ export function createMobileCompanion({
   let approvalConsentKey;
   let pendingPairing, pairingTimer;
   let closing = false;
+  let supportsGroupAuthors = false;
   let catalogTask, catalogTimer, catalogQueued = false, lastPublished, publishedAt = 0;
   let indexTimer, lastThreadIndex, lastDesktop;
   let indexedThreads = new Set();
@@ -530,7 +531,17 @@ export function createMobileCompanion({
           !thread.sharedAgent && !thread.federatedAgentScope && !thread.friendAgentGrant && !thread.taskTeam) {
         const { messages } = threadDetail(thread, undefined, true, true).thread;
         let hash = digest('');
+        const groupReplies = supportsGroupAuthors && config.accountIM && agentId === dialogAgent &&
+          thread.kind === 'group' && !thread.agentDirect ? new Map(thread.messages.map(row => [row.id, row])) : undefined;
         const rows = messages.map(message => {
+          const original = message.role === 'assistant' && groupReplies?.get(message.id);
+          if (original?.contactId && original.contactId !== 'self' && identifierPattern.test(original.contactId)) {
+            const contact = original.contactSnapshot || store.get('contact', original.contactId);
+            const name = contact?.name?.slice(0, 80).toWellFormed();
+            if (name && message.text === name + ' · ' + original.text) {
+              message = { ...message, groupAuthor: { id: original.contactId, name, kind: contact.kind === 'agent' ? 'agent' : 'human' } };
+            }
+          }
           const payload = JSON.stringify(message);
           hash = digest(hash + payload);
           return { message, hash, size: Buffer.byteLength(payload) + 1 };
@@ -635,7 +646,7 @@ export function createMobileCompanion({
         agents: (agents || catalog(report)).map(({ id, name, description, status, appearance }) => ({ id, name: name.slice(0, 80), description: description.slice(0, 400),
           status: status.slice(0, 40), appearance })) };
       const histories = new Map();
-      const threads = publishThreadIndex ? threadIndex(input.agents, histories) : [];
+      let threads = publishThreadIndex ? threadIndex(input.agents, histories) : [];
       // The service stores the first baseline. Reading locally should not republish the index.
       const threadSnapshot = threads.map(({ readBaseline, ...thread }) => thread);
       const rows = publishDesktop && desktopRows(store, new Set(config.allowWebChats ? threads.map(thread => thread.id) : []), config.accountIM);
@@ -644,6 +655,12 @@ export function createMobileCompanion({
       const fingerprint = digest(JSON.stringify([input, threadSnapshot, desktopHash, partial]));
       if (fingerprint === lastPublished && Date.now() - publishedAt < 30_000) return;
       const receipt = await publishCatalog(input, config.ownerCode);
+      // Recompute the history hashes when a publisher first negotiates sender metadata.
+      if (publishThreadIndex && supportsGroupAuthors !== (receipt?.groupRosterVersion === 1)) {
+        supportsGroupAuthors = receipt?.groupRosterVersion === 1;
+        histories.clear();
+        threads = threadIndex(input.agents, histories);
+      }
       const supported = receipt?.groupRosterVersion === 1 ? threads : threads.map(({ groupMembers, ...thread }) => thread);
       const compatible = receipt?.historyProtocol === 1 ? supported : supported.map(({ historyVersion, ...thread }) => thread);
       const publishedThreads = receipt?.threadReadSequences === true ? compatible

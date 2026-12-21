@@ -150,7 +150,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   const members = isGroup && !localGroup && account?.profile?.code === actorCode ? indexed?.groupMembers ?? roster : undefined;
   const showMembers = () => memberDialog.current?.showModal();
   const memberAction = { id: "im-group-members", label: t("friends.group.details"), icon: <Users size={16} />, open: showMembers };
-  const { self, authors } = useGroupAuthors(localGroup, localGroup && visibleThread?.messages);
+  const { self, authors } = useGroupAuthors(localGroup, isGroup ? visibleThread?.messages : undefined);
   const quotes = resolveMessages(visibleThread?.messages ?? []);
   const outbox = useOwnedWorkspaceOutbox(actorCode, accountOrigin);
   const outgoing = outbox.filter(row => row.sourceId === sourceId && row.agentId === agentId && row.threadId === threadId);

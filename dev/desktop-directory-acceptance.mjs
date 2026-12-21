@@ -295,7 +295,7 @@ try {
   await expect(groupChat(b).getByTestId('im-mention-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('group-sharing-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('im-account-group-manage')).toHaveCount(0);
-  await expect(groupChat(b).getByTestId('web-owned-chat-message').last()).toHaveText(members[1].name + ' · ' + replies[1]);
+  await expect(groupChat(b).getByTestId('web-owned-chat-message').last()).toHaveText(members[1].name + replies[1]);
   // An unrepresentable reply must never erase the last complete history.
   const original = hosts[0].store.require('setting', 'workspace-guide');
   const local = hosts[0].store.require('thread', a.id);

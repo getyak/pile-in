@@ -14,7 +14,7 @@ On desktop and Web, a group keeps its portrait and title on the left, with histo
 
 ## Synced desktop groups
 
-在创建群聊的 Mac 上，群聊同步到账号后，列表和标题继续使用本机成员头像。点标题 `im-chat-info` 或三点菜单 `web-chat-organization-menu` 中的 `im-account-group-manage` 都能管理成员。回复头像 `im-message-avatar` 按本机消息 ID 找到发送者，自己的消息显示 `im-self-avatar`。没有对应本机记录时保留完整的同步文字，显示默认群头像，不按显示名关联联系人。账号历史里仍在排队的消息在发送侧以 `web-owned-chat-delivery` 提示投递情况。已送达后，执行失败才显示为回复失败。
+在创建群聊的 Mac 上，群聊同步到账号后，列表和标题继续使用本机成员头像。点标题 `im-chat-info` 或三点菜单 `web-chat-organization-menu` 中的 `im-account-group-manage` 都能管理成员。回复头像 `im-message-avatar` 按本机消息 ID 找到发送者，自己的消息显示 `im-self-avatar`。没有对应本机记录时使用来源端提供的发言人信息。旧版来源缺少发言人信息时保留完整的同步文字，显示默认群头像，不按显示名关联联系人。账号历史里仍在排队的消息在发送侧以 `web-owned-chat-delivery` 提示投递情况。已送达后，执行失败才显示为回复失败。
 
 收到完整名单的另一台 Mac 和 Web 可点标题 `im-synced-group-title` 或「…」下的 `im-group-members` 打开只读成员页 `im-synced-group-roster`。只有来源设备能编辑本地群。iPhone 的普通群、账号同步群和已加入的 Matrix 加密群可从标题 `room-group-roster-button` 和右上角 `room-group-more` 打开 `room-group-roster`，点 `room-group-roster-done` 关闭。未拿到名单时不把头像拼图当成完整成员表。
 
