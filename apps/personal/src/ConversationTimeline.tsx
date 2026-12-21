@@ -317,6 +317,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
     }} />;
     return <><ChatBubble incoming={incoming} label={incoming ? t("timeline.bubble.replyOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourMessage")}
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
+      byline={group && incoming && <div className="group-message-sender">{sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
       avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">
         <Avatar contact={contacts.find(person => person.id === viewerId) ?? sender ?? { id: viewerId, kind: "human", name: t("nav.me"), color: "teal" }} size="small" />
       </span> : <button type="button" className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
@@ -338,7 +339,6 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
         actors={reactions.map(reaction => ({ emoji: reaction.emoji, own: reaction.contactId === viewerId,
           name: reaction.contactSnapshot?.name || contacts.find(contact => contact.id === reaction.contactId)?.name || t("timeline.run.assistant") }))}
         onSelect={chooseReaction} />}>
-        {group && incoming && <div className="group-message-sender">{sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
         {stage && <p className="im-field-hint group-task-stage" data-testid="im-group-task-stage">{stage}</p>}
         {replyId && (reply ? <ReplyQuote target={{ id: reply.id, name: reply.contactId === viewerId ? t("timeline.sender.you") : reply.contactSnapshot?.name || contacts.find(c => c.id === reply.contactId)?.name || t("timeline.sender.friend"), text: reply.text.trim() || reply.attachments?.map(file => file.name).join(", ") || "" }} jump={jumpTo} /> : <div className="im-reply-quote" data-testid="im-reply-quote-unavailable">{t("timeline.reply.unavailable")}</div>)}
         {incoming && !preview && ownerControls && viewerId === "self" && run?.localAgentId === "dsh" && run.mode !== "connection" && <DshActivity run={run} decisions={thread.decisions} onChatTools={onChatTools}/>}

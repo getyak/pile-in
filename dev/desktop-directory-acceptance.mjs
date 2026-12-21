@@ -235,7 +235,18 @@ try {
   await expect(preview).toContainText(replies[1]);
   await preview.getByTestId('im-cancel-reply').click();
   const menu = groupChat(a).getByTestId('web-chat-organization-menu');
+  const editor = groupChat(a).getByTestId('web-owned-chat-input');
+  await groupChat(a).getByTestId('im-mention-open').click();
+  await expect(groupChat(a).getByTestId('im-mention-fixture_claude')).toBeVisible();
+  await editor.press('Escape');
+  await editor.fill('@test-cod');
+  await expect(groupChat(a).getByTestId('im-mention-fixture_codex')).toBeVisible();
+  await editor.press('Enter');
+  await expect(editor).toHaveValue('@test-codex ');
+  await editor.fill('');
   await menu.click();
+  await expect(groupChat(a).getByTestId('group-sharing-open')).toBeVisible();
+  await expect(groupChat(a).getByTestId('im-results')).toBeVisible();
   const manage = a.page.getByTestId('im-account-group-manage');
   await expect(manage).toBeVisible();
   if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await a.page.screenshot({ path: join(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, 'account-group.png') });
@@ -257,6 +268,9 @@ try {
   await groupRow(b).click();
   await expect(groupChat(b).getByTestId('im-group-artwork').first()).toBeVisible();
   await expect(groupChat(b).getByTestId('im-group-member-avatar')).toHaveCount(0);
+  await expect(groupChat(b).getByTestId('im-mention-open')).toHaveCount(0);
+  await expect(groupChat(b).getByTestId('group-sharing-open')).toHaveCount(0);
+  await expect(groupChat(b).getByTestId('im-account-group-manage')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('web-owned-chat-message').last()).toHaveText(members[1].name + ' · ' + replies[1]);
   // An unrepresentable reply must never erase the last complete history.
   const original = hosts[0].store.require('setting', 'workspace-guide');

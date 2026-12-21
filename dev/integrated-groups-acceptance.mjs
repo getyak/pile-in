@@ -234,6 +234,7 @@ try {
   await senderInbox.getByTestId(`friends-open-${peer.code}`).click();
   await expect(senderInbox.getByTestId('friends-message')).toContainText('已发送群邀请链接');
   await senderInbox.close();
+  await owner.getByTestId('im-group-more').click();
   await owner.getByTestId('group-sharing-open').click({ timeout: 5000 });
   await expect(owner.getByTestId('group-roster')).toContainText('路线搭子');
   await expect(owner.getByTestId('group-roster').getByTestId('group-server-heading')).toContainText('本机工作区');

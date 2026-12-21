@@ -249,3 +249,9 @@ Pile In Bot 和反馈服务共享上手说明。Pile In Bot 按问题带入随 M
 私聊中提出的计划在原回复下显示，静默提案跟随原请求。聊天和审批列表共用草稿及版本校验，启用或拒绝后原卡片显示结果。计划中心用于跨会话管理。侧栏固定聊天，默认显示联系人、Agent、审批和资料库。三点菜单可直接打开其他页面，也可勾选常驻项。
 
 操作位置参考 [Telegram inline keyboards](https://core.telegram.org/bots/features#inline-keyboards)，卡片原位更新参考 [Mattermost interactive messages](https://developers.mattermost.com/integrate/plugins/interactive-messages/)。本机审批继续使用已有的所有者权限和计划接口，无需引入外部回调。
+
+## Group conversations on desktop and Web
+
+Group titles open details. Search and the overflow button stay at the trailing edge, above the pinned-message strip. The menu exposes only the actions available for this conversation. A task team can open its work records, a guest can inspect the shared roster, and an encrypted room can manage participating Agents. The room's encryption indicator remains visible separately from its controls.
+
+Use the same reading order for local, synced, Friends and encrypted conversations. Incoming messages have a portrait, sender and text. Outgoing messages align to the opposite edge. Grouping adjacent messages must preserve attribution. Attachments, verification, room membership and delivery stay with the service that owns them. The source Mac can supply its own group member picker for a synced conversation. A remote client must not infer identity from a name.

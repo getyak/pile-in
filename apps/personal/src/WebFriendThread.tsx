@@ -5,18 +5,20 @@ import { t } from "@agentstudio/i18n";
 import { peerMessageDay, peerMessageTime } from "./peer-message-time";
 import { useI18n } from "./use-i18n";
 
-export function WebFriendHeader({ name, detail, avatar, onBack, backId, headerAction, onOpenContact, contactRef, busy }: {
+export function WebFriendHeader({ name, detail, avatar, onBack, backId, headerAction, onOpenContact, onOpenGroup, contactRef, busy }: {
   name?: string; detail?: string; avatar?: ReactNode; onBack(): void; backId: string; headerAction?: ReactNode;
+  onOpenGroup?: () => void;
   onOpenContact?: (trigger: HTMLButtonElement) => void; contactRef?: RefObject<HTMLButtonElement | null>; busy?: boolean;
 }) {
   useI18n();
   const identity = <>{avatar}<span><strong dir="auto">{name}</strong>{detail && <small>{detail}</small>}</span></>;
-  return <header className="web-peer-header" data-testid="web-peer-header">
+  return <header className="web-peer-header" data-group-header={onOpenGroup ? true : undefined} data-testid="web-peer-header">
     <button type="button" className="web-icon-button" disabled={busy} aria-label={t("webchat.chat.back")} title={t("webchat.chat.back")} data-testid={backId} onClick={onBack}>
       <ArrowLeft size={20} aria-hidden="true" />
     </button>
-    {onOpenContact
-      ? <button type="button" className="web-peer-identity" ref={contactRef} aria-label={t("friends.chat.viewFriendCardOf", { name: name ?? "" })}
+    {onOpenGroup
+      ? <button type="button" className="web-peer-identity" onClick={onOpenGroup} data-testid="friends-group-title">{identity}</button>
+      : onOpenContact ? <button type="button" className="web-peer-identity" ref={contactRef} aria-label={t("friends.chat.viewFriendCardOf", { name: name ?? "" })}
           data-testid="friends-chat-contact" onClick={event => onOpenContact(event.currentTarget)}>{identity}</button>
       : <div className="web-peer-identity">{identity}</div>}
     {headerAction}
@@ -72,12 +74,13 @@ export function WebFriendMessage({ group, body, quote, author, avatar, sentAt, m
 }) {
   useI18n();
   const timestamp = new Date(sentAt);
-  return <article className={`web-peer-message${mine ? " mine" : ""}`} data-group={group || undefined} title={group && Number.isFinite(timestamp.getTime()) ? peerMessageTime.format(timestamp) : undefined} data-connected={connected || undefined} data-continues={continues || undefined}
+  return <article className={`web-peer-message${mine ? " mine" : ""}`} data-group-message={group ? (mine ? "out" : "in") : undefined} data-group={group || undefined} title={group && Number.isFinite(timestamp.getTime()) ? peerMessageTime.format(timestamp) : undefined} data-connected={connected || undefined} data-continues={continues || undefined}
     data-testid={testId} data-friend-message-id={messageId} data-agent-id={agentId} tabIndex={-1}>
     {avatar && <div className="web-peer-message-avatar">{avatar}</div>}
     <div className="web-peer-stack">
+      {group && author && <strong className="web-peer-author" dir="auto">{author}</strong>}
       <div className="web-peer-bubble" data-testid="web-peer-bubble">
-        {author && <strong className="web-peer-author" dir="auto">{author}</strong>}
+        {!group && author && <strong className="web-peer-author" dir="auto">{author}</strong>}
         {quote}
         {/* The time ends the text flow, so it shares the last line the way Telegram writes it. */}
         <div className="web-peer-copy" dir="auto">{body}

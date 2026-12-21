@@ -9,12 +9,12 @@ import { RichText } from "./Markdown";
 import { useI18n } from "./use-i18n";
 import "./agent-conversation.css";
 
-export function ConversationHeader({ children, onClose, toolbar }: {
-  children: ReactNode; onClose(): void; toolbar?: ReactNode;
+export function ConversationHeader({ children, onClose, toolbar, group }: {
+  children: ReactNode; onClose(): void; toolbar?: ReactNode; group?: boolean;
 }) {
   const { t } = useI18n();
   const label = t("matrixconversations.chat.backToList");
-  return <header className="im-header im-conversation-header">
+  return <header className="im-header im-conversation-header" data-group-header={group || undefined}>
     <button className="im-icon" type="button" aria-label={label} title={label} onClick={onClose} data-testid="im-back"><ArrowLeft size={21} /></button>
     {toolbar}{children}
   </header>;

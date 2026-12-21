@@ -367,3 +367,12 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 #room-info details { min-width: 0; flex: 1; }
 #room-info #leave-welcome { align-self: flex-end; border: 0; }
 .message-meta bdi { overflow-wrap: anywhere; font-size: 12px; }
+
+#room-more {
+  order: 3; display: grid; place-items: center; flex: none; width: 36px; height: 36px;
+  min-height: 36px; padding: 0; border: none; background: transparent; color: var(--muted);
+}
+#room-more:hover, #room-more:focus-visible { background: var(--highlight); color: var(--accent); }
+@media (max-width: 460px) {
+  [data-welcome-embed] .conversation .panel-heading { padding-inline: 10px; gap: 4px; }
+}

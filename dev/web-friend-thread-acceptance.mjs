@@ -189,6 +189,10 @@ try {
     sendButton: page.getByTestId('friends-group-send') };
   await assertComposer(group);
   await page.screenshot({ path: join(evidence, 'group-thread-390.png') });
+  await page.getByTestId('friends-group-title').click();
+  await expect(page.getByTestId('friends-group-leave')).toBeVisible();
+  await page.getByTestId('friends-group-roster-toggle').press('Escape');
+  await expect(page.getByTestId('friends-group-leave')).toBeHidden();
   await page.getByTestId('friends-group-roster-toggle').press('Enter');
   await expect(page.getByTestId('friends-group-members')).toContainText('林舟');
   await page.screenshot({ path: join(evidence, 'group-members-390.png') });

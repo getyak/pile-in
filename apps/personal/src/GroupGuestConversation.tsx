@@ -1,6 +1,8 @@
+import { closeRosterOnEscape, useInboxMenu } from "./inbox-menu";
+import { ConversationIdentity } from "./MessengerIdentity";
 import { ThreadHistory } from "./ChatHistory";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { MessageCircle, Shapes, Users } from 'lucide-react';
+import { Ellipsis, MessageCircle, Shapes } from 'lucide-react';
 import { ChatComposer } from './ChatComposer';
 import { ChatBubble, ChatSendButton } from './ChatMessage';
 import { ComposerEmojiButton, submitComposerOnEnter } from './ComposerEmojiButton';
@@ -21,6 +23,8 @@ import { t } from '@agentstudio/i18n';
 import { useI18n } from './use-i18n';
 export function GroupGuestConversation({ room, offline, onAction }: { room: GroupSnapshot; offline: boolean; onAction: (body: Record<string, unknown>) => Promise<GroupSnapshot> }) {
   useI18n();
+  const rosterButton = useRef<HTMLElement>(null);
+  const onToggleRoster = useInboxMenu();
   const storageKey = `agentroom.group-draft.${room.id}.${room.me.id}`;
   const [restored] = useState(() => { try { return restoreGroupDraft(localStorage.getItem(storageKey), room.me.id); } catch { return restoreGroupDraft(null); } });
   const [tab, setTab] = useState('chat'), [draft, setDraft] = useState(restored.text), [reply, setReply] = useState<Message | null>(() => room.thread.messages.find(m => m.id === restored.replyTo) || null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [limit, setLimit] = useState(80), [pendingState, setPendingState] = useState(restored.pending);
@@ -91,10 +95,13 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
       } catch { setError(t('friends.group.outboxFailed')); }
     }}>{t('matrixagents.chat.removePending')}</button>}
   </ChatBubble>;
-  return <section className="im-app group-guest-app" data-testid="group-guest-chat"><header className="im-header"><Avatar group size="small" members={groupAvatarMembers(room.thread.memberIds, room.contacts)} /><div className="im-header-copy"><strong>{room.title}</strong><small>{t('groupchat.guest.memberCounts', { friends: room.roster.filter(p => p.kind === 'human').length, agents: room.roster.filter(p => p.kind === 'agent').length })}</small></div>
+  return <section className="im-app group-guest-app" data-testid="group-guest-chat"><header className="im-header im-conversation-header" data-group-header>
+      <ConversationIdentity name={room.title} testId="group-guest-title" onOpen={() => { rosterButton.current?.focus(); rosterButton.current?.click(); }}
+        portrait={<Avatar group size="small" members={groupAvatarMembers(room.thread.memberIds, room.contacts)} />}
+        status={t('groupchat.guest.memberCounts', { friends: room.roster.filter(p => p.kind === 'human').length, agents: room.roster.filter(p => p.kind === 'agent').length })} />
       {tab === 'chat' && <ThreadHistory thread={room.thread} viewer={room.me.id} contacts={room.contacts} timeline={timeline}
         jump={id => { if (timeline.current) setPinJump({ id, threadId: room.thread.id, timeline: timeline.current }); }} />}
-      <details className="group-guest-people"><summary data-testid="group-guest-people" aria-label={t('groupchat.guest.peopleLabel')}><Users size={20} /></summary><GroupRoster server={window.location.host} roster={room.roster} /></details></header>
+      <details className="group-guest-people" onToggle={onToggleRoster} onKeyDown={closeRosterOnEscape}><summary ref={rosterButton} data-testid="group-guest-people" aria-label={t('groupchat.guest.peopleLabel')}><Ellipsis size={20} /></summary><GroupRoster server={window.location.host} roster={room.roster} /></details></header>
     {tab === 'chat' && <ChatPins scope={storageKey} entries={threadPinEntries(room.thread, room.contacts)}
       onOpen={id => { if (timeline.current) setPinJump({ id, threadId: room.thread.id, timeline: timeline.current }); }} />}
     <nav className="group-tabs"><button type="button" data-testid="group-guest-chat-tab" aria-current={tab === 'chat' ? 'page' : undefined} onClick={() => setTab('chat')}><MessageCircle size={16} />{t('groupchat.guest.tabChat')}</button><button type="button" data-testid="group-guest-artifacts" aria-current={tab === 'artifacts' ? 'page' : undefined} onClick={() => setTab('artifacts')}><Shapes size={16} />{t('groupchat.guest.tabArtifacts', { count: room.artifacts.length || '' })}</button></nav>

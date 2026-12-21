@@ -32,6 +32,7 @@ export type LocalGroup = {
   serviceImages: Record<string, string>;
   openContact(id: string): void;
   manage(): void;
+  actions?: import("./WebConversationOptions").GroupAction[];
 };
 
 type Row = OwnedWorkspaceThread["messages"][number];

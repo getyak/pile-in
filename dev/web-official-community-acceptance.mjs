@@ -299,6 +299,9 @@ try {
   await expect(community).toHaveAttribute('data-membership', 'joined');
   await expect(badge(guide)).toHaveCount(0);
   await expect(badge(community)).toHaveCount(0);
+  await frame.getByTestId('im-group-more').click();
+  await expect(frame.getByTestId('matrix-group-info')).toBeVisible();
+  await frame.getByTestId('matrix-group-close').click();
   await frame.getByTestId('matrix-group-info-open').click();
   await expect(frame.getByTestId('group-server-heading')).toHaveCount(2);
   await expect(frame.getByTestId('group-server-heading').first()).toContainText(room.serverName);

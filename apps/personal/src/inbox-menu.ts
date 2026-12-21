@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type SyntheticEvent } from "react";
 
+export function closeRosterOnEscape(event: React.KeyboardEvent<HTMLDetailsElement>) {
+  if (event.key !== "Escape" || !event.currentTarget.open) return;
+  event.preventDefault();
+  event.stopPropagation();
+  event.currentTarget.open = false;
+  event.currentTarget.querySelector("summary")?.focus();
+}
+
 // WebKit can blur a summary with no relatedTarget before its button gets the
 // click. Dismiss on a real outside interaction, even when the menu has no focus.
 export function useInboxMenu() {

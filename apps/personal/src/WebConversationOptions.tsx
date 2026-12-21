@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
+import "./group-conversation.css";
 import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Laptop, Mail, MailOpen, Pin, PinOff, ShieldCheck, Users } from "lucide-react";
 import type { ConversationOrganization, ConversationPreferenceField } from "./conversation-preferences";
 import { t } from "@agentstudio/i18n";
-import { useInboxMenu } from "./inbox-menu";
+import { closeRosterOnEscape, useInboxMenu } from "./inbox-menu";
 import { useI18n } from "./use-i18n";
 
 function closeMenu(button: HTMLButtonElement) {
@@ -11,8 +13,11 @@ function closeMenu(button: HTMLButtonElement) {
   details.querySelector("summary")?.focus();
 }
 
-export function WebConversationOptions({ organization, conversation, title, inHeader = false, openLocal, manageGroup, approvalHistory, reading, earlier, later }: {
-  organization: ConversationOrganization; conversation?: string; title: string; inHeader?: boolean;
+export type GroupAction = { id: string; label: string; icon: ReactNode; open(): void };
+
+export function WebConversationOptions({ organization, groupActions, requests, conversation, title, inHeader = false, openLocal, manageGroup, approvalHistory, reading, earlier, later }: {
+  groupActions?: GroupAction[]; requests?: number;
+  organization?: ConversationOrganization; conversation?: string; title: string; inHeader?: boolean;
   manageGroup?: () => void;
   openLocal?: () => void;
   approvalHistory?: { count: number; open: () => void };
@@ -21,32 +26,31 @@ export function WebConversationOptions({ organization, conversation, title, inHe
 }) {
   useI18n();
   const onToggle = useInboxMenu();
-  const key = organization.available(conversation) ? conversation : undefined;
-  if (!key && !reading && !openLocal && !manageGroup && !approvalHistory) return null;
-  const preference = key ? organization.preferences?.get(key) : undefined;
-  const pending = key ? organization.pending.has(key) : false;
+  const key = organization?.available(conversation) ? conversation : undefined;
+  if (!key && !groupActions?.length && !reading && !openLocal && !manageGroup && !approvalHistory) return null;
+  const preference = key ? organization?.preferences?.get(key) : undefined;
+  const pending = Boolean(key && organization?.pending.has(key));
   const actions: [ConversationPreferenceField, string, typeof Pin][] = key ? [
     ["pinned", preference?.pinned ? t("chatlist.pin.unpin") : t("chatlist.pin.pin"), preference?.pinned ? PinOff : Pin],
     ["archived", preference?.archived ? t("chatlist.menu.restore") : t("chatlist.menu.archive"), preference?.archived ? ArchiveRestore : Archive],
   ] : [];
-  if (key && organization.canMute(key)) actions.push(["muted", preference?.muted ? t("chatlist.menu.unmute") : t("chatlist.menu.mute"), preference?.muted ? Bell : BellOff]);
+  if (key && organization?.canMute(key)) actions.push(["muted", preference?.muted ? t("chatlist.menu.unmute") : t("chatlist.menu.mute"), preference?.muted ? Bell : BellOff]);
   return <details className={`web-conversation-options${inHeader ? " web-conversation-options-header" : ""}`}
-    onToggle={onToggle}
-    onKeyDown={event => {
-      if (event.key !== "Escape" || !event.currentTarget.open) return;
-      event.preventDefault();
-      event.stopPropagation();
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector("summary")?.focus();
-    }}>
-    <summary className="web-icon-button" aria-label={t("chatmedia.options.menu.label", { title })} data-testid="web-chat-organization-menu">
-      <Ellipsis size={18} aria-hidden="true" />
+    data-group-menu={groupActions ? true : undefined} onToggle={onToggle}
+    onKeyDown={closeRosterOnEscape}>
+    <summary className="web-icon-button" aria-label={t("chatmedia.options.menu.label", { title })} data-testid={groupActions && !organization ? "im-group-more" : "web-chat-organization-menu"}>
+      <Ellipsis size={20} aria-hidden="true" />
+      {Boolean(requests) && <small>{requests}</small>}
     </summary>
     <div className="web-conversation-option-actions">
       {manageGroup && <button type="button" className="web-button" data-testid="im-account-group-manage"
         aria-haspopup="dialog" onClick={event => { closeMenu(event.currentTarget); manageGroup(); }}>
         <Users size={16} aria-hidden="true" />{t("contacts.group.titleManage")}
       </button>}
+      {groupActions?.map(action => <button key={action.id} type="button" className="web-button" data-testid={action.id}
+        aria-haspopup="dialog" onClick={event => { closeMenu(event.currentTarget); action.open(); }}>
+        {action.icon}{action.label}
+      </button>)}
       {approvalHistory && <button type="button" className="web-button" data-testid="im-chat-approval-history-open"
         aria-haspopup="dialog" onClick={event => {
           closeMenu(event.currentTarget);
@@ -54,7 +58,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
         }}>
         <ShieldCheck size={16} aria-hidden="true" />{t("runs.details.decisions")} · {approvalHistory.count}
       </button>}
-      {openLocal && <button type="button" className="web-button" data-testid="im-execution-thread" onClick={openLocal}>
+      {openLocal && <button type="button" className="web-button" data-testid="im-execution-thread" onClick={event => { closeMenu(event.currentTarget); openLocal(); }}>
         <Laptop size={16} aria-hidden="true" />{t("messenger.contact.openLocalChat")}
       </button>}
       {reading && <button type="button" className="web-button" disabled={reading.pending}
@@ -63,7 +67,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
           closeMenu(event.currentTarget);
           reading.toggle();
         }}>{reading.unread ? <><MailOpen size={16} aria-hidden="true" />{t("chatlist.menu.markRead")}</> : <><Mail size={16} aria-hidden="true" />{t("chatlist.menu.markUnread")}</>}</button>}
-      {key && preference?.pinned && ([-1, 1] as const).map(direction => {
+      {key && organization && preference?.pinned && ([-1, 1] as const).map(direction => {
         const other = direction === -1 ? earlier : later;
         if (!other) return null;
         return <button type="button" className="web-button" key={direction} disabled={pending || organization.pending.has(other)}
@@ -74,7 +78,7 @@ export function WebConversationOptions({ organization, conversation, title, inHe
           }}>{direction === -1 ? <><ArrowUp size={16} />{t("chatlist.menu.moveUp")}</> :
             <><ArrowDown size={16} />{t("chatlist.menu.moveDown")}</>}</button>;
       })}
-      {key && actions.map(([field, label, Icon]) =>
+      {key && organization && actions.map(([field, label, Icon]) =>
         <button type="button" className="web-button" key={field} disabled={pending}
           data-testid={`web-chat-organization-${field}`}
           onClick={event => {

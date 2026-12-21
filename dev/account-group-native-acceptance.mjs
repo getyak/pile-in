@@ -55,6 +55,12 @@ try {
   await menu.click();
   await page.getByTestId('im-execution-thread').click();
   await expect(page.getByTestId('im-message-input')).toBeVisible();
+  const local = page.getByTestId('im-group-more');
+  await expect(local).toHaveCSS('-webkit-app-region', 'no-drag');
+  await local.click();
+  await expect(page.getByTestId('group-sharing-open')).toBeVisible();
+  await page.getByTestId('im-account-group-manage').click();
+  await expect(page.getByTestId('im-group-name')).toHaveValue('Team');
   console.log('PASS Electron account group portraits, non-draggable menu, group editor and local thread');
 } finally {
   await app?.close();

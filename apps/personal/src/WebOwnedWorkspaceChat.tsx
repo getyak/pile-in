@@ -1,3 +1,4 @@
+import { useGroupMentions } from "./GroupMentions";
 import { MessageTools } from "./MessageTools";
 import { ChatHistory } from "./ChatHistory";
 import { quotedText, resolveMessages } from "./agent-quote";
@@ -435,6 +436,8 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   const rawTitle = visibleThread?.title || initialTitle || t("webworkspace.agents.workspace");
   const title = deviceBot && rawTitle === "Scout" ? GUIDE_NAME : rawTitle;
   const draftBlocked = !threadId;
+  const mentions = useGroupMentions(draftBlocked ? undefined : localGroup?.thread, localGroup?.contacts ?? [], composerInput, draft, setDraft, 10000);
+  const selfPortrait = isGroup && <span className="im-self-avatar" data-testid="im-self-avatar"><Avatar contact={self} size="small" /></span>;
   function senderName(message: { id: string; role: string }) {
     return message.role === "user" ? t("timeline.sender.you") : authors.get(message.id)?.contact.name ?? title;
   }
@@ -474,14 +477,14 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
           <Forward size={15} aria-hidden="true" />{t("webworkspace.chat.action.sendExcerpt")}
         </button>}
     </div>;
-    return isGroup && desktopToolbar ? <div className="web-owned-group-reply" key={message.id}>
+    return isGroup ? <div data-group-message="in" className="web-owned-group-reply" key={message.id}>
       <GroupSender sender={sender?.contact} open={profile && localGroup ? () => localGroup.openContact(profile) : undefined} />
       {bubble}
     </div> : bubble;
   }
   return <MessageActions scope={JSON.stringify([actorCode, sourceId, agentId, threadId])} rows={thread?.messages ?? []}>
     <section className="web-chat agent-conversation" aria-label={t("webworkspace.chat.label.section")} data-testid="web-owned-workspace-chat" data-thread-id={thread?.id}>
-    <header className={desktopToolbar ? "im-header im-conversation-header" : "web-chat-header"}>
+    <header data-group-header={isGroup || undefined} className={desktopToolbar ? "im-header im-conversation-header" : "web-chat-header"}>
       <button className={desktopToolbar ? "im-icon" : "web-icon-button web-chat-back"} type="button" onClick={onClose}
         aria-label={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")} title={initialThreadId === undefined ? t("webworkspace.chat.back.agents") : returnToInbox ? t("webchat.chat.back") : t("webworkspace.chat.back.requests")}
         data-testid="web-owned-chat-back" data-exact-thread={initialThreadId !== undefined || undefined}><ArrowLeft size={20} aria-hidden="true" /></button>
@@ -504,7 +507,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
             at: message.createdAt, name: senderName(message), portrait: authors.get(message.id)?.contact }))} />
         {(thread || localControls) && <WebConversationOptions organization={organization} title={thread?.title ?? title} inHeader
           approvalHistory={approvalHistory && { count: approvalHistory.count, open: () => setHistoryOpen(true) }}
-          manageGroup={localGroup?.manage} openLocal={localControls?.openLocal} conversation={thread ? `workspace/${sourceId}/${thread.id}` : undefined} />}
+          groupActions={isGroup ? localGroup?.actions ?? [] : undefined} manageGroup={localGroup?.manage} openLocal={localControls?.openLocal} conversation={thread ? `workspace/${sourceId}/${thread.id}` : undefined} />}
       </div>
     </header>
     <div className="web-chat-scroll" ref={timeline} onScroll={event => {
@@ -520,13 +523,13 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
         {welcome ?? visibleThread?.messages.filter(message => !message.queued || !outgoing.some(row =>
           ownedWorkspaceMessageConfirmsSend(row, message))).map(message => message.role === "user"
           ? <div key={message.id} className="web-owned-message-turn">
-            <div className="web-owned-outgoing">
+            <div className="web-owned-outgoing" data-group-message={isGroup ? "out" : undefined}>
               <div className="web-message web-user-message" data-testid="web-owned-chat-message" data-message-id={message.id} data-author="user" tabIndex={-1}>
                 {question(message)}
                 {actions(message)}
               </div>
+              {selfPortrait}
             </div>
-            {localGroup && <span className="im-self-avatar" data-testid="im-self-avatar"><Avatar contact={self} size="small" /></span>}
             {message.queued ? <small role="status" className="web-owned-delivery" data-testid="web-owned-chat-delivery">
               {t(message.executionState === "failed" ? "runs.delivery.unavailable.label" :
                 message.executionState === "needs-check" ? "runs.delivery.unknown.label" : "runs.delivery.queued.delivering")}
@@ -545,7 +548,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
             const failed = row.state === "unavailable";
             const cancelable = !row.cancelRequested && (row.state === "local" || row.state === "queued");
             const retryLabel = t("messenger.composer.retrySend");
-            return <div key={row.clientId} className="web-owned-outgoing">
+            return <div key={row.clientId} className="web-owned-outgoing" data-group-message={isGroup ? "out" : undefined}>
               {failed && <button type="button" className="web-owned-retry" data-testid="web-owned-chat-retry-send"
                 aria-label={retryLabel} title={retryLabel} onClick={async () => {
                   if (await retryOwnedWorkspaceSend(row) === false) setError(t("friends.group.draftSaveFailed"));
@@ -572,6 +575,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
                   </>}
                 </MessageTools>}
               </div>
+              {selfPortrait}
             </div>;
           })}
         {pending && <div className="web-owned-outgoing" data-testid="web-owned-chat-send-recovery">
@@ -585,7 +589,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
         {localControls?.pendingApprovals}
       </div>
     </div>
-    <form className="web-composer" onSubmit={send}>
+    <form className="web-composer" data-group-composer={isGroup || undefined} onSubmit={send}>
       {excerptTargets && excerptAttempt && <div className="web-inline-status">
         <button ref={pendingExcerptButton} type="button" className="web-button" data-testid="web-owned-excerpt-pending"
           onClick={() => setExcerptDialog({ recovery: excerptAttempt })}>{t("webworkspace.chat.excerpt.checkResult")}</button>
@@ -602,7 +606,8 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
       {thread && <ForwardDraft destination={`workspace/${sourceId}/${thread.id}`} draft={draft} change={setDraft}
         limit={10000} locked={draftBlocked || !!pending} />}
       {replyTarget && <ReplyPreview {...replyTarget} cancel={() => setReplyTarget(undefined)} />}
-      <ChatComposer tools={<><ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={draftBlocked} />
+      {mentions.picker}
+      <ChatComposer tools={<>{mentions.button}<ComposerEmojiButton input={composerInput} onChange={mentions.insertEmoji} disabled={draftBlocked} />
         {localControls?.permissions}
         {(choices.length > 0 || directoryKey) && <select className="web-owned-directory" data-testid="web-owned-directory"
           aria-label={t("webworkspace.chat.directory.label")} disabled={!thread} title={sourceName} value={directoryKey}
@@ -613,7 +618,10 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
         </select>}</>}
         send={<ChatSendButton testId="web-owned-chat-send" label={t("runner.send")} sending={false} disabled={draftBlocked || directoryUnavailable || !draft.trim()} />}>
         <textarea ref={composerInput} aria-label={t("webworkspace.chat.composer.label")} rows={1} maxLength={10000} value={draft}
-          onChange={event => setDraft(event.target.value)} onKeyDown={submitComposerOnEnter} readOnly={draftBlocked}
+          {...mentions.editor} onKeyDown={event => {
+            mentions.keyDown(event);
+            if (!event.defaultPrevented) submitComposerOnEnter(event);
+          }} readOnly={draftBlocked}
           data-testid="web-owned-chat-input" placeholder={t("friends.chat.composerPlaceholder")} />
       </ChatComposer>
     </form>

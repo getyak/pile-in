@@ -31,7 +31,7 @@ import { contactDescription, contactPresenceBadge, contactStatus } from "./conta
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { WebPermissions } from "./WebPermissions";
-import { ArrowDown, ArrowLeft, AtSign, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -55,8 +55,8 @@ import { AgentOnboarding } from "./AgentOnboarding";
 import { AgentForkAction, ForkOrigin } from "./AgentFork";
 import { AgentProfile } from "./AgentProfile";
 import { AgentShareControls, canOpenAgentSharing, useVisitorApprovals, VisitorApproval } from "./AgentShareControls";
-import { AgentMentionPicker } from "./AgentMentionPicker";
-import { applyMention, filterMentions, mentionDetail, mentionQuery } from "./mention-search";
+import { useGroupMentions } from "./GroupMentions";
+import { WebConversationOptions } from "./WebConversationOptions";
 import { HostDiscovery } from "./HostDiscovery";
 import { Discovery, type ToolPreview } from "./Discovery";
 import { QuickChatTools } from "./QuickChatTools";
@@ -345,9 +345,6 @@ function Messenger() {
   const [quickToolsThread, setQuickToolsThread] = useState<string>();
   const [directoryPreview, setDirectoryPreview] = useState<ToolPreview>();
   const [pendingMCPAddress, setPendingMCPAddress] = useState("");
-  const [mentionIndex, setMentionIndex] = useState(0), [dismissedMention, setDismissedMention] = useState("");
-  const [manualMention, setManualMention] = useState<string>();
-  const [mentionCaretAtEnd, setMentionCaretAtEnd] = useState(true);
   const [contactSelection, setContactSelection] = useState<{ kind: "local" | "matrix"; id: string } | null>(null);
   const [approvalKey, setApprovalKey] = useState<string | null>(null);
   const [approvalMode, setApprovalMode] = useState<ApprovalScreenMode>("pending");
@@ -1742,7 +1739,7 @@ function Messenger() {
         title: matrixRoomName(room, true, isOfficialMatrixRoom(room.id)), searchTerms: `${matrixSearch(room)} ${room.lastMessage || ""}`,
         kind: room.kind === "group" ? "group" : "human", contact: room.kind === "group" ? undefined : matrixPeer(room),
         updatedAt: room.updatedAt, preview: room.lastMessage, fallback: translate("chatlist.preview.empty"),
-        encrypted: room.kind === "group", members: groupPortraits(room, matrixAccount.mxid),
+        encrypted: room.kind === "group" && room.encrypted, members: groupPortraits(room, matrixAccount.mxid),
         selected: matrixRoomId === room.id, onOpen: () => openMatrixRoom(room.id),
       })),
     ...matrix.agentConversations.map((row): ConversationEntry => {
@@ -2140,6 +2137,23 @@ function Messenger() {
       if (activeOwnedChat.current === ownedWorkspaceChat) setError(errorText(error));
     }
   };
+  // Results and sharing operate on the source Mac. Anchor the action before
+  // opening the dialog so a previous selection cannot supply its thread.
+  function groupActions(group: Thread, synced: boolean) {
+    function open(action: () => void) {
+      if (synced) {
+        rememberThread(group);
+        void openThread(group.id);
+        setLocalDetail(group.id);
+      }
+      action();
+    }
+    return [
+      ...group.taskTeam ? [] : [{ id: "group-sharing-open", label: translate("messenger.header.groupSharing"),
+        icon: <Users size={16} />, open: () => open(() => setPlayOpen(true)) }],
+      { id: "im-results", label: translate("runs.details.title"), icon: <Info size={16} />, open: () => open(() => setDetails(true)) },
+    ];
+  }
   const chatDecisions = executionThread ? approvals.filter(item => item.threadId === executionThread) : [];
   const waiting = chatDecisions.filter(item => item.state === "pending");
   const approvalHistory = chatDecisions.filter(item => item.state !== "pending");
@@ -2218,41 +2232,10 @@ function Messenger() {
     setError("");
     input.current?.focus();
   };
-  const mentionText = mentionQuery(composerText);
-  const mentionKey = `${selected}:${composerText}`;
-  const mentionable = thread?.kind === "group" ? contacts.filter(c => c.kind === "agent" && thread.memberIds?.includes(c.id)) : [];
-  // Two Agents can share a card name, so a row that would otherwise read the same says where it comes from.
-  const mentionSameName = new Map<string, Contact[]>();
-  for (const c of mentionable) mentionSameName.set(c.name, [...(mentionSameName.get(c.name) ?? []), c]);
-  const mentionCandidates = manualMention === mentionKey ? mentionable.sort(compareDirectoryContacts) : mentionText !== undefined && mentionCaretAtEnd && dismissedMention !== mentionKey
-    ? filterMentions(mentionable, mentionText).sort(compareDirectoryContacts) : [];
-  function dismissMentions() {
-    setManualMention(undefined);
-    setDismissedMention(mentionKey);
-  }
-  function openMentions() {
-    if (mentionCandidates.length > 0) { dismissMentions(); return; }
-    setManualMention(mentionKey);
-    setMentionIndex(0);
-    input.current?.focus();
-    input.current?.setSelectionRange(composerText.length, composerText.length);
-  }
-  const activeMention = Math.min(mentionIndex, mentionCandidates.length - 1);
-  const activeMentionContact = mentionCandidates[activeMention];
-  useEffect(() => { setMentionIndex(0); }, [selected, mentionText, mentionCandidates.length]);
-  function selectMention(person: Contact) {
-    const text = applyMention(composerText, person.handle);
-    setManualMention(undefined);
-    if (text.length <= 30000) editDraft({ text });
-    input.current?.focus();
-  }
+  const mentions = useGroupMentions(thread, contacts, input, composerText, text => editDraft({ text }), 30000);
   const composerKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-    if (mentionCandidates.length && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setMentionIndex((activeMention + (event.key === "ArrowDown" ? 1 : -1) + mentionCandidates.length) % mentionCandidates.length); return; }
-      if (event.key === "Enter") { event.preventDefault(); if (!event.repeat && activeMentionContact) selectMention(activeMentionContact); return; }
-      if (event.key === "Escape") { event.preventDefault(); dismissMentions(); return; }
-    }
+    mentions.keyDown(event);
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (isComposerSendKey(event.nativeEvent)) { event.preventDefault(); if (!event.repeat) void submitComposer(); }
   };
 
@@ -2601,9 +2584,9 @@ function Messenger() {
         actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"}
         localControls={executionThread ? {
           openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
-          group: accountGroup ? { thread: groupDetail, contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,
+          group: accountGroup ? { thread: groupDetail, actions: groupDetail && groupActions(groupDetail, true), contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,
           identity: accountGroup ? <ConversationIdentity testId="im-chat-info" name={accountGroup.title}
-            status={translate("contacts.group.hintThread", { count: accountGroup.memberIds?.length ?? 0 })}
+            status={translate("friends.chat.memberCount", { count: accountGroup.memberIds?.length ?? 0 })}
             portrait={<Avatar group members={groupAvatarMembers(accountGroup.memberIds, contacts)} size="small" />}
             onOpen={manageGroup} /> : executionContact && <ConversationIdentity testId="im-chat-info" name={ownedWorkspaceEntry?.accountKind === "scout" && botContact ? botContact.name : ownedWorkspaceChat.title}
             status={ownedWorkspaceChat.sourceName} portrait={<Avatar contact={executionContact} size="small" />}
@@ -2626,8 +2609,9 @@ function Messenger() {
         indexedVersion={ownedWorkspaceEntry?.historyVersion} appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
-        <ConversationHeader onClose={() => setMobileDetail(false)} toolbar={focusControl}>
-          <ConversationIdentity name={selected === "new" ? translate("messenger.header.organize") : thread ? chatTitle(thread) : data?.threads.find(item => item.id === selected)?.title ?? ""} status={headerStatus || (pair ? translate("timeline.agentDM.label") : "")}
+        <ConversationHeader onClose={() => setMobileDetail(false)} toolbar={focusControl} group={thread?.kind === "group" && !pair}>
+          <ConversationIdentity name={selected === "new" ? translate("messenger.header.organize") : thread ? chatTitle(thread) : data?.threads.find(item => item.id === selected)?.title ?? ""} status={headerStatus || (pair ? translate("timeline.agentDM.label") :
+              thread?.kind === "group" ? translate("friends.chat.memberCount", { count: thread.memberIds?.length ?? 0 }) : "")}
             portrait={pair ? <AgentPairAvatar ids={pair} contacts={contacts} /> : <Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
             testId="im-chat-info" onOpen={() => pair || thread?.taskTeam ? setDetails(true) : thread?.kind === "group" ? setGroupEditor(thread) : directContact ? setProfileId(directContact.id) : setDetails(true)} />
           <div className="im-header-actions">
@@ -2637,11 +2621,13 @@ function Messenger() {
               jump={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
             {!thread?.sharedAgent && canOpenAgentSharing(directContact) && <IconButton label={translate("messenger.contact.shareAgent")} testId="im-chat-agent-share" onClick={() => openAgentSharing(directContact.id)}><Link2 size={19} /></IconButton>}
             {sibling && <IconButton label={translate("timeline.agentDM.history")} testId="im-agent-dm-history" onClick={() => void openThread(sibling.id)}><History size={19} />{Boolean(sibling.unreadCount || sibling.pendingApprovals) && <span className="im-agent-dm-dot" />}</IconButton>}
-            {thread?.kind === "group" && !pair && !thread.taskTeam && <IconButton label={translate("messenger.header.groupSharing")} testId="group-sharing-open" onClick={() => setPlayOpen(true)}><Users size={19} /></IconButton>}
             {thread?.kind === "direct" && !thread.sharedAgent && !thread.purpose && directContact?.kind === "agent" &&
               <IconButton label={translate("task.title.fallback")} testId="im-task-team-open" onClick={() => setTaskTeamSource({ thread })}><Sparkles size={19} /></IconButton>}
             {thread?.kind === "direct" && <IconButton label={translate("messenger.header.promoteGroup")} testId="im-promote-group" onClick={() => setGroupEditor("promote")}><Users size={19} /></IconButton>}
-            <IconButton label={translate("runs.details.title")} testId="im-results" onClick={() => setDetails(true)}><Info size={20} /></IconButton>
+            {thread?.kind === "group" && !pair ? <WebConversationOptions inHeader title={chatTitle(thread)}
+              manageGroup={thread.taskTeam ? undefined : () => setGroupEditor(thread)}
+              groupActions={groupActions(thread, false)} /> :
+              <IconButton label={translate("runs.details.title")} testId="im-results" onClick={() => setDetails(true)}><Info size={20} /></IconButton>}
           </div>
         </ConversationHeader>
         {directContact?.systemRole === "guide" && selected === guideThreadId && data && <ChatPins scope={selected}
@@ -2727,10 +2713,7 @@ function Messenger() {
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
             disabled={!connected || sending || Boolean(draft.pending)} onChange={workspaceFiles => editDraft({ workspaceFiles })} />}
           {draft.pending && !rejectedSend && !confirmedText && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">{translate("messenger.composer.retryHint")}</div>}
-          {mentionCandidates.length > 0 && <AgentMentionPicker id="im-mention-list" label={translate("messenger.composer.mentionLabel")} candidates={mentionCandidates}
-            activeIndex={activeMention} onHighlight={setMentionIndex} onChoose={selectMention} optionTestId={contact => `im-mention-${contact.id}`}
-            optionDetail={contact => mentionDetail(contact, mentionSameName.get(contact.name) ?? [])}
-            hint={translate("messenger.composer.mentionHint")} />}
+          {mentions.picker}
           {!retryRun && !rejectedSend && directoryRecovery}
           {retryRun && sendOnce && <div className="im-directory-recovery">{sendOnce}</div>}
           <form onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void addFiles(e.dataTransfer.files); }}
@@ -2745,12 +2728,9 @@ function Messenger() {
               {mediaEnabled && <VoiceRecording key={selected} testId="im-record"
                 disabled={!connected || sending || uploadingAttachments.includes(selected || "")}
                 onFile={file => { if (currentId.current === selected) void addFiles([file]); }} onError={setError} />}
-              {mentionable.length > 0 && <button className="im-icon" type="button" data-testid="im-mention-open"
-                aria-label={translate("messenger.composer.mentionAgent")} title={translate("messenger.composer.mentionAgent")} aria-expanded={mentionCandidates.length > 0}
-                aria-controls={mentionCandidates.length ? "im-mention-list" : undefined}
-                onMouseDown={e => e.preventDefault()} onClick={openMentions}><AtSign size={18} aria-hidden="true" /></button>}
+              {mentions.button}
               <ComposerEmojiButton input={input} disabled={!connected || Boolean(draft.recoveryError)}
-                onChange={text => { setMentionCaretAtEnd(false); editDraft({ text }); }} />
+                onChange={mentions.insertEmoji} />
               {thread?.id === selected && !thread.purpose && !thread.sharedAgent && permissions(thread.id, directContact)}
               {thread?.id === selected && !thread.purpose && thread.memberIds?.some(id =>
                 contacts.some(person => person.id === id && person.binding?.type === "local")) &&
@@ -2761,12 +2741,7 @@ function Messenger() {
             </>} send={<ChatSendButton label={draft.pending?.workingDirectoryRejected ? translate("messenger.composer.retryWithDirectory") : draft.pending ? translate("messenger.composer.retrySend") : appendTarget && appendMode !== "reply" ? translate("messenger.composer.appendToTask") : translate("message.send.label")} sending={sending}
               disabled={sending || appendInFlight || uploadingAttachments.includes(selected || "") || !connected || workingDirectoryPending || (needsDirectory && (!appendTarget || appendMode === "reply")) || Boolean(draft.recoveryError) || (selected !== "new" && thread?.id !== selected) || controlDraft || (!draft.pending && !composerText.trim() && !draft.attachments.length)} />}>
               <textarea ref={input} rows={1} maxLength={30000} value={composerText} onPaste={paste.onPaste}
-                onChange={e => { setManualMention(undefined); setMentionCaretAtEnd(e.target.selectionStart === e.target.value.length && e.target.selectionEnd === e.target.value.length); editDraft({ text: e.target.value }); }}
-                onSelect={e => setMentionCaretAtEnd(e.currentTarget.selectionStart === e.currentTarget.value.length && e.currentTarget.selectionEnd === e.currentTarget.value.length)}
-                onBlur={() => setManualMention(undefined)}
-                onKeyDown={composerKeyDown} aria-autocomplete={thread?.kind === "group" ? "list" : undefined}
-                aria-controls={mentionCandidates.length ? "im-mention-list" : undefined}
-                aria-activedescendant={activeMentionContact ? `im-mention-list-${activeMentionContact.id}` : undefined}
+                {...mentions.editor} onKeyDown={composerKeyDown}
                 aria-label={translate("friends.chat.pinFallback")} placeholder={directContact?.kind === "human" ? translate("messenger.composer.localOnlyPlaceholder") : translate("friends.chat.composerPlaceholder")} data-testid="im-message-input" />
             </ChatComposer>
           </form>

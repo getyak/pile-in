@@ -41,6 +41,7 @@ try {
   const thread = await request('/chats', { kind: 'group', title: '小熊的邀请测试', memberIds: ['agent_codex',groupPeer.id], clientId: crypto.randomUUID() });
   await page.getByTestId('im-refresh').click();
   await page.getByTestId(`im-chat-${thread.id}`).click();
+  await page.getByTestId('im-group-more').click();
   await page.getByTestId('group-sharing-open').click();
   await expect(page.getByTestId('group-roster')).toContainText('同行朋友');
   const portraits = await page.getByTestId('group-roster').locator('.im-avatar').evaluateAll(elements => elements.map(element => {
