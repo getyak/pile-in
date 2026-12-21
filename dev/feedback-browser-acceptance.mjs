@@ -140,6 +140,10 @@ try {
   await welcome.getByTestId('web-agent-send').click();
   await expect(welcome.getByTestId('web-agent-turn')).toContainText('按提示完成配对');
   await expect(input).toHaveValue('');
+  await welcome.setViewportSize({ width: 1264, height: 710 });
+  await input.fill('第二个问题');
+  await welcome.getByTestId('feedback-contact').click();
+  await expect(input).toHaveValue('第二个问题');
   await welcome.reload();
   await expect(welcome.getByTestId('web-agent-turn')).toHaveCount(1);
   await expect(welcome.getByTestId('web-agent-turn')).toContainText('按提示完成配对');

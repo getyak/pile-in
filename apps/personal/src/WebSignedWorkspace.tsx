@@ -758,10 +758,13 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const filterActive = Boolean(term || unreadOnly || archived || sourceFilter.id || scope !== "all");
   const renderRow = (kind: InboxKind, row: InboxRow, pinIndex?: number) => {
     const compact = pinIndex !== undefined && !filterActive;
-    const next: Route | undefined = kind === "shared" ? undefined : row.route ?? { view: "chats", [kind]: row.id };
+    // The first answer promotes the guide row to support. Keep its live composer on repeated clicks.
+    const guideOpen = Boolean(route.guide || (!hasSelection && emptyInbox));
+    const guideRow = kind === "guide" || (kind === "feedback" && !officialAgent && !deviceBot && guideOpen);
+    const next: Route | undefined = kind === "shared" ? undefined : guideRow && guideOpen ? (route.guide ? route : guideRoute)
+      : row.route ?? { view: "chats", [kind]: row.id };
     const official = kind === "agent" && row.id === officialAgent?.id;
-    const active = kind === "guide" ? Boolean(route.guide || (!hasSelection && emptyInbox))
-      : kind === "feedback" && (route.guide || (!hasSelection && emptyInbox)) && !officialAgent && !deviceBot ? true : official ? officialSelection
+    const active = guideRow ? guideOpen : official ? officialSelection
       : kind === "workspace" ? route.workspace === next?.workspace && route.thread === row.id
       : kind !== "shared" && route[kind] === row.id;
     const preference = preferenceFor(row);
