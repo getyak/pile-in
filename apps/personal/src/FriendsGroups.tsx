@@ -183,6 +183,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const { queued, current: pending, remove: removePending } = outbox;
   const [sending, setSending] = useState(false);
   const transmitting = useRef(false);
+  const roomPanel = useRef<HTMLElement>(null);
   const timeline = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
@@ -432,7 +433,8 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     epoch.current++;
     clear();
     clearAccess();
-    back();
+    // The user can switch conversations while the leave receipt is in flight.
+    if (roomPanel.current) back();
     await refreshState();
   });
   const server = origin && URL.canParse(origin) ? new URL(origin).host : browser ? window.location.host : "";
@@ -613,7 +615,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       name: message.from === profile.code && !message.agentId ? t("timeline.sender.you") : message.name,
       portrait: message.agentId ? { kind: "agent", id: message.agentId, name: message.name, color: "teal" } : friendPersonPortrait(!browser && message.from === profile.code ? "self" : message.from, message.name),
       files: friendMediaParts(message) }))} />;
-  return <section className={webThread ? "web-peer-chat" : "friends-chat group-compact"} data-testid="friends-group-chat">
+  return <section ref={roomPanel} className={webThread ? "web-peer-chat" : "friends-chat group-compact"} data-testid="friends-group-chat">
     <WebFriendHeader onOpenGroup={members ? () => { rosterButton.current?.focus(); rosterButton.current?.click(); } : undefined}
       name={showRoom ? view?.room.title : t("friends.chat.groupChat")} avatar={avatar}
       detail={showRoom ? `${groupHint ? `#${groupHint} · ` : ""}${t("friends.chat.memberCount", { count: view?.people.length ?? 0 })}` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={<>{searchHistory}{members}</>} />

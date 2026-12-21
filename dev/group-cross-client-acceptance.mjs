@@ -121,6 +121,30 @@ try {
   await web.reload();
   await expect(w('friends-group-message')).toHaveCount(2);
   console.log('PASS Mac creation, invite, delivery, members and ellipsis, Web receipt, reply and reload');
+
+  const leaving = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await web.route(service.origin + '/api/friends', async route => {
+    const req = route.request();
+    if (req.method() === 'POST' && req.postDataJSON()?.decision === 'leave') {
+      leaving.resolve();
+      await release.promise;
+    }
+    await route.continue();
+  });
+  await w('friends-group-roster-toggle').click();
+  await w('friends-group-leave').click();
+  const receipt = web.waitForResponse(response => response.url() === service.origin + '/api/friends' &&
+    response.request().method() === 'POST' && response.request().postDataJSON()?.decision === 'leave');
+  await w('friends-group-leave-confirm').click();
+  await Promise.race([leaving.promise, receipt]);
+  await w('web-group-conversation').filter({ hasText: 'Web weekend' }).click();
+  await expect(w('friends-group-title')).toContainText('Web weekend');
+  release.resolve();
+  assert.equal((await receipt).status(), 200);
+  await expect(w('web-group-conversation')).toHaveCount(1);
+  await expect(w('friends-group-title')).toContainText('Web weekend');
+  console.log('PASS a delayed leave receipt keeps the next conversation open');
 } finally {
   await app?.close();
   await browser?.close();
