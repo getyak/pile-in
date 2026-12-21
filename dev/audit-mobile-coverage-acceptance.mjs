@@ -26,12 +26,22 @@ const check = (name, ok, detail = '') => { checks.push(name); if (ok) console.lo
 const phone = await audit(PHONE);
 const desktop = await audit(DESKTOP);
 const controlsOf = report => report.states.flatMap(state => state.controls);
-const backControls = controlsOf(phone).filter(control => control.testid === 'im-back');
+// Contacts and approvals also use im-back. Only compare the same replayed
+// conversation, with a visible timeline, in both layouts.
+const threads = report => report.states.filter(state =>
+  state.steps.at(-1)?.testid?.startsWith('im-chat-thr_') && state.snapshot.testids.includes('im-timeline'));
+const desktopThreads = threads(desktop);
+const phoneThread = threads(phone).find(state => desktopThreads.some(other =>
+  other.steps.at(-1).testid === state.steps.at(-1).testid));
+const backControls = phoneThread?.controls.filter(control => control.testid === 'im-back') ?? [];
 
 check('the phone run records its viewport', phone.summary.viewport === PHONE, 'viewport=' + phone.summary.viewport);
+check('the desktop run records its viewport', desktop.summary.viewport === DESKTOP, 'viewport=' + desktop.summary.viewport);
+check('both layouts reach the same conversation timeline', Boolean(phoneThread));
 check('the phone run measures the conversation back control', backControls.length > 0, 'im-back measured ' + backControls.length + ' time(s)');
-check('the back control is visible and hittable on a phone', backControls.every(control => control.hit === 'clear'), 'hit=' + backControls.map(control => control.hit).join(','));
-check('the desktop run never renders the back control', !controlsOf(desktop).some(control => control.testid === 'im-back'));
+check('the back control is visible and hittable on a phone', backControls.every(control => control.present && !control.disabled && control.hit === 'clear'), 'hit=' + backControls.map(control => control.hit).join(','));
+check('the desktop run has no visible back control', !controlsOf(desktop).some(control => control.testid === 'im-back') &&
+  desktopThreads.every(state => !state.snapshot.testids.includes('im-back')));
 for (const [name, report] of [['phone', phone], ['desktop', desktop]]) {
   check('the ' + name + ' run reports no dead click', report.summary.deadClicks === 0, 'deadClicks=' + report.summary.deadClicks);
   check('the ' + name + ' run reports no page, console or API error', !report.summary.pageErrors.length && !report.summary.consoleErrors.length && !report.summary.apiErrors.length,
@@ -41,6 +51,8 @@ for (const [name, report] of [['phone', phone], ['desktop', desktop]]) {
 const phoneIds = new Set(controlsOf(phone).map(control => control.testid).filter(Boolean));
 const desktopIds = new Set(controlsOf(desktop).map(control => control.testid).filter(Boolean));
 const onlyOnPhone = [...phoneIds].filter(id => !desktopIds.has(id));
+check('the desktop run records its viewport', desktop.summary.viewport === DESKTOP, 'viewport=' + desktop.summary.viewport);
+check('both layouts reach the same conversation timeline', Boolean(phoneThread));
 check('the phone run measures controls the desktop run cannot reach', onlyOnPhone.length > 0, 'phone-only ids=' + onlyOnPhone.length);
 
 console.log(JSON.stringify({ output, phone: phone.summary, desktop: desktop.summary, phoneOnlyIds: onlyOnPhone.length, failures }, null, 2));
