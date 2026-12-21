@@ -253,6 +253,17 @@ try {
   const manage = a.page.getByTestId('im-account-group-manage');
   await expect(manage).toBeVisible();
   if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await a.page.screenshot({ path: join(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, 'account-group.png') });
+  await groupChat(a).getByTestId('im-results').click();
+  await expect(a.page.getByTestId('im-conversation-details')).toBeVisible();
+  await a.page.getByTestId('personal-modal-close').click();
+  await a.page.getByTestId('im-group-more').click();
+  await a.page.getByTestId('group-sharing-open').click();
+  await expect(a.page.getByTestId('group-tab-invite')).toBeVisible();
+  await expect(a.page.getByTestId('group-roster')).toBeVisible();
+  await a.page.reload();
+  await groupRow(a).click();
+  await assertGroup();
+  await menu.click();
   await manage.click();
   await expect(a.page.getByTestId('im-group-name')).toHaveValue(group.title);
   await a.page.getByTestId('personal-modal-close').click();
