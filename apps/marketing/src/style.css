@@ -174,7 +174,7 @@ footer { padding-block: 34px; font-size:14px; }
   gap: 18px;
   margin: 42px auto 24px;
 }
-.platforms article > article {
+.platforms article {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -244,7 +244,7 @@ footer { padding-block: 34px; font-size:14px; }
 @media (max-width: 820px) {
   .platforms, #runner { grid-template-columns: 1fr; gap: 16px; max-width: 520px; margin-inline: auto; }
   .platforms { margin-top: 26px; }
-  .platforms article > article { display: block; padding: 24px; }
+  .platforms article { display: block; padding: 24px; }
   .platforms svg { width: 28px; float: left; margin: 1px 12px 0 0; }
   .platforms img { position: static; float: right; margin: 0 0 6px 10px; }
   #runner { padding: 20px 4px 0; }
