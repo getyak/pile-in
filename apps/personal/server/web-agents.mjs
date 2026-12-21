@@ -1,3 +1,4 @@
+import { officialModel, officialOpenAIFromEnv, responsesEndpoint } from './official-openai.mjs';
 import { GUIDE_NAME } from './guide-name.mjs';
 import { turnReactionColumn, turnReactions } from './im-participation.mjs';
 import { isStopRequest } from './agent-turn-control.mjs';
@@ -66,8 +67,22 @@ export function webAgentsFromEnv(env) {
       throw new Error('Web Agent configuration must be a private file owned by the service user');
     }
     const source = readFileSync(descriptor, 'utf8');
-    try { return JSON.parse(source); }
+    let entries;
+    try { entries = JSON.parse(source); }
     catch { throw new Error('Invalid Web Agent configuration JSON'); }
+    if (!Array.isArray(entries) || entries.length > 50) throw new Error('Invalid Web Agent directory');
+    return entries.map(entry => {
+      if (!entry || !Object.hasOwn(entry, 'openai')) return entry;
+      const limits = entry.openai;
+      if (entry.id !== pileInAiId || ['deepseek', 'token', 'url'].some(key => Object.hasOwn(entry, key)) ||
+          !limits || typeof limits !== 'object' || Array.isArray(limits) ||
+          Object.keys(limits).some(key => !['dailyTurns', 'dailyBudgetMicros', 'monthlyBudgetMicros', 'paused'].includes(key))) {
+        throw new Error('Invalid Pile In OpenAI configuration');
+      }
+      const { key, request } = officialOpenAIFromEnv(env);
+      return { ...entry, url: responsesEndpoint, token: key, openai: { ...limits, model: officialModel,
+        providerLabel: 'OpenAI · GPT-6.2 Sol', inputMicrosPerMillion: 2_000_000, outputMicrosPerMillion: 10_000_000, request } };
+    });
   } finally {
     closeSync(descriptor);
   }
@@ -95,7 +110,8 @@ function directoryEntries(entries, accounts) {
     const name = entry.name.trim();
     const description = entry.description?.trim();
     const token = entry.token;
-    const hosted = entry.id === pileInAiId && Object.hasOwn(entry, 'deepseek') ? readPileInAi(entry, url, accounts) : null;
+    const hosted = entry.id === pileInAiId && (Object.hasOwn(entry, 'deepseek') || Object.hasOwn(entry, 'openai'))
+      ? readPileInAi(entry, url, accounts) : null;
     directory.set(entry.id, {
       view: { id: entry.id, name: hosted ? GUIDE_NAME : name, ...((registered || hosted) && { builtIn: true }), ...(description && { description }) },
       audiences: registered ? null : new Set(entry.emails.map(email => accounts.emailKey(email))),

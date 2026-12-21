@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { officialModel as model, officialOpenAIFromEnv, responsesEndpoint } from './official-openai.mjs';
 import { promisify } from 'node:util';
 import { publicIssues, repo, issueAPI } from './support-issues.mjs';
 import { productGuide, triageSkill, topics, supportChapter } from './support-skills.mjs';
@@ -11,7 +11,6 @@ export const feedbackActions = {
   'feedback-send': ['actorCode', 'clientId', 'text'],
   'feedback-decide': ['actorCode', 'id', 'decision', 'reviewedTitle', 'reviewedBody', 'reviewedTarget'],
 };
-const model = 'gpt-6.2-sol';
 const invalid = () => new APIError(400, 'feedback_invalid', 'Invalid feedback request.');
 const conflict = () => new APIError(409, 'feedback_changed', 'Refresh the conversation before continuing.');
 const clean = (text, limit) => typeof text === 'string' && text.trim() && text.length <= limit &&
@@ -37,14 +36,10 @@ function supportTools(chapters, list, read, mode) {
 
 export function officialFeedbackFromEnv(env) {
   if (env.PILE_IN_FEEDBACK !== '1') return;
-  const key = env.PILE_IN_FEEDBACK_OPENAI_KEY;
+  const { key, request } = officialOpenAIFromEnv(env);
   const token = env.PILE_IN_FEEDBACK_KUBBOT_TOKEN;
   const gh = env.PILE_IN_FEEDBACK_GH;
-  if (!key || (gh && !gh.startsWith('/'))) throw new Error('Invalid Pile In feedback configuration');
-  const proxy = env.PILE_IN_FEEDBACK_PROXY;
-  if (proxy && !/^http:\/\/127\.0\.0\.1:\d+$/.test(proxy)) throw new Error('Invalid feedback proxy');
-  const dispatcher = proxy && new (createRequire(import.meta.url)('undici').ProxyAgent)(proxy);
-  const request = dispatcher ? (url, options) => fetch(url, { ...options, dispatcher }) : fetch;
+  if (gh && !gh.startsWith('/')) throw new Error('Invalid Pile In feedback configuration');
   return { key, request, admin: env.PILE_IN_REGISTRATION_ADMIN, getToken: token ? async () => token : gh ? async () => {
     // Read only the explicitly configured Kubbot account. Never fall back to the active user.
     const result = await promisify(execFile)(gh, ['auth', 'token', '--hostname', 'github.com', '--user', 'kubbot'],
@@ -59,7 +54,7 @@ export async function draftFeedback(key, input, request = fetch, github = public
   let list;
   const remaining = new Set(topics);
   for (;;) {
-    const result = await request('https://api.openai.com/v1/responses', {
+    const result = await request(responsesEndpoint, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(90000),
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, store: false, reasoning: { effort: 'low' }, input: history,
