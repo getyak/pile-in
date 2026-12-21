@@ -10,7 +10,7 @@ import { KNOWN_CLI_AGENT_IDS, KNOWN_CLI_AGENT_NAMES, isCliAgentId } from './loca
 import { digest } from './store.mjs';
 import { executeACP } from './acp-client.mjs';
 import { StringDecoder } from 'node:string_decoder';
-import { piThinkingLevels, readAgentProfile, resolveExecution, withCodexModelCatalog } from './agent-profiles.mjs';
+import { readCodexChoices, cachedCodexChoices, piThinkingLevels, readAgentProfile, resolveExecution, withCodexModelCatalog } from './agent-profiles.mjs';
 import { codexQuota, codexUsageDays } from './agent-info.mjs';
 import { spawn as nativeSpawn, spawnSync, execFile } from 'node:child_process';
 import { access, stat, readFile, realpath } from 'node:fs/promises';
@@ -52,9 +52,11 @@ const MESSAGES = Object.freeze({
   spawn_failed: '本机助手无法启动，请检查本机安装与执行权限。',
   windows_shell_argument_unsupported: 'Windows 的 .cmd / .bat 启动脚本无法安全接收包含 "、% 或控制字符的参数，或命令行过长。请改用原生 .exe，或在 WSL 2 中运行助手。',
   stop_unconfirmed: '本机助手停止尚未确认，请核查本次本机进程；未保存成功结果。',
+  provider_quota: '模型服务报告额度或余额不足，请检查账户用量。',
+  provider_rate: '模型服务暂时限流，请稍后重试。',
   provider_limit: '当前助手的提供商额度或速率限制阻止了执行；没有切换提供商。',
   provider_authentication_failed: '模型服务拒绝了认证，请在运行助手的设备上检查登录或 API Key。',
-  provider_unreachable: 'Codex 与模型服务的连接中断。请在运行 Codex 的设备上检查网络。',
+  provider_unreachable: '当前助手与模型服务的连接中断。请在运行助手的设备上检查网络。',
   model_unavailable: '当前模型不可用，请重新读取本机配置或在 Agent 中选择模型；没有切换提供商。',
   model_mismatch: '助手返回的模型与这次指定的模型不一致，未将结果标记为完成。',
   reply_missing: 'Codex 已结束本轮，但没有返回文字回复。',
@@ -441,6 +443,8 @@ async function codexModelProfile(profile, command, deps, credential, refresh) {
   const entry = {};
   entry.pending = (async () => {
     let data;
+    // The older app-server may overwrite a newer client's cache on startup.
+    const extras = profile.defaults.provider === 'openai' ? await readCodexChoices(deps) : [];
     try {
       const result = await run(command, ['app-server'], { ...deps, probeTimeoutMs: deps.modelCatalogTimeoutMs, maxProbeBytes: 262_144 }, { probe: true, cwd: deps.home, dialogue: {
         initial: { id: 'agentroom-init', method: 'initialize', params: { clientInfo: { name: 'agentroom', version: '1' }, capabilities: null } },
@@ -455,7 +459,7 @@ async function codexModelProfile(profile, command, deps, credential, refresh) {
           return true;
         },
       } });
-      if (result.code === 0 && Array.isArray(data) && credential === await codexCredential(deps)) return withCodexModelCatalog(profile, data);
+      if (result.code === 0 && Array.isArray(data) && credential === await codexCredential(deps)) return cachedCodexChoices(withCodexModelCatalog(profile, data), extras);
     } catch { /* A missing catalog leaves the CLI defaults and manual model picker available. */ }
     if (previous?.value && credential === await codexCredential(deps)) return previous.value;
     return profile;
@@ -629,11 +633,11 @@ function codexMarkdown({ code, stdout, stderr }) {
     throw new LocalAgentError('reply_missing');
   }
   // Never inspect assistant messages or tool output for diagnostic keywords.
-  const reason = codexFailure(terminalError) || codexFailure(stderr) || codexFailure(streamError);
+  const reason = providerFailure(terminalError) || providerFailure(stderr) || providerFailure(streamError);
   throw new LocalAgentError(reason || 'execution_failed');
 }
 
-function codexFailure(diagnostic) {
+function providerFailure(diagnostic) {
   if (/model_not_found|model.{0,100}(?:not supported|not available|not found)/i.test(diagnostic)) return 'model_unavailable';
   if (/insufficient[_ -](?:quota|credits)|\b(?:quota|billing|credits)\b|usage[ _-]limit|rate[ _-]limit|\b429\b/i.test(diagnostic)) return 'provider_limit';
   if (/invalid[ _-]api[ _-]key|authentication[ _-]failed|unauthori[sz]ed|\b(?:status|http)\s*[:=]?\s*(?:401|403)\b/i.test(diagnostic)) return 'provider_authentication_failed';
@@ -641,9 +645,27 @@ function codexFailure(diagnostic) {
   return null;
 }
 
+// Rate events, usage statistics and tool output are not failure diagnostics.
+function claudeFailure(result) {
+  let diagnostics = result.stderr;
+  for (const line of result.stdout.split('\n')) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event?.type === 'result' && event.is_error) {
+      diagnostics += '\n' + [event.result, ...(Array.isArray(event.errors) ? event.errors : [])]
+        .filter(value => typeof value === 'string').join('\n');
+    }
+    if (event?.type === 'assistant' && typeof event.error === 'string') diagnostics += '\n' + event.error;
+  }
+  if (/insufficient[_ -](?:quota|credits|balance)|credit balance is too low|quota exceeded|余额不足/i.test(diagnostics)) return 'provider_quota';
+  if (/rate[_ -]limit(?:ed| exceeded|_error)|too many requests/i.test(diagnostics)) return 'provider_rate';
+  return providerFailure(diagnostics) || 'execution_failed';
+}
+
 function finalMarkdown(id, result, selection) {
   if (id === 'codex') return codexMarkdown(result);
   if (result.code !== 0) {
+    if (id === 'claude') throw new LocalAgentError(claudeFailure(result));
     const diagnostics = result.stderr + result.stdout;
     if (/quota|usage.limit|insufficient|billing|credits|rate.limit|429/i.test(diagnostics)) throw new LocalAgentError('provider_limit');
     if (/model_not_found|model.{0,100}(?:not supported|not available|not found)/i.test(diagnostics)) throw new LocalAgentError('model_unavailable');
@@ -667,7 +689,7 @@ function finalMarkdown(id, result, selection) {
     let event; try { event = JSON.parse(result.stdout); } catch { event = result.stdout.split('\n').flatMap(line => { try { const item = JSON.parse(line); return item.type === 'result' ? [item] : []; } catch { return []; } }).at(-1); }
     if (event?.type === 'result' && event.subtype === 'success' && event.is_error === false && typeof event.result === 'string' && event.result.trim()) return event.result;
   } catch { /* Only the successful result event is a document. */ }
-  throw new LocalAgentError('execution_failed');
+  throw new LocalAgentError(claudeFailure(result));
 }
 
 export async function conversationPiCapability({ deps: injected = {}, executionSnapshot } = {}) {
@@ -948,7 +970,7 @@ export async function executeLocalAgent({ id, prompt, mediaFiles = [], workspace
       }
       if (result.catalogFailure) throw new LocalAgentError('mcp_catalog_unavailable');
       if (result.terminalError !== undefined) {
-        const error = new LocalAgentError(codexFailure(result.terminalError) || 'execution_failed');
+        const error = new LocalAgentError(providerFailure(result.terminalError) || 'execution_failed');
         error.codexTurnFailed = true;
         throw error;
       }

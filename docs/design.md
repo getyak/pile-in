@@ -1,5 +1,9 @@
 # Pile In 交互与视觉设计
 
+Scout 按消息时间展示跨设备历史，相同时间保留提交顺序。旧消息保留原文，新回复使用当前身份。失败卡片展示执行原因，重试反馈单独显示。重新运行沿用原消息和原执行设备。
+
+Mac 和 Web 的单选下拉框沿用系统菜单，统一使用浅底、内收的展开箭头与紧贴控件的焦点提示。模型和思考深度与其他表单项对齐。Codex 优先显示当前 CLI 的模型，另列同一配置目录最近 24 小时内缓存的可见 OpenAI 模型，标注未验证。选模型不会更换执行程序或登录身份。
+
 启用[账号会话](personal/account-im.md)后，聊天列表只显示一个账号 Scout。来源设备离线时仍可阅读已提交的文字，等待执行的发送保留排队状态。
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)

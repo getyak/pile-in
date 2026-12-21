@@ -1763,7 +1763,8 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
     const threadId = 'local-' + sourceId;
     const generation = randomUUID();
     const target = { actorCode, sourceId, threadId, agentId };
-    const message = { id: 'same-id', role: 'assistant', text: sourceId, createdAt: new Date(now()).toISOString() };
+    const message = { id: 'same-id', role: 'assistant', text: sourceId,
+      createdAt: new Date(now() - (sourceId === 'mac-b' ? 86400000 : 0)).toISOString().replace('Z', '+0000') };
     const historyVersion = digest(digest('') + JSON.stringify(message));
     const post = (action, fields) => call(action, device.token, { actorCode, sourceId, ...fields });
     const ordinary = Array.from({ length: 100 }, (_, i) => ({ ...agent, id: 'agent-' + i }));
@@ -1789,7 +1790,7 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   assert.ok((await snapshot()).conversationPreferences.some(item => item.key === scoutKey && item.pinned));
   const index = await call('owned-agent-thread-index', null, { actorCode }, web);
   assert.deepEqual(index.threads.map(row => [row.sourceId, row.id, row.readSequence]), [['pile-in-account', 'scout', 2]]);
-  assert.equal(index.threads[0].preview.text, 'mac-b');
+  assert.equal(index.threads[0].preview.text, 'mac-a');
   assert.equal((await call('owned-history-read', other.token, { ...scope, actorCode: other.code })).status, 404);
   assert.equal((await call('owned-history-read', second.token, a.target)).status, 404);
   assert.equal((await call('conversation-read', second.token, { actorCode, key: 'workspace/pile-in-account/scout',
@@ -1797,7 +1798,9 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   addTime(61_000);
   const before = await read();
   assert.equal(before.online, false);
-  assert.deepEqual(before.thread.messages.map(m => m.text), ['mac-a', 'mac-b']);
+  assert.deepEqual(before.thread.messages.map(m => m.text), ['mac-b', 'mac-a']);
+  const earlier = await read({ beforeMessageId: before.thread.messages[1].id });
+  assert.deepEqual(earlier.thread.messages.map(m => m.text), ['mac-b']);
   assert.notEqual(before.thread.messages[0].id, before.thread.messages[1].id);
   const clientId = randomUUID();
   const send = { ...scope, text: 'Queued once', clientId };
@@ -1817,7 +1820,8 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   assert.equal(request.clientId, clientId);
   assert.equal(request.threadId, a.target.threadId);
   assert.deepEqual(request.scoutHistory.map(row => row.text), ['mac-b']);
-  const local = { id: 'local-message', role: 'user', text: send.text, createdAt: new Date(now()).toISOString(), outgoingClientId: clientId };
+  const local = { id: 'local-message', role: 'user', text: send.text, createdAt: new Date(now()).toISOString(),
+    executionState: 'failed', failureCode: 'provider_limit', replyRetryRunId: 'blocked-run', outgoingClientId: clientId };
   const generation = randomUUID();
   const version = digest(a.historyVersion + JSON.stringify(local));
   assert.equal((await a.post('mobile-source-thread-index', { generation, previous: a.generation, batch: 0, complete: true,
@@ -1826,6 +1830,24 @@ test('one account Scout survives two imports, offline enqueue, retry, restart an
   const delivered = await read();
   assert.equal(delivered.thread.messages.length, 3);
   assert.equal(delivered.thread.messages.at(-1).id, queued.thread.messages.at(-1).id);
+  const failed = delivered.thread.messages.at(-1);
+  assert.equal(failed.failureCode, 'provider_limit');
+  const retry = { ...scope, operation: 'retry-delivered', clientId: randomUUID(), messageId: failed.id, runId: 'blocked-run' };
+  assert.equal((await call('owned-workspace-submit', null, { ...retry, runId: 'stale' }, web)).status, 409);
+  const submitted = await call('owned-workspace-submit', null, retry, web);
+  assert.equal(submitted.status, 200);
+  const poll = { actorCode, sourceId: scope.sourceId, requestId: submitted.requestId };
+  assert.equal((await call('owned-workspace-result', null, poll, web)).state, 'waiting');
+  assert.equal((await call('owned-workspace-result', null, { ...poll, sourceId: 'mac-a' }, web)).status, 404);
+  const retryClaim = { epoch: 2, claim: randomToken() };
+  const claimed = await a.post('owned-workspace-claim', retryClaim);
+  assert.equal(claimed.request.messageId, local.id);
+  assert.equal(claimed.request.threadId, a.target.threadId);
+  const result = { thread: { agentId, id: a.target.threadId, title: 'private', messages: [local] } };
+  assert.equal((await a.post('owned-workspace-finish', { ...retryClaim, requestId: submitted.requestId, result })).status, 200);
+  const rerun = await call('owned-workspace-result', null, poll, web);
+  assert.equal(rerun.thread.id, 'scout');
+  assert.equal(rerun.thread.messages.at(-1).id, failed.id);
   assert.equal((await a.post('owned-agent-source-remove', {})).status, 200);
   assert.deepEqual((await read()).thread.messages.map(m => m.text), ['mac-b']);
   assert.equal((await call('owned-workspace-send-enqueue', second.token, send)).state, 'unknown');

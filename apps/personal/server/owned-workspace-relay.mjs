@@ -1,3 +1,4 @@
+import { publicFailure } from './execution-failure.mjs';
 import { accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
@@ -181,7 +182,9 @@ function projectedResult(value, request) {
     const outgoingClientId = message.role === 'user' && typeof message.outgoingClientId === 'string' &&
       receipt.test(message.outgoingClientId) ? message.outgoingClientId : undefined;
     return { id: message.id, role: message.role, text: message.text, createdAt: message.createdAt,
-      ...(executionState && { executionState }), ...(replyRetryRunId && { replyRetryRunId }),
+      ...(executionState && { executionState }),
+      ...(executionState === 'failed' && publicFailure(message.failureCode) && { failureCode: message.failureCode }),
+      ...(replyRetryRunId && { replyRetryRunId }),
       ...(outgoingClientId && { outgoingClientId }) };
   });
   const { historyCursor, readSequence, readBaseline } = thread;
@@ -315,6 +318,13 @@ export class OwnedWorkspaceRelay {
       this.db.prepare('DELETE FROM owned_workspace_requests WHERE expires_at<=?').run(now);
       const accountScout = sourceId === accountSource;
       if (accountScout) {
+        if (input.action === 'owned-workspace-result' && !looksUpSend(input)) {
+          const row = this.db.prepare(`SELECT source_id,thread_id FROM owned_workspace_requests
+            WHERE id=? AND owner=? AND agent_id=? AND browser_session=?`)
+            .get(validate(input.requestId, identifier), session.code, scoutAgent, digest(token));
+          if (!row) throw unavailable();
+          return this.scoutRetry(session.code, row, input, digest(token), now);
+        }
         if (isPublisher || input.agentId !== scoutAgent || input.threadId !== scoutThread || input.directoryKey !== undefined) throw unavailable();
         const routes = this.im.scouts(session.code);
         if (!routes.length) throw unavailable();
@@ -323,6 +333,16 @@ export class OwnedWorkspaceRelay {
           const p = this.presence(source, now);
           return Boolean(p?.enabled && p.signed_in && now - p.seen_at < heartbeatLifetime);
         };
+        if (input.action === 'owned-workspace-submit' && input.operation === 'retry-delivered') {
+          const retry = command(input);
+          const event = this.db.prepare(`SELECT executor AS source_id,local_thread AS thread_id,local_id,payload
+            FROM account_im_events WHERE owner=? AND source=? AND thread=? AND message_id=? AND client_id IS NOT NULL`)
+            .get(session.code, accountSource, scoutThread, retry.messageId);
+          if (!event?.local_id || JSON.parse(event.payload).replyRetryRunId !== retry.runId) {
+            throw new APIError(409, 'owned_workspace_retry_unavailable', t('servererrors.ownedWorkspaceRetryUnavailable'));
+          }
+          return this.scoutRetry(session.code, event, { ...retry, messageId: event.local_id, threadId: event.thread_id }, digest(token), now);
+        }
         if (input.action === 'owned-history-read') return this.im.read(session.code, input, routes.some(online), null, conflicted);
         if (!['owned-workspace-send-enqueue','owned-workspace-send-status','owned-workspace-send-cancel'].includes(input.action)) throw unavailable();
         const clientId = validate(input.clientId, receipt);
@@ -586,6 +606,20 @@ export class OwnedWorkspaceRelay {
     return review;
   }
 
+  // A retry stays on the executor that issued the receipt. Never return
+  // that Mac's private thread or local IDs to the account conversation.
+  scoutRetry(owner, target, input, sessionHash, now) {
+    const source = this.db.prepare('SELECT * FROM mobile_sources WHERE owner=? AND source_id=?').get(owner, target.source_id);
+    if (!source || this.im.route(owner, target.source_id, target.thread_id)?.agent_id !== scoutAgent) throw unavailable();
+    const agents = new Set(JSON.parse(source.agents).map(agent => agent.id));
+    if (input.operation === 'retry-delivered') return this.submit(source, agents, input, sessionHash, now);
+    const result = this.result(source, agents, input, sessionHash, now);
+    if (result.state === 'waiting') return result;
+    if (!result.thread) throw new APIError(409, 'owned_workspace_retry_unavailable', t('servererrors.ownedWorkspaceRetryUnavailable'));
+    const scope = { sourceId: accountSource, agentId: scoutAgent, threadId: scoutThread };
+    return { state: 'complete', thread: this.im.read(owner, scope, true, null, conflicted).thread };
+  }
+
   submit(source, agents, input, browserSession, now) {
     const presence = this.presence(source, now);
     if (presence && !presence.enabled) throw source.source_origin ? unavailable() : offline();
@@ -677,6 +711,7 @@ export class OwnedWorkspaceRelay {
         .get(validate(input.requestId, identifier), source.owner, source.source_id, browserSession);
     const presence = this.presence(source, now);
     if (!row || !presence?.signed_in || !presence.enabled || presence.epoch !== row.epoch) throw unavailable();
+    if (row.agent_id === scoutAgent && input.sourceId !== accountSource) throw unavailable();
     if (row.agent_id === previewAgent) this.requireApprovalPreview(presence, now);
     else if (!agents.has(row.agent_id)) throw unavailable();
     if (isWritingApproval(row.operation)) this.requireApprovalDecisions(presence, now);

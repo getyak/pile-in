@@ -17,7 +17,7 @@ export type AssistantRuntime = { command: string; args: string[]; protocol: "cli
 export type AgentProfile = {
   agentManaged?: boolean; runtime?: AssistantRuntime;
   agentId: LocalAgentId; defaults: { provider: string | null; model: string | null; thinking: string | null };
-  models: { provider: string; id: string; name: string; reasoning: boolean; images?: boolean; thinkingLevels?: string[] }[];
+  models: { provider: string; id: string; name: string; cached?: boolean; reasoning: boolean; images?: boolean; thinkingLevels?: string[] }[];
   providers: string[]; thinkingLevels: string[]; modelThinkingLevels: Record<string, string>; source: string; version: string; description: string;
 };
 export type ExecutionSnapshot = { agentId: LocalAgentId; provider: string | null; model: string | null; thinking: string | null; configurationVersion: string; modelPolicy: string; thinkingPolicy: string; runtime?: AssistantRuntime };

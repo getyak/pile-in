@@ -62,12 +62,13 @@ const activityIcon = {
   "needs-check": CircleHelp,
 };
 
-export function AgentActivity({ state, agentName, sourceName, action, feedback, runDetail, loginCommand, testId }: {
+export function AgentActivity({ state, agentName, sourceName, action, feedback, reason, runDetail, loginCommand, testId }: {
   state: AgentExecutionState;
   agentName: string;
   sourceName?: string;
   action?: StatusAction;
   feedback?: string;
+  reason?: string;
   runDetail?: string;
   loginCommand?: string;
   testId?: string;
@@ -81,7 +82,7 @@ export function AgentActivity({ state, agentName, sourceName, action, feedback, 
       <span className="conversation-agent-activity-name">{agentName}</span>
       <div role="status">
         <strong>{label}</strong>
-        {detail && <p>{detail}</p>}
+        {reason ? <p>{reason}</p> : detail && <p>{detail}</p>}
       </div>
       {action && <StatusButton {...action} />}
       {state === "waiting-login" && loginCommand && <details className="conversation-agent-login">

@@ -17,8 +17,8 @@ export function validateConfiguration(value = {}) {
   if (modelMode === 'fixed' && (!modelId(value.model) || !providerId(value.provider))) throw new Error('请填写有效的模型与提供商');
   return { modelMode, thinking, ...(modelMode === 'fixed' ? { provider: value.provider, model: value.model } : {}) };
 }
-async function boundedFile(path) {
-  try { const s = await stat(path); return s.isFile() && s.size <= 524288 ? await readFile(path, 'utf8') : ''; } catch { return ''; }
+async function boundedFile(path, maxBytes = 524288) {
+  try { const s = await stat(path); return s.isFile() && s.size <= maxBytes ? await readFile(path, 'utf8') : ''; } catch { return ''; }
 }
 const json = text => { try { const value = JSON.parse(text); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; } };
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 24);
@@ -94,6 +94,28 @@ export async function readAgentProfile(agentId, { home = homedir(), env = proces
   }
   const profile = { agentId, defaults, models, providers, thinkingLevels, modelThinkingLevels, description, source, ...(guestCompatible === undefined ? {} : { guestCompatible }) };
   return { ...profile, version: hash(profile) };
+}
+
+// A newer Codex client can share this home with an older CLI. Treat
+// visible cache entries as optional manual choices, never as auth or defaults.
+export async function readCodexChoices({ home, env, now }) {
+  const cache = json(await boundedFile(join(env.CODEX_HOME || join(home, '.codex'), 'models_cache.json'), 4 * 1024 * 1024));
+  const age = now() - Date.parse(cache.fetched_at);
+  if (!(age >= 0 && age < 86400000) || !Array.isArray(cache.models)) return [];
+  return cache.models.filter(m => m?.visibility === 'list' && !m.hidden && m.supported_in_api !== false)
+    .map(m => ({ model: m.slug, displayName: m.display_name,
+      supportedReasoningEfforts: Array.isArray(m.supported_reasoning_levels)
+        ? m.supported_reasoning_levels.map(level => ({ reasoningEffort: level?.effort })) : [] }));
+}
+
+export function cachedCodexChoices(profile, extra) {
+  if (profile.defaults.provider !== 'openai' || !profile.models.length) return profile;
+  const catalog = withCodexModelCatalog(profile, extra);
+  const known = new Set(profile.models.map(model => model.id));
+  const choices = catalog.models.filter(model => !known.has(model.id)).map(model => ({ ...model, cached: true }));
+  const modelThinkingLevels = { ...profile.modelThinkingLevels };
+  for (const model of choices) if (model.thinkingLevels?.length) modelThinkingLevels[`openai/${model.id}`] = model.thinkingLevels[0];
+  return { ...profile, models: [...choices, ...profile.models], modelThinkingLevels };
 }
 
 // The CLI supplies the provider's model list. Keep only picker metadata.

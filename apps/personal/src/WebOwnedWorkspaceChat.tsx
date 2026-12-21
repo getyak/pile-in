@@ -20,7 +20,7 @@ import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStat
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RichText } from "./Markdown";
-import { readOwnedHistory, openOwnedWorkspaceThread, readOwnedAgentSources, readOwnedWorkspaceSendReceipt, webSessionChanged, type OwnedWorkspaceThread } from "./web-agent-api";
+import { retryLocalScout, readOwnedHistory, openOwnedWorkspaceThread, readOwnedAgentSources, readOwnedWorkspaceSendReceipt, webSessionChanged, type OwnedWorkspaceThread } from "./web-agent-api";
 import { WebConversationOptions } from "./WebConversationOptions";
 import { useConversationPreferences } from "./conversation-preferences";
 import { useConversationReading } from "./conversation-reading";
@@ -35,6 +35,21 @@ import { clearOwnedExcerptReceipt, readOwnedExcerptReceipt, writeOwnedExcerptRec
   type OwnedExcerptReceipt } from "./owned-workspace-excerpt-receipts";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
+
+function failureReason(code?: string) {
+  switch (code) {
+    case "provider_rate": return t("localagents.check.rate");
+    case "provider_quota": return t("localagents.check.quota");
+    case "provider_limit": return t("localagents.check.limit");
+    case "provider_authentication_failed": return t("localagents.check.credentials");
+    case "authentication_required": return t("localagents.check.login");
+    case "provider_unreachable": return t("localagents.check.network");
+    case "timeout": return t("localagents.check.timeout");
+    case "model_unavailable": return t("localagents.check.model");
+    case "unsupported_cli_version": case "spawn_failed": return t("localagents.check.setup");
+    case "model_mismatch": case "reply_missing": case "execution_failed": return t("localagents.check.failed");
+  }
+}
 
 export type LocalChatControls = {
   openLocal: () => void;
@@ -108,7 +123,12 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
   const [readingOlder, setReadingOlder] = useState(false);
   const historyCache = account?.auth?.signedIn && account.profile?.code === actorCode ? ownedWorkspaceHistory : undefined;
   const cachedThread = initialThreadId === undefined ? undefined : historyCache?.get(historyKey(sourceId, agentId, initialThreadId));
-  const visibleThread = thread ?? cachedThread;
+  // Older servers page by import sequence. Sort the merged display only,
+  // leaving the transport cursor and the original message IDs intact.
+  const received = thread ?? cachedThread;
+  const visibleThread = received && sourceId === "pile-in-account"
+    ? { ...received, messages: [...received.messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)) }
+    : received;
   const [replyTarget, setReplyTarget] = useState<ReplyTarget>();
   const quotes = resolveMessages(visibleThread?.messages ?? []);
   const outbox = useOwnedWorkspaceOutbox(actorCode, accountOrigin);
@@ -346,6 +366,11 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
     setRetryingRun(runId);
     setRetryError(undefined);
     try {
+      const failed = original?.messages.find(row => row.id === messageId && row.replyRetryRunId === runId);
+      if (desktop && sourceId === "pile-in-account" && failed?.localRetry && failed.outgoingClientId) {
+        await retryLocalScout(actorCode, failed.outgoingClientId, runId, command.clientId, signal);
+        return;
+      }
       const result = await openOwnedWorkspaceThread(actorCode, sourceId, agentId, command, signal);
       if (!signal.aborted && threadRef.current === original) replace(result);
     } catch (failure) {
@@ -457,6 +482,7 @@ export function WebOwnedWorkspaceChat({ deviceDraft, actorCode, sourceId, source
             {thread && message.executionState && <AgentActivity testId="web-owned-chat-execution"
               state={message.executionState} agentName={title} sourceName={sourceName}
               loginCommand={agentId === "agent_claude" ? "claude auth login" : undefined}
+              reason={failureReason(message.failureCode)}
               feedback={retryError && retryError.runId === message.replyRetryRunId ? retryError.text : undefined}
               action={message.executionState === "failed" && message.replyRetryRunId
                 ? { label: t("timeline.run.rerun"), testId: "web-owned-chat-retry-execution", disabled: Boolean(retryingRun),

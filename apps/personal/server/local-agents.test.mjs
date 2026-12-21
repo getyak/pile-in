@@ -87,6 +87,11 @@ else if (args[0] === '--help') {
     if (mode === 'hang') { process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); return; }
     if (mode === 'overflow') return write('x'.repeat(100000));
     if (mode === 'model-not-found') { write({ type: 'error', error: { code: 'model_not_found', message: secret } }); process.exitCode = 1; return; }
+    if (mode === 'stream-failure') {
+      write(JSON.stringify({type:'rate_limit_event',rate_limit_info:{status:'allowed'}}) + '\n');
+      write(JSON.stringify({type:'result',is_error:true,result:fixture.diagnostic}));
+      process.exitCode = 1; return;
+    }
     if (mode === 'quota') { process.stderr.write('429 quota exceeded ' + secret); process.exitCode = 1; return; }
     if (mode === 'malicious-output') { write(JSON.stringify({ type: 'tool_result', text: secret })); process.stderr.write(secret); return; }
     const done = () => {
@@ -834,4 +839,32 @@ test('desktop snapshots withhold the old account balance and proof during a slow
     await api('integrations');
     assert.equal(f.calls.length, before);
   } finally { await server.close(); }
+});
+
+test('Claude failures ignore routine rate events and distinguish terminal provider errors', async t => {
+  for (const [diagnostic, code] of [['model_not_found','model_unavailable'], ['insufficient_balance','provider_quota'],
+    ['rate_limit_error', 'provider_rate'], ['unrelated error', 'execution_failed']]) {
+    const f = await fixture(t, { mode: 'stream-failure', diagnostic });
+    await assert.rejects(f.execute('claude'), safeError(code));
+  }
+});
+
+test('a newer visible Codex catalog supplements the CLI without overriding it', async t => {
+  const f = await fixture(t);
+  const directory = join(f.directory, '.codex');
+  f.deps.env.CODEX_HOME = directory;
+  await mkdir(directory);
+  await writeFile(join(directory, 'models_cache.json'), JSON.stringify({
+    fetched_at: new Date().toISOString(), models: [
+      { slug: 'extra-model', visibility: 'list', display_name: 'Extra model', instructions: SECRET,
+        supported_reasoning_levels: [{ effort: 'medium' }, { effort: 'bogus' }] },
+      { slug: 'hidden-model', visibility: 'hide' }, { slug: 'fixture-default', visibility: 'list' },
+    ],
+  }));
+  const { agents: [agent] } = await discoverLocalAgents({ ids: ['codex'], deps: f.deps });
+  assert.deepEqual(agent.profile.models.map(m => m.id), ['extra-model', 'fixture-default', 'fixture-light']);
+  assert.equal(agent.profile.defaults.model, 'fixture-default');
+  assert.equal(agent.profile.models[0].cached, true);
+  assert.equal(JSON.stringify(agent.profile).includes(SECRET), false);
+  assert.equal(resolveExecution(agent.profile, { modelMode: 'fixed', model: 'extra-model', provider: 'openai' }).thinking, 'medium');
 });

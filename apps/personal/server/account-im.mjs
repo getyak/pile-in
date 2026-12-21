@@ -8,6 +8,13 @@ export const dialogAgent = 'pile-in-dialog';
 export const scoutThread = 'scout';
 const appearance = { color: 'teal', icon: 'auto', avatar: null, avatarAgent: 'agentroom' };
 const guide = { id: scoutAgent, name: 'Scout', description: '', status: 'ready', appearance };
+// Keep the append sequence for synchronization and read counts. Imported
+// Scout history uses event time, with the append sequence breaking ties.
+// Some older publishers used +0000 instead of +00:00. Never let a
+// previously accepted date produce a NULL key that breaks tuple pagination.
+const timestamp = "json_extract(payload,'$.createdAt')";
+const eventTime = `coalesce(julianday(${timestamp}), julianday(substr(${timestamp},1,length(${timestamp}) - 2) || ':' || substr(${timestamp},-2)), 0)`;
+const chronological = `${eventTime} DESC, sequence DESC`;
 const conversation = (source, thread, agent) => agent === scoutAgent ? [accountSource, scoutThread] : [source, thread];
 
 // Only a committed, readable history tail may supply an inbox excerpt.
@@ -31,6 +38,7 @@ export class AccountIM {
         FOREIGN KEY(owner,executor) REFERENCES mobile_sources(owner,source_id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS account_im_order ON account_im_events(owner,source,thread,sequence);
+      CREATE INDEX IF NOT EXISTS account_im_scout_time ON account_im_events(owner,source,thread,${eventTime},sequence);
       CREATE VIEW IF NOT EXISTS account_im_routes AS
         SELECT t.* FROM mobile_source_threads t JOIN mobile_source_thread_indexes i
           ON i.owner=t.owner AND i.source_id=t.source_id AND i.active=t.generation
@@ -176,7 +184,7 @@ export class AccountIM {
       .get(owner, executor, clientId);
     if (!current) return [];
     const rows = this.db.prepare(`SELECT payload FROM account_im_events WHERE owner=? AND source=? AND thread=?
-      AND sequence<? AND executor<>? AND local_id IS NOT NULL ORDER BY sequence DESC LIMIT 100`)
+      AND sequence<? AND executor<>? AND local_id IS NOT NULL ORDER BY ${chronological} LIMIT 100`)
       .all(owner, accountSource, scoutThread, current.sequence, executor);
     const history = [];
     let remaining = 240_000;
@@ -194,9 +202,9 @@ export class AccountIM {
       count(*) FILTER (WHERE json_extract(payload,'$.role')='assistant') AS replies
       FROM account_im_events WHERE owner=? AND source=? AND thread=?`).get(owner, source, thread);
     const tail = this.db.prepare(`SELECT payload FROM account_im_events
-      WHERE owner=? AND source=? AND thread=? ORDER BY sequence DESC LIMIT 1`).get(owner, source, thread);
+      WHERE owner=? AND source=? AND thread=? ORDER BY ${source === accountSource ? chronological : 'sequence DESC'} LIMIT 1`).get(owner, source, thread);
     const preview = historyPreview(tail?.payload);
-    return { historyVersion: digest(JSON.stringify(row)), readSequence: row.replies, updatedAt: preview?.at ?? 0, preview };
+    return { historyVersion: digest(JSON.stringify(source === accountSource ? ['time-v1', row] : row)), readSequence: row.replies, updatedAt: preview?.at ?? 0, preview };
   }
 
   scout(owner, online) {
@@ -218,20 +226,24 @@ export class AccountIM {
     const updatedAt = Math.max(state.updatedAt, route?.updated_at ?? 0);
     const base = { id: threadId, agentId, title: route?.title ?? 'Scout', updatedAt: new Date(updatedAt).toISOString() };
     const scope = 'owner=? AND source=? AND thread=?';
-    let end = Number.MAX_SAFE_INTEGER;
+    const scout = sourceId === accountSource;
+    let boundary = '';
+    const params = [...key];
     if (beforeMessageId !== undefined) {
       if (typeof beforeMessageId !== 'string' || afterHash !== undefined) throw conflict();
-      const cursor = this.db.prepare(`SELECT sequence FROM account_im_events WHERE ${scope} AND message_id=?`).get(...key, beforeMessageId);
+      const cursor = this.db.prepare(`SELECT sequence,${eventTime} AS at FROM account_im_events WHERE ${scope} AND message_id=?`).get(...key, beforeMessageId);
       if (!cursor) throw conflict();
-      end = cursor.sequence;
+      boundary = scout ? `AND (${eventTime},sequence)<(?,?)` : 'AND sequence<?';
+      if (scout) params.push(cursor.at);
+      params.push(cursor.sequence);
     } else {
       base.readSequence = state.readSequence;
       base.readBaseline = Math.min(base.readSequence, route?.read_baseline ?? this.scouts(owner)[0]?.read_baseline ?? 0);
     }
     const messages = [];
     if (afterHash === version) return { online, version, delta: true, thread: { ...base, messages } };
-    const rows = this.db.prepare(`SELECT payload FROM account_im_events WHERE ${scope} AND sequence<?
-      ORDER BY sequence DESC LIMIT 101`).all(...key, end);
+    const rows = this.db.prepare(`SELECT payload FROM account_im_events WHERE ${scope} ${boundary}
+      ORDER BY ${scout ? chronological : 'sequence DESC'} LIMIT 101`).all(...params);
     let remaining = 240_000;
     for (const row of rows) {
       remaining -= Buffer.byteLength(row.payload) + 1;

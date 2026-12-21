@@ -2340,7 +2340,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
           mobileSourceRetirement: true,
           mobileSourceDiscovery: true,
           ...(!accountIdentity.browser && { mobileCatalogRevision: mobileSources.catalogRevision(person.code) }),
-          accountWorkspaceAccess: true, ownedHistoryProtocol: 1, accountIMProtocol: 1,
+          accountWorkspaceAccess: true, ownedHistoryProtocol: 1, accountIMProtocol: 1, executionFailureProtocol: 1,
           mobileGroupAgentSharing: true,
           mobileCardWriteScope: true,
           ...(liveActivities.enabled && !accountIdentity.browser && { liveActivityRegistration: true }),

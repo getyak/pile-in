@@ -1,3 +1,4 @@
+import { runFailure } from './execution-failure.mjs';
 import { accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
@@ -295,7 +296,7 @@ export function createMobileCompanion({
       return Boolean(connection && !connection.node);
     },
   };
-  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, accountIM: () => config.accountIM, appendMessage, executionProjects, onThreadChanged, missing,
+  const chats = createWorkspaceAgentChats({ store, messenger, selectedAgents, accountIM: () => config.accountIM, failureDetails: config.failureDetails, appendMessage, executionProjects, onThreadChanged, missing,
     durableSendScope: config.allowWebChats ? () => ({ ownerCode: config.ownerCode, sourceId: source().sourceId }) : undefined });
   const { availableAgent, requireAgent, threadAgent, requireThread, threadDetail } = chats;
   const roomApprovals = config.allowWebApprovalDecisions
@@ -1114,6 +1115,22 @@ export function createMobileCompanion({
 
   return {
     address: () => server.address(),
+    // Older Friends servers know the run and send IDs but not the cause
+    // or how to route Scout retries. Resolve only this Mac's own receipts.
+    localScoutRun(owner, clientId, runId) {
+      if (!config.accountIM || !canPublishCatalog() || config.ownerCode !== owner || !clientId || !runId) return;
+      const thread = store.get('thread', store.get('setting', 'workspace-guide')?.threadId);
+      if (!thread || threadAgent(thread) !== scoutAgent) return;
+      const run = thread.runs.find(item => item.id === runId);
+      if (!run) return;
+      const receipt = store.get('owned_workspace_send_receipt', run.messageId);
+      if (receipt?.ownerCode !== owner || receipt.sourceId !== source().sourceId || receipt.clientId !== clientId ||
+          receipt.threadId !== thread.id) return;
+      return { failureCode: runFailure(run), retry(requestId) {
+        chats.run({ operation: 'retry-delivered', agentId: scoutAgent, threadId: thread.id,
+          messageId: run.messageId, runId, clientId: requestId });
+      } };
+    },
     ownedSourceId: () => canPublishCatalog() ? source().sourceId : undefined,
     conversationPreferenceKey: thread => canPublishCatalog() && threadAgent(thread) === scoutAgent
       ? `workspace/${accountSource}/${scoutThread}` : canPublishCatalog() && threadAgent(thread)

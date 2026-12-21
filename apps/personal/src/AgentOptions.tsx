@@ -41,6 +41,9 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
     onChange({ ...next, thinking: value.thinking === "follow" || allowed.includes(value.thinking) ? value.thinking : "follow" });
   };
 
+  const option = (item: AgentProfile["models"][number]) => <option key={modelKey(item.provider, item.id)}
+    value={modelKey(item.provider, item.id)}>{profile.providers.length > 1 ? `${item.name} · ${item.provider}` : item.name}</option>;
+  const cached = profile.models.filter(item => item.cached);
   return <section className="im-agent-options" aria-label={t("agentprofile.options.ariaLabel")} data-testid="im-agent-options">
     <div className="im-agent-fields">
       <label>{t("agentprofile.model.label")}
@@ -58,7 +61,8 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
         }}>
           <option value="follow">{defaultName ? t("agentprofile.model.defaultWithName", { name: defaultName }) : t("agentprofile.model.default")}</option>
           {!followsModel && !custom && !selected && <option value={modelSelection} disabled>{t("agentprofile.model.unavailable", { model: model || t("agentprofile.model.selected") })}</option>}
-          {profile.models.map(item => <option key={modelKey(item.provider, item.id)} value={modelKey(item.provider, item.id)}>{profile.providers.length > 1 ? `${item.name} · ${item.provider}` : item.name}</option>)}
+          {profile.models.filter(item => !item.cached).map(option)}
+          {cached.length > 0 && <optgroup label={t("agentprofile.model.cached")}>{cached.map(option)}</optgroup>}
           {supportsCustom && <option value="fixed">{t("agentprofile.model.custom")}</option>}
         </select>
       </label>
