@@ -429,6 +429,7 @@ export function Preferences({
               />
               <div className="form-actions">
                 <button
+                  type="submit"
                   className="primary-button"
                   data-testid="personal-memory-save"
                   disabled={busy || !memory.trim()}

@@ -52,7 +52,7 @@ export function WorkspaceWelcome({ data, contacts, friends, friendsOffline, onCo
           : <p>{t("workdirs.welcome.localFirst")}</p>}
       </section>
       <button type="button" className="im-primary" data-testid="workspace-welcome-local" disabled={busy} onClick={() => void complete("local")}>{t("workdirs.welcome.pickLocal")}<ArrowRight size={17} /></button>
-      <button className="im-text-button" data-testid="im-welcome-start" disabled={busy}>{busy ? t("mcp.saving") : <>{t("workdirs.welcome.enterWorkspace")}<ArrowRight size={17} /></>}</button>
+      <button type="submit" className="im-text-button" data-testid="im-welcome-start" disabled={busy}>{busy ? t("mcp.saving") : <>{t("workdirs.welcome.enterWorkspace")}<ArrowRight size={17} /></>}</button>
     </form>
     <div className="workspace-welcome-options">
       <button type="button" disabled={busy} data-testid="workspace-welcome-agents" onClick={() => void complete("agents")}><Sparkles size={17} />{t("workdirs.welcome.suggestRoles")}</button>

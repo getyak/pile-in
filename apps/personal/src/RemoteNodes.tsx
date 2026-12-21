@@ -60,7 +60,7 @@ export function RemoteNodes({ nodes, onRefresh, runFact }: { nodes: RemoteNode[]
       <label>{t("nodes.url")}<input type="url" required value={url} disabled={Boolean(busy)} placeholder="http://100.x.x.x:18750" data-testid="personal-node-url" onChange={e => { setUrl(e.target.value); requestId.current = key(); }} /></label>
       <label>{t("nodes.token")}<input type="password" required autoComplete="new-password" spellCheck={false} value={token} maxLength={512} disabled={Boolean(busy)} data-testid="personal-node-token" onChange={e => { setToken(e.target.value); requestId.current = key(); }} /></label>
       <p className="field-help">{t("nodes.help")}</p>
-      <div className="form-actions"><button className="text-button" type="button" disabled={Boolean(busy)} onClick={reset}>{t("common.cancel")}</button><button className="integration-button" disabled={Boolean(busy)} data-testid="personal-node-save">{busy === "connect" ? t("nodes.connecting") : t("runner.setup.add")}</button></div>
+      <div className="form-actions"><button className="text-button" type="button" disabled={Boolean(busy)} onClick={reset}>{t("common.cancel")}</button><button type="submit" className="integration-button" disabled={Boolean(busy)} data-testid="personal-node-save">{busy === "connect" ? t("nodes.connecting") : t("runner.setup.add")}</button></div>
     </form>}
     <p className="integration-note">{t("nodes.note")}</p>
     {notice && <p className="integration-notice" role="status">{notice}</p>}

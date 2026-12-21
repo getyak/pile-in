@@ -63,6 +63,8 @@ jobs:
         run: node --input-type=module -e 'await import("./apps/desktop/out/main/personal/index.mjs")'
       - run: pnpm run test:dev
       - run: pnpm -r --if-present test
+      - name: Require an explicit type on every button
+        run: node dev/button-contract.mjs --fail-on=missing-type
       - name: Install browser for personal workspace acceptance
         # Hosted Ubuntu already supplies the Chromium runtime libraries. Avoid
         # making every browser check depend on extra-font apt mirror availability.

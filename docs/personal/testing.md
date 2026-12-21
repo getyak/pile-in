@@ -149,7 +149,7 @@ node dev/agentroom-acceptance.mjs --native
 
 CI 只收集焦点检查的截图和焦点揭示审计的报告、截图，排除这两个检查的工作区数据库。命中、点击反馈和滚动复测的结果见任务日志。
 
-`node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。
+`node dev/button-contract.mjs` 静态估算按钮类型、可读名称和内联样式问题。结果写入 `AGENTROOM_EVIDENCE_DIR` 或 `output` 下的 `button-contract.json`。默认只报告，`--strict` 在有待核查项时返回非零退出码。CI 使用 `--fail-on=missing-type` 要求每个按钮显式声明类型，其他类别只报告。可在同一个参数中用逗号组合 `missing-type`、`check-accessible-name` 和 `inline-style`。重复传入 `--fail-on` 时合并所选规则。空值、未知类别或用空格代替等号时退出码为 2。
 
 ## 键盘焦点
 
