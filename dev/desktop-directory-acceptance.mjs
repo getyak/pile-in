@@ -280,8 +280,9 @@ try {
   await focus(b.page);
   await expect(groupRow(b)).toBeVisible({ timeout: 20000 });
   await groupRow(b).click();
-  await expect(groupChat(b).getByTestId('im-group-artwork').first()).toBeVisible();
-  await expect(groupChat(b).getByTestId('im-group-member-avatar')).toHaveCount(0);
+  // The second Mac receives the same group member list for its header portrait.
+  await expect(groupChat(b).getByTestId('im-group-member-avatar')).toHaveCount(3);
+  await expect(groupChat(b).getByTestId('im-group-artwork')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('im-mention-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('group-sharing-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('im-account-group-manage')).toHaveCount(0);
