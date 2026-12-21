@@ -74,6 +74,22 @@ export function applyLocalOverlay(snapshot, intents) {
   const dialogList = Array.isArray(snapshot?.dialogList) ? snapshot.dialogList.map(item => ({ ...item })) : undefined;
   const reads = new Map((snapshot?.conversationReads || []).map(item => [item.key, { ...item }]));
   const readHeads = new Map((snapshot?.conversationReadHeads || []).map(item => [item.key, { ...item }]));
+  const friendInbox = snapshot?.friendInbox && isRecord(snapshot.friendInbox)
+    ? { direct: (Array.isArray(snapshot.friendInbox.direct) ? snapshot.friendInbox.direct : []).map(row => ({ ...row })),
+        groupUnread: Array.isArray(snapshot.friendInbox.groupUnread) ? [...snapshot.friendInbox.groupUnread] : [] }
+    : undefined;
+  const clearInboxUnread = key => {
+    if (!friendInbox) return;
+    if (key.startsWith('direct/')) {
+      const code = key.slice('direct/'.length);
+      for (const row of friendInbox.direct) if (row.code === code) row.unread = false;
+    } else if (key.startsWith('group/')) {
+      const id = key.slice('group/'.length);
+      friendInbox.groupUnread = friendInbox.groupUnread.filter(item => item !== id);
+    }
+  };
+  const clearsToHead = (key, messageId) =>
+    typeof messageId === 'string' && readHeads.get(key)?.messageId === messageId;
   let nextPinOrder = dialogList?.reduce((max, item) => Math.max(max, item.pinOrder || 0), 0) ?? 0;
   const dialogFor = key => {
     if (!dialogList) return undefined;
@@ -119,6 +135,9 @@ export function applyLocalOverlay(snapshot, intents) {
       } else if (operation === 'open') {
         reads.set(intent.targetKey, { ...current, manualUnread: false, version: (current.version || 0) + 1 });
       }
+      if (operation === 'mark-read' && clearsToHead(intent.targetKey, payload.messageId)) clearInboxUnread(intent.targetKey);
+    } else if (intent.kind === 'read-position') {
+      if (clearsToHead(intent.targetKey, payload.messageId)) clearInboxUnread(intent.targetKey);
     }
   }
   return {
@@ -126,6 +145,7 @@ export function applyLocalOverlay(snapshot, intents) {
     ...(dialogList ? { dialogList } : {}),
     reads: [...reads.values()],
     readHeads: [...readHeads.values()],
+    ...(friendInbox ? { friendInbox } : {}),
   };
 }
 
@@ -228,8 +248,12 @@ export class LocalFirstStore {
         this.db.prepare(`DELETE FROM lf_intents WHERE scope=? AND kind='preference' AND target_key=?
           AND json_extract(payload,'$.field')=?`).run(scope, targetKey, payload.field);
       } else if (kind === 'pin-swap') {
-        const rows = this.db.prepare("SELECT id,target_key,payload FROM lf_intents WHERE scope=? AND kind='pin-swap'").all(scope);
+        // Pending swaps compose in queue order; keep every pending step so
+        // successive offline moves replay against the server's fresh positions.
+        // Only stale failed swaps touching these keys are replaced by a new action.
+        const rows = this.db.prepare("SELECT id,target_key,payload,state FROM lf_intents WHERE scope=? AND kind='pin-swap'").all(scope);
         for (const row of rows) {
+          if (row.state === 'pending') continue;
           const previous = JSON.parse(row.payload);
           if ((row.id !== id) && ((row.target_key === targetKey && previous.other === payload.other) ||
               (row.target_key === payload.other && previous.other === targetKey) ||
@@ -266,9 +290,11 @@ export class LocalFirstStore {
     const lease = Math.max(1_000, Math.min(120_000, Number.isFinite(leaseMs) ? leaseMs : 15_000));
     return this.store.transaction(() => {
       const at = now();
-      const row = this.db.prepare(`SELECT * FROM lf_intents WHERE scope=? AND state='pending'
-        AND (claimed_until IS NULL OR claimed_until<? OR claimed_by=?) ORDER BY seq LIMIT 1`).get(scope, at, owner);
+      // Only the oldest pending intent is claimable. Skipping a leased head would
+      // let a later intent (for example a chained pin move) replay out of order.
+      const row = this.db.prepare("SELECT * FROM lf_intents WHERE scope=? AND state='pending' ORDER BY seq LIMIT 1").get(scope);
       if (!row) return null;
+      if (row.claimed_until != null && row.claimed_until >= at && row.claimed_by !== owner) return null;
       this.db.prepare('UPDATE lf_intents SET claimed_by=?, claimed_until=?, updated_at=? WHERE scope=? AND id=?')
         .run(owner, at + lease, at, scope, row.id);
       return readIntent(this.db.prepare('SELECT * FROM lf_intents WHERE scope=? AND id=?').get(scope, row.id));

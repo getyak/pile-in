@@ -122,6 +122,25 @@ test('only one owner claims a pending intent and an expired lease can be reclaim
   } finally { await fixture.cleanup(); }
 });
 
+test('a leased head intent blocks later intents so offline actions replay in queue order', async () => {
+  const fixture = await workspace();
+  try {
+    const { local, store, close } = fixture.open();
+    const scope = accountScope(origin, 'owner-a');
+    local.saveSnapshot({ origin, actorCode: 'owner-a', state: state('owner-a') });
+    local.enqueueIntent(scope, intention('intent-0001', 'pin-swap', 'direct/A', { other: 'direct/B' }));
+    local.enqueueIntent(scope, intention('intent-0002', 'pin-swap', 'direct/A', { other: 'direct/C' }));
+    assert.equal(local.claimNext(scope, 'window-one', 60_000).id, 'intent-0001');
+    assert.equal(local.claimNext(scope, 'window-two', 60_000), null);
+    assert.equal(local.claimNext(scope, 'window-one', 60_000).id, 'intent-0001');
+    store.db.prepare('UPDATE lf_intents SET claimed_until=0 WHERE scope=?').run(scope);
+    assert.equal(local.claimNext(scope, 'window-two', 60_000).id, 'intent-0001');
+    local.resolveIntent(scope, 'intent-0001', { state: 'done' });
+    assert.equal(local.claimNext(scope, 'window-two', 60_000).id, 'intent-0002');
+    close();
+  } finally { await fixture.cleanup(); }
+});
+
 test('corrupt snapshots and caches are rebuilt in isolation without touching valid records', async () => {
   const fixture = await workspace();
   try {
@@ -171,6 +190,80 @@ test('the local overlay applies pin swaps and clears manual unread on open', () 
   assert.equal(result.dialogList.find(item => item.key === 'a').pinOrder, 1);
   assert.equal(result.dialogList.find(item => item.key === 'b').pinOrder, 2);
   assert.equal(result.reads.find(item => item.key === 'a').manualUnread, false);
+});
+
+test('offline read intents clear inbox unread only when the read reaches the conversation head', () => {
+  const snapshot = { ...state('owner-a'),
+    friendInbox: { direct: [
+      { code: 'AR-A', lastMessageAt: 10, unread: true },
+      { code: 'AR-B', lastMessageAt: 9, unread: true },
+    ], groupUnread: ['room-1', 'room-2'] },
+    conversationReadHeads: [
+      { key: 'direct/AR-A', messageId: 'msg-a1' },
+      { key: 'direct/AR-B', messageId: 'msg-b1' },
+      { key: 'group/room-1', messageId: 'msg-g1' },
+    ],
+  };
+  const stale = applyLocalOverlay(snapshot, [
+    { kind: 'read', targetKey: 'direct/AR-A', payload: { operation: 'mark-read', messageId: 'msg-old' }, state: 'pending' },
+    { kind: 'read-position', targetKey: 'group/room-1', payload: { messageId: 'msg-old', groupId: 'room-1' }, state: 'pending' },
+  ]);
+  assert.equal(stale.friendInbox.direct.find(row => row.code === 'AR-A').unread, true);
+  assert.deepEqual(stale.friendInbox.groupUnread, ['room-1', 'room-2']);
+
+  const cleared = applyLocalOverlay(snapshot, [
+    { kind: 'read', targetKey: 'direct/AR-A', payload: { operation: 'mark-read', messageId: 'msg-a1' }, state: 'pending' },
+    { kind: 'read', targetKey: 'direct/AR-B', payload: { operation: 'mark-unread' }, state: 'pending' },
+    { kind: 'read-position', targetKey: 'group/room-1', payload: { messageId: 'msg-g1', groupId: 'room-1' }, state: 'pending' },
+  ]);
+  assert.equal(cleared.friendInbox.direct.find(row => row.code === 'AR-A').unread, false);
+  assert.equal(cleared.friendInbox.direct.find(row => row.code === 'AR-B').unread, true);
+  assert.deepEqual(cleared.friendInbox.groupUnread, ['room-2']);
+  assert.equal(snapshot.friendInbox.direct.find(row => row.code === 'AR-A').unread, true);
+});
+
+test('successive pending pin swaps stay queued and compose in order', async () => {
+  const fixture = await workspace();
+  try {
+    const { local, close } = fixture.open();
+    const scope = accountScope(origin, 'owner-a');
+    const keys = ['direct/A', 'direct/B', 'direct/C'];
+    const snapshot = { ...state('owner-a', 1),
+      conversationPreferences: keys.map(key => ({ key, version: 1, pinned: true, archived: false })),
+      dialogList: [
+        { key: 'direct/A', activityAt: 3, pinOrder: 3 },
+        { key: 'direct/B', activityAt: 2, pinOrder: 2 },
+        { key: 'direct/C', activityAt: 1, pinOrder: 1 },
+      ],
+    };
+    const pinnedOrder = applied => [...applied].sort((a, b) => (b.pinOrder ?? 0) - (a.pinOrder ?? 0)).map(item => item.key);
+    local.saveSnapshot({ origin, actorCode: 'owner-a', state: snapshot });
+    local.enqueueIntent(scope, intention('intent-0001', 'pin-swap', 'direct/A', { other: 'direct/B' }));
+    local.enqueueIntent(scope, intention('intent-0002', 'pin-swap', 'direct/A', { other: 'direct/C' }));
+    let account = local.readAccount(scope);
+    assert.deepEqual(account.intents.map(intent => intent.id), ['intent-0001', 'intent-0002']);
+    assert.deepEqual(pinnedOrder(account.overlay.dialogList), ['direct/B', 'direct/C', 'direct/A']);
+
+    local.resolveIntent(scope, 'intent-0001', { state: 'done' });
+    const refreshed = { ...snapshot, revision: 2,
+      conversationPreferences: keys.map(key => ({ key, version: 2, pinned: true, archived: false })),
+      dialogList: [
+        { key: 'direct/B', activityAt: 2, pinOrder: 3 },
+        { key: 'direct/A', activityAt: 3, pinOrder: 2 },
+        { key: 'direct/C', activityAt: 1, pinOrder: 1 },
+      ],
+    };
+    local.saveSnapshot({ origin, actorCode: 'owner-a', state: refreshed, revision: 2 });
+    account = local.readAccount(scope);
+    assert.deepEqual(pinnedOrder(account.overlay.dialogList), ['direct/B', 'direct/C', 'direct/A']);
+
+    // Only a failed non-pending step touching the same keys is replaced by a new swap.
+    local.resolveIntent(scope, 'intent-0002', { state: 'error', error: 'changed elsewhere' });
+    local.enqueueIntent(scope, intention('intent-0003', 'pin-swap', 'direct/A', { other: 'direct/C' }));
+    account = local.readAccount(scope);
+    assert.deepEqual(account.intents.map(intent => intent.id), ['intent-0003']);
+    close();
+  } finally { await fixture.cleanup(); }
 });
 
 test('conversation history cache stays inside one account, strips secrets, clears on revocation and stays bounded', async () => {

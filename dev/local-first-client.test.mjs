@@ -371,6 +371,47 @@ test('local-first writers stay silent when the service only offers the direct AP
   assert.deepEqual(calls, ['/local-first/state']);
 });
 
+
+test('client overlay matches server inbox unread clearing and chained pin swaps', () => {
+  const mod = loadTs('apps/personal/src/local-first.ts', { api: async () => { throw new Error('offline'); } }, ['applyLocalOverlay']);
+  const state = {
+    enabled: true, origin: 'https://friends.example.test', profile: { code: 'AR-1' },
+    conversationPreferences: ['direct/A', 'direct/B', 'direct/C'].map(key => ({ key, version: 1, pinned: true, archived: false })),
+    dialogList: [
+      { key: 'direct/A', activityAt: 3, pinOrder: 3 },
+      { key: 'direct/B', activityAt: 2, pinOrder: 2 },
+      { key: 'direct/C', activityAt: 1, pinOrder: 1 },
+    ],
+    conversationReads: [],
+    conversationReadHeads: [
+      { key: 'direct/A', messageId: 'm-a' },
+      { key: 'direct/B', messageId: 'm-b' },
+      { key: 'group/g1', messageId: 'm-g' },
+    ],
+    friendInbox: {
+      direct: [
+        { code: 'A', lastMessageAt: 10, unread: true },
+        { code: 'B', lastMessageAt: 9, unread: true },
+      ],
+      groupUnread: ['g1', 'g2'],
+    },
+  };
+  const result = mod.applyLocalOverlay(state, [
+    { kind: 'pin-swap', targetKey: 'direct/A', payload: { other: 'direct/B' }, state: 'pending' },
+    { kind: 'pin-swap', targetKey: 'direct/A', payload: { other: 'direct/C' }, state: 'pending' },
+    { kind: 'read', targetKey: 'direct/A', payload: { operation: 'mark-read', messageId: 'm-old' }, state: 'pending' },
+    { kind: 'read', targetKey: 'direct/B', payload: { operation: 'mark-read', messageId: 'm-b' }, state: 'pending' },
+    { kind: 'read-position', targetKey: 'group/g1', payload: { messageId: 'm-g', groupId: 'g1' }, state: 'pending' },
+  ]);
+  const plain = value => JSON.parse(JSON.stringify(value));
+  const order = [...result.dialogList].sort((a, b) => (b.pinOrder ?? 0) - (a.pinOrder ?? 0)).map(item => item.key);
+  assert.deepEqual(plain(order), ['direct/B', 'direct/C', 'direct/A']);
+  assert.equal(result.friendInbox.direct.find(row => row.code === 'A').unread, true);
+  assert.equal(result.friendInbox.direct.find(row => row.code === 'B').unread, false);
+  assert.deepEqual(plain(result.friendInbox.groupUnread), ['g2']);
+  assert.equal(state.friendInbox.direct.find(row => row.code === 'B').unread, true);
+});
+
 test('first snapshot refresh only follows an account the local-first store already points at', () => {
   const mod = loadTs('apps/personal/src/local-first.ts', {}, ['needsFirstSnapshotRefresh']);
   const key = '["https://friends.example.test","AR-1"]';

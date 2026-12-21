@@ -41,7 +41,7 @@ AGENTROOM_PERSONAL_STATIC_DIR="$PWD/apps/personal/dist" \
 node dev/local-first-inbox-acceptance.mjs
 ```
 
-脚本通过产品界面注册并登录合成账号，覆盖：watch 实时新增会话、离线重开恢复列表/置顶顺序/归档/手动未读/已选聊天/历史/草稿且不发送已读、无闪烁帧检查、第二次离线重开保留取消置顶与草稿编辑、断网通过输入框发送好友消息及 origin 归属与离线重开保留、重连收敛不重复行（界面与服务端消息各一条）、watch 活跃延迟、10.5 秒空闲请求计数、404 watch 回退定时刷新、坏旧版 bootstrap 本地缓存回退、切换账号后重置旧账号选中会话与草稿。渲染端替身场景另见 `dev/owned-workspace-inbox-acceptance.mjs`、`dev/personal-pending-send-acceptance.mjs`、`dev/conversations-more-progress-acceptance.mjs` 与 `dev/desktop-directory-acceptance.mjs`。
+脚本通过产品界面注册并登录合成账号，覆盖：watch 实时新增会话、离线重开恢复列表/置顶顺序/归档/手动未读/已选聊天/历史/草稿且不发送已读、无闪烁帧检查、第二次离线重开保留取消置顶与草稿编辑、断网通过输入框发送好友消息及 origin 归属与离线重开保留、重连收敛不重复行（界面与服务端消息各一条）、离线连续两次下移同一置顶会话按队列顺序渲染并在重载与重连后与服务端 pinOrder 一致、离线标已读清除收件箱未读与导航未读徽标且重载保持、离线标未读恢复手动标记与导航徽标、重连后服务端收件箱未读与读状态对齐且无残留意图、watch 活跃延迟、10.5 秒空闲请求计数、404 watch 回退定时刷新、坏旧版 bootstrap 本地缓存回退、切换账号后重置旧账号选中会话与草稿。渲染端替身场景另见 `dev/owned-workspace-inbox-acceptance.mjs`、`dev/personal-pending-send-acceptance.mjs`、`dev/conversations-more-progress-acceptance.mjs` 与 `dev/desktop-directory-acceptance.mjs`。
 
 单元测试：
 

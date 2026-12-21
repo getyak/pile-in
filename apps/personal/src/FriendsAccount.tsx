@@ -257,6 +257,13 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
             break;
           }
         }
+        if (!done && !failure) {
+          // A transient failure must release the lease so the next retry (or a
+          // reloaded window) replays this oldest intent before any later one.
+          const released = await requeueLocalIntent(current, intent.id);
+          if (Array.isArray(released?.intents)) setIntents(released.intents);
+          break;
+        }
         if (done) {
           // Keep the intent overlay until a snapshot that started after this mutation lands.
           // A watch-triggered refresh can supersede ours; join the newer read instead of
