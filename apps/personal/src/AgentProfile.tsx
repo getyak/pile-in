@@ -1,6 +1,6 @@
 import { PlanRow, planState, planSummary, manualLabel, triggerName, planDate } from "./PlanUI";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Clock3, FolderOpen, Link2, Loader2, Pause, Play, Settings2 } from "lucide-react";
+import { Check, GitFork, ChevronRight, Clock3, FolderOpen, Link2, Loader2, Pause, Play, Settings2 } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api, key, RequestError } from "./api";
@@ -40,7 +40,8 @@ const formatDate = (value: string, timeZone?: string) => {
   catch { return new Date(value).toLocaleString("zh-CN"); }
 };
 
-export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged, onAntigravity, initialPlanId, initialRunsOpen = false }: {
+export function AgentProfile({ onTemplate, initialFork, onForked, contact, onClose, onEdit, onChanged, onOpenThread, pendingApprovals, onApprovals, onShare, onGroupShare, onWorkingDirectoryChanged, onAntigravity, initialPlanId, initialRunsOpen = false }: {
+  onTemplate?: () => void;
   initialFork?: boolean;
   onForked: (id: string) => void;
   onAntigravity?: () => void;
@@ -210,6 +211,9 @@ export function AgentProfile({ initialFork, onForked, contact, onClose, onEdit, 
           {onShare && <button type="button" data-testid="im-agent-share" onClick={onShare}><Link2 size={16} aria-hidden="true" />{t("agentprofile.action.share")}</button>}
         </div>}
       </header>
+      {contact.systemRole === "guide" && onTemplate && <button type="button" className="im-agent-basic" data-testid="bot-profile-template" onClick={onTemplate}>
+        <GitFork size={17}/><span>{t("agentprofile.bot.explore")}<small>DSH · Skills · MCP</small></span><ChevronRight size={16}/>
+      </button>}
       {contact.kind === "agent" && (soulWorkspace || contact.binding) && <AgentSoul key={String(soulWorkspace)} contact={contact}
         workspace={soulWorkspace} editing={soulEditing} onEditing={setSoulEditing} onChanged={onChanged} workspaceRevision={workspaceRevision} onWorkspaceSaved={setUpdatedSoul} />}
       <div className="im-agent-profile-details" hidden={soulEditing}>

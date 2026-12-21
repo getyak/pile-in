@@ -83,7 +83,7 @@ try {
     catalog.operations = [operation, ...catalog.operations]; return fulfill(route, operation);
   });
   await page.goto(`http://127.0.0.1:${host.address().port}`);
-  await expect(page.getByTestId('im-pinned')).toContainText('Scout');
+  await expect(page.getByTestId('im-pinned')).toContainText('Pile In Bot');
   const addedContactIds = () => host.store.list('contact')
     .filter(contact => contact.added === true && contact.id !== 'self').map(contact => contact.id).sort();
   const contactsBeforeInstall = addedContactIds();

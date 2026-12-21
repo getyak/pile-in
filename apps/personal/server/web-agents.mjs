@@ -1,3 +1,4 @@
+import { GUIDE_NAME } from './guide-name.mjs';
 import { turnReactionColumn, turnReactions } from './im-participation.mjs';
 import { isStopRequest } from './agent-turn-control.mjs';
 import { t } from './i18n.mjs';
@@ -96,7 +97,7 @@ function directoryEntries(entries, accounts) {
     const token = entry.token;
     const hosted = entry.id === pileInAiId && Object.hasOwn(entry, 'deepseek') ? readPileInAi(entry, url, accounts) : null;
     directory.set(entry.id, {
-      view: { id: entry.id, name: hosted ? 'Pile In AI' : name, ...((registered || hosted) && { builtIn: true }), ...(description && { description }) },
+      view: { id: entry.id, name: hosted ? GUIDE_NAME : name, ...((registered || hosted) && { builtIn: true }), ...(description && { description }) },
       audiences: registered ? null : new Set(entry.emails.map(email => accounts.emailKey(email))),
       binding: hosted?.version ?? accounts.mac('web-agent-binding', url.href, protocolVersion, token ?? null),
       hosted,

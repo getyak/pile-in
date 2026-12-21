@@ -19,6 +19,7 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
   load: (signal: AbortSignal) => Promise<{ models: string[] }>;
 }) {
   const { t } = useI18n();
+  const [all, setAll] = useState(false);
   const [models, setModels] = useState<string[]>([]);
   const [manual, setManual] = useState(false);
   const [open, setOpen] = useState(false);
@@ -31,7 +32,7 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
     if (loading || disabled) return;
     const controller = new AbortController();
     request.current = controller;
-    setLoading(true); setError(undefined); setModels([]); onChange(""); setQuery("");
+    setAll(false); setLoading(true); setError(undefined); setModels([]); onChange(""); setQuery("");
     try {
       const result = await load(controller.signal);
       if (controller.signal.aborted) return;
@@ -44,6 +45,8 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
     } finally { if (!controller.signal.aborted) setLoading(false); }
   };
   const filtered = models.filter(id => id.toLowerCase().includes(query.trim().toLowerCase()));
+  const shortlist = !all && !query.trim() && filtered.length > 6;
+  const choices = shortlist ? [...new Set([...(value && filtered.includes(value) ? [value] : []), ...filtered])].slice(0, 4) : filtered;
   const choose = (id: string) => { onChange(id); setOpen(false); setQuery(""); };
   return <div className="model-picker">
     <div className="model-caption">
@@ -72,8 +75,9 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
           placeholder={t("catalog.dshFilter")} value={query} onChange={e => setQuery(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); if (filtered[0]) choose(filtered[0]); } }}/>}
         <div>
-          {filtered.map(id => <button type="button" data-testid={prefix + "-option-" + id} key={id}
+          {choices.map(id => <button type="button" data-testid={prefix + "-option-" + id} key={id}
             aria-pressed={id === value} onClick={() => choose(id)}><span>{id}</span>{id === value && <Check size={15}/>}</button>)}
+          {shortlist && <button type="button" data-testid={prefix + "-more"} onClick={() => setAll(true)}>{t("agentprofile.model.more")}</button>}
           {!filtered.length && <small role="status">{t("catalog.dshNoMatch")}</small>}
         </div>
       </div>}

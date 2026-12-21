@@ -77,6 +77,7 @@ export type TormieNoteSaved = {
 };
 export type ChatActionResult = { threadId: string; title: string; messageId: string | null; status: string; directTo?: string; agentsWoken?: boolean };
 export type Message = {
+  botWelcome?: boolean;
   agentUpdate?: boolean;
   steering?: { runId: string; state: "sending" | "accepted" | "unknown" };
   chatActionId?: string;

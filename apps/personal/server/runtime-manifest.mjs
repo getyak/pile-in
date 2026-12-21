@@ -12,7 +12,7 @@ export const copiedRuntimeFiles = Object.freeze([
   'agent-info.mjs', 'agent-onboarding.mjs', 'agent-profiles.mjs', 'agent-scheduler.mjs',
   'agent-turn-control.mjs', 'agent-workspaces.mjs', 'agentroom-pi-receipt.mjs', 'agentroom-pi-tools.mjs',
   'agentroom-tool-proxy.mjs', 'append-options.mjs', 'artifact-api.mjs', 'artifact-store.mjs',
-  'artifact-tools.mjs', 'assistant-install.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs',
+  'artifact-tools.mjs', 'assistant-install.mjs', 'assistant-inventory.mjs', 'assistant-manager.mjs', 'bot-template.mjs',
   'caller-folder.mjs', 'caller-project-result.mjs', 'cc-switch.mjs', 'chat-attachments.mjs',
   'chat-reply.mjs', 'chat-steering.mjs', 'chat-tool-transport.mjs', 'chat-tools.mjs',
   'cloud-agents.mjs', 'codex-isolation.mjs', 'collaboration-runtime.mjs', 'contact-label-name.mjs',

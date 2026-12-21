@@ -125,7 +125,7 @@ try {
   await expect(id('friends-group-message')).toHaveCount(1);
   await page.screenshot({ path: join(evidence, 'joins.png') });
   const dialogs = id('web-chat-dialogs');
-  await expect(id('feedback-contact')).toHaveText('Pile In 反馈小助手');
+  await expect(id('feedback-contact')).toHaveCount(0);
   await expect(id('web-official-welcome-link')).toHaveText('来都来了');
   await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('周末散步');
   const scope = async value => {
@@ -136,20 +136,15 @@ try {
   await expect(id('feedback-contact')).toHaveCount(0);
   await expect(id('web-official-welcome-link')).toHaveCount(0);
   await scope('agent');
-  await expect(id('feedback-contact')).toBeVisible();
+  await expect(id('feedback-contact')).toHaveCount(0);
   await expect(id('web-scout-conversation')).toBeVisible();
   await scope('group');
   await expect(id('web-official-welcome-link')).toBeVisible();
   await expect(id('feedback-contact')).toHaveCount(0);
   await id('web-clear-scope').click();
-  const pip = id('web-conversation-row').filter({ has: id('feedback-contact') });
-  for (const pinned of [true, false]) {
-    await id('feedback-contact').click({ button: 'right' });
-    await pip.getByTestId('web-chat-organization-pinned').click();
-    await expect(id('web-chat-pinned-section').getByTestId('feedback-contact')).toHaveCount(Number(pinned));
-  }
-  await id('web-nav-agents').click();
-  await id('web-feedback-agent').click();
+  await id('web-scout-conversation').click();
+  await id('web-bot-explore').click();
+  await id('bot-report').click();
   await expect(id('registration-notice')).toHaveCount(2);
   await user('Nova');
   await expect(id('registration-notice')).toHaveCount(3, { timeout: 18000 });
@@ -162,7 +157,13 @@ try {
   await send();
   assert.ok(interrupted);
   assert.equal(sends, 1);
-  await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pile In 反馈小助手', { timeout: 18000 });
+  await expect(dialogs.getByTestId('web-conversation-row').first()).toContainText('Pile In Bot · 产品反馈', { timeout: 18000 });
+  const pip = id('web-conversation-row').filter({ has: id('feedback-contact') });
+  for (const pinned of [true, false]) {
+    await id('feedback-contact').click({ button: 'right' });
+    await pip.getByTestId('web-chat-organization-pinned').click();
+    await expect(id('web-chat-pinned-section').getByTestId('feedback-contact')).toHaveCount(Number(pinned));
+  }
   await page.screenshot({ path: join(evidence, 'draft.png') });
   await expect(id('web-agent-message').first()).toContainText('取消');
   await id('web-agent-search-toggle').click();

@@ -30,11 +30,11 @@ test('fresh workspace has one real guide conversation without executing a model'
   assert.equal(boot.workspace.guide.agentId, 'codex');
   assert.equal(boot.workspace.guide.executionVerified, false);
   const contact = (await s.get('/contacts')).contacts.find(c => c.systemRole === 'guide');
-  assert.equal(contact.name, 'Scout'); assert.equal(contact.avatar, null);
+  assert.equal(contact.name, 'Pile In Bot'); assert.equal(contact.avatar, null);
   assert.equal(contact.availability, 'ready');
   const thread = await s.get(`/threads/${boot.workspace.guide.threadId}`);
   assert.equal(thread.messages.length, 1); assert.equal(thread.runs.length, 0);
-  assert.match(thread.messages[0].text, /Scout/);
+  assert.match(thread.messages[0].text, /Pile In Bot/);
   await Promise.all([s.get('/bootstrap'), s.get('/contacts'), s.get('/bootstrap')]);
   await s.restart();
   const again = await s.get('/bootstrap');
@@ -94,13 +94,13 @@ test('guide context is bounded facts, never private history or raw configuration
 
 test('seeding Scout preserves existing handles', async t => {
   const s = await setup(t, [agent('codex')]);
-  s.app.store.put('contact', { id: 'owner-scout', kind: 'human', name: 'Scout 原联系人', handle: 'scout', version: 1, binding: null });
-  s.app.store.put('contact', { id: 'owner-scout-2', kind: 'human', name: '其他联系人', handle: 'scout-2', version: 1, binding: null });
+  s.app.store.put('contact', { id: 'owner-scout', kind: 'human', name: 'Scout 原联系人', handle: 'pile-in-bot', version: 1, binding: null });
+  s.app.store.put('contact', { id: 'owner-scout-2', kind: 'human', name: '其他联系人', handle: 'pile-in-bot-2', version: 1, binding: null });
   await s.restart();
   await s.get('/bootstrap');
   const contacts = (await s.get('/contacts')).contacts;
-  assert.equal(contacts.find(c => c.id === 'owner-scout').handle, 'scout');
-  assert.equal(contacts.find(c => c.systemRole === 'guide').handle, 'scout-3');
+  assert.equal(contacts.find(c => c.id === 'owner-scout').handle, 'pile-in-bot');
+  assert.equal(contacts.find(c => c.systemRole === 'guide').handle, 'pile-in-bot-3');
   assert.equal(new Set(contacts.map(c => c.handle)).size, contacts.length);
 });
 
@@ -184,7 +184,7 @@ test('an existing setup-only conversation becomes the default Scout chat without
   assert.deepEqual(s.app.store.list('thread').map(record => record.id), [thread.id]);
   const saved = s.app.store.require('thread', thread.id);
   assert.equal(saved.purpose, undefined);
-  assert.equal(saved.title, 'Scout');
+  assert.equal(saved.title, 'Pile In Bot');
   assert.deepEqual(saved.messages, thread.messages);
 });
 
@@ -201,7 +201,7 @@ test('legacy Roomie gains a local CLI and its original DM dispatches through the
   assert.equal(contact.systemRole, 'guide');
   assert.equal(contact.binding.localAgentId, 'claude');
   assert.equal(contact.availability, 'ready');
-  assert.equal(contact.name, 'Scout');
+  assert.equal(contact.name, 'Pile In Bot');
   for (const field of ['id', 'handle', 'instructions', 'configuration', 'avatar']) assert.deepEqual(contact[field], original[field]);
   assert.equal(s.app.store.get('contact', 'agentroom_guide'), null);
   assert.equal(s.app.store.require('thread', thread.id).purpose, undefined);

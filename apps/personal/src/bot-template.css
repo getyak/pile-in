@@ -1,0 +1,48 @@
+.bot-welcome {
+  width: min(100%, 420px);
+  margin: auto;
+  padding: clamp(16px, 4vh, 44px) 12px;
+  text-align: center;
+  align-self: center;
+  color: var(--im-ink);
+}
+.bot-welcome > img { border-radius: 26%; box-shadow: 0 8px 24px #2624641c; }
+.im-app .bot-welcome h2 { margin: 18px 0 8px; font-size: clamp(21px, 2.3vw, 26px); letter-spacing: -.025em; }
+.bot-welcome h2 svg { vertical-align: -.06em; color: var(--im-blue); }
+.im-app .bot-welcome p { color: var(--im-muted); line-height: 1.7; font-size: 14px; margin: 0 auto 22px; text-wrap: balance; }
+.bot-start { display: grid; gap: 7px; max-width: 332px; margin: auto; }
+.bot-start button, .bot-feedback, .bot-template button, .bot-copy button {
+  display: flex; align-items: center; gap: 9px; cursor: pointer; border: 0; background: none;
+  font: inherit; color: var(--im-blue, var(--accent)); font-size: 13px; padding: 10px 0;
+}
+.bot-start button {
+  min-height: 47px; padding: 0 15px; background: var(--im-well); color: inherit;
+  font-size: 14px; font-weight: 550; border-radius: 13px; overflow-wrap: anywhere;
+}
+.bot-start button:first-child { color: var(--im-blue); background: var(--im-hover); }
+.bot-start button:hover { background: color-mix(in srgb, var(--im-blue) 13%, transparent); }
+.bot-start svg, .bot-template summary svg { width: 18px; height: 18px; flex: none; }
+.bot-start svg:last-child { width: 16px; margin-inline-start: auto; color: var(--im-muted); }
+.bot-feedback { margin: 10px auto 0; color: var(--im-muted); }
+.bot-dialog .modal-inner { display: flex; flex-direction: column; max-height: 88dvh; }
+.bot-template { overflow: auto; padding: 20px 22px 12px; overscroll-behavior: contain; }
+.bot-template header { display: flex; align-items: center; gap: 14px; font-size: 19px; }
+.bot-template small, .bot-template p, .bot-copy p { display: block; font-size: 13px; line-height: 1.65; color: var(--im-muted, var(--secondary)); font-weight: 400; }
+.bot-dialog .bot-template h3 { font-size: 14px; margin: 22px 0 8px; }
+.bot-dialog .bot-template p, .bot-dialog .bot-copy p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.bot-template > details { border-top: 1px solid var(--im-line, var(--line)); }
+.bot-template summary { display: flex; align-items: center; cursor: pointer; gap: 10px; min-height: 47px; font-weight: 550; font-size: 14px; list-style: none; }
+.bot-template summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin: 0 4px 3px auto; opacity: .6; }
+.bot-template details[open] > summary::after { transform: rotate(225deg); margin-bottom: -3px; }
+.bot-template details details { margin-inline-start: 18px; }
+.bot-template details details summary { font-size: 13px; min-height: 38px; }
+.bot-template summary::-webkit-details-marker { display: none; }
+.bot-copy { border-top: 1px solid var(--im-line, var(--line)); padding: 14px 22px 18px; }
+.bot-copy > div { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.bot-copy button.im-primary { background: var(--im-outgoing); color: white; padding: 11px 16px; border-radius: 11px; }
+.bot-copy p { font-size: 12px; }
+.bot-template button:hover, .bot-feedback:hover, .bot-copy button:hover { text-decoration: underline; }
+
+.bot-template header img { border-radius: 14px; }
+.im-timeline:has(> .bot-welcome) { display: flex; flex-direction: column; }
+.bot-model-query { width: 100%; margin-bottom: 12px; }

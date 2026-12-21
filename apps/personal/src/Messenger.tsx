@@ -35,11 +35,12 @@ import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
 import { DecisionView, Modal, Preferences, Reader } from "./ConversationPanels";
 import { WorkspaceWelcome } from "./WorkspaceTools";
-import { GUIDE_NAME } from "../server/guide-name.mjs";
+import { GUIDE_NAME, botGreeting } from "../server/guide-name.mjs";
 import { isProcessingRunStatus } from "../server/run-phase.mjs";
 import { isBuiltInAgentId, isCliAgentId } from "../server/local-agent-ids.mjs";
 import { OfficialWelcomeInvitation, useOfficialWelcome, WorkspaceGuide } from "./WorkspaceGuide";
 import { RoomieChat } from "./RoomieChat";
+import { BotTemplate, BotWelcome } from "./BotTemplate";
 import { NativeAgent } from "./NativeAgent";
 import { LocalAgentPicker, type AgentPickerTarget } from "./LocalAgentPicker";
 import { AgentCard } from "./AgentCard";
@@ -397,7 +398,8 @@ function Messenger() {
   const replyChecks = useLocalReplyChecks();
   const [localPicker, setLocalPicker] = useState<AgentPickerTarget | null>(null);
   const [cloudOwner, setCloudOwner] = useState<string>();
-  const [nativeAgent, setNativeAgent] = useState<Contact | "new" | null>(null);
+  const [nativeAgent, setNativeAgent] = useState<Contact | "new" | "template" | null>(null);
+  const [botTemplate, setBotTemplate] = useState(false);
   const [contactEditorKind, setContactEditorKind] = useState<"agent" | "human">("agent");
   const [contactEditor, setContactEditor] = useState<Contact | "new" | null>(null);
   const [friendsLookupCode, setFriendsLookupCode] = useState<string>();
@@ -612,7 +614,7 @@ function Messenger() {
   const localReading = useLocalConversationUnread(didRead);
   const localThreadVisible = !notificationRouting && screen === "chats" && !agentActivityOpen && selected === thread?.id &&
     !ownedWorkspace && !preferences && !newChat && !details && !playOpen && !reading && !source && !onboardingOpen &&
-    !discoveryOpen && !localPicker && !cloudOwner && !nativeAgent && !contactEditor && !profileId && !groupEditor && !friendsOpen && !friendsChat;
+    !discoveryOpen && !localPicker && !cloudOwner && !nativeAgent && !botTemplate && !contactEditor && !profileId && !groupEditor && !friendsOpen && !friendsChat;
   useConversationRead(thread, localThreadVisible, readTimeline, didRead, messageLimit);
   const workspaceReadKey = sourceChat?.conversationPreferenceReady && conversationReading.available(sourceChat.conversationPreferenceKey)
     ? sourceChat.conversationPreferenceKey : undefined;
@@ -724,7 +726,7 @@ function Messenger() {
   notificationOpen.current = target => {
     setPreferences(false); setNewChat(false); setSource(null); setProfileId(null);
     setFriendsOpen(false); setFriendsContact(undefined); setShareAgentId(undefined); setShareCardId(undefined);
-    setGroupEditor(null); setPlayOpen(false); setInviteReview(undefined); setContactEditor(null); setLocalPicker(null); setNativeAgent(null); setCloudOwner(undefined);
+    setGroupEditor(null); setPlayOpen(false); setInviteReview(undefined); setContactEditor(null); setLocalPicker(null); setNativeAgent(null); setBotTemplate(false); setCloudOwner(undefined);
     setOnboardingOpen(false); setDiscoveryOpen(false); setMeOpen(false);
     if (target.kind === "device") {
       const peer = friendsState?.devicePeers?.find(item => item.code === target.threadId);
@@ -1817,8 +1819,20 @@ function Messenger() {
       online: peer.online, portrait: <DeviceIcon kind={peer.kind} />, preview: previewLabel(peer.preview),
       selected: activeFriend?.code === peer.code, onOpen: () => openFriendChat(peer) }];
   });
+  const botContact = contacts.find(c => c.id === guideContactId);
+  const botFeedback = canReport ? () => {
+    setBotTemplate(false); setProfileId(null); openFriendChat(feedbackContact);
+  } : undefined;
+  const showBotWelcome = selected === guideThreadId && directContact?.systemRole === "guide" &&
+    thread?.messages.length === 1 && thread.messages[0]?.botWelcome && !thread.runs.length &&
+    !data?.workspace?.onboardingCompleted && !pendingClientId;
+  const welcomeCard = botContact && !data?.workspace?.onboardingCompleted ? <BotWelcome
+    onExplore={() => setBotTemplate(true)} onConnect={() => setLocalPicker("local")}
+    model={botContact.execution?.model || data?.workspace?.guide?.providerName || undefined}
+    onModel={() => botContact.binding ? setContactEditor(botContact) : setNativeAgent(botContact)}
+    onFeedback={botFeedback} /> : undefined;
   const serviceChats: ConversationEntry[] = [];
-  if (canReport) serviceChats.push({
+  if (canReport && friendsState?.feedbackAt) serviceChats.push({
     id: JSON.stringify(["pip", friendsActorCode]), testId: "feedback-contact", title: feedbackContact.name, kind: "agent",
     searchTerms: "feedback 产品反馈 產品回饋 フィードバック", updatedAt: friendsState?.feedbackAt ?? 0, preview: previewLabel(friendsState?.feedbackPreview),
     preferenceKey: "service/pip", portrait: <FeedbackPortrait />, selected: activeFriend?.code === feedbackContact.code,
@@ -1902,12 +1916,14 @@ function Messenger() {
       conversationReading.unreadCount(item.conversationPreferenceKey, item.readSequence, item.readBaseline, item.unreadCount);
     return sum + (count ?? 0);
   }, 0);
+  const accountTitle = (item: (typeof ownedThreadIndex.threads)[number]) =>
+    item.accountKind === "scout" && item.title === "Scout" ? GUIDE_NAME : item.title;
   const ownedConversations: ConversationEntry[] = ownedWorkspaceAccount && ownedWorkspaceActor ? ownedThreadIndex.threads
     .filter(item => item.accountKind || item.sourceId !== friendsState?.localOwnedWorkspaceId)
     .map(item => ({
       id: JSON.stringify(["owned-workspace", ownedWorkspaceAccount, item.sourceId, item.id]),
       testId: `im-owned-chat-${item.sourceId}-${item.id}`, preferenceKey: `workspace/${item.sourceId}/${item.id}`,
-      title: item.title, searchTerms: item.sourceName,
+      title: accountTitle(item), searchTerms: item.sourceName,
       kind: item.accountKind === "group" || item.accountKind === "human" ? item.accountKind : "agent", updatedAt: item.updatedAt,
       online: item.online, portrait: item.appearance && <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
         sourceId={item.sourceId} agentId={item.agentId} />,
@@ -1918,7 +1934,7 @@ function Messenger() {
       selected: ownedWorkspaceChat?.sourceId === item.sourceId && ownedWorkspaceChat?.threadId === item.id,
       onOpen: ready => {
         pendingReadOpen.current = { key: `workspace/${item.sourceId}/${item.id}`, ready };
-        openOwnedWorkspace({ sourceId: item.sourceId, sourceName: item.sourceName, agentId: item.agentId, threadId: item.id, title: item.title });
+        openOwnedWorkspace({ sourceId: item.sourceId, sourceName: item.sourceName, agentId: item.agentId, threadId: item.id, title: accountTitle(item) });
       },
     })) : [];
   const routedKeys = new Set(ownedConversations.map(item => item.preferenceKey));
@@ -1953,7 +1969,6 @@ function Messenger() {
   }) : [];
   const browsedGroup = friendsGroup?.actorCode === friendsActorCode ? friendsGroup?.id : undefined;
   const friendLabelsSet = friendsState?.contactLabelsSet ? new Set(friendsState.contactLabelsSet) : undefined;
-  const showFeedbackAgent = agentPage && canReport && !hasLabelFilter && matches(feedbackContact.name + " feedback 产品反馈");
   const roomsById = new Map(matrixContacts.map(room => [room.id, room]));
   const allFriends = friendDirectory([
     ...friendsActorCode ? [...officialFriends.values()].flatMap(person => {
@@ -2322,10 +2337,6 @@ function Messenger() {
           <span className="im-row-copy"><strong>{translate("messenger.list.friendManagement")}</strong>{friendInvitationCount > 0 && <small>{translate("messenger.list.pendingInvitations", { count: friendInvitationCount })}</small>}</span>
           <ChevronRight size={16} className="im-muted" />
         </button>}
-        {agentPage && showFeedbackAgent &&
-          <button type="button" className="im-chat-row" data-testid="im-feedback-agent" onClick={() => openFriendChat(feedbackContact)}>
-            <FeedbackPortrait /><span className="im-row-copy"><strong>{feedbackContact.name}</strong></span>
-          </button>}
         {agentPage && [...taggedMatrixAgents.entries()].sort(([, a], [, b]) => a.name.localeCompare(b.name, "zh-CN")).map(([target, agent]) => <button type="button" className="im-chat-row" key={target}
           data-testid={`im-tagged-matrix-agent-${agent.targetKey}`} onClick={() => openMatrixAgent(agent)}>
           <Avatar contact={{ name: agent.name, kind: "agent", color: agent.avatar?.palette || "teal", avatar: agent.avatar }} />
@@ -2362,7 +2373,7 @@ function Messenger() {
           <SentAgentRequests key={outgoingRequestsActor} actorCode={outgoingRequestsActor} revision={friendsState?.revision} />}
         {!loading && screen === "approvals" && approvalMode !== "work" && !outgoingRequestsActor && shownApprovals.length === 0 &&
           <div className="im-list-empty" data-testid="im-approval-empty">{approvalEmptyText(approvalMode, filter !== "all" || Boolean(search.trim()))}</div>}
-        {!loading && directoryPage && !showFeedbackAgent && people.length + remotePeople.length + matchingFriends.length + taggedMatrixAgents.size === 0 &&
+        {!loading && directoryPage && people.length + remotePeople.length + matchingFriends.length + taggedMatrixAgents.size === 0 &&
           <div className="im-list-empty"><span>{search || hasLabelFilter ? translate("chatlist.empty.search") : translate(agentPage ? "messenger.list.noAgents" : "messenger.list.noSuchContacts")}</span>
             {!search && !hasLabelFilter && <button type="button" onClick={newAction}>{newLabel}</button>}</div>}
       </div>
@@ -2526,9 +2537,11 @@ function Messenger() {
         actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl}
         localControls={executionThread ? {
           openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
-          identity: executionContact && <ConversationIdentity testId="im-chat-info" name={ownedWorkspaceChat.title}
+          identity: executionContact && <ConversationIdentity testId="im-chat-info" name={ownedWorkspaceEntry?.accountKind === "scout" && botContact ? botContact.name : ownedWorkspaceChat.title}
             status={ownedWorkspaceChat.sourceName} portrait={<Avatar contact={executionContact} size="small" />}
             onOpen={() => setProfileId(executionContact.id)} />,
+          welcome: ownedWorkspaceEntry?.accountKind === "scout" && welcomeCard
+            ? { text: botGreeting(GUIDE_NAME), card: welcomeCard } : undefined,
           actions: modelSwitcher(executionContact),
           permissions: permissions(executionThread, executionContact),
           pendingKey: waiting.map(item => item.id).join(","),
@@ -2568,7 +2581,7 @@ function Messenger() {
           onOpenChange={open => setOpenGuidePins(open ? selected : undefined)}>
           {selected === data.workspace?.guide?.threadId &&
             <OfficialWelcomeInvitation welcome={officialWelcome} onOpen={openMatrixRoom} />}
-          <WorkspaceGuide data={data} onDiscover={() => setDiscoveryOpen(true)} onLocal={() => setLocalPicker("local")} onConnect={() => setPreferences(true)} onRoles={() => setOnboardingOpen(true)} onSetup={() => setRoomieOpen(true)} onWorkspaces={ownedWorkspaceActor ? () => openOwnedWorkspace() : undefined} onRefresh={refresh} />
+          <WorkspaceGuide onTemplate={() => { setOpenGuidePins(undefined); setBotTemplate(true); }} data={data} onDiscover={() => setDiscoveryOpen(true)} onLocal={() => setLocalPicker("local")} onConnect={() => setPreferences(true)} onRoles={() => setOnboardingOpen(true)} onSetup={() => setRoomieOpen(true)} onWorkspaces={ownedWorkspaceActor ? () => openOwnedWorkspace() : undefined} onRefresh={refresh} />
           <details className="roo-inline-settings" open={roomieOpen} onToggle={event=>setRoomieOpen(event.currentTarget.open)} data-testid="roo-settings"><summary>{translate("messenger.header.guideConfig")}</summary><RoomieChat onOpenThread={openThread} onConnect={()=>setPreferences(true)} onChanged={refresh}/></details>
         </ChatPins>}
         {directContact?.systemRole === "guide" && guideThreadId && selected !== guideThreadId && <button type="button" className="im-secondary" data-testid="roo-open-canonical" onClick={()=>void openGuideSetup()}>{translate("messenger.header.backToGuide", { name: guideName })}<ChevronRight size={16}/></button>}
@@ -2587,7 +2600,8 @@ function Messenger() {
         <AgentMessageList desktop list={bindTimeline} onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
           {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2>{directContact?.replyCheck && thread.kind === "direct" ? <p data-testid="im-local-check-example">{translate("localagents.check.passed")} · {translate(`localagents.example.${directContact.replyCheck.example}`)}</p>
             : <p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p>}</div>}
-          {thread && orderedThread && <ConversationTimeline onChatTools={() => setQuickToolsThread(thread.id)} directTitles={directTitles} directoryFailureIds={directoryData?.directoryFailureIds}
+          {showBotWelcome && welcomeCard}
+          {!showBotWelcome && thread && orderedThread && <ConversationTimeline onChatTools={() => setQuickToolsThread(thread.id)} directTitles={directTitles} directoryFailureIds={directoryData?.directoryFailureIds}
             directoryRecovery={retryRun ? { runId: retryRun.id, content: directoryRecovery } : undefined} thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
             pendingContent={pendingTimelineContent} creation={{ open: openArtifact, refresh }}
             onEditTaskTeam={proposal => setTaskTeamSource({ thread, proposal })} onOpenGroup={openThread} onOpenChat={openThread} contacts={contacts} serviceAvatars={serviceAvatars} serviceImages={serviceImages}
@@ -2751,9 +2765,13 @@ function Messenger() {
       onClose={() => { setQuickToolsThread(undefined); requestAnimationFrame(() => input.current?.focus()); }}
       onOpenConnections={address => { setQuickToolsThread(undefined); setPendingMCPAddress(address || ""); setPreferences(true); }}
       onSaved={refreshSafely} />}
-    {nativeAgent && <NativeAgent contact={nativeAgent === "new" ? undefined : nativeAgent}
+    {botTemplate && <BotTemplate onClose={() => setBotTemplate(false)}
+      onCopy={() => { setBotTemplate(false); setProfileId(null); setNativeAgent("template"); }}
+      onModel={botContact ? () => { setBotTemplate(false); setProfileId(null); setNativeAgent(botContact); } : undefined}
+      onFeedback={botFeedback} />}
+    {nativeAgent && <NativeAgent template={nativeAgent === "template"} contact={typeof nativeAgent === "string" ? undefined : nativeAgent}
       onClose={() => setNativeAgent(null)} onSaved={async agent => {
-        if (nativeAgent === "new" || nativeAgent.id !== agent.id) await startChat(agent, true);
+        if (typeof nativeAgent === "string" || nativeAgent.id !== agent.id) await startChat(agent, true);
         else await refresh();
         setNativeAgent(null);
       }} />}
@@ -2859,7 +2877,7 @@ function Messenger() {
     </Modal>}
     {planCenter && <PlanCenter contacts={contacts} onClose={() => setPlanCenter(false)}
       onOpen={(id, planId) => setProfile({ id, initialSection: "runs", planId })} />}
-    {profileContact && <AgentProfile initialFork={profile?.initialSection === "fork"} onForked={id => { setProfileId(null); openImportedAgent(id); }} key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialPlanId={profile?.planId} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
+    {profileContact && <AgentProfile onTemplate={() => setBotTemplate(true)} initialFork={profile?.initialSection === "fork"} onForked={id => { setProfileId(null); openImportedAgent(id); }} key={`${profileContact.id}-${profile?.initialSection ?? "summary"}`} contact={profileContact} initialPlanId={profile?.planId} initialRunsOpen={profile?.initialSection === "runs"} onClose={() => setProfileId(null)} onEdit={() => setContactEditor(profileContact)} onChanged={refresh}
       onWorkingDirectoryChanged={workingDirectory.reload}
       onAntigravity={() => { setProfileId(null); setLocalPicker("antigravity"); }}
       onShare={canOpenAgentSharing(profileContact) ? () => openAgentSharing(profileContact.id) : undefined}
@@ -2873,7 +2891,7 @@ function Messenger() {
         else { await startChat(agent, true); setProfileId(null); }
         setContactEditor(null);
       }}/> :
-      contactEditor && <ContactEditor contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen(saved.kind === "agent" ? "agents" : "contacts"); setMobileDetail(true); }} />}
+      contactEditor && <ContactEditor onDsh={contactEditor === "new" ? undefined : () => { setContactEditor(null); setProfileId(null); setNativeAgent(contactEditor); }} contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen(saved.kind === "agent" ? "agents" : "contacts"); setMobileDetail(true); }} />}
     {details && thread && <ConversationDetails directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
     {playOpen && thread?.kind === "group" && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
       recipients={inviteReview?.threadId === thread.id ? inviteReview.friends : undefined}

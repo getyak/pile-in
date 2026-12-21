@@ -1,3 +1,4 @@
+import { botSkills } from './bot-template.mjs';
 import { isWebTool } from './web-tools.mjs';
 import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -193,8 +194,12 @@ export function invokeWorker({ profile, key, tools, skills = [], prompt, signal,
       if (settled) return;
       try {
         if (message.type === 'done') return finish(null, message.text);
-        if (message.type === 'failed') return finish(new APIError(502, 'dsh_provider_error',
-          '模型请求未完成' + (message.status ? ' (HTTP ' + message.status + ')' : '') + '。请检查模型、认证、服务地址和可用额度。'));
+        if (message.type === 'failed') {
+          const code = ({ 401: 'provider_authentication_failed', 403: 'provider_authentication_failed',
+            429: 'provider_rate' })[message.status] || 'dsh_provider_error';
+          return finish(new APIError(502, code,
+            '模型请求未完成' + (message.status ? ' (HTTP ' + message.status + ')' : '') + '。请检查模型、认证、服务地址和可用额度。'));
+        }
         if (message.type === 'activity') return activity?.(message.name, message.outcome);
         if (message.type !== 'call') return;
         const data = await call(message.name, message.args, message.callId);
@@ -216,7 +221,7 @@ export async function executeDsh(runtime, thread, run, prompt, session, signal, 
   const profile = store.require('dsh_profile', run.contactSnapshot.modelProfileId);
   const key = store.vault.authorization(profile).Authorization?.slice(7);
   const skills = !run.collaboration && ownerWorkspaceRun(thread, run)
-    ? runtime.options.agentWorkspaces.get(run.contactId).files.flatMap(file => {
+    ? contact.systemRole === 'guide' ? botSkills : runtime.options.agentWorkspaces.get(run.contactId).files.flatMap(file => {
       const match = /^skills\/([a-zA-Z0-9_-]+)\/SKILL\.md$/.exec(file.path);
       return match ? [{ name: match[1], text: file.text }] : [];
     }) : [];

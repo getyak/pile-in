@@ -20,21 +20,21 @@ it("localizes the official group title only when the caller marks it official", 
   expect(matrixRoomName(official)).toBe("来都来了");
 });
 
-it("uses the active locale for the official feedback host display name", () => {
+it("localizes the public Matrix host separately from the Bot feedback conversation", () => {
   expect(communityHost.name).toBe("Pile In Feedback Fox");
-  expect(feedbackContact.name).toBe("Pile In Feedback Fox");
+  expect(feedbackContact.name).toBe("Pile In Bot · Product feedback");
   expect(matrixDisplayName(communityHost.mxid, "Pile In 反馈小助手")).toBe("Pile In Feedback Fox");
   expect(matrixDisplayName("@other:example.org", "Someone")).toBe("Someone");
 
   setActiveLocale("ja");
   expect(communityHost.name).toBe("Pile In フィードバックのキツネ");
-  expect(feedbackContact.name).toBe("Pile In フィードバックのキツネ");
+  expect(feedbackContact.name).toBe("Pile In Bot · フィードバック");
 
   setActiveLocale("zh-Hant");
   expect(communityHost.name).toBe("Pile In 回饋小幫手");
-  expect(feedbackContact.name).toBe("Pile In 回饋小幫手");
+  expect(feedbackContact.name).toBe("Pile In Bot · 產品回饋");
 
   setActiveLocale("zh-Hans");
   expect(communityHost.name).toBe("Pile In 反馈小助手");
-  expect(feedbackContact.name).toBe("Pile In 反馈小助手");
+  expect(feedbackContact.name).toBe("Pile In Bot · 产品反馈");
 });

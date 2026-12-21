@@ -1,3 +1,4 @@
+import { GUIDE_NAME } from './guide-name.mjs';
 import { runFailure } from './execution-failure.mjs';
 import { accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
@@ -488,7 +489,7 @@ export function createMobileCompanion({
     const internal = [];
     if (config.accountIM) {
       const guide = availableAgent(scoutAgent);
-      if (guide) internal.push({ id: scoutAgent, name: 'Scout', description: '', status: messenger.publicContact(guide).availability || 'unknown',
+      if (guide) internal.push({ id: scoutAgent, name: GUIDE_NAME, description: '', status: messenger.publicContact(guide).availability || 'unknown',
         appearance: sharedAppearance(guide) });
       if (store.list('thread').some(thread => threadAgent(thread) === dialogAgent)) {
         internal.push({ id: dialogAgent, name: 'Pile In', description: '', status: 'ready' });

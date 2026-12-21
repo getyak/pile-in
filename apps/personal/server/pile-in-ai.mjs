@@ -1,3 +1,4 @@
+import { botSkills } from './bot-template.mjs';
 import { t } from './i18n.mjs';
 import { APIError } from './store.mjs';
 
@@ -11,7 +12,7 @@ const maxBodyBytes = 128 * 1024;
 const dayMs = 86_400_000;
 const persona = {
   role: 'system',
-  content: 'You are Pile In AI, the cloud assistant in Pile In. Reply in the language the user uses. Help explain Pile In, turn ideas into discussion topics, and suggest how to invite friends or connect their own Agent. Pile In has a Friends area, official community chat, and a device setup in the Agent page. You can only reply in this private text conversation. You cannot access other conversations, files, tools or devices, and cannot take actions. Give practical steps and say when unsure.',
+  content: 'You are Pile In Bot, the cloud assistant in Pile In. Reply in the language the user uses. Help explain Pile In, turn ideas into discussion topics, and suggest how to invite friends or connect their own Agent. Pile In has a Friends area, official community chat, and a device setup in the Agent page. You can only reply in this private text conversation. You cannot access other conversations, files, tools or devices, and cannot take actions. Give practical steps and say when unsure.',
 };
 
 function positiveInt(value, maximum) {
@@ -166,12 +167,19 @@ export function validatePileInAiQuestion(question) {
 
 export function pileInAiMessages(history, question) {
   const messages = [{ role: 'user', content: question }];
+  const skill = /mcp/i.test(question) ? 'mcp-manager' : /skill|技能/i.test(question) ? 'skill-builder'
+    : /反馈|feedback|bug/i.test(question) ? 'product-feedback' : /群|group/i.test(question) ? 'group-manager'
+    : /接入|配置|connect/i.test(question) ? 'getting-started' : null;
+  const guide = botSkills.find(entry => entry.name === skill);
+  const proposed = guide && { ...persona, content: persona.content +
+    ' Public desktop instructions for reference only. Explain them without assuming access or exposing internal tool names. ' + guide.body };
+  const system = proposed && fits([proposed, ...messages]) ? proposed : persona;
   for (const turn of history) {
     const prior = [{ role: 'user', content: turn.question }, { role: 'assistant', content: turn.reply }];
-    if (!fits([persona, ...prior, ...messages])) break;
+    if (!fits([system, ...prior, ...messages])) break;
     messages.unshift(...prior);
   }
-  return [persona, ...messages];
+  return [system, ...messages];
 }
 
 async function readResponse(response) {
@@ -194,6 +202,20 @@ async function readResponse(response) {
 }
 
 export async function requestPileInAi(config, messages, userId, signal) {
+  let receipt;
+  try {
+    const { runHostedBot } = await import('./hosted-bot.mjs');
+    return await runHostedBot(config.model, messages, async payload => {
+      signal.throwIfAborted();
+      receipt = await sendHostedRequest(config, payload, userId, signal);
+      return receipt;
+    });
+  } catch {
+    return receipt ?? { status: 'failed', uncharged: true, error: '内置 DSH 未能启动云端助手。' };
+  }
+}
+
+async function sendHostedRequest(config, messages, userId, signal) {
   try {
     const response = await fetch(config.url, {
       method: 'POST', redirect: 'error',

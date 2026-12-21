@@ -114,7 +114,7 @@ try {
   for (const [colorScheme, background] of [['light', 'rgb(243, 245, 247)'], ['dark', 'rgb(35, 42, 50)']]) {
    await page.emulateMedia({ colorScheme });
    await expect(sidebar).toHaveCSS('background-color', background);
-   await expect(guideRow).toContainText('Scout');
+   await expect(guideRow).toContainText('Pile In Bot');
    const entries = page.getByTestId('im-list-scroll').locator(':scope > [data-testid]');
    await expect(entries.first()).toHaveAttribute('data-testid', 'im-agent-invitations');
    await expect(entries.nth(1)).toHaveAttribute('data-testid', `im-contact-${state.contact.id}`);
@@ -127,7 +127,7 @@ try {
   }
   await page.emulateMedia({ colorScheme: 'light' });
   await guideRow.click();
-  await expect(page.getByTestId('im-contact-business-card')).toContainText('Scout');
+  await expect(page.getByTestId('im-contact-business-card')).toContainText('Pile In Bot');
   await page.getByTestId('im-start-chat').click();
   await page.getByTestId('workspace-guide-pin').click();
   for (const [action, modal] of [['workspace-guide-local', 'im-local-picker'], ['workspace-guide-discover', 'im-host-discovery'], ['workspace-guide-roles', 'im-onboarding']]) {

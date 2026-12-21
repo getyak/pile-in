@@ -1,3 +1,5 @@
+import botPortrait from "@agentstudio/brand/assets/agentstudio-288.png";
+import { GUIDE_NAME } from "../server/guide-name.mjs";
 import { ChatHistory } from "./ChatHistory";
 import { ReplyPreview, type ReplyTarget } from "./MessageReply";
 import { quotedText, resolveQuotes } from "./agent-quote";
@@ -17,7 +19,7 @@ import { t as translate } from "@agentstudio/i18n";
 type Item = { id: string; text: string; reply?: string; title?: string; body?: string; state: string; url?: string; issue?: number; publishError?: string; createdAt: number };
 type History = { items: Item[]; canPublish: boolean };
 export const feedbackContact = {
-  get name() { return translate("timeline.officialFeedbackName"); },
+  get name() { return `${GUIDE_NAME} · ${translate("agentprofile.bot.feedback")}`; },
   code: "pile-in-feedback",
 };
 export function supportsFeedback(enabled?: boolean, origin?: string) {
@@ -25,16 +27,7 @@ export function supportsFeedback(enabled?: boolean, origin?: string) {
 }
 
 export function FeedbackPortrait() {
-  return <svg width="42" height="42" viewBox="0 0 48 48" aria-hidden="true" className="agent-portrait">
-    <circle cx="24" cy="24" r="24" fill="#fee7bc"/>
-    <path fill="#db7737" d="M8 27Q5 5 13 9L21 15H27L35 9Q43 5 40 27Z"/>
-    <ellipse fill="#ffab53" cx="24" cy="26" rx="18" ry="15"/>
-    <path fill="#fff9ec" d="M7 26Q14 20 24 30Q34 20 41 26Q41 41 24 41T7 26"/>
-    <g fill="#493023"><ellipse cx="16" cy="24" rx="2" ry="2.6"/><ellipse cx="32" cy="24" rx="2" ry="2.6"/>
-      <path d="M21 29Q24 27 27 29Q24 34 21 29"/></g>
-    <path stroke="#623825" fill="none" strokeLinecap="round" strokeWidth="1.4" d="M24 31q-2 4-5 1m5-1q2 4 5 1"/>
-    <path d="M11 29h3m20 0h3" stroke="#ff9885" strokeWidth="2.4" strokeLinecap="round"/>
-  </svg>;
+  return <img src={botPortrait} width="42" height="42" alt="" className="agent-portrait" />;
 }
 
 export function useWarmFeedback(actorCode?: string) {

@@ -1,3 +1,4 @@
+import { GUIDE_NAME } from './guide-name.mjs';
 // Logical conversations belong to a Friends account. Physical source/thread
 // pairs are execution routes and import cursors, never Scout's public identity.
 import { digest } from './store.mjs';
@@ -7,7 +8,7 @@ export const scoutAgent = 'pile-in-scout';
 export const dialogAgent = 'pile-in-dialog';
 export const scoutThread = 'scout';
 const appearance = { color: 'teal', icon: 'auto', avatar: null, avatarAgent: 'agentroom' };
-const guide = { id: scoutAgent, name: 'Scout', description: '', status: 'ready', appearance };
+const guide = { id: scoutAgent, name: GUIDE_NAME, description: '', status: 'ready', appearance };
 // Keep the append sequence for synchronization and read counts. Imported
 // Scout history uses event time, with the append sequence breaking ties.
 // Some older publishers used +0000 instead of +00:00. Never let a
@@ -212,7 +213,7 @@ export class AccountIM {
     if (!routes.length) return;
     const state = this.summary(owner, accountSource, scoutThread);
     return { sourceId: accountSource, sourceName: 'Pile In', agentId: scoutAgent, id: scoutThread,
-      title: 'Scout', online, appearance, accountKind: 'scout', ...state,
+      title: GUIDE_NAME, online, appearance, accountKind: 'scout', ...state,
       readBaseline: Math.min(state.readSequence, routes[0].read_baseline ?? 0) };
   }
 
@@ -224,7 +225,7 @@ export class AccountIM {
     // The conversation list uses max(event activity, indexed activity); the
     // detail must expose the same ordering clock.
     const updatedAt = Math.max(state.updatedAt, route?.updated_at ?? 0);
-    const base = { id: threadId, agentId, title: route?.title ?? 'Scout', updatedAt: new Date(updatedAt).toISOString() };
+    const base = { id: threadId, agentId, title: route?.title ?? GUIDE_NAME, updatedAt: new Date(updatedAt).toISOString() };
     const scope = 'owner=? AND source=? AND thread=?';
     const scout = sourceId === accountSource;
     let boundary = '';
