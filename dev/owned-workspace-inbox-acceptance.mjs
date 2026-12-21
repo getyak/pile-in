@@ -100,15 +100,16 @@ try {
         }
         if (path === '/api/friends' && body?.action === 'owned-workspace-send-enqueue') {
           window.ownedChatRequests.push(body);
+          requests.set(body.clientId, body);
           if (window.rejectNextSend) {
             window.rejectNextSend = false;
-            return ok({ state: 'unavailable' });
+            window.rejectedSend = body;
           }
-          requests.set(body.clientId, body);
           return ok({ state: 'queued', sourceOnline: false });
         }
         if (path === '/api/friends' && body?.action === 'owned-workspace-send-status') {
           const original = requests.get(body.clientId);
+          if (window.rejectedSend?.clientId === body.clientId) return ok({ state: 'unavailable' });
           if (!window.resumeMacBook) return ok({ state: 'queued', sourceOnline: false });
           sent.set(original.threadId, original);
           return ok({ state: 'delivered', messageId: original.threadId + '_sent' });
@@ -145,6 +146,10 @@ try {
                 '能不能把路线缩短一点？', '可以从木桥折返，全程约三公里。', '那就从木桥折返。再帮我看看天气。'];
               messages.splice(0, 1, ...chat.map((text, index) => ({ id: 'walk-' + index, text, createdAt,
                 role: index % 2 ? 'assistant' : 'user' })));
+            }
+            if (row.id === window.rejectedSend?.threadId) {
+              messages.push({ id: row.id + '_rejected', role: 'user', text: window.rejectedSend.text, createdAt,
+                queued: true, executionState: 'failed', outgoingClientId: window.rejectedSend.clientId });
             }
             if (sent.has(row.id)) {
               const outgoing = sent.get(row.id);
@@ -326,7 +331,10 @@ try {
   await expect(queued).not.toContainText('已排队');
   const receipt = pane.getByTestId('message-delivery-receipt');
   const retrySend = pane.getByTestId('web-owned-chat-retry-send');
-  await expect(retrySend).toBeVisible();
+  await expect(queued).toHaveAttribute('data-delivery', 'queued');
+  await expect(receipt).toHaveCount(0);
+  await expect(retrySend).toHaveCount(0);
+  await expect(retrySend).toBeVisible({ timeout: 10000 });
   await expect(queued).toHaveAttribute('data-delivery', 'unavailable');
   await expect(queued).not.toHaveCSS('box-shadow', 'none');
   await expect(receipt).toHaveCount(0);
@@ -340,7 +348,11 @@ try {
     await capture('send-failed-' + width + '.png');
   }
   await composer.fill('下一条还没发送的草稿');
-  await retrySend.click();
+  await queued.hover();
+  const target = await retrySend.boundingBox();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 20 });
+  await page.mouse.down();
+  await page.mouse.up();
   await expect(queued).toHaveAttribute('data-delivery', 'queued');
   await expect(retrySend).toHaveCount(0);
   await expect(receipt).toHaveCount(0);

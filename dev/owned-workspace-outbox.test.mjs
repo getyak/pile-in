@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearOwnedWorkspaceRow, flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel, retryOwnedWorkspaceSend } from '../apps/personal/src/owned-workspace-outbox.ts';
+import { clearOwnedWorkspaceRow, flushOwnedWorkspaceSends, isRetriedWorkspaceEcho, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel, retryOwnedWorkspaceSend } from '../apps/personal/src/owned-workspace-outbox.ts';
 
 function storageFixture() {
   const data = new Map();
@@ -277,6 +277,10 @@ test('retry replaces only a confirmed rejection, once, with the same target and 
   await Promise.all([retryOwnedWorkspaceSend(failed, storage), retryOwnedWorkspaceSend(failed, storage)]);
   const [next] = rows();
   assert.notEqual(next.clientId, scoped.clientId);
+  const echo = { role: 'user', queued: true, outgoingClientId: scoped.clientId };
+  assert.equal(isRetriedWorkspaceEcho('owner', scoped.accountOrigin, echo, storage), true);
+  assert.equal(isRetriedWorkspaceEcho('owner', scoped.accountOrigin, { ...echo, queued: false }, storage), false);
+  assert.equal(isRetriedWorkspaceEcho('owner', 'https://other.example', echo, storage), false);
   assert.deepEqual(rows(), [{ ...scoped, state: 'local', clientId: next.clientId, createdAt: next.createdAt }]);
   await flush('unknown');
   await retryOwnedWorkspaceSend(rows()[0], storage);

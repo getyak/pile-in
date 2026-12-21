@@ -689,6 +689,8 @@
 .web-user-message[data-delivery="unavailable"] a { color: var(--web-accent); }
 .web-owned-retry {
   position: absolute;
+  /* Keep the button above the bubble's hover-only message tools. */
+  z-index: 1;
   right: calc(100% + 8px);
   top: 50%;
   transform: translateY(-50%);

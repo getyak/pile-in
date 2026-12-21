@@ -13,7 +13,7 @@ import { RequestError } from "./api";
 import type { SyncedAgentAppearance } from "./ContactAvatar";
 import { SyncedAgentAvatar } from "./SyncedAgentAvatar";
 import { readChatSend, saveChatSend } from "./chat-outbox";
-import { clearOwnedWorkspaceRow, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow,
+import { clearOwnedWorkspaceRow, isRetriedWorkspaceEcho, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow,
   requestOwnedWorkspaceCancel, retryOwnedWorkspaceSend } from "./owned-workspace-outbox";
 import { useOwnedWorkspaceOutbox } from "./use-owned-workspace-outbox";
 import { useFriendsAccount } from "./FriendsAccount";
@@ -130,9 +130,11 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   // Older servers page by import sequence. Sort the merged display only,
   // leaving the transport cursor and the original message IDs intact.
   const received = thread ?? cachedThread;
-  const visibleThread = received && sourceId === "pile-in-account"
-    ? { ...received, messages: [...received.messages].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)) }
-    : received;
+  const visibleThread: OwnedWorkspaceThread | undefined = received && { ...received, messages: received.messages.filter(message =>
+    !isRetriedWorkspaceEcho(actorCode, accountOrigin, message)) };
+  if (visibleThread && sourceId === "pile-in-account") {
+    visibleThread.messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  }
   const [replyTarget, setReplyTarget] = useState<ReplyTarget>();
   const quotes = resolveMessages(visibleThread?.messages ?? []);
   const outbox = useOwnedWorkspaceOutbox(actorCode, accountOrigin);
