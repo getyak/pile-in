@@ -114,7 +114,7 @@ export const actionFields = {
   react: ['code', 'actorCode', 'messageId', 'emoji', 'clientId'],
   'read-position': ['actorCode', 'code', 'groupId', 'messageId'],
   'conversation-read': ['actorCode', 'key', 'operation', 'version', 'messageId', 'sequence'],
-  'conversation-pins-swap': ['actorCode', 'key', 'version', 'other', 'otherVersion'],
+  'conversation-pins-swap': ['actorCode', 'key', 'version', 'other', 'otherVersion', 'requestId'],
   'conversation-preferences-set': ['actorCode', 'key', 'version', 'field', 'value'],
   'conversation-draft': ['actorCode', 'key'],
   'conversation-draft-set': ['actorCode', 'key', 'version', 'text', 'editId'],
@@ -418,6 +418,10 @@ class FriendDirectory {
       CREATE TABLE IF NOT EXISTS friend_message_reaction_receipts (
         actor TEXT NOT NULL REFERENCES people(code), client_id TEXT NOT NULL, request_hash TEXT NOT NULL,
         PRIMARY KEY(actor,client_id)
+      );
+      CREATE TABLE IF NOT EXISTS friend_pin_swap_receipts (
+        actor TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE, request_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+        PRIMARY KEY(actor,request_id)
       );
     `);
     if (!this.db.prepare('PRAGMA table_info(messages)').all().some(column => column.name === 'reply_to')) {
@@ -1553,9 +1557,20 @@ class FriendDirectory {
     return [...sources].sort();
   }
 
-  swapConversationPins(owner, { key, version, other, otherVersion }, current) {
+  swapConversationPins(owner, { key, version, other, otherVersion, requestId }, current) {
     if (key === other || ![version, otherVersion].every(n => Number.isSafeInteger(n) && n > 0)) throw invalid();
+    if (requestId !== undefined && (typeof requestId !== 'string' || requestId.length < 8 || requestId.length > 160 ||
+        !/^[A-Za-z0-9_.:-]+$/.test(requestId))) throw invalid();
+    const requestHash = requestId === undefined ? undefined : digest(JSON.stringify([key, other]));
     return this.transaction(() => {
+      if (requestId !== undefined) {
+        const receipt = this.db.prepare('SELECT request_hash FROM friend_pin_swap_receipts WHERE actor=? AND request_id=?')
+          .get(owner, requestId);
+        if (receipt) {
+          if (receipt.request_hash !== requestHash) throw conflict();
+          return { revision: this.revision(owner) };
+        }
+      }
       const devices = this.preferenceDevices(owner, current, key, other);
       for (const target of [key, other]) this.requirePreferenceAccess(owner, target, devices);
       const get = this.db.prepare('SELECT pin_order,archived FROM inbox_preferences WHERE owner=? AND key=? AND version=? AND pinned=1');
@@ -1565,6 +1580,8 @@ class FriendDirectory {
         this.db.prepare(`UPDATE ${preferenceTable(target)} SET pin_order=?,version=version+1 WHERE owner=? AND key=?`)
           .run(rank, owner, target);
       }
+      if (requestId !== undefined) this.db.prepare('INSERT INTO friend_pin_swap_receipts VALUES (?,?,?)')
+        .run(owner, requestId, requestHash);
       this.bump(owner);
       return { revision: this.revision(owner) };
     });

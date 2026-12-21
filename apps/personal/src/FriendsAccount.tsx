@@ -211,7 +211,7 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
     if (intent.kind === "pin-swap") {
       const other = String(payload.other);
       return friendAction("conversation-pins-swap", { actorCode, key: intent.targetKey, other,
-        version: prefVersion(intent.targetKey), otherVersion: prefVersion(other) });
+        version: prefVersion(intent.targetKey), otherVersion: prefVersion(other), requestId: intent.id });
     }
     if (intent.kind === "read-position") return friendAction("read-position", { actorCode, ...payload });
     return friendAction("conversation-read", { actorCode, key: intent.targetKey, ...payload,

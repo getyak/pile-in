@@ -913,8 +913,16 @@ test('one ordered inbox across native and browser sessions, including atomic mov
   await bob.act('send', { code: mac.code, text: 'recent', clientId: randomUUID() });
   assert.deepEqual(await list(phone), [a, b]);
   const revision = await mac.revision();
-  assert.equal((await move(mac)).status, 200);
+  const swapRequest = { actorCode: mac.code, key: a, version: 1, other: b, otherVersion: 1, requestId: randomUUID() };
+  assert.equal((await mac.call('conversation-pins-swap', swapRequest)).status, 200);
   assert.equal(await phone.revision(), revision + 1);
+  // Replaying the same local-first intent must not swap the order back.
+  assert.equal((await mac.call('conversation-pins-swap', swapRequest)).status, 200);
+  assert.equal(await phone.revision(), revision + 1);
+  assert.deepEqual(await list(mac), [b, a]);
+  // A different payload reusing the same request id is rejected rather than replayed.
+  assert.equal((await mac.call('conversation-pins-swap', { ...swapRequest, key: b, other: a })).status, 409);
+  assert.deepEqual(await list(mac), [b, a]);
   assert.equal((await move(web)).status, 409);
   assert.deepEqual(await list(web), [b, a]);
   assert.deepEqual(await list(phone), [b, a]);
