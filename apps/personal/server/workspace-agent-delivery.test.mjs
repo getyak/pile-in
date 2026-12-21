@@ -9,7 +9,7 @@ import { Messenger } from './messenger.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
 import { PersonalWorker } from './runtime.mjs';
 import { APIError, PersonalStore } from './store.mjs';
-import { audienceVersion, createWorkspaceAgentChats } from './workspace-agent-chats.mjs';
+import { audienceVersion, createWorkspaceAgentChats, workspaceMember } from './workspace-agent-chats.mjs';
 
 const scope = { ownerCode: 'owner-fixture', sourceId: 'mac-fixture' };
 const agentId = 'agent_claude';
@@ -239,6 +239,22 @@ test('synced group quote text does not choose Agents or override a leading menti
   assert.deepEqual(saved.messages.map(message => message.text), [request.text]);
   assert.deepEqual(saved.runs.map(run => run.contactId), [agentId]);
   assert.deepEqual(saved.runs[0].conversationSnapshot.attention.addressedContactIds, [agentId]);
+});
+
+test('account groups apply directory privacy to rosters and author prefixes, preserving user text', async t => {
+  const f = await fixture(t);
+  const { chats, messenger } = f.open('configured', true);
+  f.store.put('contact', { id: 'person', name: 'Alex', kind: 'human', color: 'blue' });
+  const group = messenger.createChat({ kind: 'group', memberIds: [agentId, 'person'], title: 'Private' });
+  const name = 'private.example 的工具';
+  f.store.put('connection', { id: 'conn', url: 'https://private.example/mcp', type: 'mcp' });
+  f.store.put('contact', { ...f.store.require('contact', agentId), name, binding: { type: 'connection', connectionId: 'conn' } });
+  const member = workspaceMember(f.store, agentId);
+  assert.equal(member.name, 'MCP');
+  const message = { id: 'reply', role: 'assistant', contactId: agentId, contactSnapshot: { name }, text: 'https://example.test' };
+  const detail = chats.threadDetail({ ...group, messages: [message] }, undefined, true, true, true);
+  assert.equal(detail.thread.messages[0].text, 'MCP · ' + message.text);
+  assert.deepEqual(detail.thread.messages[0].groupAuthor, member);
 });
 
 test('private dialog delivery is fenced by membership and any guest publication, including retired rooms', async t => {

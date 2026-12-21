@@ -129,6 +129,13 @@ struct RoomOwnedWorkspaceDeliveryTest {
         sendState.apply(RoomOwnedDeliveryDisposition(deliveryState: "unavailable"))
         precondition(!sendState.accepted && !sendState.terminal)
 
+        let reply = RoomMessage(id: "assistant", text: "OK", sender: "A", isMine: false, time: nil,
+                                attributedQuoteSource: "A · OK")
+        let restored = try decoder.decode(RoomMessage.self, from: JSONEncoder().encode(reply))
+        precondition(restored.text == "OK" && restored.attributedQuoteSource == "A · OK")
+        let mine = RoomMessage(id: "user", text: "OK", sender: "You", isMine: true, time: nil)
+        precondition(mine.quotedReply("Yes") == "> OK\n\nYes")
+        precondition(restored.quotedReply("Yes") == "> A · OK\n\nYes")
         print("RoomOwnedWorkspaceDeliveryTest passed")
     }
 }

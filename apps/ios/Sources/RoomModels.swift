@@ -630,6 +630,14 @@ struct RoomMessage: Identifiable, Codable, Hashable, Sendable {
     var queued: Bool? = nil
     var executionState: String? = nil
     var replyRetryRunId: String? = nil
+    // Account history resolves Markdown quotes against the original, attributed text.
+    var attributedQuoteSource: String? = nil
+
+    func quotedReply(_ draft: String) -> String {
+        let quote = (attributedQuoteSource ?? text).split(separator: "\n", omittingEmptySubsequences: false)
+            .map { "> " + $0 }.joined(separator: "\n")
+        return quote + "\n\n" + draft
+    }
 
     var timelineID: String { outgoingClientID.map { "outgoing/" + $0.lowercased() } ?? id }
 

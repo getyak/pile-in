@@ -14,7 +14,7 @@ import { isSharedAgentHarness } from './local-harness.mjs';
 import { isRunStatus, isTerminalRunPhase } from './run-phase.mjs';
 import { desktopRows, directoryContactName, publishDesktopRows } from './desktop-directory.mjs';
 import { assistantReadPosition } from './unread.mjs';
-import { audienceVersion, createWorkspaceAgentChats, projectWorkspaceAgentThread } from './workspace-agent-chats.mjs';
+import { audienceVersion, createWorkspaceAgentChats, projectWorkspaceAgentThread, workspaceMember } from './workspace-agent-chats.mjs';
 import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
 import { createOwnedRoomApprovals, originalOnly, ownedApprovalCategory, reviewableOwnedApproval } from './owned-workspace-approval.mjs';
 import { maximumOwnedApprovalPreviews } from './owned-workspace-relay.mjs';
@@ -30,6 +30,22 @@ import { friendGroupID } from './friends-groups.mjs';
 
 const prefix = '/api/mobile/v1';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
+// The service caps a signed request at 192 KB. Reserve space for its envelope.
+export function* threadIndexBatches(threads) {
+  let rows = [], bytes = 0;
+  for (const thread of threads) {
+    const size = Buffer.byteLength(JSON.stringify(thread)) + 1;
+    if (rows.length && (rows.length >= mobileThreadIndexBatchSize || bytes + size > 180_000)) {
+      yield { threads: rows, complete: false };
+      rows = [];
+      bytes = 0;
+    }
+    rows.push(thread);
+    bytes += size;
+  }
+  yield { threads: rows, complete: true };
+}
+
 const identifierPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const sourceIdentifierPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const registrationPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -529,19 +545,9 @@ export function createMobileCompanion({
       let historyVersion;
       if (config.syncHistory && publishHistory && config.allowWebChats &&
           !thread.sharedAgent && !thread.federatedAgentScope && !thread.friendAgentGrant && !thread.taskTeam) {
-        const { messages } = threadDetail(thread, undefined, true, true).thread;
+        const { messages } = threadDetail(thread, undefined, true, true, supportsGroupAuthors && config.accountIM).thread;
         let hash = digest('');
-        const groupReplies = supportsGroupAuthors && config.accountIM && agentId === dialogAgent &&
-          thread.kind === 'group' && !thread.agentDirect ? new Map(thread.messages.map(row => [row.id, row])) : undefined;
         const rows = messages.map(message => {
-          const original = message.role === 'assistant' && groupReplies?.get(message.id);
-          if (original?.contactId && original.contactId !== 'self' && identifierPattern.test(original.contactId)) {
-            const contact = original.contactSnapshot || store.get('contact', original.contactId);
-            const name = contact?.name?.slice(0, 80).toWellFormed();
-            if (name && message.text === name + ' · ' + original.text) {
-              message = { ...message, groupAuthor: { id: original.contactId, name, kind: contact.kind === 'agent' ? 'agent' : 'human' } };
-            }
-          }
           const payload = JSON.stringify(message);
           hash = digest(hash + payload);
           return { message, hash, size: Buffer.byteLength(payload) + 1 };
@@ -567,11 +573,7 @@ export function createMobileCompanion({
         ? [...new Set((Array.isArray(thread.memberIds) ? thread.memberIds : [])
             .filter(id => typeof id === 'string' && identifierPattern.test(id)))].slice(0, 9)
         : [];
-      const groupMembers = accountKind === 'group' ? thread.memberIds.flatMap(id => {
-        const contact = store.get('contact', id);
-        const name = contact?.name?.trim().slice(0, 80).toWellFormed();
-        return name && identifierPattern.test(id) ? [{ id, name, kind: contact.kind === 'agent' ? 'agent' : 'human' }] : [];
-      }) : [];
+      const groupMembers = accountKind === 'group' ? thread.memberIds.map(id => workspaceMember(store, id)).filter(Boolean) : [];
       return [{ id: thread.id, agentId, ...(groupMembers.length && groupMembers.length <= 31 &&
         groupMembers.length === thread.memberIds.length && { groupMembers }), ...(historyVersion && { historyVersion }), ...(accountKind && { accountKind }),
         ...(agentId === dialogAgent && { audience: audienceVersion(thread) }),
@@ -585,12 +587,11 @@ export function createMobileCompanion({
         lastThreadIndex?.generation === previous && lastThreadIndex.fingerprint === fingerprint) return;
     const generation = randomUUID();
     const checkpoints = new Map();
-    for (let offset = 0; offset < Math.max(1, threads.length); offset += mobileThreadIndexBatchSize) {
+    let batch = 0;
+    for (const page of threadIndexBatches(threads)) {
       if (closing) return;
       guardRequest();
-      const next = offset + mobileThreadIndexBatchSize;
-      const result = await publishThreadIndex({ sourceId, generation, previous, batch: offset / mobileThreadIndexBatchSize,
-        threads: threads.slice(offset, next), complete: next >= threads.length }, config.ownerCode);
+      const result = await publishThreadIndex({ sourceId, generation, previous, batch: batch++, ...page }, config.ownerCode);
       for (const checkpoint of result?.checkpoints ?? []) checkpoints.set(checkpoint.id, checkpoint);
     }
     // Upload only after the full index is committed. A failed upload can be resumed

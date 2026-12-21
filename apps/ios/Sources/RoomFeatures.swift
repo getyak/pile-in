@@ -1401,10 +1401,10 @@ struct RoomChatView: View {
         let reactions = reactionControls(for: message)
         let excerptOrigin = offersExcerpt ? store.agentExcerptOrigin(chat: chat, message: message) : nil
         let request = RoomChatShareRequest(messageID: message.id, sessionID: store.accountSessionID, text: message.text)
-        let showsSender = startsGroup && !message.isMine && (chat.kind == .group || message.senderId != nil || message.sender != chat.title)
+        let showsSender = startsGroup && !message.isMine && (chat.isGroupCategory || message.sender != chat.title)
         RoomMessageBubble(message: message, showsSender: showsSender, quote: quote,
                 avatar: endsGroup ? store.avatar(for: message, in: chat) : nil,
-                senderKind: message.isAgent || (chat.kind == .agent && !message.isMine) ? .agent : .person, store: store,
+                senderKind: message.isAgent || (chat.isAgentCategory && !message.isMine) ? .agent : .person, store: store,
                 usesMarkdownBlocks: message.isAgent || (chat.kind == .agent && !message.isMine),
                 onJump: {
                     if let quote {
@@ -1882,9 +1882,7 @@ struct RoomChatView: View {
 
     private var outgoingText: String {
         guard chat.kind == .agent, let replyTarget else { return draft }
-        let quote = replyTarget.text.split(separator: "\n", omittingEmptySubsequences: false)
-            .map { "> " + $0 }.joined(separator: "\n")
-        return quote + "\n\n" + draft
+        return replyTarget.quotedReply(draft)
     }
 
     // Keep the image in place while its pending row becomes a measured photo.

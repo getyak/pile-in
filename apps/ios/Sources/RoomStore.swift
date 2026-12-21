@@ -6805,7 +6805,8 @@ final class RoomStore {
                                pairedReactions: thread.supportsReactions == true && ["user", "assistant"].contains(item.role) ? item.reactions ?? [] : nil,
                                ownedAgentReplyID: item.role == "assistant" ? thread.agentId : nil,
                                queued: item.queued, executionState: item.executionState,
-                               replyRetryRunId: item.replyRetryRunId)
+                               replyRetryRunId: item.replyRetryRunId,
+                               attributedQuoteSource: body == item.text ? nil : item.text)
         }
     }
 
