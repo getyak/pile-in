@@ -1,3 +1,4 @@
+import { botFiles, botIdentity } from './bot-template.mjs';
 import { agentPair } from './agent-direct.mjs';
 import { isSharedAgentHarness, isScopedToolAgent } from './local-harness.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -216,6 +217,16 @@ export class Messenger {
   }
 
   saveContact(body, contactId) {
+    if (!contactId && body.template === 'pile-in-bot') {
+      // Explicitly supplied owner connection. Do not resolve the guide or read its workspace.
+      if (body.binding?.type !== 'local' || body.binding.localAgentId !== 'dsh') fail('请选择已验证的模型连接');
+      return this.store.transaction(() => {
+        const agent = this.saveContact({ kind: 'agent', name: body.name, handle: body.handle,
+          binding: body.binding, instructions: body.instructions ?? botIdentity });
+        for (const file of botFiles) this.workspaces.save(agent.id, { ...file, expectedRevision: 0 });
+        return agent;
+      });
+    }
     const previous = contactId ? this.store.require('contact', contactId) : null;
     if (previous?.systemRole === 'roomie') fail(t('serverchat.contacts.roomieEditBlocked'));
     if (contactId === SELF) fail(t('serverchat.contacts.selfEditBlocked'));

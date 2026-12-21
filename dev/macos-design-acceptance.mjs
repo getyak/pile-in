@@ -66,7 +66,7 @@ try {
   });
   await expect(page.getByTestId('im-list-panel')).toHaveAttribute('aria-label', '会话列表');
   const scoutChat = (await request('/bootstrap')).workspace.guideThreadId;
-  await expect(page.getByTestId('im-pinned').getByTestId(`im-chat-${scoutChat}`)).toContainText('Scout');
+  await expect(page.getByTestId('im-pinned').getByTestId(`im-chat-${scoutChat}`)).toContainText('Pile In Bot');
   await expect(page.getByTestId('im-chat-archive')).toBeHidden();
   await page.getByTestId('im-filter-toggle').click();
   await page.getByTestId('im-chat-archive').click();
@@ -128,7 +128,7 @@ try {
   await expect.poll(pinnedOrder).toEqual([scoutChat, first.id, group.id, direct.id].map(id => `im-chat-${id}`));
   const grid = page.getByTestId('im-pinned');
   const guide = grid.getByTestId(`im-chat-${scoutChat}`);
-  await expect(guide).toHaveAccessibleName(/Scout/);
+  await expect(guide).toHaveAccessibleName(/Pile In Bot/);
   const unread = guide.getByTestId(`im-unread-${scoutChat}`);
   await expect(unread).toBeVisible();
   await expect(unread).toHaveText('1');

@@ -1,3 +1,5 @@
+import { GUIDE_NAME } from "../server/guide-name.mjs";
+import { BotTemplate } from "./BotTemplate";
 import { ConversationMore } from "./ConversationMore";
 import { useConversationPages, useWarmInbox } from "./FriendsAccount";
 import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
@@ -323,7 +325,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
               <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />
               <span><strong>{officialAgent?.name ?? guideName()}</strong>{officialAgent && <small>{t("webchat.hosted.label")}</small>}</span><ChevronRight size={17} aria-hidden="true" />
             </a></li>
-            {feedback && <li><a href={routeHref(feedbackRoute)} data-testid="web-feedback-agent"
+            {feedback && state.feedbackAt && <li><a href={routeHref(feedbackRoute)} data-testid="web-feedback-agent"
               onClick={event => intercept(event, feedbackRoute, go)}>
               <FeedbackPortrait /><span><strong>{feedbackContact.name}</strong></span><ChevronRight size={17} aria-hidden="true" />
             </a></li>}
@@ -388,7 +390,8 @@ type InboxKind = Destination | "shared";
 const officialWelcomeName = () => t("timeline.officialGroupName");
 
 
-function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) => void; onClose?: () => void }) {
+function WebWelcome({ owner, go, onClose, feedback }: { feedback?: boolean; owner: string; go: (route: Route) => void; onClose?: () => void }) {
+  const [template, setTemplate] = useState(false);
   return <section className="web-welcome" aria-labelledby="web-welcome-title" data-testid="web-welcome">
     <header className="web-welcome-header">
       {onClose && <button type="button" className="web-icon-button web-chat-back" aria-label={t("webchat.chat.back")} title={t("webchat.chat.back")}
@@ -396,6 +399,7 @@ function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) 
       <img className="web-welcome-portrait" src={guidePortrait} width={36} height={36} alt="" />
       <h2 id="web-welcome-title" tabIndex={-1}>{guideName()}</h2>
     </header>
+    {template && <BotTemplate onClose={() => setTemplate(false)} onFeedback={feedback ? () => go(feedbackRoute) : undefined}/>}
     <div className="web-welcome-scroll">
       <div className="web-welcome-thread">
         <img className="web-roo-message-avatar" src={guidePortrait} width={34} height={34} alt="" />
@@ -404,6 +408,7 @@ function WebWelcome({ owner, go, onClose }: { owner: string; go: (route: Route) 
             <strong>{t("webworkspace.welcome.greeting", { owner })}</strong>
             <p>{t("webworkspace.welcome.intro")}</p>
           </div>
+          <button type="button" className="web-button" data-testid="web-bot-explore" onClick={() => setTemplate(true)}>{t("agentprofile.bot.explore")}</button>
           <div className="web-roo-actions">
             <a className="web-roo-action" href={routeHref(connectRunner)} data-testid="web-welcome-connect"
               onClick={event => intercept(event, connectRunner, go)}>
@@ -616,7 +621,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     { kind: "runner", title: "runner.title", rows: runners.map(runner => ({ id: runner.id, name: runner.name, description: pairedRunnerSummary(runner),
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "profile.home.workspaceName", rows: owned.threads.map(item => ({
-      id: item.id, name: item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: item.preview,
+      id: item.id, name: item.accountKind === "scout" && item.title === "Scout" ? GUIDE_NAME : item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: item.preview,
       category: item.accountKind === "human" || item.accountKind === "group" ? item.accountKind : "agent",
       preferenceKey: `workspace/${item.sourceId}/${item.id}`, status: item.online ? "online" : "offline", online: item.online,
       readSequence: item.readSequence,
@@ -668,7 +673,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     id: "official", name: officialWelcomeName(), route: welcomeRoute, symbol: <Users size={19} />,
     preferenceKey: welcomeOrigin ? "service/community" : undefined,
   }] });
-  if (feedback) listed.push({ kind: "feedback", title: "chatlist.filter.agent", rows: [{
+  if (feedback && feedbackAt) listed.push({ kind: "feedback", title: "chatlist.filter.agent", rows: [{
     id: "pip", name: feedbackContact.name, route: feedbackRoute, symbol: <FeedbackPortrait />, preferenceKey: "service/pip", lastAt: feedbackAt || undefined, preview: feedbackPreview,
   }] });
   const hostedWelcomeEligible = Boolean(officialAgent?.hosted?.firstVisit && officialAgent.hosted.state === "ready");
@@ -923,7 +928,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         message={t("webworkspace.error.conversation")}><Suspense fallback={null}>
       {feedback && route.feedback === "pip" ? <FeedbackAgent key={profile.code} actorCode={profile.code} close={back} /> :
         agent ? <WebAgentChat key={agent.hosted ? `hosted/${agent.id}` : agent.id} agent={agent} actorCode={profile.code} onClose={back} onRead={onRead}
-        onOpenGuide={() => go(guideRoute)}
+        onOpenGuide={() => go(guideRoute)} onFeedback={feedback ? () => go(feedbackRoute) : undefined}
         onConversationReady={conversationReady} onSessionChanged={onSessionChanged} /> :
         workspaceSource && workspaceAgent ? <WebOwnedWorkspaceChat key={JSON.stringify([profile.code, route.workspace, route.thread])} actorCode={profile.code}
           sourceId={workspaceSource} agentId={workspaceAgent} initialThreadId={route.thread} returnToInbox={route.fromInbox}
@@ -946,12 +951,12 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
           {error && <button type="button" className="web-button" data-testid="web-detail-catalog-retry" {...retryProps}>{t("common.retry")}</button>}
           <button type="button" className="web-button" onClick={back}>{t("webchat.chat.back")}</button>
         </div> :
-        route.guide || officialSelection ? <WebWelcome owner={profile.name} go={go} onClose={back} /> :
+        route.guide || officialSelection ? <WebWelcome feedback={feedback} owner={profile.name} go={go} onClose={back} /> :
         hasSelection ? <div className="web-empty" data-testid="web-conversation-unavailable">
           {!(route.agent && loadingAgents) && <p role="status">{route.agent && error ? error : t("webworkspace.detail.unavailable")}</p>}
           {route.agent && error && <button type="button" className="web-button" data-testid="web-detail-catalog-retry" {...retryProps}>{t("common.retry")}</button>}
           <button type="button" className="web-button" onClick={back}>{t("webchat.chat.back")}</button>
-        </div> : emptyInbox ? <WebWelcome owner={profile.name} go={go} /> : <div className="web-empty">
+        </div> : emptyInbox ? <WebWelcome feedback={feedback} owner={profile.name} go={go} /> : <div className="web-empty">
           <div className="web-empty-icon"><MessageCircle size={28} aria-hidden="true" /></div>
           <h2>{t("webworkspace.empty.start")}</h2>
           <p>{t("webworkspace.empty.startHint")}</p>

@@ -157,7 +157,7 @@ try {
   await expect.poll(async () => (await read(a)).thread.messages.length).toBe(1);
   for (const d of [a, b]) {
     const state = await d.api('friends');
-    assert.equal(state.ownedAgentThreads.threads.filter(row => row.title === 'Scout').length, 1);
+    assert.equal(state.ownedAgentThreads.threads.filter(row => row.title === 'Pile In Bot').length, 1);
     assert.ok(!state.desktopDirectory.some(source => source.chats.some(chat => chat.name === 'Scout')));
     await d.page.reload();
     const row = d.page.getByTestId('im-owned-chat-pile-in-account-scout');

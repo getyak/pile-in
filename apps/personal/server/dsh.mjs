@@ -1,3 +1,4 @@
+import { botSkills } from './bot-template.mjs';
 import { isWebTool } from './web-tools.mjs';
 import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -216,7 +217,7 @@ export async function executeDsh(runtime, thread, run, prompt, session, signal, 
   const profile = store.require('dsh_profile', run.contactSnapshot.modelProfileId);
   const key = store.vault.authorization(profile).Authorization?.slice(7);
   const skills = !run.collaboration && ownerWorkspaceRun(thread, run)
-    ? runtime.options.agentWorkspaces.get(run.contactId).files.flatMap(file => {
+    ? contact.systemRole === 'guide' ? botSkills : runtime.options.agentWorkspaces.get(run.contactId).files.flatMap(file => {
       const match = /^skills\/([a-zA-Z0-9_-]+)\/SKILL\.md$/.exec(file.path);
       return match ? [{ name: match[1], text: file.text }] : [];
     }) : [];

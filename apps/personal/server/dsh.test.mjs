@@ -72,6 +72,13 @@ async function fixture(t, decisionClock) {
       let delta;
       if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
+      } else if (raw.includes('BOT_PUBLIC_SKILL_TEST')) {
+        assert(names.includes('skill'));
+        if (last.role !== 'tool') delta = call('skill', { name: 'getting-started' });
+        else {
+          assert.match(last.content, /第一件事/);
+          delta = { content: 'Public skill loaded' };
+        }
       } else if (raw.includes('NO_TOOLS_CHECK')) {
         assert.deepEqual(names, []);
         delta = { content: 'Checked without tools' };
@@ -719,4 +726,31 @@ test('one-shot DSH plan runs without chat, subagent or external tools by default
   const finished = await f.wait(thread => thread.runs[0].status === 'completed');
   assert.equal(finished.messages.at(-1).text, 'Checked without tools');
   assert.equal((await f.api(path + '/control')).state, 'completed');
+});
+
+test('Pile In Bot runs DSH skills and copies only public template files to an independent Agent', async t => {
+  const f = await fixture(t);
+  const guide = (await f.api('/contacts')).contacts.find(c => c.systemRole === 'guide');
+  const before = await f.api('/bootstrap');
+  const guideThread = before.workspace.guide.threadId;
+  await f.api('/contacts/' + guide.id, { binding: binding(f.profile.id), version: guide.version,
+    instructions: 'PRIVATE_OWNER_INSTRUCTIONS', handle: guide.handle, name: guide.name });
+  await f.api('/threads/' + guideThread + '/messages', { text: 'BOT_PUBLIC_SKILL_TEST' });
+  await f.wait(thread => thread.messages.some(message => message.text === 'Public skill loaded'), guideThread);
+  const other = await f.model('second');
+  const input = { template: 'pile-in-bot', clientId: randomUUID(), name: 'My own assistant', handle: 'my-copy',
+    binding: binding(other.id), systemRole: 'guide', files: [{ path: 'SOUL.md', text: 'private' }] };
+  const copy = await f.api('/contacts', input);
+  assert.equal((await f.api('/contacts', input)).id, copy.id);
+  assert.equal(copy.systemRole, undefined);
+  assert.deepEqual(copy.binding, binding(other.id));
+  const files = (await f.api('/contacts/' + copy.id + '/workspace/index')).files;
+  assert.equal(files.filter(file => file.path.endsWith('/SKILL.md')).length, 10);
+  assert(!files.some(file => file.path === 'SOUL.md'));
+  assert.doesNotMatch(JSON.stringify([copy, files]), /PRIVATE_OWNER|BOT_PUBLIC_SKILL_TEST/);
+  const chat = await f.api('/chats', { kind: 'direct', memberIds: [copy.id] });
+  assert.notEqual(chat.id, guideThread);
+  assert.equal(f.read(chat.id).messages.length, 0);
+  await f.api('/threads/' + chat.id + '/messages', { text: 'BOT_PUBLIC_SKILL_TEST' });
+  await f.wait(thread => thread.messages.some(message => message.text === 'Public skill loaded'), chat.id);
 });

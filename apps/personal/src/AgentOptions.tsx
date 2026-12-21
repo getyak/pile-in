@@ -15,6 +15,8 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
 }) {
   useI18n();
   const [manual, setManual] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
   if (!profile?.thinkingLevels.length) return <p className="im-field-hint">{t("agentprofile.options.serviceManaged")}</p>;
 
   const followsModel = value.modelMode === "follow";
@@ -31,7 +33,21 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
   const defaultThinking = profile.modelThinkingLevels?.[`${provider}/${model}`]
     || (codex && (model !== (profile.defaults.model || "") || provider !== (profile.defaults.provider || "")) ? "low" : profile.defaults.thinking);
   const automaticThinking = selected?.reasoning === false ? "off" : defaultThinking;
-  const defaultName = defaultModel?.name || profile.defaults.model;
+  const display = (name: string) => codex ? name.replace(/^gpt-(\d+(?:\.\d+)?)[ -]([a-z]+)$/i,
+    (_, version, variant: string) => `GPT-${version} ${variant.charAt(0).toUpperCase()}${variant.slice(1).toLowerCase()}`) : name;
+  const defaultName = display(defaultModel?.name || profile.defaults.model || "");
+  const longList = profile.models.length > 4;
+  const ranked = [...profile.models];
+  if (codex) {
+    const version = (id: string) => /^gpt-(\d+(?:\.\d+)?)/i.exec(id)?.[1] || "";
+    ranked.sort((a, b) => version(b.id).localeCompare(version(a.id), "en", { numeric: true }));
+  }
+  const search = query.toLowerCase().trim();
+  const matches = ranked.filter(item => [item.name, display(item.name), item.provider, item.id]
+    .some(part => part.toLowerCase().includes(search)));
+  const visible = !longList ? ranked : expanded ? matches : ranked.filter(item => item !== defaultModel).slice(0, 3);
+  if (selected && !followsModel && !custom && !visible.includes(selected)) visible.unshift(selected);
+  const collapse = () => { setExpanded(false); setQuery(""); };
   const updateModel = (next: AgentConfiguration) => {
     const nextModel = findModel(
       (next.modelMode === "follow" ? profile.defaults.provider : next.provider) || "",
@@ -42,13 +58,19 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
   };
 
   const option = (item: AgentProfile["models"][number]) => <option key={modelKey(item.provider, item.id)}
-    value={modelKey(item.provider, item.id)}>{profile.providers.length > 1 ? `${item.name} · ${item.provider}` : item.name}</option>;
-  const cached = profile.models.filter(item => item.cached);
+    value={modelKey(item.provider, item.id)}>{profile.providers.length > 1 ? `${display(item.name)} · ${item.provider}` : display(item.name)}</option>;
+  const cached = visible.filter(item => item.cached);
   return <section className="im-agent-options" aria-label={t("agentprofile.options.ariaLabel")} data-testid="im-agent-options">
+    {longList && expanded && <input type="search" autoFocus className="bot-model-query" value={query} data-testid="im-model-search"
+      aria-label={t("agentprofile.model.search")} placeholder={t("agentprofile.model.search")}
+      onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
+      onChange={event => setQuery(event.target.value)} />}
     <div className="im-agent-fields">
       <label>{t("agentprofile.model.label")}
         <select data-testid="im-model-select" value={modelSelection} onChange={event => {
           const option = event.target.value;
+          if (option === "more") { setExpanded(true); return; }
+          collapse();
           setManual(option === "fixed");
           if (option === "follow") {
             updateModel({ modelMode: "follow", thinking: value.thinking });
@@ -61,9 +83,10 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
         }}>
           <option value="follow">{defaultName ? t("agentprofile.model.defaultWithName", { name: defaultName }) : t("agentprofile.model.default")}</option>
           {!followsModel && !custom && !selected && <option value={modelSelection} disabled>{t("agentprofile.model.unavailable", { model: model || t("agentprofile.model.selected") })}</option>}
-          {profile.models.filter(item => !item.cached).map(option)}
-          {cached.length > 0 && <optgroup label={t("agentprofile.model.cached")}>{cached.map(option)}</optgroup>}
-          {supportsCustom && <option value="fixed">{t("agentprofile.model.custom")}</option>}
+          {visible.filter(item => !item.cached).map(option)}
+          {cached.length > 0 && <optgroup label={t("agentprofile.model.unverified")}>{cached.map(option)}</optgroup>}
+          {longList && !expanded && <option value="more">{t("agentprofile.model.more")}</option>}
+          {supportsCustom && (!longList || expanded || custom) && <option value="fixed">{t("agentprofile.model.custom")}</option>}
         </select>
       </label>
       <label>{t("card.profile.thinking")}
@@ -86,8 +109,9 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
       </>}
     </div>
     <div className="im-agent-options-footer">
-      <span className="im-field-hint">{t("agentprofile.options.effectiveHint")}</span>
-      <button type="button" className="im-text-button" disabled={refreshing} onClick={onRefresh} data-testid="im-profile-refresh">{refreshing ? t("agentprofile.options.refreshing") : t("agentprofile.options.refresh")}</button>
+      {expanded && longList ? <button type="button" className="im-text-button" onClick={collapse} data-testid="im-model-less">{t("agentprofile.model.less")}</button>
+        : <span className="im-field-hint">{selected?.cached ? t("agentprofile.model.cached") : t("agentprofile.options.effectiveHint")}</span>}
+      {(!longList || expanded) && <button type="button" className="im-text-button" disabled={refreshing} onClick={onRefresh} data-testid="im-profile-refresh">{refreshing ? t("agentprofile.options.refreshing") : t("agentprofile.options.refresh")}</button>}
     </div>
   </section>;
 }

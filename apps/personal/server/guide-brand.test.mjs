@@ -22,9 +22,9 @@ async function fixture(t) {
 test('the first-run guide introduces itself as Scout', async t => {
   const { store, guide } = await fixture(t);
   const { contactId, threadId } = guide.sync({ agents: [] });
-  assert.equal(store.require('contact', contactId).name, 'Scout');
-  assert.equal(store.require('contact', contactId).handle, 'scout');
-  assert.match(store.require('thread', threadId).messages[0].text, /我是Scout/);
+  assert.equal(store.require('contact', contactId).name, 'Pile In Bot');
+  assert.equal(store.require('contact', contactId).handle, 'pile-in-bot');
+  assert.match(store.require('thread', threadId).messages[0].text, /我是Pile In Bot/);
 });
 
 test('branding upgrades a built-in guide without resetting the conversation or custom contacts', async t => {
@@ -39,11 +39,11 @@ test('branding upgrades a built-in guide without resetting the conversation or c
   store.put('thread', { id: 'guide-chat', kind: 'direct', memberIds: ['self', original.id], title: original.name, messages });
   guide.sync({ agents: [] });
   const upgraded = store.require('contact', original.id);
-  assert.equal(upgraded.name, 'Scout');
+  assert.equal(upgraded.name, 'Pile In Bot');
   assert.equal(upgraded.handle, original.handle);
-  assert.equal(upgraded.availabilityReason, '先连接一位本机助手，Scout就能和你聊天。');
-  assert.equal(store.require('contact', 'agentroom_roomie').name, 'Scout');
-  assert.equal(store.require('thread', 'guide-chat').title, 'Scout');
+  assert.equal(upgraded.availabilityReason, '先连接一位本机助手，Pile In Bot就能和你聊天。');
+  assert.equal(store.require('contact', 'agentroom_roomie').name, 'Pile In Bot');
+  assert.equal(store.require('thread', 'guide-chat').title, 'Pile In Bot');
   assert.deepEqual(store.require('thread', 'guide-chat').messages, messages);
   assert.equal(store.require('contact', 'my-agent').name, original.name);
   guide.sync({ agents: [] });

@@ -17,7 +17,7 @@ async function finish(f, job) {const thread=f.store.require('thread',job.threadI
 const execute=async request=>({markdown:JSON.stringify(request.prompt.includes('challenge:')?{status:'ok',challenge:request.prompt.match(/challenge: ([\w-]+)/)[1]}:{reply:'我建议先把研究和执行分开。',roles:[{name:'研究伙伴',handle:'topic-research',description:'核对来源',instructions:'核对来源，仅在有帮助时回复。',rationale:'根据本次目标推荐。'},{name:'执行伙伴',handle:'topic-builder',description:'推进目标',instructions:'根据核实的资料推进，仅在有帮助时回复。',rationale:'根据本次目标推荐。'}],group:{title:'项目研究',purpose:'讨论本次目标'}})});
 test('first chat is durable and honest without a model; discovery never invokes one',async t=>{
  let calls=0;const f=await fixture(t,async()=>{calls++;});
- const a=f.roomie.snapshot({agents:[]}),b=f.roomie.snapshot({agents:[]});assert.equal(a.threadId,b.threadId);assert.match(a.messages[0].text,/Scout/);assert.equal(a.job,null);assert.equal(calls,0);assert.equal(f.store.require('contact','agentroom_guide').systemRole,'guide');assert.equal(f.store.get('contact','agentroom_roomie'),null);
+ const a=f.roomie.snapshot({agents:[]}),b=f.roomie.snapshot({agents:[]});assert.equal(a.threadId,b.threadId);assert.match(a.messages[0].text,/Pile In Bot/);assert.equal(a.job,null);assert.equal(calls,0);assert.equal(f.store.require('contact','agentroom_guide').systemRole,'guide');assert.equal(f.store.get('contact','agentroom_roomie'),null);
 });
 test('installed agents without a model profile remain visible as configuration-needed recommendations',async t=>{
  const f=await fixture(t,execute);const discovery={agents:[{id:'pi',name:'Pi',installed:true,auth:{status:'required'},execution:{supported:true}}]};

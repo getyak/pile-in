@@ -1,5 +1,8 @@
 // Native-only composition over the same owner-scoped services as CLI Agents.
 // Every lookup starts from the authenticated session, never from a model-supplied chat id.
+import { runFailure } from './execution-failure.mjs';
+import { publicGuideChapter, topics } from './support-skills.mjs';
+import { ownerWorkspaceRun } from './agent-workspaces.mjs';
 import { APIError } from './store.mjs';
 import { validateArtifactInput } from './artifact-tools.mjs';
 
@@ -21,6 +24,8 @@ export function dshTools({ store, chat, mcp, catalog }) {
   const has = name => catalog.some(item => item.name === name);
   const tools = [
     tool('pile_capabilities', 'List chat tools and authorized service names. Discovery checks live availability.'),
+    tool('pile_docs', 'Read one reviewed public Pile In manual chapter. Never accepts paths.', { topic: { type: 'string', enum: topics } }),
+    tool('pile_diagnostics', 'Check this owner chat’s model connection and last failure code. No message bodies or credentials.'),
     tool('pile_context', 'Get current message, quote reference, Agent and audience IDs for this chat.'),
     tool('pile_connect', 'Show a button to choose services on this reply. Only the owner can grant access.'),
     ...(mcp ? [
@@ -57,6 +62,14 @@ export function dshTools({ store, chat, mcp, catalog }) {
           services: mcp ? store.list('connection').filter(c => c.type === 'mcp' && mcp.allowed(c.id, thread.id, run.contactId))
             .map(({ id, name }) => ({ connectionId: id, name })) : [],
         };
+      case 'pile_docs':
+        return publicGuideChapter(args.topic) ?? { status: 'unavailable' };
+      case 'pile_diagnostics': {
+        if (!ownerWorkspaceRun(thread, run)) unavailable();
+        const previous = thread.runs.findLast(item => item.contactId === run.contactId && item.id !== run.id && item.status === 'failed');
+        const profile = store.get('dsh_profile', run.contactSnapshot.modelProfileId);
+        return { harness: 'dsh', model: profile?.model, verifiedAt: profile?.verifiedAt, lastFailure: runFailure(previous) ?? null };
+      }
       case 'pile_context': {
         const message = thread.messages.find(m => m.id === run.messageId);
         return { chatId: thread.id, kind: thread.kind, agentId: run.contactId, messageId: run.messageId,

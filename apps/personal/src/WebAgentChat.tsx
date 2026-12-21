@@ -1,3 +1,4 @@
+import { BotTemplate } from "./BotTemplate";
 import { ReplyPreview, type ReplyTarget } from "./MessageReply";
 import { quotedText, resolveQuotes } from "./agent-quote";
 import { useConversationPages } from "./FriendsAccount";
@@ -5,7 +6,7 @@ import type { TurnReactionCommand, TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { ArrowDown, Bot, Download, Paperclip, Trash2, X } from "lucide-react";
+import { ArrowDown, BookOpen, Bot, Download, Paperclip, Trash2, X } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/agentstudio-288.png";
 import { key, RequestError } from "./api";
 import { AgentConversation, AgentTurn, AgentComposer, AgentMessageList } from "./AgentConversation";
@@ -173,12 +174,14 @@ function hostedStatus(hosted: HostedWebAgent) {
   }
 }
 
-export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRead, onConversationReady, onOpenGuide }: {
+export function WebAgentChat({ onFeedback, agent, actorCode, onClose, onSessionChanged, onRead, onConversationReady, onOpenGuide }: {
   agent: WebAgent; actorCode: string; onClose: () => void; onSessionChanged: () => void; onRead: () => void;
   onConversationReady?: (key: string) => void;
   onOpenGuide?: () => void;
+  onFeedback?: () => void;
 }) {
   useI18n();
+  const [showTemplate, setShowTemplate] = useState(false);
   const draftKey = `agentroom.web.draft.${JSON.stringify(agent.hosted ? [actorCode, agent.id, "hosted"] : [actorCode, agent.id])}`;
   const outboxKey = `${draftKey}.outbox`;
   const [draft, setDraft] = useState(() => readStored(draftKey) ?? "");
@@ -892,9 +895,12 @@ export function WebAgentChat({ agent, actorCode, onClose, onSessionChanged, onRe
     portrait={hosted ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" /> : <Bot size={21} aria-hidden="true" />}
     status={hosted ? t("webchat.hosted.label") : t("webchat.chat.remote")}
     searchInput={searchInput} search={search} setSearch={setSearch} query={query} setQuery={setQuery} actions={<>
+      {hosted && <button type="button" className="web-icon-button" data-testid="web-bot-explore" aria-label={t("agentprofile.bot.explore")}
+        title={t("agentprofile.bot.explore")} onClick={() => setShowTemplate(true)}><BookOpen size={19}/></button>}
       <button type="button" className="web-icon-button" aria-label={t("webchat.chat.export")} title={t("webchat.chat.export")} data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
       <button type="button" className="web-icon-button" aria-label={t("webchat.chat.clear")} data-testid="web-agent-clear" title={queued.length > 0 ? t("webchat.chat.clearBlocked") : t("webchat.chat.clear")} disabled={clearBlocked} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
     </>}>
+    {hosted && showTemplate && <BotTemplate onClose={() => setShowTemplate(false)} onFeedback={onFeedback}/>}
     {clearConfirm && <div className="web-inline-status" role="group" aria-label={t("webchat.chat.clearConfirmLabel")}>
       <span>{t("webchat.chat.clearConfirm")}</span>
       <button type="button" className="web-button" data-testid="web-agent-clear-confirm" disabled={clearBlocked} onClick={() => void manageHistory("clear")}>{t("webchat.chat.clearConfirmButton")}</button>

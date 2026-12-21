@@ -1,1 +1,1 @@
-export const GUIDE_NAME = 'Scout';
+export const GUIDE_NAME = 'Pile In Bot';
