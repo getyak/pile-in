@@ -3,13 +3,17 @@ import type { MessageRow } from './rooms.ts';
 
 // Keep the original articles in timeline order so pagination, search and live
 // updates can still use event IDs. Only adjacent membership events fold.
-export function foldJoins(rows: MessageRow[], items: Map<string, { node: HTMLElement }>) {
+export function foldJoins(rows: MessageRow[], items: Map<string, { node: HTMLElement }>, anchor?: Element) {
   for (let i = 0; i < rows.length;) {
     const start = i++;
     if (!rows[start]?.welcomeContact) continue;
     while (rows[i]?.welcomeContact) i++;
     const nodes = rows.slice(start, i).map(row => items.get(row.id)!.node);
     const first = nodes[0]!;
+    // A previous page can extend this run and move the disclosure to a new
+    // first event. Keep the reader's expansion and visible scroll anchor.
+    const expandedBefore = nodes.some(node => node.querySelector('.join-toggle[aria-expanded="true"]') ||
+      node.contains(document.activeElement) && node !== first);
     for (const node of nodes) {
       if (node !== first || nodes.length === 1) node.querySelector('.join-toggle')?.remove();
     }
@@ -34,8 +38,10 @@ export function foldJoins(rows: MessageRow[], items: Map<string, { node: HTMLEle
       if (toggle.textContent !== label) toggle.textContent = label;
     };
     toggle.onclick = () => update(toggle.getAttribute('aria-expanded') !== 'true');
-    update(toggle.getAttribute('aria-expanded') === 'true' || nodes.some(node => node.contains(document.activeElement) && node !== first));
+    update(expandedBefore);
+    if (!expandedBefore && anchor && nodes.some(node => node === anchor)) anchor = first;
   }
+  return anchor;
 }
 
 export function bindWelcomeComposer(field: HTMLTextAreaElement, send: HTMLButtonElement) {
@@ -49,8 +55,13 @@ export function bindWelcomeComposer(field: HTMLTextAreaElement, send: HTMLButton
     field.form?.addEventListener('submit', () => queueMicrotask(resize));
   }
   field.placeholder = '发消息到「来都来了」';
-  send.setAttribute('aria-keyshortcuts', 'Enter Control+Enter Meta+Enter');
-  send.title = '发送（Enter），换行（Shift + Enter）';
+  const touch = matchMedia('(pointer: coarse)');
+  const shortcuts = () => {
+    send.setAttribute('aria-keyshortcuts', touch.matches ? 'Control+Enter Meta+Enter' : 'Enter Control+Enter Meta+Enter');
+    send.title = touch.matches ? '发送（Ctrl 或 ⌘ + Enter）' : '发送（Enter），换行（Shift + Enter）';
+  };
+  shortcuts();
+  touch.addEventListener('change', shortcuts);
   const trigger = document.getElementById('emoji-toggle')!;
   const picker = document.getElementById('emoji-picker')!;
   const notice = picker.querySelector('small')!;
@@ -94,5 +105,5 @@ export function bindWelcomeComposer(field: HTMLTextAreaElement, send: HTMLButton
   document.addEventListener('pointerdown', outside);
   document.addEventListener('focusin', outside);
   window.addEventListener('blur', close);
-  return close;
+  return { close, enterSends: () => !touch.matches };
 }

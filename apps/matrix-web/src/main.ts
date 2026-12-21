@@ -43,7 +43,7 @@ const timeline = element('timeline'), list = element('rooms'), heading = element
 const trust = element('trust'), friends = element<HTMLAnchorElement>('friends-link');
 const composer = element<HTMLFormElement>('composer'), message = element<HTMLTextAreaElement>('message');
 const send = element<HTMLButtonElement>('send'), note = element('chat-note');
-const closeEmoji = welcomeEmbed ? bindWelcomeComposer(message, send) : undefined;
+const welcomeComposer = welcomeEmbed ? bindWelcomeComposer(message, send) : undefined;
 const replyDraft = element('reply-draft'), replyLabel = element('reply-draft-label'), removeReply = element<HTMLButtonElement>('remove-reply');
 const verification = element('verification');
 const imageDialog = element<HTMLDialogElement>('image-preview'), imageStatus = element('image-status');
@@ -173,7 +173,7 @@ function clearPendingSend(attempt: PendingSend) {
 }
 
 function clearDraft() {
-  closeEmoji?.();
+  welcomeComposer?.close();
   if (welcomeEmbed) message.rows = 1;
   pendingRow.remove();
   message.value = '';
@@ -263,7 +263,7 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
   const pinnedIds = new Set(pins?.ids);
   const follow = changedRoom || !prepended && nearLatestMessage();
   const top = prepended ? timeline.getBoundingClientRect().top : undefined;
-  const anchor = top === undefined ? undefined : Array.from(timeline.children)
+  let anchor = top === undefined ? undefined : Array.from(timeline.children)
     .find(node => node.getBoundingClientRect().bottom > top);
   const offset = anchor?.getBoundingClientRect().top;
   const ids = new Set(rows.map(row => row.id));
@@ -414,7 +414,7 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
     if (item.node !== position) timeline.insertBefore(item.node, position);
     position = item.node.nextElementSibling;
   }
-  if (welcomeEmbed) foldJoins(rows, messageItems);
+  if (welcomeEmbed) anchor = foldJoins(rows, messageItems, anchor);
   const attempt = activeSend();
   if (attempt && rows.some(row => row.from === owner && row.ownTransactionId === matrixSendTransaction(attempt.draftId))) {
     attempt.seenInTimeline = true;
@@ -747,7 +747,7 @@ element('back').addEventListener('click', () => {
 message.addEventListener('input', () => { refreshComposer(); if (activeRoom) controller?.prepareEncryption(activeRoom, true); });
 message.addEventListener('focus', () => { if (activeRoom) controller?.prepareEncryption(activeRoom, true); });
 message.addEventListener('keydown', event => {
-  const action = composerShortcut(event, replyTarget !== undefined, welcomeEmbed && !matchMedia('(pointer: coarse)').matches);
+  const action = composerShortcut(event, replyTarget !== undefined, welcomeComposer?.enterSends());
   if (!action) return;
   event.preventDefault();
   if (action === 'remove-reply') removeReply.click();
