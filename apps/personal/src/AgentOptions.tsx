@@ -43,8 +43,9 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
     ranked.sort((a, b) => version(b.id).localeCompare(version(a.id), "en", { numeric: true }));
   }
   const search = query.toLowerCase().trim();
-  const matches = ranked.filter(item => [item.name, display(item.name), item.provider, item.id]
-    .some(part => part.toLowerCase().includes(search)));
+  const label = (item: AgentProfile["models"][number]) => display(item.name || item.id);
+  const matches = search ? ranked.filter(item => [item.name, label(item), item.provider, item.id]
+    .some(part => part?.toLowerCase().includes(search))) : ranked;
   const visible = !longList ? ranked : expanded ? matches : ranked.filter(item => item !== defaultModel).slice(0, 3);
   if (selected && !followsModel && !custom && !visible.includes(selected)) visible.unshift(selected);
   const collapse = () => { setExpanded(false); setQuery(""); };
@@ -58,7 +59,7 @@ export function AgentOptions({ profile, value, onChange, refreshing, onRefresh }
   };
 
   const option = (item: AgentProfile["models"][number]) => <option key={modelKey(item.provider, item.id)}
-    value={modelKey(item.provider, item.id)}>{profile.providers.length > 1 ? `${display(item.name)} · ${item.provider}` : display(item.name)}</option>;
+    value={modelKey(item.provider, item.id)}>{profile.providers.length > 1 ? `${label(item)} · ${item.provider}` : label(item)}</option>;
   const cached = visible.filter(item => item.cached);
   return <section className="im-agent-options" aria-label={t("agentprofile.options.ariaLabel")} data-testid="im-agent-options">
     {longList && expanded && <input type="search" autoFocus className="bot-model-query" value={query} data-testid="im-model-search"
