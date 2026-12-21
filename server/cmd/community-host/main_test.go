@@ -19,7 +19,7 @@ func TestMentionBoundary(t *testing.T) {
 	e := &event.Event{Type: event.EventMessage, Sender: "@a:example.org", Content: event.Content{Parsed: m}}
 	check := func(want string) {
 		t.Helper()
-		if got := question(e, bot); got != want {
+		if got := question(e, bot, false); got != want {
 			t.Fatalf("want %q got %q", want, got)
 		}
 	}
