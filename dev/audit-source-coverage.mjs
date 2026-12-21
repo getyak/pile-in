@@ -26,23 +26,31 @@ function testIdShape(value) {
   if (value.type !== 'JSXExpressionContainer') return { kind: 'dynamic' };
   const expression = value.expression;
   if (expression.type === 'TemplateLiteral') {
-    const head = expression.quasis[0]?.value.raw ?? '';
+    const head = expression.quasis[0]?.value.cooked ?? '';
+    if (!expression.expressions.length) return { kind: 'exact', value: head };
     return head ? { kind: 'prefix', value: head } : { kind: 'dynamic' };
   }
-  if (expression.type === 'BinaryExpression' && expression.left.type === 'Literal') return { kind: 'prefix', value: String(expression.left.value ?? '') };
+  if (expression.type === 'BinaryExpression' && expression.operator === '+' &&
+      expression.left.type === 'Literal' && typeof expression.left.value === 'string' && expression.left.value) {
+    if (expression.right.type === 'Literal') return { kind: 'exact', value: expression.left.value + expression.right.value };
+    return { kind: 'prefix', value: expression.left.value };
+  }
   if (expression.type === 'Literal') return { kind: 'exact', value: String(expression.value ?? '') };
   return { kind: 'dynamic' };
 }
 
 const report = JSON.parse(await readFile(resolve(args.report), 'utf8'));
 const measured = new Set();
+const buttonIds = new Set();
 for (const state of report.states ?? []) {
-  for (const control of state.controls ?? []) if (control.testid) measured.add(control.testid);
+  for (const control of state.controls ?? []) {
+    if (!control.testid) continue;
+    measured.add(control.testid);
+    if (control.tag === 'button') buttonIds.add(control.testid);
+  }
 }
-const measuredList = [...measured];
 
 const buttons = [];
-const matchedIds = new Set();
 for (const root of roots) {
   for await (const file of walk(root)) {
     const source = await readFile(file, 'utf8');
@@ -56,36 +64,47 @@ for (const root of roots) {
         const where = relative(resolve('.'), file) + ':' + source.slice(0, tag.start).split('\n').length;
         const area = relative(resolve('.'), root);
         const shape = testIdShape(attribute?.value);
-        let observed = null;
-        if (shape.kind === 'exact') observed = measured.has(shape.value);
-        else if (shape.kind === 'prefix') observed = measuredList.some(id => id.startsWith(shape.value));
-        if (observed) matchedIds.add(shape.value);
-        buttons.push({ where, area, ...shape, observed });
+        buttons.push({ where, area, ...shape });
       },
     }).visit(program);
   }
 }
 
-const counts = { buttons: buttons.length, exact: 0, prefix: 0, dynamic: 0, none: 0, observed: 0, unobserved: 0 };
-for (const button of buttons) {
-  counts[button.kind] += 1;
-  if (button.observed === true) counts.observed += 1;
-  if (button.observed === false) counts.unobserved += 1;
+// One rendered id can match a literal and a family of dynamic buttons, or
+// several source sites. Never give all of them coverage for a single witness.
+const matchable = buttons.filter(b => b.kind === 'exact' || b.kind === 'prefix');
+const observed = new Set();
+const possible = new Set();
+let matchedIds = 0;
+for (const id of buttonIds) {
+  const matches = matchable.filter(b => b.kind === 'exact' ? b.value === id : id.startsWith(b.value));
+  if (matches.length) matchedIds += 1;
+  if (matches.length === 1) observed.add(matches[0]);
+  else for (const match of matches) possible.add(match);
 }
-const unobserved = buttons.filter(button => button.observed === false)
-  .map(button => ({ where: button.where, area: button.area, kind: button.kind, match: button.value }));
-const areas = {};
+
+const counts = { buttons: buttons.length, exact: 0, prefix: 0, dynamic: 0, none: 0,
+  observed: 0, unobserved: 0, ambiguous: 0 };
+const areas = Object.create(null);
+const unobserved = [], ambiguous = [];
 for (const button of buttons) {
-  const area = (areas[button.area] ??= { buttons: 0, observed: 0, unobserved: 0, dynamic: 0, none: 0 });
+  const area = (areas[button.area] ??= { buttons: 0, observed: 0, unobserved: 0, ambiguous: 0, dynamic: 0, none: 0 });
   area.buttons += 1;
-  if (button.observed === true) area.observed += 1;
-  if (button.observed === false) area.unobserved += 1;
-  if (button.kind === 'dynamic') area.dynamic += 1;
-  if (button.kind === 'none') area.none += 1;
+  counts[button.kind] += 1;
+  if (button.kind === 'dynamic' || button.kind === 'none') {
+    area[button.kind] += 1;
+    continue;
+  }
+  const status = observed.has(button) ? 'observed' : possible.has(button) ? 'ambiguous' : 'unobserved';
+  counts[status] += 1;
+  area[status] += 1;
+  if (status !== 'observed') {
+    const list = status === 'ambiguous' ? ambiguous : unobserved;
+    list.push({ where: button.where, area: button.area, kind: button.kind, match: button.value });
+  }
 }
-// A measured id can belong to a link, an input or a role=button element rather than a <button>.
-const measuredWithoutButton = measuredList.filter(id => !matchedIds.has(id) && !buttons.some(button => button.kind === 'prefix' && id.startsWith(button.value))).length;
-const result = { report: resolve(args.report), measuredTestIds: measured.size, measuredWithoutButton, counts, areas, unobserved };
+const measuredWithoutButton = measured.size - matchedIds;
+const result = { report: resolve(args.report), measuredTestIds: measured.size, measuredWithoutButton, counts, areas, unobserved, ambiguous };
 const output = resolve(process.env.AGENTROOM_EVIDENCE_DIR || 'output');
 await mkdir(output, { recursive: true });
 await writeFile(join(output, 'audit-source-coverage.json'), JSON.stringify(result, null, 2));
