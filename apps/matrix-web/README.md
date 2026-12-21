@@ -43,7 +43,7 @@ Pending text, its Matrix transaction ID, reply reference and last send result ar
 
 A failed send keeps its class and cause. The pending status uses `matrix-web-pending-status` and distinguishes a preparation or key-distribution timeout, a Matrix authentication failure, a server rejection with its HTTP status and `errcode`, rate limiting, network loss and an unknown post-dispatch result. A definite rejection keeps its send receipt with the recorded status until the message is confirmed, retried or removed, so it stays distinguishable from a lost response; it remains retryable with the same transaction, while a possibly delivered message is labelled as unconfirmed instead of claiming it failed.
 
-In the composer, Return adds a line break. Press Ctrl+Enter or ⌘+Enter to send using the same checks as the Send button. Escape removes the reply reference and keeps your draft in the current room. Tab to the message timeline to scroll it with the keyboard. On narrow screens, **会话列表** returns focus to the conversation you opened.
+In the standalone composer, Return adds a line break. In the embedded official room, Return sends on desktop and inserts a line break on touch devices. Shift+Return always adds a line break. The embedded composer shares Pile In’s palette and emoji insertion logic. Adjacent join notices expand in place, keeping member cards inside the encrypted frame. Press Ctrl+Enter or ⌘+Enter to send using the same checks as the Send button. Escape removes the reply reference and keeps your draft in the current room. Tab to the message timeline to scroll it with the keyboard. On narrow screens, **会话列表** returns focus to the conversation you opened.
 
 ### Send an encrypted photo
 

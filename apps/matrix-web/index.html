@@ -48,8 +48,8 @@
             <button type="button" id="room-people" data-testid="matrix-group-info-open" aria-haspopup="dialog" hidden>
               <span aria-hidden="true"></span><strong></strong>
             </button>
-            <span class="welcome-encryption">端到端加密</span>
-            <button type="button" id="room-find" data-testid="chat-history-open" aria-haspopup="dialog" hidden>搜索</button>
+            <span class="welcome-encryption"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>端到端加密</span>
+            <button type="button" id="room-find" data-testid="chat-history-open" aria-haspopup="dialog" hidden><svg class="embed-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>搜索</button>
           </div>
           <dialog id="room-info" class="room-dialog" data-testid="matrix-group-info" aria-label="群资料">
             <header><strong>群资料</strong><button type="button" class="room-close" data-testid="matrix-group-close" aria-label="关闭">×</button></header>
@@ -111,7 +111,11 @@
             </div>
             <label class="sr-only" for="message">消息</label>
             <textarea id="message" rows="2" maxlength="10000" placeholder="输入加密消息" data-testid="matrix-web-message-input"></textarea>
-            <button type="submit" class="primary" id="send" data-testid="matrix-web-send" aria-keyshortcuts="Control+Enter Meta+Enter" title="发送（Ctrl 或 ⌘ + Enter）">发送</button>
+            <button type="button" id="emoji-toggle" data-testid="im-composer-emoji" aria-label="插入表情" aria-controls="emoji-picker" aria-expanded="false" hidden>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 14a5 5 0 0 0 8 0M9 9h.01M15 9h.01"/></svg>
+            </button>
+            <div id="emoji-picker" role="group" aria-label="常用表情" hidden><small role="status" hidden>消息已达长度上限</small></div>
+            <button type="submit" class="primary" id="send" aria-label="发送" data-testid="matrix-web-send" aria-keyshortcuts="Control+Enter Meta+Enter" title="发送（Ctrl 或 ⌘ + Enter）"><span>发送</span><svg class="embed-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
           </form>
         </section>
       </section>

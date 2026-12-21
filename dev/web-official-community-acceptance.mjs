@@ -165,6 +165,7 @@ try {
   const isWelcomeSession = response => response.url() === friendsOrigin + welcomePath &&
     response.request().method() === 'POST';
   await page.goto(friendsOrigin + '/app');
+  assert.ok((await page.title()).includes('Pile In'));
   const email = 'community-web@example.test';
   const emailOption = page.getByTestId('friends-account-email-option');
   if (await emailOption.count()) await emailOption.click();
@@ -211,7 +212,21 @@ try {
   await expect(frame.getByTestId('matrix-web-login')).toBeHidden();
   await room.send(localId, '从另一台服务器发来的欢迎');
   await expect(frame.getByTestId('matrix-web-timeline')).toContainText('从另一台服务器发来的欢迎', { timeout: 25_000 });
-  await frame.getByTestId('matrix-web-message-input').fill('网页新用户已加入同一个群');
+  const input = frame.getByTestId('matrix-web-message-input');
+  const send = frame.getByTestId('matrix-web-send');
+  const joins = frame.getByTestId('matrix-web-joins').first();
+  await expect(joins).toHaveAttribute('aria-expanded', 'false');
+  await joins.click();
+  await expect(joins).toHaveAttribute('aria-expanded', 'true');
+  await joins.click();
+  await expect(send).toBeDisabled();
+  await input.fill('你好');
+  await frame.getByTestId('im-composer-emoji').click();
+  await frame.getByTestId('im-composer-emoji-👍🏽').click();
+  await expect(input).toHaveValue('你好👍🏽');
+  await input.press('Shift+Enter');
+  await expect(input).toHaveValue('你好👍🏽\n');
+  await input.fill('网页新用户已加入同一个群');
   await frame.getByTestId('chat-history-open').click();
   await frame.getByTestId('chat-history-query').fill('另一台服务器');
   await expect(frame.getByTestId('chat-history-result')).toHaveCount(1);
@@ -224,7 +239,7 @@ try {
   await expect(frame.getByTestId('matrix-web-message').filter({ hasText: '从另一台服务器发来的欢迎' })).toBeFocused();
   await expect(frame.getByTestId('matrix-web-message-input')).toHaveValue('网页新用户已加入同一个群');
   await expect(frame.getByTestId('matrix-web-send')).toBeEnabled();
-  await frame.getByTestId('matrix-web-send').click();
+  await input.press('Enter');
   try {
     await room.received(localId, '网页新用户已加入同一个群');
   } catch (error) {
@@ -236,12 +251,23 @@ try {
     });
     throw error;
   }
+  await expect(input).toHaveValue('');
+  await expect(frame.getByTestId('matrix-web-pending-message')).toHaveCount(0);
+  await page.mouse.move(0, 0);
   await page.screenshot({ path: join(output, 'community-joined.png') });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(frame.getByTestId('matrix-web-message-input')).toBeInViewport();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.screenshot({ path: join(output, 'community-joined-mobile.png') });
 
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await input.fill('大家好 👋');
+  await expect(send).toBeEnabled();
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations === 1).map(a => a.finished.catch(() => {}))));
+  assert(await input.evaluate(node => node.ownerDocument.documentElement.scrollWidth <= node.ownerDocument.documentElement.clientWidth));
+  await page.screenshot({ path: join(output, 'community-dark.png') });
+  await input.fill('');
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.getByTestId('web-community-agents').click();
   await expect(page.getByTestId('web-scout-agent')).toBeVisible();
   await expect(page.getByTestId('web-builtin-agent')).toContainText('内置验收 Agent');

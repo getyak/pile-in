@@ -1,4 +1,6 @@
+import '../../personal/src/pile-in-theme.css';
 import './style.css';
+import { bindWelcomeComposer, foldJoins } from './welcome-chat.ts';
 import { memberServer, serverLabel } from '../../desktop/src/shared/group-directory.ts';
 import { roomInfo, monogram } from './room-info.ts';
 import { roomSearch } from './room-search.ts';
@@ -21,6 +23,8 @@ const policy = __MATRIX_WEB_POLICY__;
 const welcomeEmbed = policy.welcomeFrame === true && window.top !== window.self &&
   new URLSearchParams(location.search).get('welcome') === '1';
 if (welcomeEmbed) {
+  document.documentElement.classList.add('web-workspace-page');
+  document.querySelector('.conversation .panel-heading')!.append(document.getElementById('history')!);
   document.documentElement.dataset.welcomeEmbed = 'true';
   document.getElementById('room-heading')?.classList.add('sr-only');
 }
@@ -39,6 +43,7 @@ const timeline = element('timeline'), list = element('rooms'), heading = element
 const trust = element('trust'), friends = element<HTMLAnchorElement>('friends-link');
 const composer = element<HTMLFormElement>('composer'), message = element<HTMLTextAreaElement>('message');
 const send = element<HTMLButtonElement>('send'), note = element('chat-note');
+const welcomeComposer = welcomeEmbed ? bindWelcomeComposer(message, send) : undefined;
 const replyDraft = element('reply-draft'), replyLabel = element('reply-draft-label'), removeReply = element<HTMLButtonElement>('remove-reply');
 const verification = element('verification');
 const imageDialog = element<HTMLDialogElement>('image-preview'), imageStatus = element('image-status');
@@ -168,6 +173,8 @@ function clearPendingSend(attempt: PendingSend) {
 }
 
 function clearDraft() {
+  welcomeComposer?.close();
+  if (welcomeEmbed) message.rows = 1;
   pendingRow.remove();
   message.value = '';
   replyTarget = undefined;
@@ -256,7 +263,7 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
   const pinnedIds = new Set(pins?.ids);
   const follow = changedRoom || !prepended && nearLatestMessage();
   const top = prepended ? timeline.getBoundingClientRect().top : undefined;
-  const anchor = top === undefined ? undefined : Array.from(timeline.children)
+  let anchor = top === undefined ? undefined : Array.from(timeline.children)
     .find(node => node.getBoundingClientRect().bottom > top);
   const offset = anchor?.getBoundingClientRect().top;
   const ids = new Set(rows.map(row => row.id));
@@ -355,7 +362,13 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
       item = { node, author, body, time, image, file, audio, quote, quoteJump, quoteMissing, reply, pin, contact, contactAddress };
       messageItems.set(row.id, item);
     }
-    item.node.className = `message${row.from === owner ? ' mine' : ''}`;
+    item.node.classList.add('message');
+    item.node.classList.toggle('mine', row.from === owner);
+    if (!row.welcomeContact) {
+      item.node.hidden = false;
+      item.node.classList.remove('folded');
+      item.node.querySelector('.join-toggle')?.remove();
+    }
     const authorLabel = authorName(row, owner);
     item.author.hidden = row.from === owner && !row.welcomeContact;
     if (welcomeEmbed) item.node.dataset.portrait = monogram(row.participant || authorLabel);
@@ -401,6 +414,7 @@ function showMessages(rows: MessageRow[], owner: string, changedRoom: boolean, p
     if (item.node !== position) timeline.insertBefore(item.node, position);
     position = item.node.nextElementSibling;
   }
+  if (welcomeEmbed) anchor = foldJoins(rows, messageItems, anchor);
   const attempt = activeSend();
   if (attempt && rows.some(row => row.from === owner && row.ownTransactionId === matrixSendTransaction(attempt.draftId))) {
     attempt.seenInTimeline = true;
@@ -733,7 +747,7 @@ element('back').addEventListener('click', () => {
 message.addEventListener('input', () => { refreshComposer(); if (activeRoom) controller?.prepareEncryption(activeRoom, true); });
 message.addEventListener('focus', () => { if (activeRoom) controller?.prepareEncryption(activeRoom, true); });
 message.addEventListener('keydown', event => {
-  const action = composerShortcut(event, replyTarget !== undefined);
+  const action = composerShortcut(event, replyTarget !== undefined, welcomeComposer?.enterSends());
   if (!action) return;
   event.preventDefault();
   if (action === 'remove-reply') removeReply.click();
