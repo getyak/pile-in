@@ -223,6 +223,13 @@ const SNAPSHOT = () => {
 };
 const signature = snap => hash([snap.url, snap.testids.join(','), snap.dialogs.join(','), snap.stateHash].join('|'));
 const screenSignature = snap => hash([snap.url, snap.layerTestids.join(','), snap.dialogs.join(','), snap.layerHash].join('|'));
+// The layer hash also covers focus, input values and class names, so the same screen reached
+// over another control can look new. The control surface is what the audit actually measures
+// and presses: the same controls in the same clickable state.
+const surfaceSignature = (snap, enumerated) => hash([snap.url, enumerated.modal,
+  enumerated.controls.map(control => [control.testid || control.css, control.disabled ? 'disabled' : 'enabled',
+    control.state?.pressed ?? '', control.state?.expanded ?? '', control.state?.checked ?? '',
+    control.state?.selected ?? '', control.state?.current ?? ''].join('~')).sort().join('|')].join('|'));
 
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
 const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: viewportWidth, height: viewportHeight }, locale: 'zh-CN' });
@@ -299,7 +306,7 @@ const annotate = async (controls, stateFile) => {
   await page.evaluate(() => document.getElementById('__audit_layer')?.remove());
 };
 
-const states = [], visited = new Set(), issues = [], duplicates = [], screens = new Map();
+const states = [], visited = new Set(), issues = [], duplicates = [], screens = new Map(), surfaces = new Map();
 const queue = [{ id: 'root', label: '会话列表', steps: [], depth: 0 }];
 let controlCount = 0;
 
@@ -316,17 +323,24 @@ while (queue.length && states.length < maxStates && controlCount < maxControls) 
   const screenSig = screenSignature(snap);
   if (screens.has(screenSig)) {
     // Reached again over another page: the audited screen already covers these controls.
-    duplicates.push({ label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, duplicateOf: screens.get(screenSig) });
+    duplicates.push({ label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, reason: 'same-screen', duplicateOf: screens.get(screenSig) });
+    continue;
+  }
+  const enumerated = await page.evaluate(ENUMERATE);
+  const controls = enumerated.controls;
+  const surfaceSig = surfaceSignature(snap, enumerated);
+  if (surfaces.has(surfaceSig)) {
+    // Same controls in the same clickable state: only focus or a layer attribute moved.
+    duplicates.push({ label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, surfaceSig, reason: 'same-control-surface', duplicateOf: surfaces.get(surfaceSig) });
     continue;
   }
   const stateIndex = states.length + 1;
   screens.set(screenSig, stateIndex);
+  surfaces.set(surfaceSig, stateIndex);
   const stateFile = pad(stateIndex) + '-' + slug(state.label);
-  const record = { index: stateIndex, label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, snapshot: snap, controls: [], file: 'state-' + stateFile + '.png' };
+  const record = { index: stateIndex, label: state.label, depth: state.depth, steps: state.steps, sig: state.sig, screenSig, surfaceSig, snapshot: snap, controls: [], file: 'state-' + stateFile + '.png' };
   states.push(record);
   await page.screenshot({ path: join(output, record.file) });
-  const enumerated = await page.evaluate(ENUMERATE);
-  const controls = enumerated.controls;
   record.modal = enumerated.modal; record.backgroundControls = enumerated.background;
   controls.forEach((control, index) => { control.index = index + 1; control.stateFile = stateFile; });
   await measureFocusRings(page, controls);

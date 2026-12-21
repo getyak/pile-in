@@ -143,6 +143,8 @@ node dev/agentroom-acceptance.mjs --native
 
 审计按「前景界面」去重：同一个弹层开在另一个页面之上时，前景控件与状态完全相同，脚本把它记入报告的 `duplicates` 并写明与哪一页相同，不再重复枚举和点击，省下的控件预算用于新的界面。`node dev/audit-screen-dedupe-acceptance.mjs` 检查没有界面被审计两次、重复到达确实被记录、并且覆盖没有因此下降。
 
+去重分两层：先是前景界面签名（url、弹层、前景 testid、层级哈希），再是控件面签名（url、弹层，以及每个前景控件的标识、禁用态和 aria 状态）。层级哈希还覆盖焦点、输入框的值和 class 名，所以同一屏经由另一个控件到达时可能看起来是新的；控件面相同就记为重复（`reason: same-control-surface`），不再枚举和点击。报告里每个界面都带 `surfaceSig`，验收据此检查没有两个界面共用同一个控件面。
+
 审计自身的验收在 CI（`typescript` 作业）的独立步骤里运行，本地可逐个执行 `node dev/<脚本名>.mjs`：`audit-hit-acceptance`、`feedback-probe-acceptance`、`audit-scroll-recheck-acceptance`、`focus-ring-acceptance` 和 `audit-focus-reveal-acceptance`。`audit-coverage-acceptance` 与 `audit-screen-dedupe-acceptance` 会各跑一遍受限预算的完整审计，耗时以分钟计且依赖点击反馈时序，仍按需手动运行。
 
 CI 只收集焦点检查的截图和焦点揭示审计的报告、截图，排除这两个检查的工作区数据库。命中、点击反馈和滚动复测的结果见任务日志。

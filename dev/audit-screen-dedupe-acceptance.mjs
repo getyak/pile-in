@@ -28,7 +28,13 @@ for (const state of report.states) {
   keys.set(key, state.index);
 }
 check('no audited screen is audited twice', failures.length === 0, failures.join('; '));
+// The same controls in the same clickable state must not be audited twice either, however the
+// screen was reached: focus, input values and class names do not make a new control surface.
+const surfaceSigs = report.states.map(state => state.surfaceSig);
+const repeated = surfaceSigs.filter((sig, index) => surfaceSigs.indexOf(sig) !== index);
+check('no audited screen repeats a control surface', repeated.length === 0, 'repeated ' + repeated.length + ' surface signature(s)');
 check('a screen reached again is recorded as a duplicate', report.duplicates.length > 0, 'duplicates=' + report.duplicates.length);
+check('a duplicate says why it was skipped', report.duplicates.every(duplicate => typeof duplicate.reason === 'string' && duplicate.reason), 'missing reason');
 check('the summary counts the duplicates', report.summary.duplicates === report.duplicates.length);
 check('the audit still reaches a second level', report.states.some(state => state.depth >= 2));
 check('the audit still opens the settings tabs', report.states.some(state => state.controls.some(control => String(control.testid).startsWith('personal-tab-'))));
