@@ -226,8 +226,12 @@ async function sendHostedRequest(config, messages, userId, signal) {
     });
     if (!response.ok) {
       await response.body?.cancel().catch(() => {});
+      // Persist only reviewed categories. Upstream messages can contain account data.
       if ([401, 402, 403].includes(response.status)) {
-        return { status: 'failed', pause: 'paused', uncharged: true, error: '云端助手暂时不可用。' };
+        const error = response.status === 402 ? '云端助手的模型服务余额不足（HTTP 402），请联系管理员充值。'
+          : response.status === 401 ? '云端助手的模型服务认证失败（HTTP 401），请联系管理员检查凭据。'
+          : '模型服务拒绝了云端助手的访问（HTTP 403），请联系管理员检查权限。';
+        return { status: 'failed', pause: 'paused', uncharged: true, error };
       }
       if (response.status === 429) {
         return { status: 'failed', pause: 'busy', uncharged: true, error: '云端助手正在忙，请稍后重试。' };
