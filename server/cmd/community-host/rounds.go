@@ -84,121 +84,107 @@ func (h *host) roundTick(ctx context.Context, now time.Time) error {
 	if paused() {
 		return nil
 	}
-	turn, err := reserveRound(h.db, now)
-	if err != nil || turn == nil {
+	claimed, err := claimSlot(h.db, now, due)
+	if err != nil || !claimed {
 		return err
 	}
-	// Missing a turn is preferable to retrying a public post with an unknown receipt.
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	return h.sendRound(ctx, *turn)
-}
-
-type round struct {
-	role *character
-	text string
-	at   int64
-}
-
-// Claim once before dispatch. A restart or a late sync never replays old slots.
-func reserveRound(db *sql.DB, now time.Time) (*round, error) {
-	tx, err := db.Begin()
-	if err != nil {
-		return nil, err
+	items := news(ctx)
+	item, err := chooseNews(h.db, time.Now(), items)
+	if err != nil || item == nil {
+		return err
 	}
-	defer tx.Rollback()
-	at := now.Unix()
-	var due, busy, last int64
+	return h.sendRound(ctx, *item)
+}
+
+// Claim each opportunity before making public requests. Nothing about the
+// room is sent to the feeds, and an empty result never counts as a post.
+func claimSlot(db *sql.DB, now time.Time, due int64) (bool, error) {
+	result, err := db.Exec("UPDATE round_clock SET due=? WHERE id=1 AND due=?", nextRound(now), due)
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil || rows == 0 || now.Unix()-due > 120 {
+		return false, err
+	}
+	_, eligible, err := shareState(db, now)
+	return eligible, err
+}
+
+type clockReader interface {
+	QueryRow(string, ...any) *sql.Row
+}
+
+func shareState(db clockReader, now time.Time) (int, bool, error) {
+	var busy, last int64
 	var streak int
 	var previous string
-	err = tx.QueryRow("SELECT due,busy,last_post,streak,last_role FROM round_clock WHERE id=1").Scan(&due, &busy, &last, &streak, &previous)
-	if err != nil || due > at {
-		return nil, err
+	err := db.QueryRow("SELECT busy,last_post,streak,last_role FROM round_clock WHERE id=1").Scan(&busy, &last, &streak, &previous)
+	if err != nil {
+		return 0, false, err
 	}
-	if _, err = tx.Exec("UPDATE round_clock SET due=? WHERE id=1", nextRound(now)); err != nil {
-		return nil, err
-	}
-	local := now.In(communityZone)
-	if local.Format(time.DateOnly) != time.Unix(last, 0).In(communityZone).Format(time.DateOnly) {
+	// Don't carry a streak of legacy role prompts into the news service.
+	if previous != "AI 动态" || now.In(communityZone).Format(time.DateOnly) != time.Unix(last, 0).In(communityZone).Format(time.DateOnly) {
 		streak = 0
 	}
-	if !quietSlot(now, busy) || at-due > 120 || streak >= 2 || at-last < 1800 {
-		return nil, tx.Commit()
-	}
-	used := map[string]int64{}
-	rows, err := tx.Query("SELECT topic,used FROM round_topics")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var key string
-		var stamp int64
-		if err = rows.Scan(&key, &stamp); err != nil {
-			return nil, err
-		}
-		used[key] = stamp
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	var choices []round
-	oldest := at
-	for i := range cast {
-		role := &cast[i]
-		if role.name == previous {
+	return streak, quietSlot(now, busy) && now.Unix()-last >= 1800 && streak < 2, nil
+}
+
+func chooseNews(db *sql.DB, now time.Time, items []newsItem) (*newsItem, error) {
+	for _, item := range items {
+		if !item.fresh(now) {
 			continue
 		}
-		for _, text := range role.topics {
-			stamp := used[digest(text)]
-			if stamp < oldest {
-				oldest = stamp
-				choices = nil
-			}
-			if stamp == oldest {
-				choices = append(choices, round{role, text, at})
-			}
+		var seen bool
+		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM round_topics WHERE topic=?)", digest(item.link)).Scan(&seen); err != nil {
+			return nil, err
+		}
+		if !seen {
+			return &item, nil
 		}
 	}
-	if len(choices) == 0 {
-		return nil, tx.Commit()
+	return nil, nil
+}
+
+// Reserve only after encryption and recipient checks, immediately before
+// dispatch. Keep the URL digest even if a receipt is lost.
+func reserveNews(db *sql.DB, now time.Time, item newsItem) (bool, error) {
+	if !item.fresh(now) {
+		return false, nil
 	}
-	chosen := choices[rand.IntN(len(choices))]
-	_, err = tx.Exec("UPDATE round_clock SET last_post=?,streak=?,last_role=? WHERE id=1", at, streak+1, chosen.role.name)
+	tx, err := db.Begin()
 	if err != nil {
-		return nil, err
+		return false, err
 	}
-	if _, err = tx.Exec("INSERT OR REPLACE INTO round_topics(topic,role,used) VALUES(?,?,?)", digest(chosen.text), chosen.role.name, at); err != nil {
-		return nil, err
+	defer tx.Rollback()
+	streak, eligible, err := shareState(tx, now)
+	if err != nil || !eligible {
+		return false, err
 	}
-	return &chosen, tx.Commit()
+	result, err := tx.Exec("INSERT OR IGNORE INTO round_topics(topic,role,used) VALUES(?,?,?)", digest(item.link), item.source, now.Unix())
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil || count == 0 {
+		return false, err
+	}
+	_, err = tx.Exec("UPDATE round_clock SET last_post=?,streak=?,last_role='AI 动态' WHERE id=1", now.Unix(), streak+1)
+	if err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }
 
-func (h *host) lastTopic(name string) string {
-	var key string
-	if h.db.QueryRow("SELECT topic FROM round_topics WHERE role=? AND published=1 ORDER BY used DESC LIMIT 1", name).Scan(&key) != nil {
-		return ""
-	}
-	for _, c := range cast {
-		if c.name == name {
-			for _, text := range c.topics {
-				if digest(text) == key {
-					return text
-				}
-			}
-		}
-	}
-	return ""
-}
-
-func (h *host) sendRound(ctx context.Context, turn round) error {
+func (h *host) sendRound(ctx context.Context, item newsItem) error {
 	joined, err := h.share(ctx, "")
 	if err != nil || joined == nil || len(joined.Joined) < 2 {
 		return err
 	}
-	body := turn.role.byline() + turn.text + "\n想聊这个话题，可以在消息开头写 @" + turn.role.name
-	msg := event.MessageEventContent{MsgType: event.MsgText, Body: body, Mentions: &event.Mentions{}}
-	encrypted, err := h.helper.Machine().EncryptMegolmEvent(ctx, h.Room, event.EventMessage, &event.Content{Parsed: &msg, Raw: map[string]any{"com.pilein.host": true, "com.pilein.community_agent": turn.role.name}})
+	msg := event.MessageEventContent{MsgType: event.MsgText, Body: item.body(), Mentions: &event.Mentions{}}
+	encrypted, err := h.helper.Machine().EncryptMegolmEvent(ctx, h.Room, event.EventMessage, &event.Content{Parsed: &msg, Raw: map[string]any{"com.pilein.host": true, "com.pilein.community_news": true}})
 	if err != nil {
 		return err
 	}
@@ -219,18 +205,21 @@ func (h *host) sendRound(ctx context.Context, turn round) error {
 		h.recipients = nil
 		return errors.New("no reachable participant")
 	}
-	var busy int64
-	if err = h.db.QueryRow("SELECT busy FROM round_clock WHERE id=1").Scan(&busy); err != nil {
-		return err
-	}
 	now := time.Now()
-	if !quietSlot(now, busy) || paused() || now.Unix()-h.synced.Load() > 120 {
+	if paused() || now.Unix()-h.synced.Load() > 120 {
 		return nil
 	}
-	key := digest("community-round:" + h.Room.String() + ":" + time.Unix(turn.at, 0).UTC().Format(time.RFC3339))
+	ok, err := reserveNews(h.db, now, item)
+	if err != nil || !ok {
+		return err
+	}
+	key := digest("community-news:" + h.Room.String() + ":" + item.link)
+	if paused() || !item.fresh(time.Now()) {
+		return nil
+	}
 	if err = h.post(ctx, key, "round", encrypted); err != nil {
 		return err
 	}
-	_, err = h.db.Exec("UPDATE round_topics SET published=1 WHERE topic=? AND used=?", digest(turn.text), turn.at)
+	_, err = h.db.Exec("UPDATE round_topics SET published=1 WHERE topic=?", digest(item.link))
 	return err
 }

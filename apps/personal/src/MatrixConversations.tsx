@@ -20,6 +20,7 @@ import { ChatPinButton, ChatPins } from "./ChatPins";
 import { ChatBubble, CopyMessageButton } from "./ChatMessage";
 import { ContactSummary, ConversationIdentity } from "./MessengerIdentity";
 import { Modal } from "./ConversationPanels";
+import { messageSource } from "./chat-web-link";
 import { ChatWebLink } from "./ChatWebLink";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
 import { MatrixMediaMessage, type MatrixMediaDrafts } from "./MatrixMedia";
@@ -714,6 +715,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
   const captionMentions = message.text && caption && message.displayMentions
     ? readMatrixDisplayMentions(message.displayMentions.map(mention => ({ ...mention, start: mention.start - (message.text?.length ?? 0) + caption.length })), caption)
     : undefined;
+  const source = isGroup && message.text ? messageSource(message.text) : undefined;
   const bubble = message.unsupportedAttachment
     ? <p className="im-peer-bubble" data-testid="matrix-unsupported-attachment">{t("matrixconversations.media.attachmentUnavailable")}</p>
     : message.media ? <MatrixMediaMessage key={mediaScope?.expectedDeviceId ?? "unavailable"}
@@ -726,7 +728,9 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
     message.text && message.displayMentions?.length
       ? <div className="im-peer-bubble" dir="auto" data-testid="matrix-message-text"><MatrixMentionText text={message.text} mentions={message.displayMentions} context={mentionContext} /></div> :
     <ChatWebLink text={message.text} testId="matrix-web-link-card">
-      <p className="im-peer-bubble" dir="auto" data-testid="matrix-message-text">{message.text === null ? t("matrixconversations.message.awaitingKeys") : isGroup ? message.text : <GroupInvitationMessage text={message.text} />}</p>
+      <p className="im-peer-bubble" dir="auto" data-testid="matrix-message-text">{message.text === null ? t("matrixconversations.message.awaitingKeys") :
+        source ? <>{source.prefix}<a className="matrix-message-source" data-testid="matrix-message-source" href={source.href} target="_blank" rel="noopener noreferrer" dir="ltr">{source.href}</a></> :
+        isGroup ? message.text : <GroupInvitationMessage text={message.text} />}</p>
     </ChatWebLink>;
   return <article className={`im-peer-message ${isGroup ? "matrix-group-message" : "matrix-direct-message"} ${mine ? "mine" : ""} ${continued ? "continued" : ""}`}
     data-testid="matrix-message" data-message-id={message.id} tabIndex={-1} data-continued={continued || undefined}>

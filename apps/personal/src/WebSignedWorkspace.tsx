@@ -960,7 +960,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
             data-testid="web-community-agents">{t("webworkspace.agents.builtin")}</a>
         </header>
         {welcomeOrigin ? <iframe ref={welcomeFrame} title={officialWelcomeName()} src={welcomeOrigin + "/?welcome=1"}
-          sandbox="allow-scripts allow-same-origin allow-forms" data-testid="web-community-frame"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" data-testid="web-community-frame"
           onLoad={event => event.currentTarget.contentWindow?.postMessage({ type: "pile-in-welcome-open" }, welcomeOrigin)} /> :
           <p role="status" className="web-view-loading">{t("webworkspace.community.unavailable")}</p>}
       </section>}
