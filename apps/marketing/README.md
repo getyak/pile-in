@@ -22,7 +22,10 @@ one with a friend. Keep their platform and approval details aligned with
 `docs/getting-started*.md` and `docs/personal/friends.md`.
 
 The homepage is published in the same four languages at `/`, `/zh-cn/`,
-`/zh-tw/` and `/ja/`. The header switcher stays on the same page.
+`/zh-tw/` and `/ja/`. The sticky header keeps the language switcher on the same page.
+Keep its height in sync with the document scroll padding so direct links land
+below the navigation. Product captures animate once. With reduced motion,
+navigation and images appear immediately.
 Adding a language means adding a caption track, a page for each route
 in `locales.mjs`, and the matching
 `sitemap.mjs`, `public/sitemap.xml`, `public/llms.txt` and `vite.config.js`
