@@ -70,7 +70,8 @@ export function useChatPlans(thread: Thread, owner: boolean, drafts: readonly Ag
   if (owner && thread.kind === "direct") for (const run of thread.runs) {
     if (run.agentSchedule) executions.push([run.id, run.status]);
     const source = replies.get(run.id) ?? run.messageId;
-    if (!run.contactId || !source || run.status !== "completed") continue;
+    // A saved draft survives a later model failure or cancellation.
+    if (!run.contactId || !source) continue;
     for (const id of run.scheduleDraftIds ?? (run.scheduleDraftId ? [run.scheduleDraftId] : [])) {
       proposals.set(id, source);
       contactId = run.contactId;

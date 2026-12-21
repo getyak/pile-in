@@ -420,6 +420,10 @@ try {
     scheduler: { ...morning.scheduler, time: '21:00', enabled: false }, goal: { title: '写读书心得', text: '提醒我写一句读书心得', status: 'paused' } });
   await page.reload();
   await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(1);
+  threads.thr_direct.runs.find(run => run.id === 'no-answer').status = 'failed';
+  await page.reload();
+  await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(1);
+  check('a persisted proposal survives a failed final reply');
   await page.getByTestId('im-plan-chat-decline').click();
   await expect(page.getByTestId('im-plan-chat-enable')).toHaveCount(0);
   check('a silent proposal stays actionable beneath its original user message');
