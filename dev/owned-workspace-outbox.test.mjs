@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearOwnedWorkspaceRow, flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel } from '../apps/personal/src/owned-workspace-outbox.ts';
+import { clearOwnedWorkspaceRow, flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel, retryOwnedWorkspaceSend } from '../apps/personal/src/owned-workspace-outbox.ts';
 
 function storageFixture() {
   const data = new Map();
@@ -261,4 +261,24 @@ test('a revoked or changed account session leaves its outbox row for the next ma
   assert.deepEqual(enqueues, [send.clientId]);
   [row] = listOwnedWorkspaceSends('owner', storage);
   assert.equal(row.state, 'queued');
+});
+
+test('retry replaces only a confirmed rejection, once, with the same target and no stale attempt flags', async () => {
+  const storage = storageFixture();
+  const scoped = { ...send, directoryKey: 'a'.repeat(64), accountOrigin: 'https://friends.example' };
+  const rows = () => listOwnedWorkspaceSends('owner', storage, scoped.accountOrigin);
+  queueOwnedWorkspaceSend(scoped, storage);
+  const flush = state => flushOwnedWorkspaceSends('owner', { enqueue: async () => ({ state }) }, signal(), storage, scoped.accountOrigin);
+  await flush('unavailable');
+  const [failed] = rows();
+  const full = { ...storage, setItem() { throw new Error('storage full'); } };
+  assert.equal(await retryOwnedWorkspaceSend(failed, full), false);
+  assert.deepEqual(rows(), [failed]);
+  await Promise.all([retryOwnedWorkspaceSend(failed, storage), retryOwnedWorkspaceSend(failed, storage)]);
+  const [next] = rows();
+  assert.notEqual(next.clientId, scoped.clientId);
+  assert.deepEqual(rows(), [{ ...scoped, state: 'local', clientId: next.clientId, createdAt: next.createdAt }]);
+  await flush('unknown');
+  await retryOwnedWorkspaceSend(rows()[0], storage);
+  assert.deepEqual(rows(), [{ ...next, attempted: true, state: 'unknown' }]);
 });

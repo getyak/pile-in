@@ -11,7 +11,7 @@ import { Clock3, FileText, NotebookPen, Reply, Send } from "lucide-react";
 import { ChatWebLink } from "./ChatWebLink";
 import { ChatBubble, CopyMessageButton } from "./ChatMessage";
 import { ChatPinButton } from "./ChatPins";
-import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStatus";
+import { AgentActivity } from "./ConversationMessageStatus";
 import { localWorkspaceRunActivity, type AgentExecutionState } from "./conversation-status";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
 import { Avatar } from "./ContactAvatar";
@@ -401,9 +401,6 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
           </p>}
           {(() => { const applied = row.message.role === "user" ? supplementState(thread, row.message) : null;
             return applied ? <p className="im-append-state" data-testid="im-message-append-state" data-state={applied.state}>{applied.label}</p> : null; })()}
-          {workspaceMessages.has(row.message.id) && <div className="im-workspace-delivery">
-            <MessageDeliveryReceipt status={{ state: "delivered", storedAt: row.message.createdAt }} />
-          </div>}
           {waiting && workspaceAgent && <AgentActivity state={waiting} agentName={workspaceAgent.name}
             loginCommand={workspaceLoginCommand} testId="im-workspace-agent-activity" />}
           {planCards(row.message.id, onContact)}

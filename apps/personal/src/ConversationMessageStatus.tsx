@@ -1,6 +1,6 @@
-import { Check, CircleAlert, CircleHelp, Clock3, Ellipsis, KeyRound } from "lucide-react";
-import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
-import { agentActivityPresentation, deliveryPresentation, type AgentExecutionState, type MessageDeliveryStatus } from "./conversation-status";
+import { CircleAlert, CircleHelp, Clock3, Ellipsis, KeyRound } from "lucide-react";
+import { t } from "@agentstudio/i18n";
+import { agentActivityPresentation, type AgentExecutionState } from "./conversation-status";
 import { useI18n } from "./use-i18n";
 import "./conversation-message-status.css";
 
@@ -14,40 +14,6 @@ type StatusAction = {
 
 function StatusButton({ label, accessibleLabel, onClick, testId, disabled }: StatusAction) {
   return <button className="conversation-status-action" type="button" onClick={onClick} disabled={disabled} aria-label={accessibleLabel} data-testid={testId}>{label}</button>;
-}
-
-export function MessageDeliveryReceipt({ status, destination, action }: {
-  status: MessageDeliveryStatus;
-  destination?: string;
-  action?: StatusAction;
-}) {
-  useI18n();
-  const receiptClock = dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" });
-  const receiptDate = dateTimeFormat(activeLocale(), { dateStyle: "medium", timeStyle: "short" });
-  const { label, detail } = deliveryPresentation(status, destination);
-  if (status.state === "delivered") {
-    const saved = status.storedAt ? new Date(status.storedAt) : undefined;
-    const time = saved && Number.isFinite(saved.getTime()) ? saved : undefined;
-    return <details className="message-delivery message-delivery-confirmed" data-testid="message-delivery-receipt" data-status={status.state}>
-      <summary aria-label={t("runs.delivery.detailToggle")} data-testid="message-delivery-detail-toggle">
-        {time && <time dateTime={time.toISOString()}>{receiptClock.format(time)}</time>}
-        <Check size={14} aria-hidden="true" />
-      </summary>
-      <div className="message-delivery-detail">
-        <strong>{label}</strong>
-        <span>{detail}</span>
-        {time && <time dateTime={time.toISOString()}>{receiptDate.format(time)}</time>}
-      </div>
-    </details>;
-  }
-  const Icon = status.state === "unavailable" ? CircleAlert : status.state === "unknown" ? CircleHelp : Clock3;
-  return <div className="message-delivery" data-testid="message-delivery-receipt" data-status={status.state}>
-    <span className="message-delivery-label" role="status">
-      <Icon size={13} aria-hidden="true" />
-      <span>{label}{detail && <><span aria-hidden="true"> · </span>{detail}</>}</span>
-    </span>
-    {action && <StatusButton {...action} />}
-  </div>;
 }
 
 const activityIcon = {

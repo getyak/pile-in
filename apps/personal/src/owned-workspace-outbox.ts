@@ -86,6 +86,20 @@ export function queueOwnedWorkspaceSend(send: OwnedWorkspaceSend, storage?: Outb
   return current(send, storage) === undefined && update({ ...send, state: "local" }, storage);
 }
 
+// A rejected ID is terminal at the relay. Serialize competing tabs and read
+// the durable row again so a stale retry cannot send a second copy.
+export async function retryOwnedWorkspaceSend(row: OwnedWorkspaceOutboxRow, storage?: OutboxStorage) {
+  const retry = () => {
+    const saved = current(row, storage);
+    if (saved?.state !== "unavailable" || saved.cancelRequested) return;
+    const { actorCode, accountOrigin, sourceId, agentId, threadId, directoryKey, text } = saved;
+    if (!queueOwnedWorkspaceSend({ actorCode, accountOrigin, sourceId, agentId, threadId, directoryKey, text,
+      clientId: crypto.randomUUID(), createdAt: new Date().toISOString() }, storage)) return false;
+    return update(saved, storage, true);
+  };
+  return globalThis.navigator?.locks ? navigator.locks.request(keyFor(row), retry) : retry();
+}
+
 export function requestOwnedWorkspaceCancel(row: OwnedWorkspaceSend, storage?: OutboxStorage) {
   const saved = current(row, storage);
   return Boolean(saved && ["local", "queued"].includes(saved.state) &&
