@@ -82,11 +82,13 @@ header[data-group-header]:has(details[open]) { position: relative; z-index: 6; }
 
 .group-compact {
   --web-peer-gutter: 8px;
+  --web-bg: var(--pile-paper);
+  --web-pop-shadow: 0 5px 28px #132c4320;
   --web-ink: var(--im-ink, var(--pile-ink));
   --web-panel: var(--im-paper, var(--pile-paper));
   --web-muted: var(--im-muted, var(--pile-muted));
-  --web-hover: var(--im-hover, var(--pile-hover));
-  --web-incoming: var(--im-incoming, var(--pile-well));
+  --web-hover: var(--im-hover, var(--pile-lilac));
+  --web-incoming: var(--im-incoming, var(--pile-incoming));
   --web-outgoing: var(--im-outgoing, var(--pile-fill));
   --web-accent: var(--friends-accent);
   --web-line: var(--friends-border);

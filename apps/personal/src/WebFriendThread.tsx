@@ -1,3 +1,4 @@
+import "./web-friend-thread.css";
 import { MessageTools } from "./MessageTools";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowDown, ArrowLeft } from "lucide-react";
@@ -76,7 +77,7 @@ export function WebFriendMessage({ group, body, quote, author, avatar, sentAt, m
   const timestamp = new Date(sentAt);
   return <article className={`web-peer-message${mine ? " mine" : ""}`} data-group-message={group ? (mine ? "out" : "in") : undefined} data-group={group || undefined} title={group && Number.isFinite(timestamp.getTime()) ? peerMessageTime.format(timestamp) : undefined} data-connected={connected || undefined} data-continues={continues || undefined}
     data-testid={testId} data-friend-message-id={messageId} data-agent-id={agentId} tabIndex={-1}>
-    {avatar && <div className="web-peer-message-avatar">{avatar}</div>}
+    {avatar && <div className="web-peer-message-avatar" data-testid={group ? "friends-group-avatar" : undefined}>{avatar}</div>}
     <div className="web-peer-stack">
       {group && author && <strong className="web-peer-author" dir="auto">{author}</strong>}
       <div className="web-peer-bubble" data-testid="web-peer-bubble">

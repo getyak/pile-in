@@ -275,6 +275,9 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(frame.getByTestId('matrix-web-message-input')).toBeInViewport();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const inputBox = await frame.getByTestId('matrix-web-message-input').boundingBox();
+  const sendBox = await frame.getByTestId('matrix-web-send').boundingBox();
+  assert(inputBox && sendBox && sendBox.y >= inputBox.y + inputBox.height - 1);
   await page.screenshot({ path: join(output, 'community-joined-mobile.png') });
 
   await page.emulateMedia({ colorScheme: 'dark' });

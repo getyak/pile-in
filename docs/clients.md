@@ -10,7 +10,7 @@ On desktop and Web, a group keeps its portrait and title on the left, with histo
 
 - Local groups and task teams use `im-group-more` for `im-results`. Regular groups also have `im-account-group-manage` and `group-sharing-open`. The synced view on the source Mac uses `web-chat-organization-menu` with the same group actions plus account preferences. Local-only actions open the original thread. Local and synced editors share `im-mention-open` and `im-mention-list` when they have an authoritative roster.
 - In a joined encrypted Matrix group, `matrix-group-title` opens group details. Open `im-group-more` for `matrix-group-info-open` and `matrix-group-agent-open`. In the standalone Matrix Web client the same overflow button opens room details directly.
-- Friends group titles (`friends-group-title`) and the ellipsis (`friends-group-roster-toggle`) open the same roster. Guest groups use `group-guest-title` and `group-guest-people`. Escape dismisses the roster first. These controls never grant additional permissions.
+- Friends group titles (`friends-group-title`) and the ellipsis (`friends-group-roster-toggle`) open the same roster. Guest groups use `group-guest-title` and `group-guest-people`. Escape dismisses the roster first. A join between consecutive messages starts a new sender row with `friends-group-avatar`. These controls never grant additional permissions.
 
 ## Synced desktop groups
 

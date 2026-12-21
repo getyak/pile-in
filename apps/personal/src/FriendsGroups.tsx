@@ -1,3 +1,4 @@
+import "./group-conversation.css";
 import { closeRosterOnEscape, useInboxMenu } from "./inbox-menu";
 import { FriendsSyncStatus } from "./FriendsFailure";
 import { standaloneEmoji } from "./MessageMedia";
@@ -484,6 +485,8 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         </div>
       </details>;
   const avatar = view && showRoom ? <Avatar group members={view.people.map(person => friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name))} size="small" /> : undefined;
+  // An intervening join starts a new run even when the sender is unchanged.
+  const joinBoundaries = new Set(activeContext ? [] : view?.joins?.map(item => item.afterId));
   const timelineContent = view && showRoom && <MessageActions scope={profile.code + "/" + "group/" + groupId} rows={visibleMessages}>
         {!activeContext && <FriendHistoryControl {...history} />}
         {!activeContext && !history.hasMore && view.joins?.filter(item => !item.afterId).map(item =>
@@ -491,7 +494,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         {visibleMessages.length ? visibleMessages.map((message, index) => {
           const mine = message.from === profile.code && !message.agentId;
           const previous = visibleMessages[index - 1], next = visibleMessages[index + 1];
-          const connected = webMessagesInSequence(message, previous);
+          const connected = Boolean(previous && !joinBoundaries.has(previous.id)) && webMessagesInSequence(message, previous);
           const sender = message.agentId
             ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}
                 actorCode={profile.code} groupId={groupId} agentId={message.agentId} size="tiny" />
@@ -518,7 +521,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           const pin = !activeContext && view.canManageMessagePins && <ChatPinButton pinned={pinIds.has(message.id)} disabled={busy}
             onClick={() => changePin(message.id, !pinIds.has(message.id))} />;
           const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage body={body}
-            sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
+            sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && !joinBoundaries.has(message.id) && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
             avatar={!connected ? sender : undefined} group testId="friends-group-message" messageId={message.id} agentId={message.agentId}
             controls={reply || picker || pin ? <>{reply}{picker}{pin}</> : undefined} details={details} />;
           const reactions = !activeContext && messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || t("friends.chat.groupMember")}

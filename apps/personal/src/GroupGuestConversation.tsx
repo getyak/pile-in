@@ -1,3 +1,4 @@
+import "./group-conversation.css";
 import { closeRosterOnEscape, useInboxMenu } from "./inbox-menu";
 import { ConversationIdentity } from "./MessengerIdentity";
 import { ThreadHistory } from "./ChatHistory";

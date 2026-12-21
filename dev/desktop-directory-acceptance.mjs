@@ -239,6 +239,9 @@ try {
   await groupChat(a).getByTestId('im-mention-open').click();
   await expect(groupChat(a).getByTestId('im-mention-fixture_claude')).toBeVisible();
   await editor.press('Escape');
+  await groupChat(a).getByTestId('im-mention-open').click();
+  await groupChat(a).getByTestId('im-mention-fixture_claude').click();
+  await expect(editor).toHaveValue('@test-claude ');
   await editor.fill('@test-cod');
   await expect(groupChat(a).getByTestId('im-mention-fixture_codex')).toBeVisible();
   await editor.press('Enter');

@@ -55,13 +55,13 @@ export function useGroupMentions(thread: Thread | null | undefined, contacts: Co
     setMentionCaretAtEnd(element.selectionStart === element.value.length && element.selectionEnd === element.value.length);
   return {
     picker: mentionCandidates.length > 0 && <AgentMentionPicker id="im-mention-list" label={translate("messenger.composer.mentionLabel")} candidates={mentionCandidates}
-            activeIndex={activeMention} onHighlight={setMentionIndex} onChoose={selectMention} optionTestId={contact => `im-mention-${contact.id}`}
-            optionDetail={contact => mentionDetail(contact, mentionSameName.get(contact.name) ?? [])}
-            hint={translate("messenger.composer.mentionHint")} />,
+      activeIndex={activeMention} onHighlight={setMentionIndex} onChoose={selectMention} optionTestId={contact => `im-mention-${contact.id}`}
+      optionDetail={contact => mentionDetail(contact, mentionSameName.get(contact.name) ?? [])}
+      hint={translate("messenger.composer.mentionHint")} />,
     button: mentionable.length > 0 && <button className="im-icon" type="button" data-testid="im-mention-open"
-                aria-label={translate("messenger.composer.mentionAgent")} title={translate("messenger.composer.mentionAgent")} aria-expanded={mentionCandidates.length > 0}
-                aria-controls={mentionCandidates.length ? "im-mention-list" : undefined}
-                onMouseDown={e => e.preventDefault()} onClick={openMentions}><AtSign size={18} aria-hidden="true" /></button>,
+      aria-label={translate("messenger.composer.mentionAgent")} title={translate("messenger.composer.mentionAgent")} aria-expanded={mentionCandidates.length > 0}
+      aria-controls={mentionCandidates.length ? "im-mention-list" : undefined}
+      onMouseDown={e => e.preventDefault()} onClick={openMentions}><AtSign size={18} aria-hidden="true" /></button>,
     keyDown: composerKeyDown,
     insertEmoji(value: string) { setMentionCaretAtEnd(false); change(value); },
     editor: {

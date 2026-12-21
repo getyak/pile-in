@@ -25,3 +25,5 @@ Friends 在登录账号内为 Scout 分配固定会话键 `workspace/pile-in-acc
 设计参考 [Telegram 更新补齐](https://core.telegram.org/api/updates) 和 [Matrix 客户端事务 ID](https://spec.matrix.org/latest/client-server-api/#transaction-identifiers)。账号修订号用来发现缺失的更新，重连后按历史版本补齐。发送重试使用原请求 ID。单账号的设备不需要另外建立联邦房间。
 
 验证入口为 `node --test apps/personal/server/friends-mobile.test.mjs` 和构建后的 `node dev/desktop-directory-acceptance.mjs`。使用临时账号、两个隔离的工作区和浏览器。测试不接触日用资料。
+
+账号群聊的文字引用由行首 `> ` 和一行空行分隔。来源设备按空行后的新正文判断直接点名和 `@all`，引用中的点名不参与分发。原始文字仍用于历史、幂等校验和上下文。
