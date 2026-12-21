@@ -15,12 +15,12 @@ func TestRSS(t *testing.T) {
 	}
 	date := "Mon, 21 Dec 2026 03:20:00 GMT"
 	link := f.articlePrefix + "1/045/288.htm"
-	for _, title := range []string{"键盘发布", "MAIL", "AI @room", "AI https://example.org", "AI <script>", "AI \u202egnp"} {
+	for _, title := range []string{"Windows 11 如何将 MBR 磁盘转换为 GPT 分区", "键盘发布", "MAIL", "AI @room", "AI https://example.org", "AI <script>", "AI \u202egnp"} {
 		if len(read(title, link, date)) > 0 {
 			t.Fatal(title)
 		}
 	}
-	for _, bad := range []string{"https://www.ithome.com.evil.test/link", "http://www.ithome.com/x", "https://www.ithome.com@evil.test/foo", link + "?next=evil", link + "/../redirect"} {
+	for _, bad := range []string{"https://www.ithome.com.evil.test/link", "http://www.ithome.com/x", "https://www.ithome.com@evil.test/foo", link + "?next=evil", link + "/../redirect", link + "/.", f.articlePrefix + "./1/045/288.htm"} {
 		if len(read("AI", bad, date)) > 0 {
 			t.Fatal(bad)
 		}

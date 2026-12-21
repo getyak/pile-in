@@ -46,7 +46,7 @@ var feeds = []newsFeed{
 
 var projects = []string{"ollama/ollama", "vllm-project/vllm", "openai/codex", "huggingface/transformers"}
 
-var aiHeadline = regexp.MustCompile(`(?i)人工智能|大模型|语言模型|智能体|生成式|深度求索|通义千问|腾讯混元|\b(AI|LLMs?|OpenAI|Codex|ChatGPT|GPT|Gemini|Claude|Anthropic|DeepSeek|Qwen|Llama|Kimi)\b`)
+var aiHeadline = regexp.MustCompile(`(?i)人工智能|大模型|语言模型|智能体|生成式|深度求索|通义千问|腾讯混元|\b(AI|LLMs?|OpenAI|Codex|ChatGPT|GPT[- ]?[0-9]+[a-z]?|Gemini|Claude|Anthropic|DeepSeek|Qwen|Llama|Kimi)\b`)
 
 // Public article and release permalinks only, with no credentials, tracking
 // parameters, invisible characters or arbitrary secondary links in the title.
@@ -59,7 +59,7 @@ func (f newsFeed) item(title, link string, published time.Time) (newsItem, bool)
 	u, err := url.Parse(link)
 	if err != nil || !strings.HasPrefix(link, f.articlePrefix) || len(link) <= len(f.articlePrefix) || len(link) > 512 ||
 		u.RawQuery != "" || u.Fragment != "" || strings.ContainsAny(link, "?#%") || !safePath.MatchString(u.Path) ||
-		strings.Contains(link, "..") || strings.Contains(u.Path, "//") || published.IsZero() ||
+		strings.Contains(link, "..") || strings.Contains(u.Path+"/", "/./") || strings.Contains(u.Path, "//") || published.IsZero() ||
 		title == "" || utf8.RuneCountInString(title) > 180 || unsafeTitle.MatchString(title) ||
 		strings.IndexFunc(title, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
 		return newsItem{}, false
