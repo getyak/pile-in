@@ -213,7 +213,9 @@ try {
   const replies = ['I can check the train times.', 'Route A · Take the early train.'];
   hosts[0].store.put('thread', { ...hosts[0].store.require('thread', group.id), updatedAt: createdAt, messages: [
     { id: 'hello', role: 'user', contactId: 'self', createdAt, text: 'How do we get there?' },
-    ...members.map((member, i) => ({ id: 'reply_' + i, role: 'assistant', contactId: member.id, createdAt, text: replies[i] })),
+    ...members.map((member, i) => ({ id: 'reply_' + i, role: 'assistant', contactId: member.id,
+      contactSnapshot: { id: member.id, name: member.name, kind: member.kind, color: member.color, avatarAgent: member.avatarAgent, avatar: null },
+      createdAt, text: replies[i] })),
   ] });
   await a.api('friends', { action: 'local-history-sync', expectedProfileCode: a.account,
     origin: friends.origin, sourceId: a.source, enabled: true, accountIM: true });
@@ -245,7 +247,11 @@ try {
   await assertGroup();
   await info.click();
   await expect(a.page.getByTestId('im-group-name')).toHaveValue(group.title);
-  await a.page.getByTestId('personal-modal-close').click();
+  await a.page.getByTestId('im-group-name').fill('Train team');
+  await a.page.getByTestId('im-group-save').click();
+  await expect(info).toContainText('Train team');
+  await expect(groupRow(a)).toContainText('Train team', { timeout: 20000 });
+  await assertGroup();
   await focus(b.page);
   await expect(groupRow(b)).toBeVisible({ timeout: 20000 });
   await groupRow(b).click();

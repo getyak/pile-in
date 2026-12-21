@@ -2058,7 +2058,6 @@ function Messenger() {
   const initialGroupMembers = groupEditor === "promote" && screen === "chats" && thread?.kind === "direct" ? thread.memberIds?.filter(id => id !== "self") : [];
   const activeGroup = groupEditor && typeof groupEditor !== "string" ? groupEditor : undefined;
   const editingThread = activeGroup && groupDetail?.id === activeGroup.id ? groupDetail : thread;
-  const collaboration = inviteReview ? [groupDetail, thread].find(item => item?.id === inviteReview.threadId) : thread;
   const groupMemberIds = new Set(activeGroup
     ? (editingThread?.id === activeGroup.id ? editingThread.memberIds : activeGroup.memberIds)
     : initialGroupMembers);
@@ -2602,7 +2601,7 @@ function Messenger() {
         actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"}
         localControls={executionThread ? {
           openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
-          group: accountGroup ? { thread: groupDetail, contacts, openContact: setProfileId, manage: manageGroup } : undefined,
+          group: accountGroup ? { thread: groupDetail, contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,
           identity: accountGroup ? <ConversationIdentity testId="im-chat-info" name={accountGroup.title}
             status={translate("contacts.group.hintThread", { count: accountGroup.memberIds?.length ?? 0 })}
             portrait={<Avatar group members={groupAvatarMembers(accountGroup.memberIds, contacts)} size="small" />}
@@ -2929,7 +2928,18 @@ function Messenger() {
     {groupEditor && <GroupEditor thread={activeGroup}
       latestThread={activeGroup && editingThread?.id === activeGroup.id ? editingThread : undefined}
       contacts={groupContacts} friends={directoryFriends} onStartFriends={startFriendConversation}
-      onInviteFriend={friend => { if (activeGroup) { setInviteReview({ threadId: activeGroup.id, friends: [friend] }); setPlayOpen(true); } }}
+      onInviteFriend={friend => {
+        if (!activeGroup) return;
+        // Preparing an invitation retires the private account route. Keep the
+        // editor and review anchored to this exact local group throughout.
+        if (ownedWorkspaceChat || currentId.current !== activeGroup.id) {
+          rememberThread(activeGroup);
+          void openThread(activeGroup.id);
+        }
+        setLocalDetail(activeGroup.id);
+        setInviteReview({ threadId: activeGroup.id, friends: [friend] });
+        setPlayOpen(true);
+      }}
       onOpenProfile={person => setProfileId(person.id)} initialMembers={initialGroupMembers}
       onClose={() => setGroupEditor(null)} onSaved={async (saved, recipients) => {
         setGroupEditor(null);
@@ -2937,6 +2947,7 @@ function Messenger() {
         if (currentId.current === saved.id) setThread(saved);
         else void openThread(saved.id);
         if (recipients.length) {
+          setLocalDetail(saved.id);
           setInviteReview({ threadId: saved.id, friends: recipients });
           setPlayOpen(true);
         }
@@ -2963,8 +2974,8 @@ function Messenger() {
       }}/> :
       contactEditor && <ContactEditor onDsh={contactEditor === "new" ? undefined : () => { setContactEditor(null); setProfileId(null); setNativeAgent(contactEditor); }} contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen(saved.kind === "agent" ? "agents" : "contacts"); setMobileDetail(true); }} />}
     {details && thread && <ConversationDetails directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
-    {playOpen && collaboration?.kind === "group" && <GroupCollaboration key={collaboration.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={collaboration}
-      recipients={inviteReview?.threadId === collaboration.id ? inviteReview.friends : undefined}
+    {playOpen && thread?.kind === "group" && (!inviteReview || inviteReview.threadId === thread.id) && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
+      recipients={inviteReview?.friends}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setInviteReview(undefined); }} />}
     {preferences && data && <Preferences initialTab={preferences === "account" ? "account" : undefined} data={data} runs={screen === "chats" && thread?.id === selected ? thread.runs : undefined} onRefresh={refresh} onOpenAgentPicker={setLocalPicker}
       pendingAddress={pendingMCPAddress} onPendingAddressUsed={() => setPendingMCPAddress("")}

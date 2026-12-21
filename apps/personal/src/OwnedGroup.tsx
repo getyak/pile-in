@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { api } from "./api";
-import { messageSender } from "./AgentDirect";
+import type { PersonalServiceId } from "./desktop-contract";
+import { connectionAvatar, messageSender } from "./AgentDirect";
 import { Avatar, type AvatarContact } from "./ContactAvatar";
 import type { Contact, Thread, ThreadSummary } from "./types";
 import type { OwnedWorkspaceThread } from "./web-agent-api";
@@ -27,16 +28,22 @@ export function useOwnedGroup(account: string | undefined, summary: ThreadSummar
 export type LocalGroup = {
   thread?: Thread;
   contacts: Contact[];
+  serviceAvatars: Record<string, PersonalServiceId>;
+  serviceImages: Record<string, string>;
   openContact(id: string): void;
   manage(): void;
 };
 
 type Row = OwnedWorkspaceThread["messages"][number];
-export function useGroupAuthors(group?: LocalGroup) {
+export function useGroupAuthors(group?: LocalGroup, rows?: Row[]) {
   const messages = group?.thread?.messages;
+  const runs = group?.thread?.runs;
   const contacts = group?.contacts;
+  const services = group?.serviceAvatars;
+  const images = group?.serviceImages;
   return useMemo(() => {
     const byId = new Map(contacts?.map(contact => [contact.id, contact]));
+    const connections = new Map(runs?.map(run => [run.id, run.connectionId]));
     const replies = new Map(messages?.filter(row => row.role === "assistant").map(row => [row.id, row]));
     const self: AvatarContact = byId.get("self") ?? { id: "self", kind: "human", name: t("nav.me"), color: "teal" };
     function author(row: Row) {
@@ -48,10 +55,13 @@ export function useGroupAuthors(group?: LocalGroup) {
       // Old account histories store a display prefix. Strip it only when the
       // entire body matches this exact local message (names can contain " · ").
       if (row.text !== local.text && !row.text.endsWith(" · " + local.text)) return;
-      return { contact: { ...sender, id: local.contactId }, body: local.text, profile: current?.id };
+      const connection = local.runId && connections.get(local.runId);
+      const avatar = connection && contacts && services && images ? connectionAvatar(connection, contacts, services, images) : undefined;
+      return { contact: { ...sender, ...avatar, id: local.contactId }, body: local.text, profile: current?.id };
     }
-    return { self, author };
-  }, [contacts, messages]);
+    const authors = new Map(messages && rows?.filter(row => row.role === "assistant").map(row => [row.id, author(row)]));
+    return { self, authors };
+  }, [contacts, messages, runs, services, images, rows]);
 }
 
 export function GroupSender({ sender, open }: { sender?: AvatarContact; open?: () => void }) {

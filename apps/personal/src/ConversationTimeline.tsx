@@ -15,7 +15,7 @@ import { AgentActivity, MessageDeliveryReceipt } from "./ConversationMessageStat
 import { localWorkspaceRunActivity, type AgentExecutionState } from "./conversation-status";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
 import { Avatar } from "./ContactAvatar";
-import { agentPair, messageSender, pairTitle } from "./AgentDirect";
+import { agentPair, connectionAvatar, messageSender, pairTitle } from "./AgentDirect";
 import { canContinueCodexChat, runLabel, runRecovery } from "./ConversationDetails";
 import { conversationRows, type ConversationRow, type PendingConversationMessage } from "./conversation-rows";
 import { CreationTimelineCard } from "./CreationCard";
@@ -185,11 +185,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
   };
   const recovery = (run: Run) => run.mode === "connection" && !run.externalTaskId && contacts.some(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run.connectionId && contact.availability !== "ready")
     ? { action: "connection", label: t("timeline.recovery.checkConnection") } : runRecovery(run);
-  const originalAvatar = (run: Run | undefined) => {
-    const original = contacts.find(contact => contact.binding?.type === "connection" && contact.binding.connectionId === run?.connectionId);
-    return { avatarService: (run?.connectionId && serviceAvatars[run.connectionId]) || original?.avatarService,
-      avatarDataUrl: (run?.connectionId && serviceImages[run.connectionId]) || original?.avatarDataUrl };
-  };
+  const originalAvatar = (run: Run | undefined) => connectionAvatar(run?.connectionId, contacts, serviceAvatars, serviceImages);
   const directoryFailures = useMemo(() => new Set(directoryFailureIds), [directoryFailureIds]);
   const lastAttempt = useMemo(() => directoryFailures.size
     ? new Map(thread.runs.map(run => [run.messageId, run.id])) : undefined, [thread.runs, directoryFailures]);

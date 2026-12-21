@@ -139,8 +139,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   const [replyTarget, setReplyTarget] = useState<ReplyTarget>();
   const isGroup = group ?? indexed?.accountKind === "group";
   const localGroup = localControls?.group;
-  const { self, author } = useGroupAuthors(localGroup);
-  const authors = new Map(localGroup && visibleThread?.messages.filter(row => row.role === "assistant").map(row => [row.id, author(row)]));
+  const { self, authors } = useGroupAuthors(localGroup, localGroup && visibleThread?.messages);
   const quotes = resolveMessages(visibleThread?.messages ?? []);
   const outbox = useOwnedWorkspaceOutbox(actorCode, accountOrigin);
   const outgoing = outbox.filter(row => row.sourceId === sourceId && row.agentId === agentId && row.threadId === threadId);

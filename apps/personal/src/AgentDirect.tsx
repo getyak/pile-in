@@ -1,4 +1,5 @@
 import { Avatar, groupAvatarMembers } from "./ContactAvatar";
+import type { PersonalServiceId } from "./desktop-contract";
 import type { Contact, Message, ThreadSummary } from "./types";
 import "./agent-direct.css";
 
@@ -30,4 +31,13 @@ export function messageSender(message: Message, current?: Contact) {
     return { ...current, name: snapshot.name };
   }
   return { ...snapshot, avatar: snapshot.avatar ?? null };
+}
+
+// Bind historical messages to the connection that ran the turn, even if the
+// contact now points to a different service.
+export function connectionAvatar(connectionId: string | undefined, contacts: Contact[],
+  serviceAvatars: Record<string, PersonalServiceId>, serviceImages: Record<string, string>) {
+  const original = contacts.find(contact => contact.binding?.type === "connection" && contact.binding.connectionId === connectionId);
+  return { avatarService: (connectionId && serviceAvatars[connectionId]) || original?.avatarService,
+    avatarDataUrl: (connectionId && serviceImages[connectionId]) || original?.avatarDataUrl };
 }
