@@ -244,16 +244,14 @@
   border-radius: 16px;
   background: var(--web-bg);
 }
-/* One window: the list and the reading pane share a frame and meet at a hairline, the way the Mac app does. */
-.web-conversations {
-  gap: 0;
-  border: 1px solid var(--web-line);
-  border-radius: 16px;
-  overflow: hidden;
-  overflow: clip;
+/* The sidebar shares the window material. A single inset reading surface carries the shadow. */
+.web-conversations { gap: 8px; }
+.web-conversations > .web-inbox { border: 0; background: transparent; }
+.web-conversations > .web-conversation-detail {
+  border: 0;
+  border-radius: 22px;
+  box-shadow: 0 2px 10px rgb(28 36 67 / 5%), 0 0 0 1px rgb(28 36 67 / 4%);
 }
-.web-conversations > .web-inbox { border: 0; border-inline-end: 1px solid var(--web-line); border-radius: 0; }
-.web-conversations > .web-conversation-detail { border: 0; border-radius: 0; }
 .web-inbox { display: flex; flex-direction: column; background: var(--web-sidebar); }
 .web-inbox-header { padding: 16px 12px 10px; }
 .web-inbox h1, .web-page-header h1 { margin: 0; font-size: 21px; line-height: 1.28; font-weight: 690; }
@@ -392,11 +390,12 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px clamp(14px, 3vw, 28px);
-  border-bottom: 1px solid var(--web-line);
+  padding: 12px clamp(14px, 3vw, 28px);
 }
-.web-welcome-portrait, .web-roo-message-avatar { border-radius: 10px; flex: none; }
+.web-welcome-portrait, .web-roo-message-avatar, .web-workspace .agent-portrait { border-radius: 12px; flex: none; }
 .web-welcome-header h2 { font-size: 16px; font-weight: 670; margin: 0; }
+.web-welcome-header > button:last-child { margin-inline-start: auto; border: 0; border-radius: 99px; background: var(--web-tint); color: var(--web-accent); font-size: 13px; }
+.web-welcome-header > button:last-child:hover { background: var(--web-hover); }
 .web-welcome-header h2:focus { outline: 0; }
 .web-welcome-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .web-welcome-thread {
@@ -406,9 +405,32 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: 11px;
-  padding: clamp(28px, 7vh, 60px) clamp(14px, 4vw, 44px) 32px;
+  padding: clamp(14px, 4vh, 38px) clamp(14px, 3vw, 28px) 22px;
 }
-.web-roo-message { min-width: 0; max-width: 466px; }
+.web-welcome .web-chat-content { padding: 0 clamp(14px, 3vw, 28px) 16px; }
+.web-chat-content .web-welcome-thread { padding-inline: 0; width: 100%; }
+.web-roo-message { min-width: 0; max-width: 430px; }
+.web-guide-disclosure { margin: 0 6px 8px; font-size: 12px; color: var(--web-muted); text-align: center; }
+.web-guide-answers { max-width: 700px; margin-inline: auto; padding-inline: 16px; }
+.web-guide-answers p { width: fit-content; padding: 10px 14px; background: var(--web-incoming); border-radius: 16px; overflow-wrap: anywhere; }
+.web-guide-answers p:first-child { margin-inline-start: auto; background: var(--web-filled); color: white; }
+.web-workspace .chat-composer { border-radius: 22px; }
+.web-welcome .chat-composer { grid-template-columns: minmax(0, 1fr) auto; align-items: end; padding: 9px 10px 9px 14px; }
+.web-welcome .chat-composer-actions { gap: 6px; }
+.web-welcome .chat-composer .im-send { border-radius: 50%; }
+.web-community-title { display: grid; min-width: 0; }
+.web-community-title small { font-size: 12px; color: var(--web-muted); }
+.web-community-header > a { flex: none; }
+.web-workspace .web-inbox-title .web-unread-badge { flex: none; margin-inline-start: auto; }
+@media (max-width: 480px) {
+  .web-welcome-header > button:last-child { max-width: 34%; padding-inline: 9px; }
+  .web-welcome-header h2 { font-size: 14px; }
+  .web-community-header { flex-wrap: wrap; }
+  .web-community-title { flex: 1; }
+}
+@media (forced-colors: active) {
+  .web-conversations > .web-conversation-detail, .web-roo-action { outline: 1px solid CanvasText; outline-offset: -1px; }
+}
 .web-roo-greeting {
   width: fit-content;
   max-width: 100%;
@@ -419,7 +441,7 @@
 }
 .web-roo-greeting strong { display: block; font-size: 18px; line-height: 1.35; font-weight: 690; }
 .web-roo-greeting p { margin: 5px 0 0; color: var(--web-muted); line-height: 1.58; font-size: 14px; }
-.web-roo-actions { margin-top: 12px; border: 1px solid var(--web-line); border-radius: 14px; }
+.web-roo-actions { display: grid; gap: 6px; margin-top: 12px; }
 .web-roo-action {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -430,9 +452,9 @@
   border-radius: 13px;
   text-decoration: none;
 }
-.web-roo-action + .web-roo-action { border-top: 1px solid var(--web-line); border-start-start-radius: 0; border-start-end-radius: 0; }
+.web-roo-actions .web-roo-action { background: color-mix(in srgb, var(--web-sidebar) 78%, var(--web-bg)); border-radius: 17px; }
 /* The welcome card's actions hover like the catalogue rows. */
-a.web-roo-action:hover { background: var(--web-hover); }
+.web-roo-actions a.web-roo-action:hover { background: var(--web-hover); }
 .web-roo-action :is(strong, small) { display: block; overflow-wrap: anywhere; }
 .web-roo-action strong { font-weight: 650; font-size: 14px; }
 .web-roo-action small { color: var(--web-muted); font-size: 12px; }
@@ -775,7 +797,8 @@ a.web-roo-action:hover { background: var(--web-hover); }
   .web-nav a > span { position: static; inline-size: auto; block-size: auto; clip-path: none; font-size: 11px; }
   .web-nav a:last-child { margin-block-start: 0; }
   .web-conversations { grid-template-columns: minmax(0, 1fr); border: 0; border-radius: 0; }
-  .web-conversations > .web-inbox { border-inline-end: 0; }
+  .web-conversations { gap: 0; }
+  .web-conversations > .web-conversation-detail { border-radius: 20px 20px 0 0; box-shadow: none; }
   .web-inbox, .web-conversation-detail, .web-page, .web-workspace > .web-view-error { border: 0; border-radius: 0; }
   .web-conversations[data-detail] .web-inbox, .web-conversations:not([data-detail]) .web-conversation-detail { display: none; }
   .web-conversations[data-empty]:not([data-detail]) .web-inbox { display: none; }

@@ -18,3 +18,4 @@ export function humanAvatarUrl(contact: { id?: string; handle?: string; name: st
   for (const char of identity) seed = Math.imul(seed ^ char.codePointAt(0)!, 16777619) >>> 0;
   return portraits[seed % portraits.length]!;
 }
+export const groupArtwork = [coralPortrait, skyPortrait, amberPortrait, violetPortrait];

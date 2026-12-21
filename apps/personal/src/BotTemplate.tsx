@@ -1,5 +1,5 @@
 import { ArrowUpRight, BadgeCheck, BookOpen, Boxes, ChevronRight, Copy, Cpu, Download, MessageSquare, Plug, SlidersHorizontal } from "lucide-react";
-import portrait from "@agentstudio/brand/assets/agentstudio-288.png";
+import portrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { botFiles, botIdentity, botRules, botSkills, botTools } from "../server/bot-template.mjs";
 import { GUIDE_NAME } from "../server/guide-name.mjs";
 import { Modal } from "./Modal";

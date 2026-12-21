@@ -6,6 +6,7 @@ Pile In's brand assets and official images of the services it connects to. The s
 |---|---|---|
 | `pile-in.png`, `pile-in-favicon.png` | Three seats around a shared center, on a cobalt tile | Reproduce with `swift dev/export-brand-icons.swift` from the repository root. The same geometry produces the iPhone, Mac and Expo icon variants. |
 | `kit.png` | Kit's chartreuse portrait | Produced by the same icon export, with a separate face from the product mark. |
+| `pile-in-bot.svg` | Pile In Bot, the usage guide and product support | Original headset kitten illustration. |
 | `agentstudio.png`, `agentroom-favicon.png` | Historic AgentRoom artwork and favicon | [Original design and source](../../docs/personal/brand/agentroom-icon.md). |
 | `people-anime-*.png` | Six original anime human portraits for the owner and people contacts | Generated with built-in imagegen on 2026-11-13; Apache-2.0 like the repo. [Prompts and source](../../docs/personal/brand/people-anime-prompts.md). |
 | `people-anime-*-288.png`, `agentstudio-288.png` | The same six portraits and the AgentRoom artwork at the 288 px avatar size (96 px at 3x) | Downscaled from the originals with `node dev/brand-avatar-variants.mjs`; the personal renderer ships these instead of the 1254 px and 1024 px files. |
