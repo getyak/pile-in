@@ -1,0 +1,50 @@
+.friend-operations {
+  width: min(100%, 38rem);
+  align-self: center;
+  margin: 8px auto;
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.friend-operations .friends-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 12px 16px;
+}
+.friend-operations header,
+.friend-operation-agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.friend-operations header strong,
+.friend-operation-agent bdi { flex: 1; min-width: 5em; }
+.friend-operations header span,
+.friend-operations small { font-size: 13px; opacity: .78; }
+.friend-operations p { margin: 0; white-space: pre-wrap; max-height: 16rem; overflow: auto; }
+.friend-operations summary { cursor: pointer; }
+.friend-operations .friends-button { justify-self: start; white-space: normal; height: auto; }
+.friend-operation-agent button { display: inline-flex; align-items: center; gap: 4px; }
+.im-app .friend-operations .friends-card {
+  border: 1px solid var(--im-line);
+  border-radius: 14px;
+  background: var(--im-paper);
+  box-shadow: var(--im-row-shadow);
+}
+.im-app .friend-operations .friends-card[data-state="review"] {
+  border-color: color-mix(in srgb, var(--im-blue) 28%, var(--im-line));
+}
+.friend-operations header svg:first-child { color: var(--im-blue); }
+.friend-operations .friends-card .friends-button {
+  background: var(--im-blue-soft);
+  color: var(--im-blue);
+  border-radius: 9px;
+  min-height: 34px;
+  padding: 7px 12px;
+  font-weight: 500;
+}
+.friend-operations .friends-card .friends-button.primary { background: var(--im-blue); color: white; }
+.friend-operations .friends-card .friends-button:disabled { opacity: .55; }
+.friend-operation-agent { border-top: 1px solid var(--im-line); padding-top: 8px; }

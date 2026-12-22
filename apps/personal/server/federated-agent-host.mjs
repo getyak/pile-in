@@ -328,7 +328,7 @@ export class FederatedAgentHost {
     const sources = this.#sources(request, access);
     const quoted = this.store.get(requestOrigins, record.id)?.quoted;
     const roomHistory = record.requiresReusableGrant ? (quoted ? [{ role: 'assistant', text: this.#quotedRoomResult(record, quoted) }] : []) : undefined;
-    const federatedMCP = this.options.mcpAccess?.federatedConnections(binding.contactId) ?? [];
+    const federatedMCP = request.delegated ? [] : this.options.mcpAccess?.federatedConnections(binding.contactId) ?? [];
     const scopeId = threadScope(record, claim);
     const threadId = `thr_federated_${scopeId}`;
     const thread = this.store.get('thread', threadId) || { id: threadId, purpose: 'device_request', kind: 'direct',

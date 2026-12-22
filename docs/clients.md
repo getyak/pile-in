@@ -1119,3 +1119,7 @@ Open `im-agent-runs-open` in the Agent profile or `im-plan-review` in the origin
 - `im-more-plans` or pinned `im-nav-plans` opens `im-plan-center` with `im-plan-search`, `im-plan-refresh`, `im-plan-filter-<all|draft|active|blocked|idle|paused|completed>` and `im-plan-open-<contactId>-<planId>`. Opening a result brings up its existing profile editor.
 
 A request-only control reports progress for exactly as long as its own request runs. `im-plan-refresh`, `im-agent-tools-refresh`, `roomie-refresh` and `web-settings-reload` set `aria-busy` and `aria-disabled` while their read is open, ignore further activations until it settles, keep keyboard focus, and join a read that is already in flight instead of starting a second one. `roomie-monitor-enable` and `roomie-monitor-later` are disabled while another Roomie action is in flight.
+
+### Private chat friend operations
+
+`friend-operations` contains `friend-operation` cards in a local owner chat. `friend-operation-approve` confirms the exact request. `friend-operation-open` opens a separately shared chat. `friend-operation-answer` and `friend-operation-draft` let the owner review and quote a reply before sending. `friend-operation-dismiss` stops local tracking. `matrix-agent-delegated` identifies a one-time delegated question on the recipient's approval. Run `node dev/friend-operations-acceptance.mjs` after building the personal workspace.

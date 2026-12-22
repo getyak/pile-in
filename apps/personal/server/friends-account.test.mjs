@@ -1457,3 +1457,42 @@ test('blocking also invalidates queued and running group Agent requests', async 
   const { jobs: [own] } = await a.act({ action: 'group-work' });
   assert.equal((await a.act({ action: 'group-claim', jobId: own.id, claim })).context.messages.length, 1);
 });
+
+test('friend tools use the verified Friends account and never convert a profile name into chat access', async t => {
+  const { FriendOperations } = await import('./friend-operations.mjs');
+  const { Messenger } = await import('./messenger.mjs');
+  const { ChatTools } = await import('./chat-tools.mjs');
+  const f = await fixture(t), desktop = f.desktop(), alice = desktop.client(), bob = f.desktop().client();
+  const { store } = desktop;
+  const a = (await login(alice, f.outbox, 'alice@example.test')).profile;
+  const b = (await login(bob, f.outbox, 'bob@example.test')).profile;
+  await bob.act({ action: 'profile-agent-visibility', agentId: 'b'.repeat(64), name: 'Research', visible: true });
+  const messenger = new Messenger(store);
+  const chat = new ChatTools(store, messenger);
+  const ops = new FriendOperations(chat, alice, () => {});
+  const { link } = await bob.act({ action: 'invite', clientId: randomUUID() });
+  store.put('contact', { id: 'planner', name: 'Planner', handle: 'planner', kind: 'agent', added: true, binding: { type: 'local', localAgentId: 'codex' } });
+  const thread = messenger.createChat({ kind: 'direct', memberIds: ['planner'] });
+  thread.messages.push({ id: 'input', role: 'user', text: link.url, contactId: 'self' });
+  thread.runs.push({ id: 'run', mode: 'codex', localAgentId: 'codex', contactId: 'planner', status: 'running',
+    messageId: 'input', participantMemberships: structuredClone(thread.members) });
+  store.put('thread', thread);
+  const call = (name, args) => ops.call({ threadId: thread.id, runId: 'run' }, name, args, randomUUID());
+  const person = { reference: b.code };
+  const { operationId } = await call('request_friend', { reference: link.url });
+  assert(!JSON.stringify(store.list('friend_operation')).includes(link.url.split('invite=')[1]));
+  assert.equal((await bob.state()).relationships.length, 0);
+  await ops.review(thread.id, { action: 'approve', operationId });
+  assert.equal((await call('request_friend', person)).operationId, operationId);
+  const [request] = (await bob.state()).relationships;
+  assert.equal(request.source, 'invite');
+  assert.equal(request.state, 'pending');
+  await bob.act({ action: 'respond', code: a.code, version: request.version, decision: 'accept' });
+  const [row] = (await ops.list(thread.id)).operations;
+  assert.deepEqual(row.displayNames, ['Research']);
+  assert.deepEqual(row.agents, []);
+  await assert.rejects(call('delegate_to_agent', { ...person, agentRef: 'Research', question: 'Test' }));
+  await alice.act({ action: 'auth-logout' });
+  assert.deepEqual((await ops.list(thread.id)).operations, []);
+  await assert.rejects(call('get_operation', { operationId }));
+});

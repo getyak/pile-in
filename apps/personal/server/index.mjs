@@ -25,6 +25,7 @@ import { bindChatAttachments, chatAttachmentLimit, chatMessageFileLimit, draftCh
 import { PersonalWorker, codexAvailable, validatedPlannedAction } from './runtime.mjs';
 import { discoverMCP, initializeMCP, inspectMCPEndpoint, readMCPCatalog } from './mcp-sdk.mjs';
 import { agentPair } from './agent-direct.mjs';
+import { FriendOperations } from './friend-operations.mjs';
 import { ChatTools } from './chat-tools.mjs';
 import { currentTaskTeam, isOpenTaskTeamFor } from './task-identity.mjs';
 import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
@@ -365,6 +366,8 @@ export async function createPersonalServer(options = {}) {
   decisions.options.webApproval = webApproval;
   decisions.options.assertMCPRequest = (thread, run) => mcpAccess.assertRequest(thread, run, true);
   const chatTools = new ChatTools(store, messenger, { creation, notify, assertSharedAgentRun, mcpAccess });
+  const friendOperations = new FriendOperations(chatTools, friends, notify);
+  chatTools.options.friendOperations = friendOperations;
   Object.assign(roomie.options, { chatTools, kick: () => worker.kick(), canSchedule: () => !shuttingDown && !switchPrepared,
     cancelObservation: job => worker.cancel(job.threadId, store.require('thread', job.threadId).runs[0].id) });
   worker.options.chatTools = chatTools; creation.runtime.options.chatTools = chatTools; decisions.options.chatTools = chatTools; creation.options.chatTools = chatTools;
@@ -1435,6 +1438,10 @@ export async function createPersonalServer(options = {}) {
         notify({ threadId });
         return json(response, 200, result);
       }
+      if ((match = path.match(/^\/api\/chats\/([A-Za-z0-9_-]+)\/friend-operations$/))) {
+        if (method === 'GET') return json(response, 200, await friendOperations.list(match[1]));
+        if (method === 'POST') return json(response, 200, await friendOperations.review(match[1], await readJSON(request)));
+      }
       if (method === 'GET' && path === '/api/approvals') return json(response, 200, { approvals: decisions.read(), collaboration: creation.approvalInbox(), planDrafts: scheduler.pendingDrafts() });
       if (method === 'GET' && path === '/api/agent-plans') return json(response, 200, { plans: scheduler.overview() });
       if (method === 'GET' && path === '/api/agent-work') {
@@ -1996,7 +2003,7 @@ export async function createPersonalServer(options = {}) {
   agentCardHost.start();
   scheduler.start(options.schedulerTickMs ?? 30_000);
   return {
-    server, store, worker, scheduler, executionProjects, creation, providerApprovals, sharing, playrooms, playNetwork, federatedAgentHost, matrixOwnAgent, mobileCompanion: configuredMobileCompanion, agentWorkspaces: messenger.workspaces,
+    server, store, worker, friendOperations, scheduler, executionProjects, creation, providerApprovals, sharing, playrooms, playNetwork, federatedAgentHost, matrixOwnAgent, mobileCompanion: configuredMobileCompanion, agentWorkspaces: messenger.workspaces,
     updateWorkspaceMatrixConnection(value) {
       const connection = value?.origin && value?.userId ? { origin: value.origin, userId: value.userId } : undefined;
       if (connection?.origin === discoveryMatrix?.origin && connection?.userId === discoveryMatrix?.userId) return;

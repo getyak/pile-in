@@ -12,7 +12,7 @@ const day = 86_400_000;
 const durations = { day, week: 7 * day, month: 30 * day };
 const terminalRunStates = ['succeeded', 'failed'];
 const activeRequestStates = ['pending', 'allowed', 'running', 'unknown'];
-const requestFields = new Set(['version', 'requestId', 'publicationId', 'roomId', 'channelRoomId', 'purpose', 'inputRefs', 'group', 'ownerReadable', 'callerFolder']);
+const requestFields = new Set(['version', 'requestId', 'publicationId', 'roomId', 'channelRoomId', 'purpose', 'inputRefs', 'group', 'ownerReadable', 'callerFolder', 'delegated']);
 const iso = timestamp => new Date(timestamp).toISOString();
 // An identifier-shaped field also refuses the line breaks a reader could see, so it adds them to the shared rule.
 const text = (value, max = 255) => typeof value === 'string' && value.length > 0 && value.length <= max
@@ -47,12 +47,13 @@ function normalizedRequest(input) {
   });
   const group = input.group === undefined ? undefined : readCallGroup(input.group);
   if (group === null || (group && (group.roomId !== input.roomId || input.channelRoomId === input.roomId))) throw badRequest();
+  if (input.delegated !== undefined && (input.delegated !== true || !input.ownerReadable || input.callerFolder)) throw badRequest();
   if (input.callerFolder !== undefined && (input.callerFolder !== true || !input.ownerReadable)) throw badRequest();
   if (input.ownerReadable !== undefined &&
     (input.ownerReadable !== true || group || input.roomId !== input.channelRoomId || inputRefs.length)) throw badRequest();
   return {
     version: input.version, requestId: input.requestId, publicationId: input.publicationId,
-    roomId: input.roomId, channelRoomId: input.channelRoomId, purpose: input.purpose, inputRefs, ...(input.callerFolder && { callerFolder: true }), ...(group ? { group } : {}), ...(input.ownerReadable ? { ownerReadable: true } : {}),
+    roomId: input.roomId, channelRoomId: input.channelRoomId, purpose: input.purpose, inputRefs, ...(input.delegated && { delegated: true }), ...(input.callerFolder && { callerFolder: true }), ...(group ? { group } : {}), ...(input.ownerReadable ? { ownerReadable: true } : {}),
   };
 }
 
@@ -67,7 +68,7 @@ function scopeFor(caller, request, access) {
     bindingId: access.bindingId, bindingVersion: access.bindingVersion, roomId: request.roomId,
     membershipGeneration: access.membershipGeneration, channelRoomId: request.channelRoomId,
     channelGeneration: access.channelGeneration, capability: access.capability, ...(request.group ? { group: request.group } : {}),
-    ...(request.ownerReadable ? { ownerReadable: true } : {}), ...(request.callerFolder && { callerFolder: true }),
+    ...(request.delegated && { delegationId: request.requestId }), ...(request.ownerReadable ? { ownerReadable: true } : {}), ...(request.callerFolder && { callerFolder: true }),
   };
 }
 
@@ -221,6 +222,7 @@ export class AgentCallPermissions {
     const result = this.store.transaction(() => {
       const time = this.clock();
       const record = this.#refresh(this.store.require(requests, requestKey), time);
+      if (record.request.delegated && action === 'allow' && (duration !== 'once' || references.length)) throw badRequest();
       const previous = this.store.get(decisions, decisionKey);
       if (previous) {
         if (previous.fingerprint !== fingerprint) return versionConflict();

@@ -1694,3 +1694,77 @@ test('a base-only friendship directory and its consent-capable variant coexist i
   const unconfirmed = { scope, action: 'prepare-device-call', input: { requestId, publicationId: 'publication-one', purpose: 'Legacy message' } };
   assert.equal((await f.command(unconfirmed)).envelope.kind, 'call');
 });
+
+test('delegated calls never consume a chat grant, never reuse private history and require a one-time decision', async t => {
+  const f = await fixture(t);
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
+  const card = await f.publish();
+  const shared = await f.packet({ kind: 'shared-call', requestId, publicationId: card.publicationId, purpose: 'Other private context' });
+  const grant = { action: 'allow', duration: 'week', maxUses: 10, maxConcurrent: 1, maxCostUnits: 10 };
+  await f.command({ action: 'decide', requestKey: shared.id, decision: { ...grant, version: shared.version } });
+  await f.application.worker.promise;
+  await f.application.federatedAgentHost.flush();
+  const packet = { kind: 'delegated-call', requestId: 'delegated-request-0001', publicationId: card.publicationId, purpose: 'Approved question' };
+  const request = await f.packet(packet);
+  assert.equal(request.delegated, true);
+  assert.equal(request.state, 'pending');
+  assert.equal(request.grantId, null);
+  await assert.rejects(f.command({ action: 'decide', requestKey: request.id, decision: { ...grant, version: request.version } }));
+  await f.command({ action: 'decide', requestKey: request.id, decision: { version: request.version, action: 'allow', duration: 'once' } });
+  await f.application.worker.promise;
+  await f.application.federatedAgentHost.flush();
+  assert.equal((await f.packet(packet)).id, request.id);
+  assert.equal(f.executed.length, 2);
+  assert(!JSON.stringify(f.executed[1]).includes('Other private context'));
+  assert(f.sent.some(item => item.event.requestId === packet.requestId && item.event.result === 'Synthetic source output'));
+  await assert.rejects(f.packet({ ...packet, purpose: 'Changed question' }));
+  await assert.rejects(f.packet({ ...packet, kind: 'shared-call' }));
+});
+
+test('friend tools wait for acceptance, separate display names from cards and bind delegated delivery to the publisher', async t => {
+  const f = await fixture(t);
+  const { friendOperations: ops, store } = f.application;
+  const thread = new Messenger(store).createChat({ kind: 'direct', memberIds: ['agent_codex'] });
+  thread.messages.push({ id: 'owner-input', role: 'user', contactId: 'self', text: 'Add a friend', attachments: [] });
+  thread.runs.push({ id: 'test-run', mode: 'codex', localAgentId: 'codex', contactId: 'agent_codex', status: 'running',
+    messageId: 'owner-input', participantMemberships: structuredClone(thread.members) });
+  store.put('thread', thread);
+  const ctx = { threadId: thread.id, runId: 'test-run' };
+  const call = (name, args) => ops.call(ctx, name, args, name);
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot([]) });
+  const person = { reference: peerMxid };
+  const invite = await call('request_friend', person);
+  assert.equal(invite.status, 'pending_approval');
+  assert.equal((await call('request_friend', person)).operationId, invite.operationId);
+  const approve = operationId => ops.review(thread.id, { operationId, action: 'approve' });
+  assert.equal((await approve(invite.operationId)).request.expectedAccount, owner.ownerMxid);
+  await assert.rejects(approve(invite.operationId));
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot() });
+  assert.equal((await ops.list(thread.id)).operations[0].status, 'syncing');
+  await f.packet({ kind: 'profile-card', profileEpoch: 'matrix-profile-epoch-test', profileRevision: 1, names: ['Visible role', 'Visible role'] });
+  const directory = { version: 1, revision: 1, cards: [{ agentId: 'agent_contact', publicationId: 'publication-one', publicationVersion: 1,
+    name: 'Peer role', avatar: null, capability: 'conversation', availability: 'ready', skills: [] }] };
+  await f.packet({ kind: 'directory', directory, ownerReadable: true, delegation: true });
+  const listed = await call('list_friend_agents', person);
+  assert.deepEqual(listed.displayNames, ['Visible role', 'Visible role']);
+  assert.equal(listed.agents.length, 1);
+  assert(!JSON.stringify(listed).includes('publication-one'));
+  const agentRef = listed.agents[0].agentRef;
+  const opened = await ops.review(thread.id, { operationId: listed.operationId, action: 'open', agentRef });
+  assert.equal(opened.target.publicationId, 'publication-one');
+  const delegated = await call('delegate_to_agent', { ...person, agentRef, question: 'Approved question' });
+  const outbox = () => f.command({ action: 'delegation-outbox' });
+  assert.deepEqual(await outbox(), []);
+  await approve(delegated.operationId);
+  const [delivery] = await outbox();
+  assert.equal(delivery.envelope.kind, 'delegated-call');
+  assert.equal(delivery.envelope.purpose, 'Approved question');
+  assert.deepEqual(await outbox(), [delivery]);
+  await f.packet({ kind: 'receipt', event: { version: 1, requestId: delegated.operationId, publicationId: 'publication-one',
+    requestVersion: 4, state: 'succeeded', result: 'Private answer' } });
+  assert.deepEqual(await outbox(), []);
+  assert.equal((await ops.list(thread.id)).operations[0].answer, 'Private answer');
+  assert(!JSON.stringify(await call('get_operation', { operationId: delegated.operationId })).includes('Private answer'));
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot([], null) });
+  assert.deepEqual(await ops.list(thread.id), { operations: [] });
+});

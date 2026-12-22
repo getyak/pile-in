@@ -1145,3 +1145,9 @@ The owner desktop can read `GET /api/agent-plans` for the local workspace. It re
 ### Public Pile In Bot template
 
 On desktop, POST `/api/contacts` with `template: "pile-in-bot"`, a new name, handle, optional edited instructions, clientId and the owner's explicit verified DSH binding. The transaction creates an ordinary independent Agent with the bundled AGENTS.md, TOOLS.md and ten skills. No source ID, source files, account grants, official keys or history are resolved. Existing guide, thread and account source IDs remain stable across the Scout rename. See [the DSH contract](personal/dsh.md).
+
+## Friend operations in private Agent chats
+
+Eligible direct, owner-authored local tool sessions can use `resolve_person`, `request_friend`, `list_friend_agents`, `open_agent_chat`, `delegate_to_agent`, `get_operation` and `cancel_operation`. The schemas and checks live in [friend-operations.mjs](../apps/personal/server/friend-operations.mjs). These tools do not extend the remote JSON tool catalog or allow ordinary Agent DMs to wake a recipient.
+
+The personal desktop uses `GET /api/chats/:threadId/friend-operations` to reconcile the original chat and `POST` on that path for owner actions. Each action requires `operationId`. `approve` confirms the stored recipient and question, `sent` records local completion of the Matrix invitation command, `open` takes a live `agentRef` and returns an owner-only chat target, and `dismiss` stops local tracking. It cannot recall delivered work. Tool status reads omit the answer and card credentials. See [design and acceptance](personal/friend-operations.md).

@@ -21,12 +21,13 @@ export type AgentDeviceEnvelope = AgentDeviceScope & {
   ({ kind: "call" } & AgentCallInput)
   | ({ kind: "folder-call" } & AgentCallInput)
   | { kind: "folder"; event: FolderEvent }
+  | ({ kind: "delegated-call" } & AgentCallInput)
   | ({ kind: "shared-call" } & AgentCallInput)
   | ({ kind: "dm-call"; roomEventId: string } & AgentCallInput)
   | ({ kind: "group-call"; group: AgentCallGroup } & AgentCallInput)
   | { kind: "receipt"; event: AgentCallEvent }
   | { kind: "directory"; directory: FederatedAgentDirectorySnapshot;
-      identityFiles?: (SharedAgentIdentityFile[] | null)[]; templateImports?: boolean[]; folderAgents?: string[]; ownerReadable?: true; roomReplies?: true }
+      identityFiles?: (SharedAgentIdentityFile[] | null)[]; templateImports?: boolean[]; folderAgents?: string[]; ownerReadable?: true; roomReplies?: true; delegation?: true }
   | { kind: "friend-directory"; directory: FederatedAgentDirectorySnapshot }
   | { kind: "profile-card"; profileEpoch: string; profileRevision: number; names: string[] }
   | { kind: "profile-roster"; profileEpoch: string; profileRevision: number; agents: FederatedAgentRosterEntry[] }
@@ -123,7 +124,8 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
       const envelope = { ...base, kind: "friend-directory" as const, directory: frame.directory as FederatedAgentDirectorySnapshot };
       return Object.keys(frame).length === 9 && isFriendshipAgentEnvelope(envelope) ? envelope : undefined;
     }
-    const { identityFiles, templateImports, ownerReadable, roomReplies, folderAgents } = frame;
+    const { identityFiles, templateImports, ownerReadable, roomReplies, folderAgents, delegation } = frame;
+    if (delegation !== undefined && (delegation !== true || ownerReadable !== true)) return;
     if (folderAgents !== undefined && (ownerReadable !== true || !Array.isArray(folderAgents) ||
       folderAgents.length > 30 || !folderAgents.every(item => token(item)))) return;
     if ((ownerReadable !== undefined && ownerReadable !== true) ||
@@ -138,7 +140,7 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
       ...(folderAgents === undefined ? {} : { folderAgents: folderAgents as string[] }),
       ...(identityFiles === undefined ? {} : { identityFiles: identityFiles as (SharedAgentIdentityFile[] | null)[] }),
       ...(templateImports === undefined ? {} : { templateImports: templateImports as boolean[] }),
-      ...(ownerReadable ? { ownerReadable: true as const } : {}), ...(roomReplies ? { roomReplies: true as const } : {}) };
+      ...(ownerReadable ? { ownerReadable: true as const } : {}), ...(delegation ? { delegation: true as const } : {}), ...(roomReplies ? { roomReplies: true as const } : {}) };
   }
   if (frame.kind === "folder") {
     if (Object.keys(frame).length !== 9 || !frame.event || typeof frame.event !== "object" || Array.isArray(frame.event) ||
@@ -158,7 +160,7 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
     }
     return;
   }
-  if (frame.kind === "call" || frame.kind === "folder-call" || frame.kind === "shared-call" || frame.kind === "group-call") {
+  if (frame.kind === "delegated-call" || frame.kind === "call" || frame.kind === "folder-call" || frame.kind === "shared-call" || frame.kind === "group-call") {
     const { requestId, publicationId, purpose } = frame;
     if (!id(requestId) || !token(publicationId) || !text(purpose, matrixFriendAgentQuestionLimit)) return;
     if (frame.kind !== "group-call") return frame.group === undefined ? { ...base, kind: frame.kind, requestId, publicationId, purpose } : undefined;
