@@ -1730,8 +1730,9 @@ test('friend tools wait for acceptance, separate display names from cards and bi
     messageId: 'owner-input', participantMemberships: structuredClone(thread.members) });
   store.put('thread', thread);
   const ctx = { threadId: thread.id, runId: 'test-run' };
-  const call = (name, args) => ops.call(ctx, name, args, name);
   await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot([]) });
+  const session = ops.session(ops.chat.context(ctx));
+  const call = (name, args) => session.call(ctx, name, args, name);
   const person = { reference: peerMxid };
   const invite = await call('request_friend', person);
   assert.equal(invite.status, 'pending_approval');
@@ -1760,6 +1761,9 @@ test('friend tools wait for acceptance, separate display names from cards and bi
   assert.equal(delivery.envelope.kind, 'delegated-call');
   assert.equal(delivery.envelope.purpose, 'Approved question');
   assert.deepEqual(await outbox(), [delivery]);
+  assert.deepEqual((await f.command({ action: 'device-view', scope })).outgoing, []);
+  await assert.rejects(f.command({ action: 'prepare-device-call', scope, input: { requestId: delegated.operationId,
+    publicationId: 'publication-one', purpose: 'Approved question', ownerReadable: true } }));
   await f.packet({ kind: 'receipt', event: { version: 1, requestId: delegated.operationId, publicationId: 'publication-one',
     requestVersion: 4, state: 'succeeded', result: 'Private answer' } });
   assert.deepEqual(await outbox(), []);
@@ -1767,4 +1771,7 @@ test('friend tools wait for acceptance, separate display names from cards and bi
   assert(!JSON.stringify(await call('get_operation', { operationId: delegated.operationId })).includes('Private answer'));
   await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot([], null) });
   assert.deepEqual(await ops.list(thread.id), { operations: [] });
+  await f.utility.command({ action: 'replace-authority', snapshot: f.snapshot([], { ...owner, ownerMxid: '@other:beta.test' }) });
+  await assert.rejects(call('request_friend', person), { code: 'friend_operation_changed' });
+  await assert.rejects(call('list_friend_agents', person), { code: 'friend_operation_changed' });
 });

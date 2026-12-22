@@ -80,7 +80,7 @@ export interface PersonalDesktopBridge extends Partial<MatrixBridge> {
     method: DesktopMethod;
     body?: unknown;
   }): Promise<{ status: number; body: unknown }>;
-  onChanged(listener: (event?: { agentCardInbox?: boolean; friendsAccountChanged?: boolean; openAgentCardApprovals?: boolean }) => void): () => void;
+  onChanged(listener: (event?: { threadId?: string; agentCardInbox?: boolean; friendsAccountChanged?: boolean; openAgentCardApprovals?: boolean }) => void): () => void;
   notifications?(command: PersonalNotificationCommand): Promise<PersonalNotificationPreferences>;
   onNotificationOpen?(listener: (target: PersonalNotificationTarget) => void): () => void;
   openFriendsSignIn?(state: string): Promise<FriendsProviderResult | null>;

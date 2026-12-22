@@ -2883,7 +2883,11 @@ function Messenger() {
           {thread?.kind === "direct" && desktop && localThreadVisible && <FriendOperations
             key={JSON.stringify([thread.id, matrixAccount?.mxid, matrixAccount?.deviceId, friendsActorCode])}
             threadId={thread.id} desktop={desktop} act={matrix.act} open={openMatrixAgent}
-            existingRequest={peer => allMatrixRooms.some(room => room.peerMxid === peer && (room.accepted || isMatrixOutgoingRequest(room) || isMatrixInvitation(room)))}
+            viewRequests={() => switchScreen("approvals")}
+            existingRequest={peer => {
+              const room = allMatrixRooms.find(item => item.kind === "contact" && item.peerMxid === peer && !item.primaryContactRoomId && !item.contactRemovalPending);
+              return room && isMatrixInvitation(room) ? "incoming" : room && (room.accepted || isMatrixOutgoingRequest(room)) ? "existing" : undefined;
+            }}
             addDraft={text => {
               if (currentId.current !== thread.id) return;
               editDraft({ text: composerText ? composerText + "\n\n" + text : text });

@@ -739,7 +739,7 @@ export class FederatedAgentUtility {
     const conversations = new Map();
     for (const call of this.store.list(outgoingCalls)) {
       const channel = channels.get(call.scopeKey);
-      if (!channel || call.roomEventId || (channel.friendshipOnly && call.group)) continue;
+      if (!channel || call.delegated || call.roomEventId || (channel.friendshipOnly && call.group)) continue;
       const target = targetKey(call.publicationId, call.device);
       const key = canonical([call.scopeKey, target, call.group?.roomId ?? null]);
       if (conversations.has(key)) continue;
@@ -957,7 +957,7 @@ export class FederatedAgentUtility {
       const { identityFiles: _files, allowTemplateImport: _template, ...publicCard } = card;
       return [{ ...publicCard, targetKey: target }];
     });
-    const outgoing = this.store.list(outgoingCalls).filter(call => call.scopeKey === scopeKey && call.group?.roomId === groupRoomId &&
+    const outgoing = this.store.list(outgoingCalls).filter(call => !call.delegated && call.scopeKey === scopeKey && call.group?.roomId === groupRoomId &&
       (!selectedTarget || (!call.roomEventId && targetKey(call.publicationId, call.device) === selectedTarget))).slice(0, 100)
       .map(call => {
         const view = outgoingView(call, this.clock());
@@ -1099,7 +1099,7 @@ export class FederatedAgentUtility {
         call.callerFolder = true;
       }
       this.store.put(outgoingCalls, call);
-    } else if (call.publicationId !== input.publicationId || call.purpose !== input.purpose || call.group?.roomId !== input.groupRoomId || call.ownerReadable !== input.ownerReadable ||
+    } else if (call.delegated !== input.delegated || call.publicationId !== input.publicationId || call.purpose !== input.purpose || call.group?.roomId !== input.groupRoomId || call.ownerReadable !== input.ownerReadable ||
         call.roomEventId !== input.roomEventId || call.roomTransactionId !== input.roomTransactionId ||
         (input.targetKey !== undefined && input.targetKey !== targetKey(call.publicationId, call.device))) throw changed();
     if ((call.receipt && !retryableCallStates.includes(call.receipt.state)) ||

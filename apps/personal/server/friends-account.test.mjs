@@ -394,6 +394,19 @@ test('mutual follows open private messages without granting friendship permissio
   assert.deepEqual(await alice.act(send), receipt);
   assert.deepEqual((await bob.act({ action: 'messages', code: a })).messages, [receipt.message]);
   assert.deepEqual((await alice.state()).relationships, []);
+  const actor = '@ar_' + 'b'.repeat(64) + ':example.test';
+  const managedPeer = '@ar_' + 'c'.repeat(64) + ':example.test';
+  const mapped = new FriendOperations(chat, {
+    session: alice.session, origin: alice.origin,
+    state: async () => ({ profile: { code: alice.session.profileCode }, managedMatrix: true, communityUserId: actor }),
+    act: async () => ({ person: b, managedMatrixId: managedPeer }),
+  }, () => {});
+  mapped.bindMatrix({ identity: () => ({ ownerMxid: actor, sourceDeviceId: 'A', sourceGeneration: '1' }), lookup: () => null });
+  const managed = mapped.session(chat.context(ctx));
+  const proposed = await managed.call(ctx, 'request_friend', person, randomUUID());
+  const confirmed = await mapped.review(thread.id, { action: 'approve', operationId: proposed.operationId });
+  assert.equal(confirmed.request.mxid, managedPeer);
+  assert.equal(confirmed.request.expectedAccount, actor);
   await assert.rejects(alice.act({ action: 'profile-agents', code: b }), { code: 'friend_access_denied' });
   await assert.rejects(alice.act({ action: 'group-create', title: '群', people: [b], clientId: randomUUID() }));
   await follow(bob, b, a, false);
@@ -1477,7 +1490,9 @@ test('friend tools use the verified Friends account and never convert a profile 
   thread.runs.push({ id: 'run', mode: 'codex', localAgentId: 'codex', contactId: 'planner', status: 'running',
     messageId: 'input', participantMemberships: structuredClone(thread.members) });
   store.put('thread', thread);
-  const call = (name, args) => ops.call({ threadId: thread.id, runId: 'run' }, name, args, randomUUID());
+  const ctx = { threadId: thread.id, runId: 'run' };
+  const session = ops.session(chat.context(ctx));
+  const call = (name, args) => session.call(ctx, name, args, randomUUID());
   const person = { reference: b.code };
   const { operationId } = await call('request_friend', { reference: link.url });
   assert(!JSON.stringify(store.list('friend_operation')).includes(link.url.split('invite=')[1]));
@@ -1488,11 +1503,34 @@ test('friend tools use the verified Friends account and never convert a profile 
   assert.equal(request.source, 'invite');
   assert.equal(request.state, 'pending');
   await bob.act({ action: 'respond', code: a.code, version: request.version, decision: 'accept' });
+  const originalAct = alice.act.bind(alice);
+  alice.act = input => {
+    assert.notEqual(input.action, 'lookup', 'polling a directory must not consume the friend lookup quota');
+    return originalAct(input);
+  };
   const [row] = (await ops.list(thread.id)).operations;
+  alice.act = originalAct;
   assert.deepEqual(row.displayNames, ['Research']);
   assert.deepEqual(row.agents, []);
   await assert.rejects(call('delegate_to_agent', { ...person, agentRef: 'Research', question: 'Test' }));
   await alice.act({ action: 'auth-logout' });
   assert.deepEqual((await ops.list(thread.id)).operations, []);
   await assert.rejects(call('get_operation', { operationId }));
+  await login(alice, f.outbox, 'charlie@example.test');
+  await assert.rejects(call('request_friend', person), { code: 'friend_operation_changed' });
+  await assert.rejects(call('resolve_person', person), { code: 'friend_operation_changed' });
+  assert.deepEqual((await alice.state()).relationships, []);
+  const actor = '@ar_' + 'b'.repeat(64) + ':example.test';
+  const managedPeer = '@ar_' + 'c'.repeat(64) + ':example.test';
+  const mapped = new FriendOperations(chat, {
+    session: alice.session, origin: alice.origin,
+    state: async () => ({ profile: { code: alice.session.profileCode }, managedMatrix: true, communityUserId: actor }),
+    act: async () => ({ person: b, managedMatrixId: managedPeer }),
+  }, () => {});
+  mapped.bindMatrix({ identity: () => ({ ownerMxid: actor, sourceDeviceId: 'A', sourceGeneration: '1' }), lookup: () => null });
+  const managed = mapped.session(chat.context(ctx));
+  const proposed = await managed.call(ctx, 'request_friend', person, randomUUID());
+  const confirmed = await mapped.review(thread.id, { action: 'approve', operationId: proposed.operationId });
+  assert.equal(confirmed.request.mxid, managedPeer);
+  assert.equal(confirmed.request.expectedAccount, actor);
 });

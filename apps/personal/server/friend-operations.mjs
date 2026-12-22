@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { APIError, digest } from './store.mjs';
 import { validateArtifactInput } from './artifact-tools.mjs';
+import { isManagedMatrixUserId } from './friends-managed-matrix.mjs';
 import { hasControlCharacters } from './message-control.mjs';
 
 const kind = 'friend_operation';
@@ -53,7 +54,29 @@ export class FriendOperations {
       !run.workspaceTrigger && thread.messages.some(m => m.id === run.messageId && m.role === 'user' && m.contactId === 'self');
   }
 
-  catalog(ctx) { return this.eligible(ctx) && (this.matrix || this.friends.session?.profileCode) ? friendTools : []; }
+  // Capture capabilities when the broker issues the session. An earlier run
+  // cannot start operating on an account connected after that point.
+  session(ctx) {
+    if (!this.eligible(ctx)) return;
+    const bindings = new Map();
+    for (const network of ['friends', 'matrix']) {
+      try { bindings.set(network, this.account(network).binding); } catch { /* Offline or signed out. */ }
+    }
+    if (!bindings.size) return;
+    const { thread, run } = ctx;
+    const check = network => {
+      const account = this.account(network);
+      if (account.binding !== bindings.get(network)) return denied();
+      return account;
+    };
+    return {
+      tools: friendTools,
+      call: (context, name, args, callId) => {
+        if (context.runId !== run.id || context.threadId !== thread.id) return denied();
+        return this.#call(context, name, args, callId, check);
+      },
+    };
+  }
 
   account(network) {
     if (network === 'matrix') {
@@ -70,6 +93,7 @@ export class FriendOperations {
     const thread = this.store.require('thread', op.threadId);
     const run = thread.runs.find(item => item.id === op.runId);
     const contact = this.store.require('contact', op.contactId);
+    if (op.friendsBinding && this.account('friends').binding !== op.friendsBinding) return denied();
     if (!run || ['cancelled', 'canceled', 'failed', 'blocked'].includes(run.status) || run.contactId !== contact.id ||
         !this.eligible({ thread, contact, run }) || this.chat.identity(contact.id) !== op.identity ||
         this.account(op.network).binding !== op.binding) return denied();
@@ -78,7 +102,7 @@ export class FriendOperations {
   }
 
   // Only the local owner sees launch credentials. No history, URL or device keys enter a tool result.
-  async lookup(target, directory = true) {
+  async lookup(target, directory = true, snapshot) {
     const { peer, network, actor, binding } = target;
     if (actor === peer) return denied();
     if (network === 'matrix') {
@@ -97,9 +121,12 @@ export class FriendOperations {
       if (this.account(network).binding !== binding) return denied();
       return result;
     };
-    const { person, relationship } = await act({ action: 'lookup', code: peer });
+    const saved = snapshot?.relationships?.find(row => row.person.code === peer);
+    const { person, relationship, managedMatrixId } = snapshot
+      ? { person: saved?.person ?? { code: peer }, relationship: saved }
+      : await act({ action: 'lookup', code: peer });
     if (person?.code !== peer) return denied();
-    const info = { name: person.name, version: relationship?.version ?? 0, status: relationship?.state ?? 'none', direction: relationship?.direction };
+    const info = { name: person.name, managedMatrixId, version: relationship?.version ?? 0, status: relationship?.state ?? 'none', direction: relationship?.direction };
     if (info.status !== 'accepted' || !directory) return info;
     const { agents } = await act({ action: 'profile-agents', code: peer });
     const cards = [];
@@ -131,19 +158,23 @@ export class FriendOperations {
     return op;
   }
 
-  async call(context, name, args, callId) {
+  async #call(context, name, args, callId, check) {
     const initial = this.chat.context(context);
-    const spec = this.catalog(initial).find(item => item.name === name);
+    if (!this.eligible(initial)) return denied();
+    const spec = friendTools.find(item => item.name === name);
     if (!spec) return denied();
     validateArtifactInput(spec.inputSchema, args);
     const { thread, contact, run } = initial;
     if (args.operationId) {
       const op = this.store.require(kind, args.operationId);
       if (op.threadId !== thread.id || op.contactId !== contact.id) return denied();
+      check(op.network);
+      if (op.friendsBinding) check('friends');
       this.current(op);
       if (name === 'cancel_operation') return this.cancel(op);
       const view = await this.view(op);
       this.chat.context(context);
+      check(op.network);
       const { answer, ...safe } = view;
       return safe;
     }
@@ -153,16 +184,29 @@ export class FriendOperations {
     if (invitation) {
       const message = thread.messages.find(item => item.id === run.messageId);
       if (!message?.text?.includes(args.reference.trim()) || !/^[A-Za-z0-9_-]{43}$/.test(invitation)) return denied();
-      const { binding } = this.account('friends');
+      check('friends');
       const { person } = await this.friends.act({ action: 'preview', token: invitation });
-      if (binding !== this.account('friends').binding || !code.test(person?.code)) return denied();
+      check('friends');
+      if (!code.test(person?.code)) return denied();
       recipient = { peer: person.code, network: 'friends' };
     } else recipient = address(args.reference, this.friends.origin);
-    const target = { ...recipient, ...this.account(recipient.network) };
-    const info = await this.lookup(target, name !== 'resolve_person');
+    let target = { ...recipient, ...check(recipient.network) };
+    let info = await this.lookup(target, name !== 'resolve_person');
+    // Match the desktop's managed lookup only when this session proves BOTH
+    // sides of the local account mapping. Preserve explicit invitation routes.
+    if (!invitation && info.status === 'none' && isManagedMatrixUserId(info.managedMatrixId) && this.matrix) {
+      const state = await this.friends.state();
+      check('friends');
+      if (state.profile?.code !== target.actor) return denied();
+      if (state.managedMatrix && state.communityUserId && this.matrix.identity()?.ownerMxid === state.communityUserId) {
+        target = { peer: info.managedMatrixId, network: 'matrix', ...check('matrix'), friendsBinding: target.binding };
+        info = await this.lookup(target, name !== 'resolve_person');
+      }
+    }
     if (context.signal?.aborted) return denied();
     this.chat.context(context);
-    if (this.account(target.network).binding !== target.binding) return denied();
+    check(target.network);
+    if (target.friendsBinding) check('friends');
     if (name === 'resolve_person') return { reference: target.peer, ...this.describe(info) };
     const card = args.agentRef && info.cards?.find(item => item.agentRef === args.agentRef);
     if ((args.agentRef && !card?.chat) || (args.question && !card?.delegate)) return denied();
@@ -195,16 +239,17 @@ export class FriendOperations {
     return { status: 'cancelled', localOnly: true };
   }
 
-  async view(op, lookups = new Map()) {
+  async view(op, lookups = new Map(), snapshot) {
     this.current(op);
     const base = { operationId: op.id, peer: op.peer, name: op.name, actor: op.actor, action: op.action, agentName: op.agentName,
       status: op.state, question: op.question, agentRef: op.agentRef };
     if (!active(op) || op.state === 'review') return base;
     const key = hash(op.binding, op.peer);
-    if (!lookups.has(key)) lookups.set(key, this.lookup(op));
+    if (!lookups.has(key)) lookups.set(key, this.lookup(op, true, snapshot));
     const info = await lookups.get(key);
     this.current(op);
     if (this.store.get(kind, op.id)?.state !== op.state) return denied();
+    if (info.status === 'pending' && info.direction === 'incoming') return { ...base, status: 'incoming' };
     if (info.status !== 'accepted') return { ...base, status: op.relation ? 'changed' :
       ['unconfirmed', 'none'].includes(info.status) ? op.state : info.status === 'pending' ? 'waiting' : 'changed' };
     if (op.relation && op.relation !== info.relation) return { ...base, status: 'changed' };
@@ -239,7 +284,8 @@ export class FriendOperations {
       if (!card?.chat || op.relation !== info.relation || op.agentRef && op.agentRef !== card.agentRef) return denied();
       return { target: card.target, received: card.received };
     }
-    if (input.action !== 'approve' || op.state !== 'review') return denied();
+    const retry = input.action === 'retry' && op.action === 'friend' && op.state === 'uncertain';
+    if (!retry && (input.action !== 'approve' || op.state !== 'review')) return denied();
     if (op.action === 'delegate') {
       if (op.relation !== info.relation || !info.cards?.some(card => card.agentRef === op.agentRef && card.delegate)) return denied();
       this.save({ ...op, state: 'queued', approvedAt: Date.now() });
@@ -248,6 +294,10 @@ export class FriendOperations {
     if (op.action !== 'friend') return denied();
     if (info.status === 'accepted') {
       this.save({ ...op, relation: info.relation, state: 'ready' });
+      return {};
+    }
+    if (info.status === 'pending') {
+      this.save({ ...op, version: info.version, alreadyPending: true, state: 'waiting' });
       return {};
     }
     if (info.version !== op.version || info.name !== op.name) return denied();
@@ -274,17 +324,26 @@ export class FriendOperations {
   async list(threadId) {
     const entries = this.store.list(kind).filter(op => op.threadId === threadId && active(op));
     const lookups = new Map(), operations = [], directories = new Set();
-    let retry = false;
+    let retry = false, snapshot;
     for (const op of entries) {
       try {
         const key = hash(op.binding, op.peer);
         const directory = op.action === 'directory' || op.action === 'friend';
         if (directory && directories.has(key)) continue;
-        const view = await this.view(op, lookups);
+        if (op.network === 'friends' && op.state !== 'review') {
+          this.current(op);
+          snapshot ??= this.friends.state();
+          const state = await snapshot;
+          if (state.profile?.code !== op.actor) return denied();
+        }
+        const view = await this.view(op, lookups, op.network === 'friends' ? await snapshot : undefined);
         if (directory && ['syncing', 'ready'].includes(view.status)) directories.add(key);
         operations.push({ op, view });
       } catch (error) {
-        if (error.code !== 'friend_operation_changed') retry = true;
+        if (error.code !== 'friend_operation_changed') {
+          retry = true;
+          operations.push({ op, view: { operationId: op.id, actor: op.actor, peer: op.peer, action: op.action, status: 'unavailable' } });
+        }
       }
     }
     return { operations: operations.flatMap(({ op, view }) => {

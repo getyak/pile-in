@@ -16,15 +16,16 @@ type Operation = {
 };
 type Response = { target?: MatrixAgentTarget; received?: ReceivedAgentCardOpen; request?: Extract<MatrixCommand, { action: "friend-request" }> };
 const labels: Record<string, MessageId> = {
+  incoming: "matrixconversations.friends.pendingConfirm", unavailable: "matrixagents.social.error",
   review: "matrixagents.social.review", waiting: "matrixagents.social.waiting", uncertain: "matrixagents.social.uncertain",
   syncing: "matrixagents.social.syncing", ready: "matrixagents.social.ready", queued: "matrixagents.social.queued",
   pending: "matrixagents.status.pending", allowed: "sharing.visitor.allowedNow", running: "task.work.group.running",
   succeeded: "timeline.run.completed", failed: "webchat.status.failed", unknown: "approvals.receipt.unknown",
   denied: "approvals.status.rejected", expired: "matrixagents.status.expired", revoked: "approvals.status.revoked",
 };
-export function FriendOperations({ threadId, desktop, act, open, addDraft, existingRequest }: {
+export function FriendOperations({ threadId, desktop, act, open, addDraft, existingRequest, viewRequests }: {
   threadId: string; desktop: PersonalDesktopBridge; act: MatrixAction; open: (target: MatrixAgentTarget) => void;
-  addDraft: (text: string) => void; existingRequest: (peer: string) => boolean;
+  addDraft: (text: string) => void; existingRequest: (peer: string) => "incoming" | "existing" | undefined; viewRequests: () => void;
 }) {
   useI18n();
   const [rows, setRows] = useState<Operation[]>([]);
@@ -57,7 +58,7 @@ export function FriendOperations({ threadId, desktop, act, open, addDraft, exist
     let refresh: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = desktop.onChanged(event => {
       if (event?.friendsAccountChanged) { setRows([]); void load(); }
-      else if (!refresh) refresh = setTimeout(() => { refresh = undefined; void load(); }, 1000);
+      else if (event?.threadId === threadId && !refresh) refresh = setTimeout(() => { refresh = undefined; void load(); }, 1000);
     });
     void load();
     window.addEventListener("focus", load);
@@ -70,11 +71,11 @@ export function FriendOperations({ threadId, desktop, act, open, addDraft, exist
     setFailed(false);
     try {
       const response = await api<Response>(path, { operationId: row.operationId, action, agentRef });
-      if (!live.current) return;
       if (response.request) {
         if (!existingRequest(row.peer)) await act(response.request);
         await api(path, { operationId: row.operationId, action: "sent" });
       }
+      if (!live.current) return;
       if (response.target) open(response.target);
       if (response.received) {
         if (!desktop.openReceivedAgentCard) throw new Error();
@@ -86,7 +87,10 @@ export function FriendOperations({ threadId, desktop, act, open, addDraft, exist
 
   if (!rows.length && !failed) return null;
   return <section className="friend-operations" data-testid="friend-operations">
-    {rows.slice().reverse().map(row => <article key={row.operationId} className="friends-card" data-state={row.status} data-testid="friend-operation">
+    {rows.slice().reverse().map(item => {
+      const observed = item.action === "friend" && ["review", "uncertain", "waiting"].includes(item.status) && existingRequest(item.peer);
+      return observed ? { ...item, status: observed === "incoming" ? "incoming" : "waiting" } : item;
+    }).map(row => <article key={row.operationId} className="friends-card" data-state={row.status} data-testid="friend-operation">
       <header><Bot size={16} /><strong dir="auto">{row.agentName || row.name || row.peer}</strong>
         <span role="status">{t(labels[row.status] ?? "matrixagents.social.changed")}</span>
         <button type="button" className="im-icon" disabled={busy} data-testid="friend-operation-dismiss"
@@ -95,6 +99,10 @@ export function FriendOperations({ threadId, desktop, act, open, addDraft, exist
       {(row.agentName || row.name) && <small dir="ltr">{row.peer}</small>}
       {row.status === "review" && <small>{t("matrixagents.social.as", { account: row.actor })}</small>}
       {row.question && <p dir="auto">{row.question}</p>}
+      {row.status === "incoming" && <button type="button" className="friends-button" data-testid="friend-operation-incoming"
+        onClick={viewRequests}>{t("matrixconversations.action.viewFriendRequest")}</button>}
+      {row.status === "uncertain" && <button type="button" className="friends-button" disabled={busy} data-testid="friend-operation-retry"
+        onClick={() => void perform(row, "retry")}>{t("card.pending.retry")}</button>}
       {row.status === "review" && <>
         {row.question && <small>{t("matrixagents.social.notice")}</small>}
         <button type="button" className="friends-button primary" disabled={busy} data-testid="friend-operation-approve" onClick={() => void perform(row, "approve")}>

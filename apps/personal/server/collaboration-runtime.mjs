@@ -284,7 +284,8 @@ export class CollaborationRuntime {
     const replyFiles = chat ? this.options.friendsReplyFiles?.tools(threadId, runId) ?? [] : [];
     const isReplyFile = name => replyFiles.some(tool => tool.name === name);
     const activeChat = chat?.context({ threadId, runId });
-    const social = activeChat && chat.options?.friendOperations?.catalog(activeChat) || [];
+    const friendSession = activeChat && chat.options?.friendOperations?.session(activeChat);
+    const social = friendSession?.tools ?? [];
     const isSocial = name => social.some(tool => tool.name === name);
     const plans = activeChat && chat.options?.scheduler?.managementTools(activeChat) || [];
     const offeredSettings = webSettings(this.store);
@@ -294,7 +295,7 @@ export class CollaborationRuntime {
     const extensions = context.localAgentId === 'dsh' && chat && !context.sharedGroup
       ? dshTools({ store: this.store, chat, mcp, catalog }) : null;
     const session = this.broker.open({ threadId, runId }, [...catalog, ...(extensions?.tools || [])], (trusted, name, args, callId) => {
-      if (isSocial(name)) return chat.options.friendOperations.call(trusted, name, args, callId);
+      if (isSocial(name)) return friendSession.call(trusted, name, args, callId);
       if (plans.some(tool => tool.name === name)) return chat.options.scheduler.manage(chat, trusted, name, args, callId);
       if (extensions?.has(name)) return extensions.call(trusted, name, args, callId);
       if (isReplyFile(name)) return this.options.friendsReplyFiles.call(threadId, runId, args, callId);
