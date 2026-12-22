@@ -23,6 +23,7 @@ export const friendTools = [
 
 const hash = (...parts) => digest(JSON.stringify(parts));
 const active = op => op.state !== 'cancelled';
+const pendingVersion = op => op.version + (op.alreadyPending ? 0 : 1);
 const mxid = /^@[^:\s/]+:[a-z0-9.-]+(?::\d+)?$/i;
 const code = /^AR(?:-[0-9A-F]{4}){3}$/;
 // The official Web and installed desktop share a directory. Only a public
@@ -229,7 +230,8 @@ export class FriendOperations {
       ((item.runId === run.id && item.callId === callId) ||
         (action === 'directory' && (item.action === 'directory' || item.action === 'friend') && item.relation === info.relation) ||
         action === 'friend' && item.action === action &&
-        ['review', 'waiting', 'uncertain'].includes(item.state) && (target.network === 'matrix' || info.status === 'pending' || item.version === info.version)));
+        ['review', 'waiting', 'uncertain'].includes(item.state) && (target.network === 'matrix' ||
+          (info.status === 'pending' ? pendingVersion(item) : item.version) === info.version)));
     if (previous) {
       this.current(previous);
       if (previous.question !== question || previous.agentRef !== args.agentRef) return denied();
@@ -259,9 +261,12 @@ export class FriendOperations {
     const info = await lookups.get(key);
     this.current(op);
     if (this.store.get(kind, op.id)?.state !== op.state) return denied();
-    if (info.status === 'pending' && info.direction === 'incoming') return { ...base, status: 'incoming' };
     // A later request for the same contact must not supply this one's outcome.
-    const decisionVersion = op.version + (op.alreadyPending ? 1 : 2);
+    if (op.network === 'friends' && info.status === 'pending' && (op.relation || info.version !== pendingVersion(op))) {
+      return { ...base, status: 'changed' };
+    }
+    if (info.status === 'pending' && info.direction === 'incoming') return { ...base, status: 'incoming' };
+    const decisionVersion = pendingVersion(op) + 1;
     if (op.network === 'friends' && op.action === 'friend' && !op.relation && info.direction === 'outgoing' &&
       info.version === decisionVersion && ['declined', 'withdrawn'].includes(info.status)) return { ...base, status: info.status };
     if (info.status !== 'accepted') return { ...base, status: op.relation ? 'changed' :

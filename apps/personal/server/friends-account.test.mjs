@@ -1528,6 +1528,9 @@ test('friend tools use the verified Friends account and never convert a profile 
   assert.equal(await status(first.operationId), 'withdrawn');
   const second = await propose();
   await ops.review(thread.id, { action: 'approve', operationId: second.operationId });
+  assert.equal(await status(first.operationId), 'changed');
+  assert.equal(await status(second.operationId), 'waiting');
+  assert.equal((await propose()).operationId, second.operationId);
   await recipient.act({ action: 'respond', code: a.code, version: 3, decision: 'decline' });
   assert.equal(await status(second.operationId), 'declined');
   assert.equal(await status(first.operationId), 'changed');
