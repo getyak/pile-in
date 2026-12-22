@@ -35,6 +35,13 @@
 .group-server h4 svg { flex: none; }
 .group-server + .group-server { margin-top: 6px; }
 .group-server .group-person { padding: 7px 8px; }
+.group-person-contact { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.group-person-contact > span:not(.im-avatar) { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.group-person-contact:hover strong { text-decoration: underline; }
+.group-person-contact:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 2px; }
+.group-member-avatar-button { display: inline-flex; flex: none; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.group-member-avatar-button:hover { background: var(--im-hover, var(--web-hover, rgb(0 0 0 / 5%))); }
+.group-member-avatar-button:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 2px; }
 .group-sender-server { font-size: 11px; overflow-wrap: anywhere; }
 .group-sender-server::before { content: "· "; }
 .group-account { flex: 1; min-width: 0; }

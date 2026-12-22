@@ -11,7 +11,7 @@ import { MessageActions, ForwardDraft } from "./MessageActions";
 import type { FederatedRemoteAgentCard } from "./federated-agent-contract";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowDown, ArrowLeft, ChevronRight, Copy, Ellipsis, LockKeyhole, MessageCircle, Reply, Sparkles, Users } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronRight, Copy, Ellipsis, LockKeyhole, MessageCircle, Reply, Sparkles, UserPlus, Users } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
 import { isMatrixInvitation, isMatrixOutgoingRequest, matrixAgentCardBody, matrixContactCardBody, matrixReactionEmoji, type MatrixCommand, type MatrixMessage, type MatrixReactionEmoji, type MatrixRoomSummary, type MatrixSnapshot } from "./matrix-contract";
 import type { PersonalDesktopBridge } from "./desktop-contract";
@@ -308,6 +308,68 @@ export function MatrixContactCard({ room, account, deviceId, act, bridge, onChat
     </header>
     <MatrixAgents roomId={room.id} act={act} bridge={bridge} onImported={onImported} directoryOnly legacyPreviewNames={room.agentPreview}
       onOpenAgent={card => onOpenAgent({ roomId: room.id, publicationId: card.publicationId, targetKey: card.targetKey, name: card.name, avatar: card.avatar })} />
+  </article>;
+}
+
+export function MatrixMemberCard({ peer, name, relationship, account, deviceId, act, onOpenRequest }: {
+  peer: string; name?: string; relationship?: MatrixRoomSummary; account?: string; deviceId?: string;
+  act: MatrixAction; onOpenRequest?(roomId: string): void;
+}) {
+  useI18n();
+  const displayName = matrixNickname(name, peer) ?? matrixNickname(undefined, peer) ?? t("matrixconversations.fallback.friend");
+  const server = memberServer(peer);
+  const incoming = relationship && isMatrixInvitation(relationship);
+  const outgoing = relationship && isMatrixOutgoingRequest(relationship);
+  const [confirm, setConfirm] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const request = useRef(false);
+  const [requestBefore, requestAfter] = t("matrixagentcard.request.body").split("{name}");
+  async function add() {
+    if (!account || !deviceId || request.current) return;
+    request.current = true;
+    setSending(true);
+    setError("");
+    try {
+      await act({ action: "friend-request", mxid: peer, expectedAccount: account, expectedDeviceId: deviceId });
+      setSent(true);
+      setConfirm(false);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : t("matrixagentcard.error.requestFailed"));
+    } finally {
+      request.current = false;
+      setSending(false);
+    }
+  }
+  return <article className="matrix-contact-card matrix-member-card profile-card-surface" data-testid="matrix-member-card">
+    <header className="matrix-profile-hero matrix-person-profile profile-card-header">
+      <ContactSummary contact={{ id: peer, name: displayName, kind: "human", color: "teal" }}>
+        <p dir="ltr" data-testid="matrix-member-mxid">{peer}</p>
+      </ContactSummary>
+    </header>
+    <dl className="matrix-contact-facts">
+      <dt>Matrix ID</dt><dd dir="ltr">{peer}</dd>
+      {server && <><dt>{t("matrixconversations.contact.server")}</dt><dd><bdi dir="ltr" title={serverLabel(server) === server ? undefined : server}>{serverLabel(server)}</bdi></dd></>}
+    </dl>
+    <div className="matrix-person-actions">
+      {incoming && relationship ? <button className="im-primary" type="button" data-testid="matrix-member-view-request"
+        onClick={() => onOpenRequest?.(relationship.id)}>{t("matrixconversations.action.viewFriendRequest")}</button>
+        : outgoing || sent ? <p className="matrix-member-status" role="status" data-testid="matrix-member-status">{t("matrixagentcard.status.requestSent")}</p>
+        : !confirm ? <button className="im-primary" type="button" data-testid="matrix-member-add" disabled={!account || !deviceId}
+          onClick={() => { setError(""); setConfirm(true); }}><UserPlus size={16} aria-hidden="true" />{t("profile.home.addFriend")}</button>
+        : null}
+    </div>
+    {confirm && <div className="matrix-member-confirm" data-testid="matrix-member-confirm">
+      <p>{requestBefore}<strong dir="auto">{displayName}</strong>{requestAfter}</p>
+      <p className="matrix-card-account" dir="ltr">{peer}</p>
+      {error && <p role="alert" data-testid="matrix-member-error">{error}</p>}
+      <div className="matrix-discard-actions">
+        <button className="im-secondary" type="button" disabled={sending} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
+        <button className="im-primary" type="button" disabled={sending} data-testid="matrix-member-confirm-send"
+          onClick={() => void add()}>{sending ? t("matrixagentcard.action.sending") : t("matrixagentcard.action.sendRequest")}</button>
+      </div>
+    </div>}
   </article>;
 }
 
@@ -741,7 +803,11 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
       <Avatar contact={portrait} size="small" />}
     <div className="im-peer-message-body" data-testid={agent ? "matrix-agent-message" : undefined}>
       {isGroup && !continued && (agent || !mine) ? <details className="matrix-group-sender">
-        <summary data-testid="matrix-group-message-sender-toggle">{byline}{server && <bdi dir="ltr" className="group-sender-server" data-testid="group-sender-server" title={serverName === server ? undefined : server}>{serverName}</bdi>}<ChevronRight size={12} aria-hidden="true" /></summary>
+        <summary data-testid="matrix-group-message-sender-toggle">
+          {!agent && onOpenContact ? <button type="button" className="matrix-chat-sender matrix-group-sender-contact" data-testid="matrix-group-sender-contact"
+            aria-haspopup="dialog" aria-label={t("matrixconversations.message.contactInfo", { name: senderName })}
+            onClick={event => { event.preventDefault(); event.stopPropagation(); onOpenContact(event.currentTarget); }}>{senderName}</button> : byline}
+          {server && <bdi dir="ltr" className="group-sender-server" data-testid="group-sender-server" title={serverName === server ? undefined : server}>{serverName}</bdi>}<ChevronRight size={12} aria-hidden="true" /></summary>
         <p dir="ltr" data-testid="matrix-group-message-sender-id">{message.sender}</p>
       </details> : agent && byline}
       {message.replyTo && (original?.text != null ? <button type="button" className="im-reply-quote matrix-reply-quote"
@@ -766,7 +832,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
   shareAgents: readonly Contact[]; shareContacts: readonly MatrixMentionPerson[]; contactRooms: readonly MatrixRoomSummary[];
   onOpenAgent(target: MatrixAgentTarget): void; onOpenRoom(roomId: string): void; onOpenContactRequest(roomId: string): void;
   friendsCardAction?(code: string): { label: string; run: () => void } | undefined;
-  onImported(contactId: string): void; onOpenContact?(peer: string, trigger: HTMLButtonElement): void; contactMxids: ReadonlySet<string>; bridge?: PersonalDesktopBridge; identityReady?: boolean;
+  onImported(contactId: string): void; onOpenContact?(peer: string, trigger: HTMLButtonElement | undefined, name?: string): void; contactMxids: ReadonlySet<string>; bridge?: PersonalDesktopBridge; identityReady?: boolean;
 }) {
   const { locale } = useI18n();
   const [chatTimeline, setChatTimeline] = useState<Pick<MatrixSnapshot, "messages" | "ownAgentFailures" | "mentionableMxids" | "friendAgentCalls" | "groupParticipation" | "pins" | "groupRoster" | "hasEarlier">>({});
@@ -1018,6 +1084,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
     </header>
     {groupInfo && isGroup && room && canSend && <MatrixGroupInfo official={official} room={room} own={mxid} roster={chatTimeline.groupRoster}
       friends={contactRooms.filter(isEstablishedMatrixContact).map(friend => ({ mxid: friend.peerMxid, name: matrixRoomName(friend) }))}
+      onOpenMember={person => { if (!onOpenContact || person.mxid === mxid) return; setGroupInfo(false); onOpenContact(person.mxid, undefined, person.name); }}
       close={() => setGroupInfo(false)} agents={() => { setGroupInfo(false); setGroupAgentsOpen(true); }}
       leave={async () => {
         await act({ action: "leave", roomId, expectedAccount: mxid, expectedDeviceId: deviceId });
@@ -1056,8 +1123,13 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
           const day = new Date(message.sentAt);
           const startsDay = startsPeerMessageDay(day, new Date(previous?.sentAt ?? NaN));
           const dateLabel = startsDay && <div className="im-date im-peer-message-date" data-testid="matrix-chat-date"><span>{peerMessageDay.format(day)}</span></div>;
-          if (message.welcomeContact) return <Fragment key={message.id}>{dateLabel}
-            <GroupJoin server={memberServer(message.sender)} name={message.senderName ?? message.sender} time={message.sentAt} /></Fragment>;
+          if (message.welcomeContact) {
+            const joinName = message.contactCard?.name ?? matrixNickname(message.senderName, message.sender) ?? message.sender;
+            return <Fragment key={message.id}>{dateLabel}
+              <GroupJoin server={memberServer(message.sender)} name={joinName} time={message.sentAt}
+                avatar={friendPersonPortrait(message.sender === mxid ? "self" : message.sender, joinName)}
+                onOpen={onOpenContact && message.sender !== mxid ? trigger => onOpenContact(message.sender, trigger, joinName) : undefined} /></Fragment>;
+          }
           const canReact = canSend && mxid && message.text !== null && message.id.startsWith("$");
           const agentCard = message.agentCard;
           const replyPublication = message.sender === peer ? message.agent?.publicationId : undefined;
@@ -1088,7 +1160,9 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
                 onAdd={contactMxid && mxid && deviceId && !contactAction && !contactStatus ? async () => {
                   await act({ action: "friend-request", mxid: contactMxid, expectedAccount: mxid, expectedDeviceId: deviceId });
                 } : undefined} />}
-              onOpenContact={onOpenContact && contactMxids.has(message.sender) ? trigger => onOpenContact(message.sender, trigger) : undefined}
+              onOpenContact={onOpenContact && !message.agent && (isGroup || contactMxids.has(message.sender))
+                ? trigger => onOpenContact(message.sender, trigger, matrixNickname(message.senderName, message.sender) ?? undefined)
+                : undefined}
               original={message.replyTo ? messagesById.get(message.replyTo) : undefined} onJump={jumpTo}
                onCopyStatus={setCopyStatus}
               onReply={canReact && draftKey ? () => {

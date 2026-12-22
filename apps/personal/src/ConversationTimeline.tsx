@@ -14,7 +14,7 @@ import { ChatPinButton } from "./ChatPins";
 import { AgentActivity } from "./ConversationMessageStatus";
 import { localWorkspaceRunActivity, type AgentExecutionState } from "./conversation-status";
 import { MessageReactionChips, MessageReactionPicker } from "./MessageReactions";
-import { Avatar } from "./ContactAvatar";
+import { Avatar, friendPersonPortrait, type AvatarContact } from "./ContactAvatar";
 import { agentPair, connectionAvatar, messageSender, pairTitle } from "./AgentDirect";
 import { canContinueCodexChat, runLabel, runRecovery } from "./ConversationDetails";
 import { conversationRows, type ConversationRow, type PendingConversationMessage } from "./conversation-rows";
@@ -317,7 +317,11 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
     }} />;
     return <><ChatBubble incoming={incoming} label={incoming ? t("timeline.bubble.replyOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourMessage")}
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
-      byline={group && incoming && <div className="group-message-sender">{sender?.name || t("timeline.sender.friend")}<span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
+      byline={group && incoming && <div className="group-message-sender">
+        {sender?.id ? <button type="button" className="group-message-sender-contact" data-testid="group-message-sender-contact"
+          aria-haspopup="dialog" onClick={() => onContact(sender.id)}>{sender.name || t("timeline.sender.friend")}</button>
+          : sender?.name || t("timeline.sender.friend")}
+        <span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
       avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">
         <Avatar contact={contacts.find(person => person.id === viewerId) ?? sender ?? { id: viewerId, kind: "human", name: t("nav.me"), color: "teal" }} size="small" />
       </span> : <button type="button" className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
@@ -425,13 +429,19 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
         </>;
     }
   };
+  const joinNotice = (item: NonNullable<Thread["joins"]>[number]) => {
+    const contact = contacts.find(candidate => candidate.id === (item.contactId ?? item.id)) ??
+      contacts.find(candidate => candidate.id !== "self" && candidate.name === item.name);
+    return <GroupJoin key={item.id} name={item.name} time={item.createdAt}
+      avatar={contact ? contact as unknown as AvatarContact : friendPersonPortrait(item.contactId ?? item.id, item.name)}
+      onOpen={contact && contact.id !== viewerId ? () => onContact(contact.id) : undefined} />;
+  };
   let latestQuestion = allRows.slice(0, firstIndex).findLast(row => row.type === "message" && row.message.role === "user")?.id;
   return <MessageActions scope={thread.id} rows={ownerControls && viewerId === "self"
     ? thread.messages.filter(message => message.role !== "system" && !message.taskTeamReceipt && !message.groupCard) : []}>
     {firstIndex > 0 && <button type="button" className="im-load-more" data-testid="im-load-more"
       onClick={event => loadOlder(event.currentTarget.closest<HTMLElement>(".im-timeline"))}>{t("timeline.loadMore")}</button>}
-    {!firstIndex && thread.joins?.filter(item => !item.afterId).map(item =>
-      <GroupJoin key={item.id} name={item.name} time={item.createdAt} />)}
+    {!firstIndex && thread.joins?.filter(item => !item.afterId).map(item => joinNotice(item))}
     {rows.map((row, index) => {
       const previousAt = rows[index - 1]?.at;
       const showDate = row.at && (!previousAt || new Date(row.at).toDateString() !== new Date(previousAt).toDateString());
@@ -445,8 +455,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
         data-testid={run ? `im-response-${run.id}` : undefined} data-notification-run-id={run?.id}>
         {showDate && <div className="im-date"><span>{date(row.at!)}</span></div>}
         {content}
-        {row.type === "message" && thread.joins?.filter(item => item.afterId === row.message.id).map(item =>
-          <GroupJoin key={item.id} name={item.name} time={item.createdAt} />)}
+        {row.type === "message" && thread.joins?.filter(item => item.afterId === row.message.id).map(item => joinNotice(item))}
       </div>;
     })}
     {creation && currentReview?.kind === "permission" && <OwnerPermissionReview key={currentReview.id} requestId={currentReview.id}

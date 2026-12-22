@@ -191,6 +191,21 @@ try {
   await expect(page.getByTestId('group-join').filter({ hasText: '小禾' })).toBeVisible();
   await expect(row(afterJoin, 'friends-group-message').getByTestId('friends-group-avatar')).toBeVisible();
   await expect(row(grouped, 'friends-group-message')).toHaveAttribute('data-connected', 'true');
+  await page.getByTestId('group-join').filter({ hasText: '小禾' }).getByTestId('group-join-contact').click();
+  const peerProfile = page.getByTestId('friends-peer-profile');
+  await expect(peerProfile).toBeVisible();
+  await expect(peerProfile.getByTestId('friends-profile-request')).toBeVisible();
+  await peerProfile.getByTestId('friends-peer-profile-back').click();
+  await expect(peerProfile).toHaveCount(0);
+  const routeRow = row(afterJoin, 'friends-group-message');
+  await routeRow.getByTestId('friends-group-avatar-contact').click();
+  await expect(peerProfile.getByTestId('friends-social-message')).toBeVisible();
+  await peerProfile.getByTestId('friends-peer-profile-back').click();
+  await expect(peerProfile).toHaveCount(0);
+  await routeRow.getByTestId('friends-group-author').click();
+  await expect(peerProfile.getByTestId('friends-social-message')).toBeVisible();
+  await peerProfile.getByTestId('friends-peer-profile-back').click();
+  await expect(peerProfile).toHaveCount(0);
   const group = { panel: page.getByTestId('friends-group-chat'), composer: page.getByTestId('friends-group-input'),
     sendButton: page.getByTestId('friends-group-send') };
   await assertComposer(group);

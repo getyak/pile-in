@@ -9,3 +9,23 @@
   color: var(--web-muted, var(--muted, #737983));
 }
 .group-join bdi { color: #415c8c; margin-inline-end: 0.2em; font-weight: 550; }
+.group-join-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 1px 4px;
+  margin-inline: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  vertical-align: middle;
+  text-align: start;
+}
+.group-join-person > .im-avatar { width: 22px; height: 22px; flex: none; }
+button.group-join-person { cursor: pointer; }
+button.group-join-person:hover { background: var(--im-well, var(--web-well, rgb(0 0 0 / 5%))); }
+button.group-join-person:hover bdi { text-decoration: underline; }
+button.group-join-person:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 1px; }

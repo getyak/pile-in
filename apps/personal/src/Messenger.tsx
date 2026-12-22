@@ -97,7 +97,7 @@ import { DesktopOwnedConversation, DesktopOwnedWorkspaces, type OwnedWorkspaceTa
 import { useOwnedWorkspaceOutbox, useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
 import { hasSyncedContactLabels } from "./friends-account-state";
-import { isEstablishedMatrixContact, MatrixChat, MatrixConnectionSettings, MatrixContactCard, MatrixFriends, MatrixRoomRow, matrixPeer, matrixRoomName, useManagedMatrix, useMatrix } from "./MatrixConversations";
+import { isEstablishedMatrixContact, MatrixChat, MatrixConnectionSettings, MatrixContactCard, MatrixFriends, MatrixMemberCard, MatrixRoomRow, matrixPeer, matrixRoomName, useManagedMatrix, useMatrix } from "./MatrixConversations";
 import { createMatrixMediaDrafts } from "./MatrixMedia";
 import { MatrixAgentChat, type MatrixAgentTarget } from "./MatrixAgents";
 import { OwnerAgentActivity } from "./OwnerAgentActivity";
@@ -266,7 +266,7 @@ function Messenger() {
   const matrixRoomId = matrixViewIsCurrent ? chosenMatrixRoom : null;
   const matrixAgent = matrixViewIsCurrent ? chosenMatrixAgent : undefined;
   const matrixComposer = useRef<HTMLTextAreaElement>(null);
-  const [matrixProfileTrigger, setMatrixProfileTrigger] = useState<{ peer: string; roomId: string; anchor: HTMLButtonElement } | null>(null);
+  const [matrixProfileTrigger, setMatrixProfileTrigger] = useState<{ peer: string; name?: string; roomId: string; anchor?: HTMLButtonElement } | null>(null);
   const [matrixContactDetails, setMatrixContactDetails] = useState<"chat" | "agents" | null>(null);
   const [showArchivedContacts, setShowArchivedContacts] = useState(false);
   useEffect(() => {
@@ -2319,8 +2319,12 @@ function Messenger() {
     mxid: matrixAgentChannel.peerMxid,
   } : undefined;
   const matrixContactIds = new Set(matrixContacts.map(room => room.peerMxid));
-  const matrixProfile = screen === "chats" && matrixProfileTrigger && matrixProfileTrigger.roomId === activeMatrixRoom?.id ?
+  const matrixProfileOpen = screen === "chats" && matrixProfileTrigger && matrixProfileTrigger.roomId === activeMatrixRoom?.id;
+  const matrixProfile = matrixProfileOpen && matrixProfileTrigger ?
     matrixContacts.find(room => room.peerMxid === matrixProfileTrigger.peer) : undefined;
+  const matrixProfileRelationship = matrixProfileTrigger ? allMatrixRooms.filter(room => room.kind === "contact" &&
+    room.peerMxid === matrixProfileTrigger.peer).find(room => isEstablishedMatrixContact(room) ||
+      isMatrixInvitation(room) || isMatrixOutgoingRequest(room)) : undefined;
   const friendInvitationCount = (matrix.snapshot?.rooms.filter(isMatrixInvitation).length ?? 0) +
     (friendsState?.relationships.filter(item => item.state === "pending" && item.direction === "incoming").length ?? 0);
   const modelSwitcher = (person?: Contact) => person?.binding?.type === "local" && person.binding.localAgentId === "dsh" &&
@@ -2787,7 +2791,7 @@ function Messenger() {
             setFriendsOpen(existingFriend ? true : "add");
           } };
         }}
-        contactMxids={matrixContactIds} onOpenContact={(peer, anchor) => setMatrixProfileTrigger({ peer, roomId: matrixRoomId, anchor })} />
+        contactMxids={matrixContactIds} onOpenContact={(peer, anchor, name) => setMatrixProfileTrigger({ peer, name, roomId: matrixRoomId, anchor })} />
       : screen === "chats" && activeGroupId && friendsChat ?
         <div className="web-peer-pane" data-testid="im-friends-group-pane">
           <Friends key={JSON.stringify([friendsChat.origin, friendsChat.actorCode, activeGroupId])}
@@ -3112,15 +3116,24 @@ function Messenger() {
         <UserRound size={16} />{translate("localagents.action.saveLocalContact")}
       </button>}
     </Modal>}
-    {matrixProfile && matrixProfileTrigger && <Modal title={translate(agentPage ? "card.title.card" : "messenger.contact.infoTitle")} className="im-dialog matrix-contact-popover"
+    {matrixProfileOpen && matrixProfileTrigger && <Modal title={translate(agentPage ? "card.title.card" : "messenger.contact.infoTitle")} className="im-dialog matrix-contact-popover"
       anchor={matrixProfileTrigger.anchor} onClose={() => setMatrixProfileTrigger(null)}>
-      <MatrixContactCard key={JSON.stringify([matrixContactScope, matrixProfile.id])} room={matrixProfile}
+      {matrixProfile ? <MatrixContactCard key={JSON.stringify([matrixContactScope, matrixProfile.id])} room={matrixProfile}
         account={matrixAccount?.mxid} deviceId={matrixAccount?.deviceId} act={matrix.act} bridge={desktop}
         onOpenAgent={openMatrixAgent} onImported={openImportedAgent} onAgents={() => openMatrixRoom(matrixProfile.id, "agents")} onChat={() => {
         setMatrixProfileTrigger(null);
         if (matrixProfile.id !== activeMatrixRoom?.id) openMatrixRoom(matrixProfile.id);
         focusMatrixComposer();
-      }} />
+      }} /> : <MatrixMemberCard key={JSON.stringify([matrixContactScope, matrixProfileTrigger.peer])} peer={matrixProfileTrigger.peer}
+        name={matrixProfileTrigger.name} relationship={matrixProfileRelationship}
+        account={matrixAccount?.mxid} deviceId={matrixAccount?.deviceId} act={matrix.act}
+        onOpenRequest={roomId => {
+          setMatrixProfileTrigger(null);
+          const request = inbox.find(item => item.kind === "relationship" && item.item.source === "invitation" && item.item.room.id === roomId);
+          switchScreen("approvals");
+          setApprovalKey(request?.key ?? null);
+          setMobileDetail(Boolean(request));
+        }} />}
     </Modal>}
     {discoveryOpen && <Modal title={translate("messenger.modal.discovery")} className="im-dialog" onClose={() => setDiscoveryOpen(false)}><HostDiscovery onOpenContact={async id => { const peer = contacts.find(item => item.id === id); if (peer) { await startChat(peer); setDiscoveryOpen(false); } }} onPrepareRoles={() => { setDiscoveryOpen(false); setOnboardingOpen(true); }} onConnect={() => { setDiscoveryOpen(false); setPreferences(true); }} /></Modal>}
     {onboardingOpen && <AgentOnboarding contacts={contacts} onClose={() => setOnboardingOpen(false)} onRefresh={refreshContacts} onAdopted={async () => { await refresh(); }} />}

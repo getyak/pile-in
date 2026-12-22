@@ -21,6 +21,9 @@
 .matrix-group-sender > summary::-webkit-details-marker { display: none; }
 .matrix-group-sender > summary > svg { flex: none; }
 .matrix-group-sender[open] > summary > svg { transform: rotate(90deg); }
+.matrix-group-sender-contact { padding: 0; border: 0; background: none; cursor: pointer; text-align: start; }
+.matrix-group-sender-contact:hover { text-decoration: underline; }
+.matrix-group-sender-contact:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 2px; border-radius: 3px; }
 .matrix-group-sender > p {
   margin: 2px 0; padding: 4px 7px; border-radius: 5px;
   color: var(--im-muted); background: var(--im-well); font-size: 11px;

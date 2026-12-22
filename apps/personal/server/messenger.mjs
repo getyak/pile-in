@@ -540,7 +540,7 @@ export class Messenger {
     for (const member of members) {
       if (thread.memberIds.includes(member.contactId) || member.contactId === SELF) continue;
       (thread.joins ??= []).push({ id: member.membershipId, name: this.store.require('contact', member.contactId).name,
-        createdAt: Date.now(), afterId: thread.messages.at(-1)?.id ?? null });
+        contactId: member.contactId, createdAt: Date.now(), afterId: thread.messages.at(-1)?.id ?? null });
     }
     Object.assign(thread, { title, memberIds, members, responsePolicies, allowSilence, groupAvatar, version: thread.version + 1, updatedAt: now() });
     this.store.refreshThread(thread);

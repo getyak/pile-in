@@ -50,7 +50,7 @@ export type FriendRoomSummary = { id: string; historyScope?: string; title: stri
 type RoomAgent = { id: string; name: string; owner: string; access?: "source"; canCall?: boolean; appearance?: SyncedAgentAppearance };
 export type FriendReaction = { from: string; emoji: string };
 type RoomMessage = FriendMessageBody & { name: string; createdAt: string; agentId?: string; jobState?: "queued" | "running" | "finished" | "failed"; reactions?: FriendReaction[]; replyTo?: string };
-type RoomDetail = { mediaAudienceVersion?: number; shareAudience?: string; joins?: { id: number; name: string; afterId: string | null; createdAt: number }[]; room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
+type RoomDetail = { mediaAudienceVersion?: number; shareAudience?: string; joins?: { id: number; name: string; code?: string; afterId: string | null; createdAt: number }[]; room: FriendRoomSummary; people: FriendPerson[]; agents: RoomAgent[]; shareRecipients?: string[] | null;
   dining?: DiningPlan | null; diningAreas?: DiningArea[];
   messagePins?: Pick<RoomMessage, "id" | "name" | "text" | "createdAt">[]; canManageMessagePins?: boolean };
 export type SourceAgent = { id: string; name: string };
@@ -147,10 +147,11 @@ export function FriendRooms({ rooms, own, allRooms = rooms, friends, open, refre
   </section>;
 }
 
-export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refreshCount, listed, listedMembers, profile, browser, webThread, sourceAgents, origin, shareAgentId, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, requestActors, onSwitchAccount, back, refreshState, onConversationReady }: {
+export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refreshCount, listed, listedMembers, profile, browser, webThread, sourceAgents, origin, shareAgentId, messageReactions, messageReplies, messageReceiptVersion, friendMediaVersion, readPositions, requestActors, onSwitchAccount, back, refreshState, onConversationReady, onOpenProfile }: {
   groupId: string; groupHint?: string; requestedAgent?: string; revision?: number; refreshCount: number; profile: FriendPerson; browser: boolean; webThread?: boolean; sourceAgents: SourceAgent[]; origin?: string; shareAgentId?: string; messageReactions?: boolean; messageReplies?: boolean; messageReceiptVersion?: number; friendMediaVersion?: number; readPositions?: boolean; onSwitchAccount?: () => void; back: () => void; refreshState: (options?: { fresh: boolean }) => Promise<unknown>;
   requestActors?: boolean; listed?: boolean; listedMembers?: string[];
   onConversationReady?: (key: string) => void;
+  onOpenProfile?: (person: FriendPerson) => void;
 }) {
   useI18n();
   const pages = useConversationPages(profile.code);
@@ -484,8 +485,16 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
         <div className="web-peer-roster-content">
         {dining}
         <GroupPeople people={view.people.map(person => ({ key: person.code, server, name: person.name + " " + person.code,
-          row: <div className="group-person"><Avatar contact={friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name)} size="small" />
-            <span><strong dir="auto">{person.name}</strong><small>{person.code}</small></span></div>,
+          row: <div className="group-person">
+            {onOpenProfile && person.code !== profile.code
+              ? <button type="button" className="group-person-contact" data-testid="friends-group-member-contact" aria-haspopup="dialog"
+                  aria-label={t("friends.chat.viewFriendCardOf", { name: person.name })} onClick={() => onOpenProfile(person)}>
+                  <Avatar contact={friendPersonPortrait(person.code, person.name)} size="small" />
+                  <span><strong dir="auto">{person.name}</strong><small>{person.code}</small></span>
+                </button>
+              : <><Avatar contact={friendPersonPortrait(!browser && person.code === profile.code ? "self" : person.code, person.name)} size="small" />
+                  <span><strong dir="auto">{person.name}</strong><small>{person.code}</small></span></>}
+          </div>,
         }))} />
         {roster.map(agent => <div className="friends-row" key={agent.id} data-testid={`friends-group-agent-${agent.id}`}>
           <span className="friends-portrait-label"><SyncedAgentAvatar name={agent.name} appearance={agent.appearance} actorCode={profile.code} groupId={groupId} agentId={agent.id} size="small" /><span>{agent.name}<small>{t("friends.group.agentOf", { owner: agentOwners.get(agent.owner) ?? "" })}
@@ -528,19 +537,32 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     friendPersonPortrait(code === profile.code ? "self" : code, view?.people.find(person => person.code === code)?.name))} size="small" /> : undefined;
   // An intervening join starts a new run even when the sender is unchanged.
   const joinBoundaries = new Set(activeContext ? [] : view?.joins?.map(item => item.afterId));
+  const joinNotice = (item: { id: number; name: string; code?: string; createdAt: number }) => {
+    const person = item.code ? view?.people.find(candidate => candidate.code === item.code) : view?.people.find(candidate => candidate.name === item.name);
+    const own = person ? person.code === profile.code : item.code === profile.code;
+    return <GroupJoin key={item.id} name={item.name} time={item.createdAt}
+      avatar={friendPersonPortrait(own ? "self" : person?.code ?? item.code ?? item.name, item.name)}
+      onOpen={onOpenProfile && person && !own ? () => onOpenProfile(person) : undefined} />;
+  };
   const timelineContent = view && showRoom && <MessageActions scope={profile.code + "/" + "group/" + groupId} rows={visibleMessages}>
         {!activeContext && <FriendHistoryControl {...history} />}
-        {!activeContext && !history.hasMore && view.joins?.filter(item => !item.afterId).map(item =>
-          <GroupJoin key={item.id} name={item.name} time={item.createdAt} />)}
+        {!activeContext && !history.hasMore && view.joins?.filter(item => !item.afterId).map(item => joinNotice(item))}
         {visibleMessages.length ? visibleMessages.map((message, index) => {
           const mine = message.from === profile.code && !message.agentId;
           const previous = visibleMessages[index - 1], next = visibleMessages[index + 1];
           const connected = Boolean(previous && !joinBoundaries.has(previous.id)) && webMessagesInSequence(message, previous);
-          const sender = message.agentId
+          const senderCode = message.agentId ? view.agents.find(agent => agent.id === message.agentId)?.owner : message.from;
+          const openSender = onOpenProfile && !mine && senderCode && senderCode !== profile.code
+            ? () => onOpenProfile({ code: senderCode, name: agentOwners.get(senderCode) ?? message.name }) : undefined;
+          const senderPortrait = message.agentId
             ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}
                 actorCode={profile.code} groupId={groupId} agentId={message.agentId} size="tiny" />
             : <Avatar contact={friendPersonPortrait(!browser && mine ? "self" : message.from, message.name)} size="tiny" />;
           const author = message.name + (message.agentId ? " · Agent" : "") + (server ? " · " + server : "");
+          const sender = openSender
+            ? <button type="button" className="web-peer-message-contact" data-testid="friends-group-avatar-contact" aria-haspopup="dialog"
+                aria-label={t("friends.chat.viewFriendCardOf", { name: author })} onClick={openSender}>{senderPortrait}</button>
+            : senderPortrait;
           const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
           const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.name}
             onJump={id => jumpToFriendMessage(timeline.current, id)} />;
@@ -563,6 +585,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             onClick={() => changePin(message.id, !pinIds.has(message.id))} />;
           const webLayout = (picker?: ReactNode, details?: ReactNode) => <WebFriendMessage body={body}
             sentAt={message.createdAt} quote={quote} mine={mine} connected={connected} continues={Boolean(next && !joinBoundaries.has(message.id) && webMessagesInSequence(next, message))} author={!mine && !connected ? author : undefined}
+            authorAction={!mine && !connected ? openSender : undefined}
             avatar={!connected ? sender : undefined} group testId="friends-group-message" messageId={message.id} agentId={message.agentId}
             controls={reply || picker || pin ? <>{reply}{picker}{pin}</> : undefined} details={details} />;
           const reactions = !activeContext && messageReactions && <FriendMessageReactions message={message} profile={profile} name={code => agentOwners.get(code) || t("friends.chat.groupMember")}
@@ -571,8 +594,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
               history.react(message.id, emoji);
               await refresh();
             }} />;
-          const notices = !activeContext && view.joins?.filter(item => item.afterId === message.id).map(item =>
-            <GroupJoin key={item.id} name={item.name} time={item.createdAt} />);
+          const notices = !activeContext && view.joins?.filter(item => item.afterId === message.id).map(item => joinNotice(item));
           const day = new Date(message.createdAt);
           return <Fragment key={message.id}>
             {startsPeerMessageDay(day, new Date(previous?.createdAt ?? NaN)) && <WebFriendDate value={day} />}
