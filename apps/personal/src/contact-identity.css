@@ -1,0 +1,45 @@
+.contact-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.contact-identity > div { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.contact-identity > div strong { color: var(--im-ink); font-size: 16px; font-weight: 600; line-height: 1.35; }
+.contact-identity > div small { color: var(--im-muted); font-size: 12px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.web-requests .friends-row > .contact-identity { flex: 1 1 12rem; }
+.contact-link, .web-user-message .contact-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 15rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  background: var(--im-paper);
+  color: var(--im-ink);
+  border: 1px solid var(--im-line);
+  border-radius: 12px;
+  text-decoration: none;
+  text-align: start;
+  line-height: 1.45;
+}
+.contact-link:hover { border-color: var(--im-blue); }
+.contact-link-label { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.contact-link strong { font-size: 14px; font-weight: 550; }
+.contact-link small { color: var(--im-muted); font-size: 12px; line-height: 1.4; }
+.contact-link > svg { margin-inline-start: auto; flex: none; }
+.web-user-message .prose + .contact-link { margin-top: 9px; }
+.web-user-message .contact-link {
+  background: rgb(255 255 255 / 13%);
+  color: inherit;
+  border-color: rgb(255 255 255 / 16%);
+}
+.web-user-message .contact-link:hover { background: rgb(255 255 255 / 21%); }
+.web-user-message .contact-link small { color: inherit; opacity: .86; }
+.im-peer-message .im-peer-bubble:has(> [data-friend-message-body]:only-child > .contact-link) {
+  padding: 0;
+  background: transparent;
+}
+.im-peer-bubble .contact-link {
+  border-radius: 17px 17px 17px 7px;
+  padding: 12px;
+  box-shadow: var(--im-row-shadow);
+}
+.im-peer-bubble .contact-link .im-avatar { width: 38px; height: 38px; }
+.im-peer-message.mine .im-peer-bubble .contact-link { border-radius: 17px 17px 7px 17px; }

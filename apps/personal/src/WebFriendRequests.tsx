@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
+import { ContactIdentity } from "./ContactIdentity";
 import { SentAgentRequests } from "./SentAgentRequests";
 import { RequestError } from "./api";
 import { friendAction, friendError, readFriendDecision, type FriendDecisionReply } from "./friend-api";
@@ -109,7 +110,7 @@ export function WebFriendRequests({ actorCode, onSessionChanged }: {
           <h2 id="web-friend-requests-title">{t("approvals.relationship.category.people")}</h2>
           {requests.map(item => <div className="friends-row" key={item.person.code}
             data-testid={`web-friend-request-${item.person.code}`}>
-            <span><strong>{item.person.name}</strong><small>{item.person.code}</small></span>
+            <ContactIdentity code={item.person.code} name={item.person.name} />
             {canDecide ? <div className="friends-actions">
               <button type="button" className="friends-button primary" disabled={busy} aria-label={t("requests.friend.acceptRequest", { name: item.person.name })}
                 data-testid="web-friend-request-accept"

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Bot, X } from "lucide-react";
+import { ArrowUpRight, Check, Clock3, MessageCircle, Send, UserRoundPlus, X } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
 import { api } from "./api";
 import { useI18n } from "./use-i18n";
@@ -7,6 +7,7 @@ import type { MatrixAction } from "./MatrixConversations";
 import type { MatrixAgentTarget } from "./MatrixAgents";
 import type { PersonalDesktopBridge, ReceivedAgentCardOpen } from "./desktop-contract";
 import type { MatrixCommand } from "./matrix-contract";
+import { ContactIdentity } from "./ContactIdentity";
 import "./friend-operations.css";
 
 type Entry = { agentRef: string; name: string; chat: boolean; delegate: boolean };
@@ -24,7 +25,9 @@ const labels: Record<string, MessageId> = {
   succeeded: "timeline.run.completed", failed: "webchat.status.failed", unknown: "approvals.receipt.unknown",
   denied: "approvals.status.rejected", expired: "matrixagents.status.expired", revoked: "approvals.status.revoked",
 };
-export function FriendOperations({ threadId, desktop, act, open, addDraft, existingRequest, viewRequests }: {
+export function FriendOperations({ threadId, desktop, act, open, addDraft, existingRequest, viewRequests, account, messageFriend }: {
+  account?: { code: string; name: string };
+  messageFriend: (peer: string) => (() => void) | undefined;
   threadId: string; desktop: PersonalDesktopBridge; act: MatrixAction; open: (target: MatrixAgentTarget) => void;
   addDraft: (text: string) => void; existingRequest: (peer: string) => "incoming" | "existing" | undefined; viewRequests: () => void;
 }) {
@@ -91,39 +94,57 @@ export function FriendOperations({ threadId, desktop, act, open, addDraft, exist
     {rows.slice().reverse().map(item => {
       const observed = item.action === "friend" && ["review", "uncertain", "waiting"].includes(item.status) && existingRequest(item.peer);
       return observed ? { ...item, status: observed === "incoming" ? "incoming" : "waiting" } : item;
-    }).map(row => <article key={row.operationId} className="friends-card" data-state={row.status} data-testid="friend-operation">
-      <header><Bot size={16} /><strong dir="auto">{row.agentName || row.name || row.peer}</strong>
-        <span role="status">{t(row.action === "friend" && row.status === "ready" ? "approvals.status.friends" : labels[row.status] ?? "matrixagents.social.changed")}</span>
-        <button type="button" className="im-icon" disabled={busy} data-testid="friend-operation-dismiss"
-          aria-label={t("matrixagents.social.dismiss")} title={t("matrixagents.social.dismiss")} onClick={() => void perform(row, "dismiss")}><X size={15} /></button>
-      </header>
-      {(row.agentName || row.name) && <small dir="ltr">{row.peer}</small>}
-      {row.status === "review" && <small>{t("matrixagents.social.as", { account: row.actor })}</small>}
-      {row.question && <p dir="auto">{row.question}</p>}
-      {row.status === "incoming" && <button type="button" className="friends-button" data-testid="friend-operation-incoming"
-        onClick={viewRequests}>{t("matrixconversations.action.viewFriendRequest")}</button>}
-      {row.status === "uncertain" && <button type="button" className="friends-button" disabled={busy} data-testid="friend-operation-retry"
-        onClick={() => void perform(row, "retry")}>{t("card.pending.retry")}</button>}
-      {row.status === "review" && <>
-        {row.question && <small>{t("matrixagents.social.notice")}</small>}
-        <button type="button" className="friends-button primary" disabled={busy} data-testid="friend-operation-approve" onClick={() => void perform(row, "approve")}>
-          {t(row.question ? "matrixagents.social.ask" : "profile.preview.sendRequest")}
-        </button>
-      </>}
-      {!!row.displayNames?.length && !row.agentRef && <details><summary>{t("matrixagents.social.names", { count: row.displayNames.length })}</summary>
-        <p dir="auto">{row.displayNames.join(" · ")}</p></details>}
-      {row.status === "ready" && !row.displayNames?.length && !row.agents?.length && <small>{t("matrixagents.social.empty")}</small>}
-      {row.agents?.filter(item => !row.agentRef || item.agentRef === row.agentRef).map(item => <div key={item.agentRef} className="friend-operation-agent">
-        <bdi>{item.name}</bdi>
-        {item.delegate && <small>{t("matrixagents.social.delegate")}</small>}
-        {item.chat ? <button type="button" disabled={busy} data-testid="friend-operation-open" className="im-text-button"
-          onClick={() => void perform(row, "open", item.agentRef)}>{t("matrixagents.social.chat")} <ArrowUpRight size={14} /></button>
-          : <small>{t("matrixagents.social.unavailable")}</small>}
-      </div>)}
-      {row.answer && <><p dir="auto" data-testid="friend-operation-answer">{row.answer}</p>
-        <button type="button" className="friends-button" data-testid="friend-operation-draft"
-          onClick={() => addDraft(`${row.agentName} (${row.peer})\n> ${row.answer!.replaceAll("\n", "\n> ")}`)}>{t("matrixagents.social.draft")}</button></>}
-    </article>)}
+    }).map(row => {
+      const reviewing = row.status === "review";
+      const friends = row.action === "friend" && row.status === "ready";
+      const from = account?.code === row.actor ? account.name : undefined;
+      const message = friends && from && messageFriend(row.peer);
+      return <article key={row.operationId} className="friend-operation" data-state={row.status} data-testid="friend-operation">
+        <header>
+          <ContactIdentity code={row.peer} name={row.name} agent={row.agentName} />
+          <button type="button" className="friend-operation-dismiss" disabled={busy} data-testid="friend-operation-dismiss"
+            aria-label={t("matrixagents.social.dismiss")} title={t("matrixagents.social.dismiss")} onClick={() => void perform(row, "dismiss")}><X size={16} /></button>
+        </header>
+        {reviewing && <div className="friend-operation-from">
+          <span>{t("matrixagents.social.as", { account: from || row.actor })}</span>
+          {from && <bdi dir="ltr">{row.actor}</bdi>}
+        </div>}
+        {!reviewing && <div className="friend-operation-outcome">
+          <span role="status" data-friends={friends || undefined}>
+            {friends ? <Check size={16} strokeWidth={2.4} /> : row.status === "waiting" && <Clock3 size={15} />}
+            {t(friends ? "approvals.status.friends" : labels[row.status] ?? "matrixagents.social.changed")}
+          </span>
+          {message && <button type="button" data-testid="friend-operation-message" onClick={message}>
+            <MessageCircle size={15} />{t("profile.preview.message")}
+          </button>}
+        </div>}
+        {row.question && <p dir="auto">{row.question}</p>}
+        {row.status === "incoming" && <button type="button" data-testid="friend-operation-incoming"
+          onClick={viewRequests}>{t("matrixconversations.action.viewFriendRequest")}</button>}
+        {row.status === "uncertain" && <button type="button" disabled={busy} data-testid="friend-operation-retry"
+          onClick={() => void perform(row, "retry")}>{t("card.pending.retry")}</button>}
+        {reviewing && <>
+          {row.question && <small>{t("matrixagents.social.notice")}</small>}
+          <button type="button" className="friend-operation-primary" disabled={busy} data-testid="friend-operation-approve" onClick={() => void perform(row, "approve")}>
+            {row.question ? <Send size={16} /> : <UserRoundPlus size={17} />}
+            {t(row.question ? "matrixagents.social.ask" : "profile.preview.sendRequest")}
+          </button>
+        </>}
+        {!!row.displayNames?.length && !row.agentRef && <details><summary>{t("matrixagents.social.names", { count: row.displayNames.length })}</summary>
+          <p dir="auto">{row.displayNames.join(" · ")}</p></details>}
+        {row.status === "ready" && !friends && !row.displayNames?.length && !row.agents?.length && <small>{t("matrixagents.social.empty")}</small>}
+        {row.agents?.filter(item => !row.agentRef || item.agentRef === row.agentRef).map(item => <div key={item.agentRef} className="friend-operation-agent">
+          <bdi>{item.name}</bdi>
+          {item.delegate && <small>{t("matrixagents.social.delegate")}</small>}
+          {item.chat ? <button type="button" disabled={busy} data-testid="friend-operation-open" className="im-text-button"
+            onClick={() => void perform(row, "open", item.agentRef)}>{t("matrixagents.social.chat")} <ArrowUpRight size={14} /></button>
+            : <small>{t("matrixagents.social.unavailable")}</small>}
+        </div>)}
+        {row.answer && <><p dir="auto" data-testid="friend-operation-answer">{row.answer}</p>
+          <button type="button" data-testid="friend-operation-draft"
+            onClick={() => addDraft(`${row.agentName} (${row.peer})\n> ${row.answer!.replaceAll("\n", "\n> ")}`)}>{t("matrixagents.social.draft")}</button></>}
+      </article>;
+    })}
     {failed && <p role="alert">{t("matrixagents.social.error")}</p>}
   </section>;
 }

@@ -88,3 +88,12 @@ export function readDesktopFriendShareUrl(value: string, configuredOrigin: strin
     return readFriendShareHash(url.hash);
   } catch { return null; }
 }
+
+// Only public contact links can be displayed as a contact in a conversation.
+// Keep the official alias pair in sync with the friend tool's address parser.
+export function readContactLink(value: string, origin: string) {
+  const alias = origin === defaultFriendsOrigin ? officialFriendsWebOrigin : origin === officialFriendsWebOrigin ? defaultFriendsOrigin : null;
+  const target = readFriendShareUrl(value, origin) ?? (alias && readFriendShareUrl(value, alias));
+  if (target?.kind !== "contact") return;
+  if (value === friendShareUrl(origin, target) || (alias && value === friendShareUrl(alias, target))) return target.code;
+}

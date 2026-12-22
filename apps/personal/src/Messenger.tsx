@@ -2052,7 +2052,8 @@ function Messenger() {
       preferenceKey: `direct/${code}`,
       title, searchTerms: `${person.name} ${code}`, kind: "human", updatedAt: Math.max(updatedAt, pendingAt), unread,
       contact: friendPersonPortrait(code, title),
-      preview: pendingPreview ? previewLabel({ kind: "text", text: pendingPreview.text, mine: true }) : previewLabel(preview), messageAt: Math.max(lastMessageAt, pendingAt),
+      preview: previewLabel(pendingPreview ? { kind: "text", text: pendingPreview.text, mine: true } : preview, friendsState?.origin),
+      messageAt: Math.max(lastMessageAt, pendingAt),
       selected: activeFriend?.code === code,
       onOpen: ready => openFriendChat(person, ready),
     }];
@@ -2335,6 +2336,8 @@ function Messenger() {
     key={JSON.stringify([threadId, matrixAccount?.mxid, matrixAccount?.deviceId, friendsActorCode])}
     threadId={threadId} desktop={desktop} act={matrix.act} open={openMatrixAgent} addDraft={addDraft}
     viewRequests={() => switchScreen("approvals")}
+    account={friendsState?.profile ?? undefined}
+    messageFriend={peer => acceptedFriends.has(peer) && !friendsOffline ? () => openFriendChat({ code: peer }) : undefined}
     existingRequest={peer => {
       const room = allMatrixRooms.find(item => item.kind === "contact" && item.peerMxid === peer && !item.primaryContactRoomId && !item.contactRemovalPending);
       return room && isMatrixInvitation(room) ? "incoming" : room && (room.accepted || isMatrixOutgoingRequest(room)) ? "existing" : undefined;
