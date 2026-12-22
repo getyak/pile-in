@@ -410,6 +410,8 @@ try {
   await expect(identity.getByTestId('friends-peer-code')).toHaveValue(peer.code);
   await expect(identity).toContainText(new URL(service.origin).hostname);
   await expect(identity.getByTestId('friends-peer-code-copy')).toBeVisible();
+  await expect(identity.getByTestId('friends-peer-link')).toHaveValue(service.origin + '/friends#contact=' + peer.code);
+  await expect(identity.getByTestId('friends-peer-link-copy')).toBeInViewport();
   await more.press('Enter');
   await expect(identity).toBeHidden();
   const peerInvitations = profile.getByTestId('received-agent-invitations');
@@ -662,6 +664,7 @@ try {
     await cardPage.getByTestId('friends-peer-more').click();
     await expect(cardPage.getByTestId('friends-peer-identity')).toBeVisible();
     await expect(cardPage.getByTestId('friends-peer-code')).toHaveValue(cardOwner.code);
+    await expect(cardPage.getByTestId('friends-peer-link')).toHaveCount(0);
     await expect(cardPage.getByTestId('friends-social-message')).toHaveCount(0);
   } finally { reread.resolve(); }
   assert.deepEqual(errors, []);

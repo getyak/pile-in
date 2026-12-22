@@ -65,6 +65,7 @@ export type LocalChatControls = {
   actions?: ReactNode;
   permissions?: ReactNode;
   pendingApprovals?: ReactNode;
+  friendOperations?: (addDraft: (text: string) => void) => ReactNode;
   approvalHistory?: { count: number; renderDialog: (close: () => void) => ReactNode };
   pendingKey: string;
 };
@@ -351,6 +352,19 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   }, [localGroup?.thread, localControls?.pendingKey, pending?.receipt.clientId, pending?.state, outgoing.length, visibleThread?.messages.length,
     visibleThread?.messages.at(-1)?.id, thread?.messages.at(-1)?.executionState, visibleThread?.id]);
 
+  // A local confirmation can arrive after the last synced message.
+  const hasFriendOperations = Boolean(localControls?.friendOperations);
+  useLayoutEffect(() => {
+    const pane = timeline.current;
+    const content = pane?.firstElementChild;
+    if (!hasFriendOperations || !pane || !content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current) pane.scrollTop = pane.scrollHeight;
+    });
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [hasFriendOperations, threadId]);
+
   // Live-only capabilities never derive authority from an archived response.
   useEffect(() => {
     if (indexed?.accountKind || sourceId === "pile-in-account" || !threadId || !historyVersion || sourceOffline || thread?.historyVersion !== historyVersion) return;
@@ -389,11 +403,15 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
     }
   }
 
-  function send(event: FormEvent) {
-    event.preventDefault();
+  function withReply(value: string) {
     // Preserve the wire quotation so every device can resolve the same original.
     const original = replyTarget && authors.get(replyTarget.id) && visibleThread?.messages.find(row => row.id === replyTarget.id);
-    const text = quotedText(draft, original || replyTarget);
+    return quotedText(value, original || replyTarget);
+  }
+
+  function send(event: FormEvent) {
+    event.preventDefault();
+    const text = withReply(draft);
     if (text.length > 10000) { setError(t("message.selection.tooLong")); return; }
     if (!threadId || !text || directoryUnavailable) return;
     const delivery = draftSync.captureDelivery();
@@ -627,6 +645,16 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
           </div>}
         </div>}
         {localControls?.pendingApprovals}
+        {threadId && threadId === initialThreadId && account?.profile?.code === actorCode &&
+          account.localOwnedWorkspaceId === sourceId && localControls?.friendOperations?.(text => {
+            const next = draft ? draft + "\n\n" + text : text;
+            if (next.length > 10000 || withReply(next).length > 10000) {
+              setError(t("message.selection.tooLong"));
+              return;
+            }
+            setDraft(next);
+            composerInput.current?.focus();
+          })}
       </div>
     </div>
     <form className="web-composer" data-group-composer={isGroup || undefined} onSubmit={send}>

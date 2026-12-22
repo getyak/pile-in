@@ -240,6 +240,8 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
         <summary aria-label={t("contacts.editor.moreInfo")} title={t("contacts.editor.moreInfo")} data-testid="friends-peer-more"><Ellipsis size={19} aria-hidden="true" /></summary>
         <div className="friends-contact-identity" data-testid="friends-peer-identity">
           <ShareField label={t("profile.account.code")} value={person.code} testId="friends-peer-code" onCopied={setCopyNotice} />
+          {relationship === "friend" && serviceHost && <ShareField label={t("social.entry.shareLink")}
+            value={friendShareUrl(origin, { kind: "contact", code: person.code })} testId="friends-peer-link" onCopied={setCopyNotice} />}
           {copyNotice && <small className={copyNotice === t("social.share.copied") ? "sr-only" : undefined} role="status">{copyNotice}</small>}
           {serviceHost && <dl className="friends-peer-service"><div><dt>{t("sharing.service.name")}</dt><dd><bdi>{serviceHost}</bdi></dd></div></dl>}
           {card && <ProfileStats counts={card.counts} />}

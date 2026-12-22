@@ -1481,6 +1481,22 @@ test('friend tools use the verified Friends account and never convert a profile 
   const session = ops.session(chat.context(ctx));
   const call = (name, args) => session.call(ctx, name, args, randomUUID());
   const person = { reference: b.code };
+  const web = 'https://app.pilein.im';
+  const mac = 'https://agentroom-friends.roamorrow.com';
+  const card = '/friends#contact=' + b.code;
+  const invalidReference = { code: 'friend_reference_required' };
+  await assert.rejects(call('resolve_person', { reference: web + card }), invalidReference);
+  for (const [origin, other] of [[mac, web], [web, mac]]) {
+    const official = new FriendOperations(chat, {
+      session: alice.session, origin, state: () => alice.state(), act: input => alice.act(input),
+    }, () => {}).session(chat.context(ctx));
+    const resolve = reference => official.call(ctx, 'resolve_person', { reference }, randomUUID());
+    assert.equal((await resolve(other + card)).reference, b.code);
+    for (const reference of [other + card + '&invite=x', other + '/friends#invite=' + 'x'.repeat(43),
+      other + '/friends#contact=%40peer%3Aexample.test', other + '.example.test' + card, alice.origin + card]) {
+      await assert.rejects(resolve(reference), invalidReference);
+    }
+  }
   const { operationId } = await call('request_friend', { reference: link.url });
   assert(!JSON.stringify(store.list('friend_operation')).includes(link.url.split('invite=')[1]));
   assert.equal((await bob.state()).relationships.length, 0);
@@ -1499,6 +1515,25 @@ test('friend tools use the verified Friends account and never convert a profile 
   alice.act = originalAct;
   assert.deepEqual(row.displayNames, ['Research']);
   assert.deepEqual(row.agents, []);
+  const recipient = f.desktop().client();
+  const peer = (await login(recipient, f.outbox, 'recipient@example.test')).profile;
+  const propose = () => call('request_friend', { reference: peer.code });
+  const status = async id => (await call('get_operation', { operationId: id })).status;
+  const cancelled = await propose();
+  await ops.review(thread.id, { action: 'dismiss', operationId: cancelled.operationId });
+  assert.equal((await recipient.state()).relationships.length, 0);
+  const first = await propose();
+  await ops.review(thread.id, { action: 'approve', operationId: first.operationId });
+  await alice.act({ action: 'respond', code: peer.code, version: 1, decision: 'withdraw' });
+  assert.equal(await status(first.operationId), 'withdrawn');
+  const second = await propose();
+  await ops.review(thread.id, { action: 'approve', operationId: second.operationId });
+  assert.equal(await status(first.operationId), 'changed');
+  assert.equal(await status(second.operationId), 'waiting');
+  assert.equal((await propose()).operationId, second.operationId);
+  await recipient.act({ action: 'respond', code: a.code, version: 3, decision: 'decline' });
+  assert.equal(await status(second.operationId), 'declined');
+  assert.equal(await status(first.operationId), 'changed');
   await assert.rejects(call('delegate_to_agent', { ...person, agentRef: 'Research', question: 'Test' }));
   await alice.act({ action: 'auth-logout' });
   assert.deepEqual((await ops.list(thread.id)).operations, []);

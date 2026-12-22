@@ -66,6 +66,7 @@
   overflow-wrap: anywhere;
 }
 .friends-contact-identity > .friends-field { gap: 4px; }
+.friends-contact-identity > .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .friends-contact-identity > .friends-field label, .friends-peer-service dt { color: var(--im-muted, var(--pile-muted)); }
 .friends-contact-identity > .friends-field :is(input, button) { padding: 4px 7px; }
 .friends-peer-service, .friends-peer-service dd { margin: 0; }

@@ -885,7 +885,7 @@ GET-572: `roomie-proactive` controls consented model observation separately from
 
 「我的 Agent」列出本机已发现和已保存的助手。每行的好友名片开关使用 `im-me-agent-visibility-<id>`。好友列表通过 `friends-profile-open-<code>` 打开 `friends-peer-profile`，其中展示的 Agent 名称使用 `friends-peer-profile-agent`。档案里「我共享给对方」区的标题为 `friends-profile-agents-shared-heading`，读取失败时的重试为 `friends-profile-shared-retry`：读取期间报告 `aria-busy` 与 `aria-disabled`，再次激活不发起第二次读取；读取成功后它随错误一起消失，此时才把焦点交给该区标题，并且只在用户没有把焦点移到别处时才交。
 
-Mac 和 Web 的 Friends 私聊通过 `friends-chat-contact` 打开当前联系人的同一张名片。名片优先展示头像、姓名、公开简介和该用户分享的 Agent。`friends-peer-more` 展开 `friends-peer-identity` 中的好友码和已知服务主机名，`friends-peer-code-copy` 复制好友码。通过 `friends-peer-profile-back` 返回原私聊时保留草稿及键盘焦点。名片打开期间，私聊正文不可见，收到的消息保留未读。
+Mac 和 Web 的 Friends 私聊通过 `friends-chat-contact` 打开当前联系人的同一张名片。名片优先展示头像、姓名、公开简介和该用户分享的 Agent。`friends-peer-more` 展开 `friends-peer-identity` 中的好友码和已知服务主机名，`friends-peer-code-copy` 复制好友码。已成为好友且服务地址有效时，`friends-peer-link` 显示联系人链接，`friends-peer-link-copy` 复制该链接。通过 `friends-peer-profile-back` 返回原私聊时保留草稿及键盘焦点。名片打开期间，私聊正文不可见，收到的消息保留未读。
 
 已登录 Matrix 的桌面工作区在「我」显示可复制的 Matrix ID（`im-me-matrix-id`），并沿用当前账号配置本机 Agent 名片。可见的 Agent 名称通过加密好友通道同步给已互加的好友。好友可从 Matrix 好友列表的 `matrix-friend-profile-open` 查看。名片独立于可调用 Agent 的目录，关闭展示会同步更新。来源设备停止同步后，好友端的名片最迟在 30 分钟后隐藏。
 
@@ -1122,4 +1122,4 @@ A request-only control reports progress for exactly as long as its own request r
 
 ### Private chat friend operations
 
-`friend-operations` contains `friend-operation` cards in a local owner chat. `friend-operation-approve` confirms the exact request. `friend-operation-incoming` leads to the request inbox and `friend-operation-retry` is available for unconfirmed sends. `friend-operation-open` opens a separately shared chat. `friend-operation-answer` and `friend-operation-draft` let the owner review and quote a reply before sending. `friend-operation-dismiss` stops local tracking. `matrix-agent-delegated` identifies a one-time delegated question on the recipient's approval. Run `node dev/friend-operations-acceptance.mjs` after building the personal workspace.
+`friend-operations` contains `friend-operation` cards in a local owner chat, including its signed-in account view on the originating desktop. Remote desktops and browser history do not receive these controls. `friend-operation-approve` confirms the exact request. `friend-operation-incoming` leads to the request inbox and `friend-operation-retry` is available for unconfirmed sends. `friend-operation-open` opens a separately shared chat. `friend-operation-answer` and `friend-operation-draft` let the owner review and quote a reply before sending. `friend-operation-dismiss` stops local tracking. `matrix-agent-delegated` identifies a one-time delegated question on the recipient's approval. Run `node dev/friend-operations-acceptance.mjs` after building the personal workspace.

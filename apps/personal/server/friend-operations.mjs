@@ -23,13 +23,24 @@ export const friendTools = [
 
 const hash = (...parts) => digest(JSON.stringify(parts));
 const active = op => op.state !== 'cancelled';
+const pendingVersion = op => op.version + (op.alreadyPending ? 0 : 1);
 const mxid = /^@[^:\s/]+:[a-z0-9.-]+(?::\d+)?$/i;
 const code = /^AR(?:-[0-9A-F]{4}){3}$/;
+// The official Web and installed desktop share a directory. Only a public
+// contact code can cross these aliases. Invitation tokens stay origin-bound.
+const officialOrigins = ['https://app.pilein.im', 'https://agentroom-friends.roamorrow.com'];
 function address(value, origin) {
   let peer = value.trim();
   try {
     if (peer.startsWith('https://matrix.to/#/')) peer = decodeURIComponent(peer.slice('https://matrix.to/#/'.length));
-    else if (origin && peer.startsWith(origin + '/friends#contact=')) peer = decodeURIComponent(peer.slice((origin + '/friends#contact=').length));
+    else if (origin) {
+      const origins = officialOrigins.includes(origin) ? officialOrigins : [origin];
+      const prefix = origins.map(host => host + '/friends#contact=').find(start => peer.startsWith(start));
+      if (prefix) {
+        const candidate = decodeURIComponent(peer.slice(prefix.length)).toUpperCase();
+        if (code.test(candidate)) return { network: 'friends', peer: candidate };
+      }
+    }
   } catch { return denied(); }
   if (hasControlCharacters(peer)) return denied();
   if (mxid.test(peer)) return { network: 'matrix', peer };
@@ -219,7 +230,8 @@ export class FriendOperations {
       ((item.runId === run.id && item.callId === callId) ||
         (action === 'directory' && (item.action === 'directory' || item.action === 'friend') && item.relation === info.relation) ||
         action === 'friend' && item.action === action &&
-        ['review', 'waiting', 'uncertain'].includes(item.state) && (target.network === 'matrix' || info.status === 'pending' || item.version === info.version)));
+        ['review', 'waiting', 'uncertain'].includes(item.state) && (target.network === 'matrix' ||
+          (info.status === 'pending' ? pendingVersion(item) : item.version) === info.version)));
     if (previous) {
       this.current(previous);
       if (previous.question !== question || previous.agentRef !== args.agentRef) return denied();
@@ -249,12 +261,19 @@ export class FriendOperations {
     const info = await lookups.get(key);
     this.current(op);
     if (this.store.get(kind, op.id)?.state !== op.state) return denied();
+    // A later request for the same contact must not supply this one's outcome.
+    if (op.network === 'friends' && info.status === 'pending' && (op.relation || info.version !== pendingVersion(op))) {
+      return { ...base, status: 'changed' };
+    }
     if (info.status === 'pending' && info.direction === 'incoming') return { ...base, status: 'incoming' };
+    const decisionVersion = pendingVersion(op) + 1;
+    if (op.network === 'friends' && op.action === 'friend' && !op.relation && info.direction === 'outgoing' &&
+      info.version === decisionVersion && ['declined', 'withdrawn'].includes(info.status)) return { ...base, status: info.status };
     if (info.status !== 'accepted') return { ...base, status: op.relation ? 'changed' :
       ['unconfirmed', 'none'].includes(info.status) ? op.state : info.status === 'pending' ? 'waiting' : 'changed' };
     if (op.relation && op.relation !== info.relation) return { ...base, status: 'changed' };
     if (!op.relation) {
-      if (op.network === 'friends' && info.version !== op.version + (op.alreadyPending ? 1 : 2)) return { ...base, status: 'changed' };
+      if (op.network === 'friends' && info.version !== decisionVersion) return { ...base, status: 'changed' };
       this.save({ ...op, relation: info.relation, state: 'ready' });
     }
     const card = info.cards?.find(item => item.agentRef === op.agentRef);

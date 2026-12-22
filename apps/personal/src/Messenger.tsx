@@ -2331,6 +2331,14 @@ function Messenger() {
   const execution = executionThread && data?.threads.find(item => item.id === executionThread);
   const executionContact = execution && execution.kind === "direct" ? contacts.find(c =>
     c.id !== "self" && execution.memberIds?.includes(c.id)) : undefined;
+  const renderFriendOperations = (threadId: string, addDraft: (text: string) => void) => desktop && <FriendOperations
+    key={JSON.stringify([threadId, matrixAccount?.mxid, matrixAccount?.deviceId, friendsActorCode])}
+    threadId={threadId} desktop={desktop} act={matrix.act} open={openMatrixAgent} addDraft={addDraft}
+    viewRequests={() => switchScreen("approvals")}
+    existingRequest={peer => {
+      const room = allMatrixRooms.find(item => item.kind === "contact" && item.peerMxid === peer && !item.primaryContactRoomId && !item.contactRemovalPending);
+      return room && isMatrixInvitation(room) ? "incoming" : room && (room.accepted || isMatrixOutgoingRequest(room)) ? "existing" : undefined;
+    }} />;
   const activeOwnedChat = useRef(ownedWorkspaceChat);
   activeOwnedChat.current = ownedWorkspaceChat;
   const manageGroup = async () => {
@@ -2810,6 +2818,8 @@ function Messenger() {
           permissions: permissions(executionThread, executionContact),
           pendingKey: waiting.map(item => item.id).join(","),
           pendingApprovals: waiting.map(chatApproval),
+          friendOperations: ownedWorkspaceEntry?.accountKind === "agent" && executionContact?.binding?.type === "local"
+            ? addDraft => renderFriendOperations(executionThread, addDraft) : undefined,
           approvalHistory: approvalHistory.length ? {
             count: approvalHistory.length,
             renderDialog: close => <Modal className="im-details-dialog im-approval-history-dialog" title={translate("approvals.web.history")} onClose={close}>
@@ -2880,19 +2890,11 @@ function Messenger() {
               cancelNotificationRouting();
               setFriendDraft({ scope: draftScope, threadId: thread.id, text });
             } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={(id, planId) => { cancelNotificationRouting(); if (planId) { setProfile({ id, initialSection: "runs", planId }); return; } setContactId(id); setScreen(contacts.find(item => item.id === id)?.kind === "human" ? "contacts" : "agents"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} continueWithResult={continueWithResult} />}
-          {thread?.kind === "direct" && desktop && localThreadVisible && <FriendOperations
-            key={JSON.stringify([thread.id, matrixAccount?.mxid, matrixAccount?.deviceId, friendsActorCode])}
-            threadId={thread.id} desktop={desktop} act={matrix.act} open={openMatrixAgent}
-            viewRequests={() => switchScreen("approvals")}
-            existingRequest={peer => {
-              const room = allMatrixRooms.find(item => item.kind === "contact" && item.peerMxid === peer && !item.primaryContactRoomId && !item.contactRemovalPending);
-              return room && isMatrixInvitation(room) ? "incoming" : room && (room.accepted || isMatrixOutgoingRequest(room)) ? "existing" : undefined;
-            }}
-            addDraft={text => {
-              if (currentId.current !== thread.id) return;
-              editDraft({ text: composerText ? composerText + "\n\n" + text : text });
-              input.current?.focus();
-            }} />}
+          {thread?.kind === "direct" && localThreadVisible && renderFriendOperations(thread.id, text => {
+            if (currentId.current !== thread.id) return;
+            editDraft({ text: composerText ? composerText + "\n\n" + text : text });
+            input.current?.focus();
+          })}
           {!orderedThread && pendingTimelineContent}
         </AgentMessageList>
         {newMessages && <button type="button" className="im-new-messages" data-testid="im-new-results" onClick={() => {
