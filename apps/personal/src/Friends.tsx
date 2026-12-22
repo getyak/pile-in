@@ -21,6 +21,7 @@ import { FriendMediaCards, FriendMediaDraftList, FriendMediaPicker, friendMediaP
 import { ChatComposer } from "./ChatComposer";
 import { ChatSendButton } from "./ChatMessage";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
+import { contactLinkMessage } from "./ContactLink";
 import { ChatWebLink } from "./ChatWebLink";
 import { isLoopbackHost } from "./loopback.mjs";
 import { GroupInvitationMessage } from "./GroupInvitationMessage";
@@ -552,6 +553,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
         const display = friendMessageDisplay(message, Boolean(message.image && media));
         const files = friendMediaParts(message);
         const emoji = !files.length && !message.replyTo && standaloneEmoji(display);
+        const sharedContact = display && !/\s/.test(display) && contactLinkMessage(display, origin);
         const body = <>
           {message.image && media && <FriendMessageImage key={media.relationshipVersion} image={message.image} messageId={message.id} actorCode={profile.code}
             code={friend.code} isCurrent={media.isCurrent} verifyAccess={media.verifyAccess} />}
@@ -559,7 +561,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
             verifyAccess={async signal => await media.verifyAccess(signal) && media.isCurrent()} local={mine ? sentMedia.forMessage(message.id) : undefined}
             actorCode={profile.code} messageId={message.id} target={fileTarget} /> : <span>{files[0]?.name}</span>)}
           {display && <span dir="auto" data-friend-message-body className={emoji ? "chat-emoji" : undefined}>
-            <ChatWebLink text={display}><GroupInvitationMessage text={display} ownMessage={mine} /></ChatWebLink>
+            {sharedContact ? sharedContact.card : <ChatWebLink text={display}><GroupInvitationMessage text={display} ownMessage={mine} /></ChatWebLink>}
           </span>}
         </>;
         const reply = <>{messageReplies && <>

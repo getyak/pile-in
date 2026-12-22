@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   defaultFriendsOrigin, desktopFriendShareUrl, friendShareUrl, officialFriendsWebOrigin,
-  readAgentInvitationUrl, readDesktopFriendShareUrl, readFriendShareHash, readFriendShareUrl, webToDesktopFriendShareUrl,
+  readAgentInvitationUrl, readContactLink, readDesktopFriendShareUrl, readFriendShareHash, readFriendShareUrl, webToDesktopFriendShareUrl,
 } from '../src/friend-share-links.ts';
 
 const origin = 'https://friends.example.test';
@@ -81,5 +81,17 @@ test('the Agent invitation field accepts plain official cards across aliases wit
       assert.equal(readAgentInvitationUrl(friendShareUrl(from, target), from), null);
       assert.equal(readAgentInvitationUrl(friendShareUrl(from, target), to), null);
     }
+  }
+});
+
+test('only canonical public contacts in this directory render as contact messages', () => {
+  const web = friendShareUrl(officialFriendsWebOrigin, contact);
+  assert.equal(readContactLink(web, defaultFriendsOrigin), contact.code);
+  assert.equal(readContactLink(friendShareUrl(defaultFriendsOrigin, contact), officialFriendsWebOrigin), contact.code);
+  assert.equal(readContactLink(friendShareUrl(origin, contact), origin), contact.code);
+  assert.equal(readContactLink(web, origin), undefined);
+  for (const value of [friendShareUrl(origin, contact), web + '&extra=1', web.replace('/friends', '/x/../friends'),
+    web.replace('app.', 'person@app.'), ...[friend, agent, card].map(item => friendShareUrl(officialFriendsWebOrigin, item))]) {
+    assert.equal(readContactLink(value, officialFriendsWebOrigin), undefined);
   }
 });

@@ -2,6 +2,7 @@ import { GroupPeople } from "./GroupPeople";
 import { useGroupMentions } from "./GroupMentions";
 import { MessageTools } from "./MessageTools";
 import { ChatHistory } from "./ChatHistory";
+import { contactLinkMessage } from "./ContactLink";
 import { quotedText, resolveMessages } from "./agent-quote";
 import { jumpToQuote, ReplyAction, ReplyPreview, ReplyQuote, type ReplyTarget } from "./MessageReply";
 import { MessageActions, ForwardDraft } from "./MessageActions";
@@ -507,10 +508,12 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   }
   function question(message: { id: string; text: string }) {
     const quote = quotes.get(message.id);
+    const body = quote?.body ?? message.text;
+    const contactLink = !isGroup && contactLinkMessage(body, accountOrigin ?? location.origin);
     const original = quote && visibleThread?.messages.find(row => row.id === quote.id);
     return <>
       {quote && <ReplyQuote target={{ ...quote, text: authors.get(quote.id)?.body ?? quote.text, name: original ? senderName(original) : title }} jump={jumpToQuote} />}
-      <RichText text={quote?.body ?? message.text} />
+      {contactLink ? <>{contactLink.prefix && <RichText text={contactLink.prefix} />}{contactLink.card}</> : <RichText text={body} />}
     </>;
   }
   function replyContent(message: OwnedWorkspaceThread["messages"][number]) {

@@ -785,7 +785,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     // A room in the isolated Matrix frame and service shortcuts have no local history to classify.
     const shortcut = kind === "community" || kind === "guide" || kind === "feedback" && !row.lastAt;
     const unavailable = (indexed || !!row.lastAt) && row.preview === undefined;
-    const second = previewLabel(row.preview) || (shortcut ? undefined
+    const second = previewLabel(row.preview, kind === "person" ? location.origin : undefined) || (shortcut ? undefined
       : kind === "runner" || kind === "group" && row.status === "invited" ? row.description
       : t(unavailable ? "chatlist.preview.unavailable" : "chatlist.preview.empty"));
     const label = inboxTitle(row);
