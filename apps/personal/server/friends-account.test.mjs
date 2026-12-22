@@ -1481,6 +1481,22 @@ test('friend tools use the verified Friends account and never convert a profile 
   const session = ops.session(chat.context(ctx));
   const call = (name, args) => session.call(ctx, name, args, randomUUID());
   const person = { reference: b.code };
+  const web = 'https://app.pilein.im';
+  const mac = 'https://agentroom-friends.roamorrow.com';
+  const card = '/friends#contact=' + b.code;
+  const invalidReference = { code: 'friend_reference_required' };
+  await assert.rejects(call('resolve_person', { reference: web + card }), invalidReference);
+  for (const [origin, other] of [[mac, web], [web, mac]]) {
+    const official = new FriendOperations(chat, {
+      session: alice.session, origin, state: () => alice.state(), act: input => alice.act(input),
+    }, () => {}).session(chat.context(ctx));
+    const resolve = reference => official.call(ctx, 'resolve_person', { reference }, randomUUID());
+    assert.equal((await resolve(other + card)).reference, b.code);
+    for (const reference of [other + card + '&invite=x', other + '/friends#invite=' + 'x'.repeat(43),
+      other + '/friends#contact=%40peer%3Aexample.test', other + '.example.test' + card, alice.origin + card]) {
+      await assert.rejects(resolve(reference), invalidReference);
+    }
+  }
   const { operationId } = await call('request_friend', { reference: link.url });
   assert(!JSON.stringify(store.list('friend_operation')).includes(link.url.split('invite=')[1]));
   assert.equal((await bob.state()).relationships.length, 0);

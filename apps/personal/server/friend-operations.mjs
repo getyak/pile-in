@@ -25,11 +25,21 @@ const hash = (...parts) => digest(JSON.stringify(parts));
 const active = op => op.state !== 'cancelled';
 const mxid = /^@[^:\s/]+:[a-z0-9.-]+(?::\d+)?$/i;
 const code = /^AR(?:-[0-9A-F]{4}){3}$/;
+// The official Web and installed desktop share a directory. Only a public
+// contact code can cross these aliases. Invitation tokens stay origin-bound.
+const officialOrigins = ['https://app.pilein.im', 'https://agentroom-friends.roamorrow.com'];
 function address(value, origin) {
   let peer = value.trim();
   try {
     if (peer.startsWith('https://matrix.to/#/')) peer = decodeURIComponent(peer.slice('https://matrix.to/#/'.length));
-    else if (origin && peer.startsWith(origin + '/friends#contact=')) peer = decodeURIComponent(peer.slice((origin + '/friends#contact=').length));
+    else if (origin) {
+      const origins = officialOrigins.includes(origin) ? officialOrigins : [origin];
+      const prefix = origins.map(host => host + '/friends#contact=').find(start => peer.startsWith(start));
+      if (prefix) {
+        const candidate = decodeURIComponent(peer.slice(prefix.length)).toUpperCase();
+        if (code.test(candidate)) return { network: 'friends', peer: candidate };
+      }
+    }
   } catch { return denied(); }
   if (hasControlCharacters(peer)) return denied();
   if (mxid.test(peer)) return { network: 'matrix', peer };

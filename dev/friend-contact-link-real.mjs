@@ -1,5 +1,6 @@
 // Isolated Friends accounts, real configured Codex. Only the contact code is shared with the model.
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -83,8 +84,11 @@ try {
   await sender.getByTestId('friends-send').click();
   // The message preview omits the fragment. Verify the delivered body below.
   await expect(sender.getByTestId('friends-message')).toBeVisible();
-  const received = (await api('friends', { action: 'messages', actorCode: me.code, code: middle.code })).messages.at(-1);
-  assert.equal(received.text, link);
+  let received;
+  await expect.poll(async () => {
+    received = (await api('friends', { action: 'messages', actorCode: me.code, code: middle.code })).messages.at(-1);
+    return received?.text;
+  }).toBe(link);
 
   await expect.poll(async () => (await api('contacts')).contacts.find(c => c.id === 'agent_codex')?.availability,
     { timeout: 35000 }).toBe('ready');
