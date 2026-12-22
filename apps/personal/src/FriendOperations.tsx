@@ -92,7 +92,7 @@ export function FriendOperations({ threadId, desktop, act, open, addDraft, exist
       return observed ? { ...item, status: observed === "incoming" ? "incoming" : "waiting" } : item;
     }).map(row => <article key={row.operationId} className="friends-card" data-state={row.status} data-testid="friend-operation">
       <header><Bot size={16} /><strong dir="auto">{row.agentName || row.name || row.peer}</strong>
-        <span role="status">{t(labels[row.status] ?? "matrixagents.social.changed")}</span>
+        <span role="status">{t(row.action === "friend" && row.status === "ready" ? "approvals.status.friends" : labels[row.status] ?? "matrixagents.social.changed")}</span>
         <button type="button" className="im-icon" disabled={busy} data-testid="friend-operation-dismiss"
           aria-label={t("matrixagents.social.dismiss")} title={t("matrixagents.social.dismiss")} onClick={() => void perform(row, "dismiss")}><X size={15} /></button>
       </header>
@@ -106,7 +106,7 @@ export function FriendOperations({ threadId, desktop, act, open, addDraft, exist
       {row.status === "review" && <>
         {row.question && <small>{t("matrixagents.social.notice")}</small>}
         <button type="button" className="friends-button primary" disabled={busy} data-testid="friend-operation-approve" onClick={() => void perform(row, "approve")}>
-          {t(row.question ? "matrixagents.social.ask" : "matrixagents.social.invite")}
+          {t(row.question ? "matrixagents.social.ask" : "friends.step.sendRequest")}
         </button>
       </>}
       {!!row.displayNames?.length && !row.agentRef && <details><summary>{t("matrixagents.social.names", { count: row.displayNames.length })}</summary>

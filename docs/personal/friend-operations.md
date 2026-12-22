@@ -26,3 +26,11 @@
 ## 验收范围
 
 [工具集成测试](../../apps/personal/server/chat-tools-integration.test.mjs)覆盖 Codex、Claude 和 Pi 的模拟执行与应用重启。[Friends 服务测试](../../apps/personal/server/friends-account.test.mjs)使用两个隔离账号。[Matrix 设备测试](../../apps/personal/server/federated-agent-utility.test.mjs)验证权限、版本回执和重复投递。[浏览器验收](../../dev/friend-operations-acceptance.mjs)使用实际个人工作区、测试模型和模拟好友通道。它不证明真实账号已经跨服务器完成代问。
+
+## 好友转介绍
+
+周远把林夏的联系人链接转给小禾。小禾将链接发给自己的本机 Agent，Agent 从当前账号服务核对林夏的名片。小禾看过姓名、好友码和发起账号后，点一次「发送好友申请」。林夏在「请求」里决定是否接受。周远不能代替林夏同意。已有好友、待处理申请和共享 Agent 权限分别判断。
+
+登录后，桌面可能在模型回复前切换到账号同步的聊天视图。两个视图都从本机读取同一条申请，只有发起设备的对应 Agent 私聊能展示操作卡。收到代问回答后，如果选择引用到账号会话的草稿，草稿按原有规则同步。发送消息仍由用户决定。
+
+在构建个人工作区和桌面端后，可运行 `node dev/friend-contact-link-real.mjs --real` 复验。脚本使用已登录的本机 Codex 和三个隔离的本地 Friends 账号。可通过 `PILE_CODEX_MODEL` 给测试助手指定当前账号可用的模型，通过 `AGENTROOM_EVIDENCE_DIR` 保存截图。测试不会向真实联系人发送申请。
