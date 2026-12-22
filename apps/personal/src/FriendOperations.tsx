@@ -106,7 +106,7 @@ export function FriendOperations({ threadId, desktop, act, open, addDraft, exist
       {row.status === "review" && <>
         {row.question && <small>{t("matrixagents.social.notice")}</small>}
         <button type="button" className="friends-button primary" disabled={busy} data-testid="friend-operation-approve" onClick={() => void perform(row, "approve")}>
-          {t(row.question ? "matrixagents.social.ask" : "friends.step.sendRequest")}
+          {t(row.question ? "matrixagents.social.ask" : "profile.preview.sendRequest")}
         </button>
       </>}
       {!!row.displayNames?.length && !row.agentRef && <details><summary>{t("matrixagents.social.names", { count: row.displayNames.length })}</summary>

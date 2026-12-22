@@ -403,11 +403,15 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
     }
   }
 
-  function send(event: FormEvent) {
-    event.preventDefault();
+  function withReply(value: string) {
     // Preserve the wire quotation so every device can resolve the same original.
     const original = replyTarget && authors.get(replyTarget.id) && visibleThread?.messages.find(row => row.id === replyTarget.id);
-    const text = quotedText(draft, original || replyTarget);
+    return quotedText(value, original || replyTarget);
+  }
+
+  function send(event: FormEvent) {
+    event.preventDefault();
+    const text = withReply(draft);
     if (text.length > 10000) { setError(t("message.selection.tooLong")); return; }
     if (!threadId || !text || directoryUnavailable) return;
     const delivery = draftSync.captureDelivery();
@@ -643,7 +647,12 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
         {localControls?.pendingApprovals}
         {threadId && threadId === initialThreadId && account?.profile?.code === actorCode &&
           account.localOwnedWorkspaceId === sourceId && localControls?.friendOperations?.(text => {
-            setDraft(current => current ? current + "\n\n" + text : text);
+            const next = draft ? draft + "\n\n" + text : text;
+            if (next.length > 10000 || withReply(next).length > 10000) {
+              setError(t("message.selection.tooLong"));
+              return;
+            }
+            setDraft(next);
             composerInput.current?.focus();
           })}
       </div>
