@@ -260,11 +260,15 @@ export class FriendOperations {
     this.current(op);
     if (this.store.get(kind, op.id)?.state !== op.state) return denied();
     if (info.status === 'pending' && info.direction === 'incoming') return { ...base, status: 'incoming' };
+    // A later request for the same contact must not supply this one's outcome.
+    const decisionVersion = op.version + (op.alreadyPending ? 1 : 2);
+    if (op.network === 'friends' && op.action === 'friend' && !op.relation && info.direction === 'outgoing' &&
+      info.version === decisionVersion && ['declined', 'withdrawn'].includes(info.status)) return { ...base, status: info.status };
     if (info.status !== 'accepted') return { ...base, status: op.relation ? 'changed' :
       ['unconfirmed', 'none'].includes(info.status) ? op.state : info.status === 'pending' ? 'waiting' : 'changed' };
     if (op.relation && op.relation !== info.relation) return { ...base, status: 'changed' };
     if (!op.relation) {
-      if (op.network === 'friends' && info.version !== op.version + (op.alreadyPending ? 1 : 2)) return { ...base, status: 'changed' };
+      if (op.network === 'friends' && info.version !== decisionVersion) return { ...base, status: 'changed' };
       this.save({ ...op, relation: info.relation, state: 'ready' });
     }
     const card = info.cards?.find(item => item.agentRef === op.agentRef);

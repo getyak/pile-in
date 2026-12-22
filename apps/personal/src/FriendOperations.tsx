@@ -16,6 +16,7 @@ type Operation = {
 };
 type Response = { target?: MatrixAgentTarget; received?: ReceivedAgentCardOpen; request?: Extract<MatrixCommand, { action: "friend-request" }> };
 const labels: Record<string, MessageId> = {
+  declined: "matrixagents.social.declined", withdrawn: "approvals.relationship.withdrewRequest",
   incoming: "matrixconversations.friends.pendingConfirm", unavailable: "matrixagents.social.error",
   review: "matrixagents.social.review", waiting: "matrixagents.social.waiting", uncertain: "matrixagents.social.uncertain",
   syncing: "matrixagents.social.syncing", ready: "matrixagents.social.ready", queued: "matrixagents.social.queued",
