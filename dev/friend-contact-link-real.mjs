@@ -1,6 +1,5 @@
 // Isolated Friends accounts, real configured Codex. Only the contact code is shared with the model.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -48,7 +47,20 @@ try {
   await target.act('respond', await accept(target.code));
   const contact = await middle.relationship(target.code);
   assert.equal(contact.state, 'accepted');
-  const link = service.origin + '/friends#contact=' + contact.person.code;
+  const sender = await middle.context.newPage();
+  await sender.goto(service.origin + '/app?person=' + target.code);
+  await sender.getByTestId('friends-chat-contact').click();
+  await sender.getByTestId('friends-peer-more').click();
+  // Observe the browser copy event without overwriting the user's clipboard.
+  const field = sender.getByTestId('friends-peer-link');
+  await field.evaluate(input => input.addEventListener('copy', event => {
+    event.preventDefault();
+    input.dataset.copied = input.value.slice(input.selectionStart, input.selectionEnd);
+  }, { once: true }));
+  await sender.getByTestId('friends-peer-link-copy').click();
+  const link = await field.getAttribute('data-copied');
+  assert.equal(link, service.origin + '/friends#contact=' + contact.person.code);
+  await capture(sender, '00-share');
 
   app = await launchDesktopTest(_electron, { args: [resolve('apps/desktop')], env: { ...process.env,
     AGENTSTUDIO_USER_DATA_DIR: join(root, 'profile'), AGENTSTUDIO_WORKSPACE: 'personal',
@@ -66,7 +78,11 @@ try {
   const { profile: me } = await api('friends', { action: 'auth-verify', challengeId, code: codes.get(email), name: '小禾' });
   assert.equal((await api('friends')).profile.code, me.code);
   await api('friends', { action: 'respond', ...await accept(me.code) });
-  await middle.act('send', { actorCode: middle.code, code: me.code, text: link, clientId: randomUUID() });
+  await sender.goto(service.origin + '/app?person=' + me.code);
+  await sender.getByTestId('friends-message-input').fill(link);
+  await sender.getByTestId('friends-send').click();
+  // The message preview omits the fragment. Verify the delivered body below.
+  await expect(sender.getByTestId('friends-message')).toBeVisible();
   const received = (await api('friends', { action: 'messages', actorCode: me.code, code: middle.code })).messages.at(-1);
   assert.equal(received.text, link);
 
