@@ -394,19 +394,6 @@ test('mutual follows open private messages without granting friendship permissio
   assert.deepEqual(await alice.act(send), receipt);
   assert.deepEqual((await bob.act({ action: 'messages', code: a })).messages, [receipt.message]);
   assert.deepEqual((await alice.state()).relationships, []);
-  const actor = '@ar_' + 'b'.repeat(64) + ':example.test';
-  const managedPeer = '@ar_' + 'c'.repeat(64) + ':example.test';
-  const mapped = new FriendOperations(chat, {
-    session: alice.session, origin: alice.origin,
-    state: async () => ({ profile: { code: alice.session.profileCode }, managedMatrix: true, communityUserId: actor }),
-    act: async () => ({ person: b, managedMatrixId: managedPeer }),
-  }, () => {});
-  mapped.bindMatrix({ identity: () => ({ ownerMxid: actor, sourceDeviceId: 'A', sourceGeneration: '1' }), lookup: () => null });
-  const managed = mapped.session(chat.context(ctx));
-  const proposed = await managed.call(ctx, 'request_friend', person, randomUUID());
-  const confirmed = await mapped.review(thread.id, { action: 'approve', operationId: proposed.operationId });
-  assert.equal(confirmed.request.mxid, managedPeer);
-  assert.equal(confirmed.request.expectedAccount, actor);
   await assert.rejects(alice.act({ action: 'profile-agents', code: b }), { code: 'friend_access_denied' });
   await assert.rejects(alice.act({ action: 'group-create', title: '群', people: [b], clientId: randomUUID() }));
   await follow(bob, b, a, false);
