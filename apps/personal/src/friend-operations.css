@@ -59,7 +59,7 @@
 }
 .friend-operation .friend-operation-primary {
   color: white;
-  background: var(--im-blue);
+  background: var(--pile-fill);
   min-height: 40px;
   gap: 8px;
 }

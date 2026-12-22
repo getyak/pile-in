@@ -132,6 +132,13 @@ try {
   await expect(id('im-owned-workspace-chat').getByTestId('friend-contact-link')).toHaveAttribute('href', link);
   await expect(id('web-owned-chat-execution')).toHaveCount(0, { timeout: 30000 });
   await capture(page, '01-review');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(panel.getByTestId('friend-operation-approve')).toBeInViewport({ ratio: 1 });
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth));
+  await capture(page, '01-review-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1200, height: 780 });
   await panel.getByTestId('friend-operation-approve').click();
   await expect(panel).toHaveAttribute('data-state', 'waiting');
   await expect(panel.getByTestId('friend-operation-approve')).toHaveCount(0);
