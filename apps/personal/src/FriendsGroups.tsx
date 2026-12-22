@@ -552,7 +552,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           const previous = visibleMessages[index - 1], next = visibleMessages[index + 1];
           const connected = Boolean(previous && !joinBoundaries.has(previous.id)) && webMessagesInSequence(message, previous);
           const senderCode = message.agentId ? view.agents.find(agent => agent.id === message.agentId)?.owner : message.from;
-          const openSender = onOpenProfile && !mine && senderCode && senderCode !== profile.code
+          const openSender = onOpenProfile && !mine && !message.agentId && senderCode && senderCode !== profile.code
             ? () => onOpenProfile({ code: senderCode, name: agentOwners.get(senderCode) ?? message.name }) : undefined;
           const senderPortrait = message.agentId
             ? <SyncedAgentAvatar name={message.name} appearance={view.agents.find(agent => agent.id === message.agentId)?.appearance}

@@ -319,7 +319,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
       byline={group && incoming && <div className="group-message-sender">
         {sender?.id ? <button type="button" className="group-message-sender-contact" data-testid="group-message-sender-contact"
-          aria-haspopup="dialog" onClick={() => onContact(sender.id)}>{sender.name || t("timeline.sender.friend")}</button>
+          onClick={() => onContact(sender.id)}>{sender.name || t("timeline.sender.friend")}</button>
           : sender?.name || t("timeline.sender.friend")}
         <span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
       avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">

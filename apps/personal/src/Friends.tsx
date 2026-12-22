@@ -264,7 +264,7 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
               <UserPlus size={15} aria-hidden="true" />{t("profile.preview.sendRequest")}
             </button>}
       </div>}
-    {requestError && <p className="friends-error" role="alert" data-testid="friends-profile-request-error">{requestError}</p>}
+    {!relationship && requestError && <p className="friends-error" role="alert" data-testid="friends-profile-request-error">{requestError}</p>}
     <FriendsSyncStatus readFailure={readFailure} retryRead={retryRead} step={t("friends.profile.reading")} />
     {!offline && !readFailure && !card && !agents &&
       <p className="friends-muted" role="status">{t("friends.profile.reading")}</p>}
@@ -875,6 +875,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const [selected, setSelected] = useState<Person | null>(() => initialChat?.actorCode === profileCode ? initialChat?.person ?? null : null);
   const [initialSelection, setInitialSelection] = useState(() => profileCode ? undefined : initialChat);
   const [viewedProfile, setViewedProfile] = useState<Person | null>(() => initialProfile?.actorCode === profileCode ? initialProfile?.person ?? null : null);
+  const [profileRequestCode, setProfileRequestCode] = useState<string>();
   const [profileFromChat, setProfileFromChat] = useState(false);
   const chatContactButton = useRef<HTMLButtonElement>(null);
   const chatContactTrigger = useRef<HTMLButtonElement>(null);
@@ -1365,6 +1366,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const closeProfile = () => {
     const trigger = chatContactTrigger.current;
     chatContactTrigger.current = null;
+    setProfileRequestCode(undefined);
     setViewedProfile(null);
     setProfileFromChat(false);
     if (profileOverChat) requestAnimationFrame(() => {
@@ -1533,9 +1535,9 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
       ? friendLabelTarget(state.origin, state.profile.code, profileFriend.code) : undefined}
     sharedAgentNames={sharedAgentNames} scopedAgentShares={scopedAgentShares}
     receivedInvitations={profileRelationship ? hasNames => receivedInvitations(profileFriend, hasNames) : undefined}
-    onRequestFriend={profileRelationship || profileOutgoing || profileIncoming ? undefined : () => void request({ person: profileFriend })}
+    onRequestFriend={profileRelationship || profileOutgoing || profileIncoming ? undefined : () => { setProfileRequestCode(profileFriend.code); void request({ person: profileFriend }); }}
     requestState={profileIncoming ? "incoming" : profileOutgoing ? "outgoing" : undefined}
-    requestBusy={busy} requestError={failure ? errorText(failure.error) : undefined}
+    requestBusy={busy} requestError={!profileRelationship && !profileIncoming && !profileOutgoing && profileRequestCode === profileFriend.code && failure?.step === "friends.step.sendRequest" ? errorText(failure.error) : undefined}
     onFollow={following => followPerson(profileFriend, following)} onMessage={profileOverChat ? closeProfile : () => { setOpenedRoom(null); openMessage(profileFriend); }} />;
   const directView = state?.profile && (profileFriend || selectedFriend) && <>
     {friendProfileCard}

@@ -13,7 +13,7 @@ export function GroupJoin({ name, time, server, avatar, onOpen }: {
   const person = <><Avatar contact={avatar} size="tiny" /><bdi>{name}</bdi></>;
   return <div className="group-join" data-testid="group-join" title={new Date(time).toLocaleString(locale)}>
     {onOpen && avatar
-      ? <button type="button" className="group-join-person" data-testid="group-join-contact" aria-haspopup="dialog"
+      ? <button type="button" className="group-join-person" data-testid="group-join-contact"
           aria-label={t("friends.chat.viewFriendCardOf", { name })} onClick={event => onOpen(event.currentTarget)}>{person}</button>
       : avatar ? <span className="group-join-person">{person}</span> : <bdi>{name}</bdi>}
     {server && <> · <bdi dir="ltr" title={shownServer === server ? undefined : server}>{shownServer}</bdi> </>}{suffix}
