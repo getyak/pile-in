@@ -78,8 +78,15 @@ try {
     ...(model && { configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } }),
     binding: { type: 'local', localAgentId: 'codex' } });
   const thread = await api('chats', { clientId: randomUUID(), kind: 'direct', memberIds: [agent.id] });
+  // Wait for the permanent account row. The local row disappears during the first directory sync.
+  let sourceId;
+  await expect.poll(async () => {
+    const state = await api('friends');
+    sourceId = state.localOwnedWorkspaceId;
+    return state.ownedAgentThreads?.threads?.some(t => t.id === thread.id && t.accountKind === 'agent' && t.sourceId === sourceId);
+  }, { timeout: 35000 }).toBe(true);
   await id('im-refresh').click();
-  await id('im-chat-' + thread.id).click();
+  await id('im-owned-chat-' + sourceId + '-' + thread.id).click();
   await id('web-owned-chat-input').fill('周远把他朋友的名片转给我了，帮我加一下这个人，等我点确认。 ' + received.text);
   await id('web-owned-chat-send').click();
   await expect.poll(async () => {
