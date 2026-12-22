@@ -44,7 +44,7 @@ export type FederatedAgentCommand =
   | { action: "profile-list"; ownerMxid: string }
   | { action: "profile-visibility"; ownerMxid: string; contactId: string; visible: boolean }
   | ({ owner: FederatedSourceOwner } & (
-    { action: "candidates" | "requests" | "device-conversations" | "approval-inbox" }
+    { action: "candidates" | "requests" | "device-conversations" | "delegation-outbox" | "approval-inbox" }
     | { action: "owner-activity" }
     | { action: "owner-activity-history"; conversationId: string; beforeId?: string }
     | { action: "directory"; scope: FederatedFriendScope; includeDefaults?: boolean; withFolderSupport?: boolean }
@@ -89,6 +89,7 @@ export type FederatedReply = {
   "device-folder-review": { accepted: true };
   "register-caller-project": { accepted: true };
   "device-project-save": CallerProjectSave;
+  "delegation-outbox": AgentDeviceSend[];
   "prepare-device-call": AgentDeviceSend | null; "device-call-sent": { accepted: true };
   "prepare-device-identity": AgentDeviceSend | null; "device-identity-sent": { accepted: true };
   "device-identity-review": { state: AgentIdentityState };

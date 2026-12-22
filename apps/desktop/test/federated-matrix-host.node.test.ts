@@ -398,6 +398,23 @@ it("waits for the utility's owner fence before Matrix logout", async () => {
   await expect(logout).resolves.toEqual(signedOut);
 });
 
+it("sends an approved delegated question on verified sync and records only its matching device acknowledgement", async () => {
+  const envelope = { kind: "delegated-call", transactionId: "delegate-transaction", requestId: "delegate-question",
+    addressedTo: "@peer:fixture.test", roomId: "!contact", purpose: "One approved question" };
+  const delivery = { owner, peerIdentityKey: "peer-key", envelope };
+  const utility = vi.fn(async ({ action }: { action: string }) => action === "delegation-outbox" ? [delivery] : undefined);
+  const { win, pending, reply } = await fixture(async () => {}, utility as unknown as ConstructorParameters<typeof MatrixHost>[5]);
+  reply(pending.id);
+  await vi.advanceTimersByTimeAsync(0);
+  const packet = win.commands.find(command => command.action === "agent-device-send")!;
+  expect(packet.command).toEqual({ action: "agent-device-send", delivery });
+  expect(utility).not.toHaveBeenCalledWith(expect.objectContaining({ action: "device-call-sent" }));
+  win.result(packet.id, { snapshot: signedIn, deviceAck: { transactionId: envelope.transactionId, eventId: "olm:" + envelope.transactionId } });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(utility).toHaveBeenCalledWith({ action: "device-call-sent", owner, requestId: envelope.requestId,
+    scope: { ownerMxid: owner.ownerMxid, roomId: envelope.roomId, peerMxid: envelope.addressedTo } });
+});
+
 it("cancels an in-flight directory before writing privacy and skips refreshes during the write", async () => {
   const visibility = vi.fn(async ({ action }: { action: string }) =>
     action === "directory" ? { version: 1, revision: 1, cards: [] } : undefined);
@@ -407,7 +424,7 @@ it("cancels an in-flight directory before writing privacy and skips refreshes du
   await vi.advanceTimersByTimeAsync(0);
   const delivery = win.commands.find(command => command.action === "agent-device-send")!;
   expect(delivery).toBeDefined();
-  expect(visibility.mock.calls.map(([command]) => command.action)).toEqual(["profile-list", "directory", "profile-shared", "directory"]);
+  expect(visibility.mock.calls.map(([command]) => command.action)).toEqual(["profile-list", "delegation-outbox", "directory", "profile-shared", "directory"]);
   let finish!: () => void;
   const persist = vi.fn(() => {
     expect(win.cancellations).toContain(delivery.id);
@@ -424,7 +441,7 @@ it("cancels an in-flight directory before writing privacy and skips refreshes du
   await vi.advanceTimersByTimeAsync(150);
   reply(win.commands.filter(command => command.action === "agent-authority").at(-1)!.id);
   await vi.advanceTimersByTimeAsync(0);
-  expect(visibility.mock.calls.map(([command]) => command.action)).toEqual(["profile-list", "directory", "profile-shared", "directory"]);
+  expect(visibility.mock.calls.map(([command]) => command.action)).toEqual(["profile-list", "delegation-outbox", "directory", "profile-shared", "directory"]);
   finish();
   await write;
 });

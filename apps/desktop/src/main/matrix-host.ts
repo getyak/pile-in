@@ -612,7 +612,7 @@ export class MatrixHost {
     if (!current || current.revision !== directory.revision) return;
     const { folderAgents, ...cards } = current;
     const base = wireFriendAgentDirectory(cards);
-    const full = { kind: "directory" as const, ...wireAgentDirectory(cards), ...(folderAgents?.length ? { folderAgents } : {}), ownerReadable: true as const, roomReplies: true as const };
+    const full = { kind: "directory" as const, ...wireAgentDirectory(cards), ...(folderAgents?.length ? { folderAgents } : {}), delegation: true as const, ownerReadable: true as const, roomReplies: true as const };
     const needsBase = full.identityFiles || full.directory.cards.some(card => card.skills.length);
     const variants = edge.friendshipOnly ? [base, { ...base, kind: "directory" as const, ownerReadable: true as const, roomReplies: true as const }] :
       needsBase ? [base, full] : [full];
@@ -642,6 +642,17 @@ export class MatrixHost {
     const current = () => !this.signingOut && this.authorityEpoch === epoch && this.directoryEpoch === directoryEpoch && proof.validUntil > Date.now();
     try {
       await this.agentAction({ action: "profile-list", ownerMxid: owner.ownerMxid });
+      const deliveries = await this.agentAction({ action: "delegation-outbox", owner }).catch(() => []);
+      for (const delivery of deliveries ?? []) {
+        if (!current()) return;
+        const { envelope } = delivery;
+        if (envelope.kind !== "delegated-call") continue;
+        try {
+          await this.publishDevicePacket(delivery);
+          await this.agentAction({ action: "device-call-sent", owner, scope: { ownerMxid: owner.ownerMxid,
+            roomId: envelope.roomId, peerMxid: envelope.addressedTo }, requestId: envelope.requestId });
+        } catch { /* Reconcile the same request on the next verified sync. */ }
+      }
       for (const edge of proof.channels) {
         if (!current()) return;
         if (edge.state !== "verified") continue;

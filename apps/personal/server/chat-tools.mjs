@@ -636,18 +636,21 @@ export class ChatTools {
   async session(threadId, runId, signal, mcp) {
     await this.broker.listen();
     const active = this.context({ threadId, runId });
+    const friendSession = this.options.friendOperations?.session(active);
+    const social = friendSession?.tools ?? [];
     const plans = this.options.scheduler?.managementTools(active) || [];
     this.store.updateThread(threadId, thread => { thread.runs.find(r => r.id === runId).chatToolsEnabled = true; });
     const mcpNames = new Set(mcp?.tools?.map(tool => tool.name) || []);
     const workspace = this.messenger.workspaces;
     const attachments = this.attachmentTools({ threadId, runId });
-    const session = this.broker.open({ threadId, runId }, [...CHAT_TOOLS, ...plans, ...attachments, ...(mcp?.tools || []), ...workspace.runTools(threadId, runId)], (context, name, args, callId) => {
+    const session = this.broker.open({ threadId, runId }, [...CHAT_TOOLS, ...social, ...plans, ...attachments, ...(mcp?.tools || []), ...workspace.runTools(threadId, runId)], (context, name, args, callId) => {
+      if (social.some(tool => tool.name === name)) return friendSession.call(context, name, args, callId);
       if (plans.some(tool => tool.name === name)) return this.options.scheduler.manage(this, context, name, args, callId);
       if (name === readMessageAttachmentTool.name) return this.readMessageAttachment(context, args);
       if (name === replyWithFilesTool.name) return this.stageReplyFiles(context, args);
       if (name === 'workspace_read') return workspace.readRunFile(threadId, runId, args);
       return mcpNames.has(name) ? mcp.call(context, name, args, callId) : this.call(context, name, args, callId);
-    }, { validate: context => this.context(context), retainResult: name => !plans.some(tool => tool.name === name) && name !== readMessageAttachmentTool.name && name !== 'workspace_read' && !reads.has(name) && !mcpNames.has(name) });
+    }, { validate: context => this.context(context), retainResult: name => !social.some(tool => tool.name === name) && !plans.some(tool => tool.name === name) && name !== readMessageAttachmentTool.name && name !== 'workspace_read' && !reads.has(name) && !mcpNames.has(name) });
     const abort = () => session.close(); signal?.addEventListener('abort', abort, { once: true });
     return { ...session, close: () => { signal?.removeEventListener('abort', abort); session.close(); } };
   }

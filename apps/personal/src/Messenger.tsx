@@ -18,6 +18,7 @@ import { ChatHistory, ThreadHistory } from "./ChatHistory";
 import { ReplyPreview } from "./MessageReply";
 import { useWarmInbox } from "./FriendsAccount";
 import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
+import { FriendOperations } from "./FriendOperations";
 import { AgentMessageList, ConversationHeader } from "./AgentConversation";
 import { ErrorBoundary, PanelBoundary } from "./ErrorBoundary";
 import { ForwardProvider, ForwardDraft } from "./MessageActions";
@@ -128,7 +129,7 @@ import type { TaskCardDelivery } from "./task-card";
 import type { Approval, Artifact, ArtifactDetail, Attachment, Bootstrap, Contact, Message, Run, Thread, ThreadSummary } from "./types";
 import type { PersonalNotificationCommand, PersonalNotificationPreferences, PersonalNotificationTarget, PersonalServiceId } from "./desktop-contract";
 import { matrixCardText } from "./matrix-card-profile";
-import { isMatrixInvitation, type MatrixRoomSummary } from "./matrix-contract";
+import { isMatrixOutgoingRequest, isMatrixInvitation, type MatrixRoomSummary } from "./matrix-contract";
 import type { FriendShareTarget } from "./friend-share-links";
 import "./messenger.css";
 import "./messenger-navigation.css";
@@ -2879,6 +2880,19 @@ function Messenger() {
               cancelNotificationRouting();
               setFriendDraft({ scope: draftScope, threadId: thread.id, text });
             } : undefined} onDecide={(decision, choice) => void decide(decision, choice)} originalAction={originalAction} limit={messageLimit} onMore={minimum => { nearBottom.current = false; setMessageLimit(value => Math.max(value + 80, minimum ?? 0)); }} onReply={message => { editDraft({ replyTo: message.id }); input.current?.focus(); }} onContact={(id, planId) => { cancelNotificationRouting(); if (planId) { setProfile({ id, initialSection: "runs", planId }); return; } setContactId(id); setScreen(contacts.find(item => item.id === id)?.kind === "human" ? "contacts" : "agents"); setMobileDetail(true); }} onSource={setSource} onOpenAttachment={(attachment, messageId, index) => setSource(attachment, `file:${thread.id}:${messageId}:${index}`)} onReadArtifact={setReading} onReadTaskDelivery={readTaskDelivery} onHandOffTaskDelivery={handOffTaskDelivery} onRun={(run, action) => void mutateRun(run, action)} onReaction={(message, emoji, active) => void react(message, emoji, active)} onError={setError} busy={busy} continueWithResult={continueWithResult} />}
+          {thread?.kind === "direct" && desktop && localThreadVisible && <FriendOperations
+            key={JSON.stringify([thread.id, matrixAccount?.mxid, matrixAccount?.deviceId, friendsActorCode])}
+            threadId={thread.id} desktop={desktop} act={matrix.act} open={openMatrixAgent}
+            viewRequests={() => switchScreen("approvals")}
+            existingRequest={peer => {
+              const room = allMatrixRooms.find(item => item.kind === "contact" && item.peerMxid === peer && !item.primaryContactRoomId && !item.contactRemovalPending);
+              return room && isMatrixInvitation(room) ? "incoming" : room && (room.accepted || isMatrixOutgoingRequest(room)) ? "existing" : undefined;
+            }}
+            addDraft={text => {
+              if (currentId.current !== thread.id) return;
+              editDraft({ text: composerText ? composerText + "\n\n" + text : text });
+              input.current?.focus();
+            }} />}
           {!orderedThread && pendingTimelineContent}
         </AgentMessageList>
         {newMessages && <button type="button" className="im-new-messages" data-testid="im-new-results" onClick={() => {

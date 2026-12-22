@@ -228,10 +228,11 @@ export function MatrixApprovalCard({ request, agentName, pending, decide, showId
   const olderSelectedFiles = selectedFiles.filter(selected => !choices.some(file => file.path === selected.path && file.revision === selected.revision));
   return <article className="friends-card contact-agent-approval" data-testid="matrix-agent-approval">
     {showIdentity ? <><strong>{t("matrixagents.conversation.title", { name: agentName })}</strong><small>{t("matrixagents.approval.requestReceived", { requester: request.requesterMxid })}</small></> : <strong>{t("matrixagents.approval.messageWaiting")}</strong>}
+    {request.delegated && <small data-testid="matrix-agent-delegated">{t("matrixagents.approval.delegated")}</small>}
     {request.callerFolder && <small data-testid="matrix-agent-approval-folder">{t("matrixagents.approval.callerFolderConsent")}</small>}
     <div className="contact-approval-message"><RichText text={request.purpose} /></div>
     {!showIdentity && <small>{t("matrixagents.approval.replyDeviceOnly")}</small>}
-    <label className="friends-field contact-approval-duration">{t("matrixagents.approval.durationLabel")} <select data-testid="matrix-agent-duration" disabled={pending} value={duration} onChange={event => setDuration(event.target.value as AgentCallDuration)}>
+    <label className="friends-field contact-approval-duration">{t("matrixagents.approval.durationLabel")} <select data-testid="matrix-agent-duration" disabled={pending || request.delegated} value={request.delegated ? "once" : duration} onChange={event => setDuration(event.target.value as AgentCallDuration)}>
       {(Object.keys(durationIds) as AgentCallDuration[]).map(value => <option key={value} value={value}>{durationLabel(value)}</option>)}
     </select></label>
     {duration !== "once" && <small>{t("matrixagents.approval.durationLimit")}</small>}
@@ -249,7 +250,7 @@ export function MatrixApprovalCard({ request, agentName, pending, decide, showId
       </fieldset>
     </details>}
     <div className="friends-actions">
-      <button type="button" className="friends-button primary" data-testid="matrix-agent-allow" disabled={pending} onClick={() => decide(duration, selectedFiles)}>{t("matrixagents.approval.allow")}</button>
+      <button type="button" className="friends-button primary" data-testid="matrix-agent-allow" disabled={pending} onClick={() => request.delegated ? decide("once", []) : decide(duration, selectedFiles)}>{t("matrixagents.approval.allow")}</button>
       <button type="button" className="friends-button" data-testid="matrix-agent-deny" disabled={pending} onClick={() => decide("deny")}>{t("matrixagents.approval.deny")}</button>
     </div>
   </article>;

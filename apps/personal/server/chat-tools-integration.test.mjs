@@ -58,6 +58,32 @@ async function fixture(t, { agent = 'codex', execute, remoteHandler, remoteNode 
   return { api, actor, peer, chat, wait, get app() { return app; }, restart: async () => { await app.close(); await start(); } };
 }
 
+for (const agent of ['codex', 'claude', 'pi']) test(`${agent}: owner friend tools resume after restart without another invitation`, async t => {
+  let receipt;
+  const f = await fixture(t, { agent, execute: async request => {
+    assert.ok(request.toolSession.toolNames.includes('request_friend'));
+    const response = await fetch(request.toolSession.endpoint, { method: 'POST',
+      headers: { authorization: `Bearer ${request.toolSession.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'request_friend', arguments: { reference: '@peer:example.test' }, callId: key() }) });
+    receipt = (await response.json()).result;
+    return { markdown: 'Please confirm', identity: { id: agent, synthetic: true } };
+  } });
+  const identity = () => ({ ownerMxid: '@owner:example.test', sourceDeviceId: 'A', sourceGeneration: 'verified' });
+  f.app.friendOperations.bindMatrix({ identity, lookup: () => null });
+  await f.api(`/threads/${f.chat.id}/messages`, { text: 'Add @peer:example.test', clientId: key() });
+  await f.wait(f.chat.id, thread => thread.runs.at(-1)?.status === 'completed');
+  assert.equal(receipt.status, 'pending_approval');
+  const path = `/chats/${f.chat.id}/friend-operations`;
+  const command = { action: 'approve', operationId: receipt.operationId };
+  assert.equal((await f.api(path, command)).body.request.mxid, '@peer:example.test');
+  await f.restart();
+  f.app.friendOperations.bindMatrix({ identity, lookup: () => ({ key: 'verified-edge', cards: [], names: ['Researcher'] }) });
+  assert.equal((await f.api(path, command)).status, 409);
+  assert.deepEqual((await f.api(path)).body.operations[0].displayNames, ['Researcher']);
+  assert.equal((await f.api(path, { ...command, action: 'dismiss' })).status, 200);
+  assert.deepEqual((await f.api(path)).body.operations, []);
+});
+
 for (const agent of ['codex', 'claude', 'pi']) test(`${agent}: native catalog can create a group through an owner decision and survives restart`, async t => {
   let receipt, peer;
   const f = await fixture(t, { agent, execute: async request => {
