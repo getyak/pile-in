@@ -1,3 +1,4 @@
+import { Modal } from "./Modal";
 import { MessageTools } from "./MessageTools";
 import { standaloneEmoji } from "./MessageMedia";
 import { ChatHistory } from "./ChatHistory";
@@ -168,12 +169,13 @@ function contactHost(origin: string | undefined) {
   } catch { /* An older service may omit its origin. */ }
 }
 
-function FriendProfile({ person, viewer, social, origin, serviceHost, relationship, friendVersion, revision, busy, labelTarget, receivedInvitations, sharedAgentNames = [], scopedAgentShares, editable, back, onFollow, onMessage }: {
+function FriendProfile({ person, viewer, social, origin, serviceHost, relationship, friendVersion, revision, busy, labelTarget, receivedInvitations, sharedAgentNames = [], scopedAgentShares, editable, back, onFollow, onMessage, onRequestFriend, requestState, requestBusy, requestError }: {
   person: Person; viewer: Person; social: boolean; origin: string; revision?: number; busy: boolean; back: () => void;
   serviceHost?: string; relationship?: "friend" | "mutual"; friendVersion?: number;
   labelTarget?: string; receivedInvitations?: (hasProfileAgentNames: boolean) => ReactNode;
   sharedAgentNames?: string[]; scopedAgentShares?: boolean; editable: boolean;
   onFollow: (following: boolean) => void; onMessage: () => void;
+  onRequestFriend?: () => void; requestState?: "incoming" | "outgoing"; requestBusy?: boolean; requestError?: string;
 }) {
   useI18n();
   const [agents, setAgents] = useState<{ items: { name: string }[]; friendVersion?: number }>();
@@ -254,6 +256,15 @@ function FriendProfile({ person, viewer, social, origin, serviceHost, relationsh
       actions={viewer.code !== person.code && (canMessage || card) && <ProfileActions
         profile={{ following: card?.following ?? false, followsYou: card?.followsYou ?? false, canMessage }}
         busy={busy} showFollow={Boolean(card)} onFollow={onFollow} onMessage={onMessage} />} />
+    {viewer.code !== person.code && !relationship && (requestState || onRequestFriend) &&
+      <div className="friends-actions" data-testid="friends-profile-friend-request">
+        {requestState
+          ? <small role="status" data-testid="friends-profile-request-status">{t(requestState === "incoming" ? "friends.request.incomingShort" : "approvals.status.waitingOther")}</small>
+          : <button type="button" className="friends-button primary" data-testid="friends-profile-request" disabled={busy || requestBusy} onClick={onRequestFriend}>
+              <UserPlus size={15} aria-hidden="true" />{t("profile.preview.sendRequest")}
+            </button>}
+      </div>}
+    {!relationship && requestError && <p className="friends-error" role="alert" data-testid="friends-profile-request-error">{requestError}</p>}
     <FriendsSyncStatus readFailure={readFailure} retryRead={retryRead} step={t("friends.profile.reading")} />
     {!offline && !readFailure && !card && !agents &&
       <p className="friends-muted" role="status">{t("friends.profile.reading")}</p>}
@@ -864,6 +875,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const [selected, setSelected] = useState<Person | null>(() => initialChat?.actorCode === profileCode ? initialChat?.person ?? null : null);
   const [initialSelection, setInitialSelection] = useState(() => profileCode ? undefined : initialChat);
   const [viewedProfile, setViewedProfile] = useState<Person | null>(() => initialProfile?.actorCode === profileCode ? initialProfile?.person ?? null : null);
+  const [profileRequestCode, setProfileRequestCode] = useState<string>();
   const [profileFromChat, setProfileFromChat] = useState(false);
   const chatContactButton = useRef<HTMLButtonElement>(null);
   const chatContactTrigger = useRef<HTMLButtonElement>(null);
@@ -1354,6 +1366,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
   const closeProfile = () => {
     const trigger = chatContactTrigger.current;
     chatContactTrigger.current = null;
+    setProfileRequestCode(undefined);
     setViewedProfile(null);
     setProfileFromChat(false);
     if (profileOverChat) requestAnimationFrame(() => {
@@ -1511,17 +1524,23 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
     {notice && <p role="status" className="friends-notice" data-testid="friends-notice">{notice}</p>}
   </div>{agentControls}</>;
 
+  const profileOutgoing = outgoing.find(item => item.person.code === viewedProfile?.code);
+  const profileIncoming = incoming.find(item => item.person.code === viewedProfile?.code);
+  const friendProfileCard = state?.profile && profileFriend && <FriendProfile key={JSON.stringify(["profile", activeAccountKey, profileFriend.code])} person={profileFriend} viewer={state.profile}
+    revision={state.revision} busy={busy} social={socialEnabled} origin={origin} back={closeProfile}
+    serviceHost={contactHost(state.origin ?? (browser ? location.origin : undefined))} relationship={profileRelation}
+    friendVersion={offline ? undefined : profileRelationship?.version}
+    editable={Boolean(profileRelationship || profileSocialContact)}
+    labelTarget={state.contactPreferences === undefined && state.auth?.signedIn && profileRelation
+      ? friendLabelTarget(state.origin, state.profile.code, profileFriend.code) : undefined}
+    sharedAgentNames={sharedAgentNames} scopedAgentShares={scopedAgentShares}
+    receivedInvitations={profileRelationship ? hasNames => receivedInvitations(profileFriend, hasNames) : undefined}
+    onRequestFriend={profileRelationship || profileOutgoing || profileIncoming ? undefined : () => { setProfileRequestCode(profileFriend.code); void request({ person: profileFriend }); }}
+    requestState={profileIncoming ? "incoming" : profileOutgoing ? "outgoing" : undefined}
+    requestBusy={busy} requestError={!profileRelationship && !profileIncoming && !profileOutgoing && profileRequestCode === profileFriend.code && failure?.step === "friends.step.sendRequest" ? errorText(failure.error) : undefined}
+    onFollow={following => followPerson(profileFriend, following)} onMessage={profileOverChat ? closeProfile : () => { setOpenedRoom(null); openMessage(profileFriend); }} />;
   const directView = state?.profile && (profileFriend || selectedFriend) && <>
-    {profileFriend && <FriendProfile key={JSON.stringify(["profile", activeAccountKey, profileFriend.code])} person={profileFriend} viewer={state.profile}
-      revision={state.revision} busy={busy} social={socialEnabled} origin={origin} back={closeProfile}
-      serviceHost={contactHost(state.origin ?? (browser ? location.origin : undefined))} relationship={profileRelation}
-      friendVersion={offline ? undefined : profileRelationship?.version}
-      editable={Boolean(profileRelationship || profileSocialContact)}
-      labelTarget={state.contactPreferences === undefined && state.auth?.signedIn && profileRelation
-        ? friendLabelTarget(state.origin, state.profile.code, profileFriend.code) : undefined}
-      sharedAgentNames={sharedAgentNames} scopedAgentShares={scopedAgentShares}
-      receivedInvitations={profileRelationship ? hasNames => receivedInvitations(profileFriend, hasNames) : undefined}
-      onFollow={following => followPerson(profileFriend, following)} onMessage={profileOverChat ? closeProfile : () => openMessage(profileFriend)} />}
+    {friendProfileCard}
     {selectedFriend && (!profileFriend || profileOverChat) && <FriendChat key={JSON.stringify(["chat", activeAccountKey, selectedFriend.code])} profile={state.profile}
       origin={state.origin || location.origin} friend={{ ...selectedFriend, name: contactName(selectedFriend) }} friendshipAt={imageRelationship?.updatedAt}
       workspace={workspaceChat} webThread={Boolean(webWorkspace?.onCloseChat)} social={socialEnabled}
@@ -1626,7 +1645,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
     {!accountOnly && state?.profile && (groupInvite ? <>
       <button type="button" className="friends-button" onClick={webWorkspace?.onCloseChat} data-testid="friends-group-back"><ArrowLeft size={16} />{t("webworkspace.nav.chats")}</button>
       <FriendRooms own={browser ? undefined : state.profile.code} rooms={[groupInvite]} allRooms={state.rooms} friends={[]} open={openGroup} refresh={refresh} inviteOnly onDecline={webWorkspace?.onCloseChat} />
-    </> : room ?
+    </> : room ? <>
       <FriendRoom key={JSON.stringify([accountKey(state), room.groupId, room.agentId, state.rooms?.find(item => item.id === room.groupId)?.historyScope])} groupId={room.groupId} requestedAgent={room.agentId}
         groupHint={groupHints(state.rooms ?? []).get(room.groupId)}
         revision={state.revision} refreshCount={refreshCount} profile={state.profile} browser={browser} webThread={Boolean(webWorkspace?.groupId)} sourceAgents={sourceAgents}
@@ -1634,10 +1653,13 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
         listed={state.rooms?.some(candidate => candidate.id === room.groupId && candidate.membership === "joined")}
         messageReactions={state.messageReactions} messageReplies={state.messageReplies} messageReceiptVersion={state.messageReceiptVersion} friendMediaVersion={state.friendMediaVersion} readPositions={state.readPositions} requestActors={state.requestActors}
         origin={state.origin || (browser ? location.origin : undefined)} shareAgentId={shareAgentId}
-        onConversationReady={onConversationReady}
+        onConversationReady={onConversationReady} onOpenProfile={setViewedProfile}
         onSwitchAccount={state.auth?.signedIn && room.agentId ? () => void signOut() : undefined}
         back={webWorkspace?.groupId && webWorkspace.onCloseChat ? webWorkspace.onCloseChat : () => setOpenedRoom(null)} refreshState={refresh} />
-      : directView || <>
+      {viewedProfile && friendProfileCard && <Modal title={t("messenger.contact.infoTitle")} className="im-dialog friends-profile-modal" onClose={closeProfile}>
+        {friendProfileCard}
+      </Modal>}
+    </> : directView || <>
       {webDirectory && contactLists()}
       {!sharedContactCode && !matrix && focusAddFriend && addFriend}
       {agentToShare ? <SharedAgentIdentity name={agentToShare.name} owner={state.profile.name}>

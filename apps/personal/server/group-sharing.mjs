@@ -156,7 +156,7 @@ export class GroupSharing extends Playrooms {
       if (current.participants.filter(p => !p.isOwner && !p.removedAt).length >= current.maxGuests) groupError(429, 'guest_limit', t('serveractions.inviteFull'));
       const actorId = id('guest');
       this.store.put('contact', { id: actorId, name, handle: actorId.replaceAll('-', '').slice(0, 31), kind: 'human', groupId: thread.id, externalGuest: true, color: 'teal', version: 1, createdAt: this.stamp() });
-      (thread.joins ??= []).push({ id: actorId, name, createdAt: this.clock(), afterId: thread.messages.at(-1)?.id ?? null });
+      (thread.joins ??= []).push({ id: actorId, name, contactId: actorId, createdAt: this.clock(), afterId: thread.messages.at(-1)?.id ?? null });
       current.participants.push({ id: actorId, name, joinedAt: this.stamp(), lastSeenAt: this.stamp() }); current.version++;
       thread.memberIds.push(actorId); thread.members.push({ contactId: actorId, membershipId: id('membership'), visibleAfterMessageId: current.boundaryMessageId }); thread.version++;
       this.store.put('thread', thread); this.store.put('play_room', current); return { actorId };

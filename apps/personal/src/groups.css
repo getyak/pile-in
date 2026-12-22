@@ -63,6 +63,9 @@
 .group-choices button[aria-pressed="true"] { background: #dfedf5; box-shadow: inset 0 0 0 1px #8cb1c8; }
 .group-quiz header > svg { color: #8a569c; }
 .group-message-sender { display: flex; gap: 7px; align-items: center; font-size: 11px; margin-bottom: 6px; opacity: .85; }
+.group-message-sender-contact { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.group-message-sender-contact:hover { text-decoration: underline; }
+.group-message-sender-contact:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 2px; border-radius: 3px; }
 .group-chat-card { display: grid; text-align: left; gap: 5px; padding: 18px 20px; margin: 20px auto; max-width: 360px; width: 100%; border: 1px solid #cadde9; border-left: 3px solid #35627b; border-radius: 10px; color: #294f68; background: #f1f6f9; font: inherit; cursor: pointer; }
 .group-chat-card span, .group-chat-card small { font-size: 12px; }
 .group-starter-prompts { display: grid; gap: 8px; margin-top: 22px; max-width: 440px; }

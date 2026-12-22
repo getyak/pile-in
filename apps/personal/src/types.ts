@@ -226,7 +226,7 @@ export type ThreadSummary = {
 export type TimelineStamp = { sequence: number; at: string };
 export type Thread = ThreadSummary & {
   timelineOrder?: Record<string, TimelineStamp>;
-  joins?: { id: string; name: string; createdAt: number; afterId: string | null }[];
+  joins?: { id: string; name: string; contactId?: string; createdAt: number; afterId: string | null }[];
   pinnedMessageIds?: string[];
   localTextSendClientIds?: string[];
   attentionTargets?: import("./desktop-contract").PersonalNotificationTarget[];

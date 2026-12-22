@@ -69,8 +69,8 @@ export function WebFriendDate({ value }: { value: Date }) {
   return <div className="web-peer-date" data-testid="friends-message-date"><span>{peerMessageDay.format(value)}</span></div>;
 }
 
-export function WebFriendMessage({ group, body, quote, author, avatar, sentAt, mine, connected, continues, controls, details, testId, messageId, agentId }: {
-  group?: boolean; body: ReactNode; quote?: ReactNode; author?: string; avatar?: ReactNode; sentAt: string; mine: boolean; connected: boolean; continues: boolean;
+export function WebFriendMessage({ group, body, quote, author, authorAction, avatar, sentAt, mine, connected, continues, controls, details, testId, messageId, agentId }: {
+  group?: boolean; body: ReactNode; quote?: ReactNode; author?: string; authorAction?: () => void; avatar?: ReactNode; sentAt: string; mine: boolean; connected: boolean; continues: boolean;
   controls?: ReactNode; details?: ReactNode; testId: string; messageId: string; agentId?: string;
 }) {
   useI18n();
@@ -79,7 +79,8 @@ export function WebFriendMessage({ group, body, quote, author, avatar, sentAt, m
     data-testid={testId} data-friend-message-id={messageId} data-agent-id={agentId} tabIndex={-1}>
     {avatar && <div className="web-peer-message-avatar" data-testid={group ? "friends-group-avatar" : undefined}>{avatar}</div>}
     <div className="web-peer-stack">
-      {group && author && <strong className="web-peer-author" dir="auto">{author}</strong>}
+      {group && author && (authorAction ? <button type="button" className="web-peer-author web-peer-author-contact" data-testid="friends-group-author"
+        dir="auto" aria-haspopup="dialog" onClick={authorAction}>{author}</button> : <strong className="web-peer-author" dir="auto">{author}</strong>)}
       <div className="web-peer-bubble" data-testid="web-peer-bubble">
         {!group && author && <strong className="web-peer-author" dir="auto">{author}</strong>}
         {quote}

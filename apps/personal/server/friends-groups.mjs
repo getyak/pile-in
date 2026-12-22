@@ -488,7 +488,7 @@ export class FriendGroups {
       // Membership changes never occupy a message sequence. Use a separate floor even when
       // two members join between the same two messages. Existing members predate this log.
       const joins = this.db.prepare(`
-        SELECT j.seq AS id,j.name,j.created_at AS createdAt,
+        SELECT j.seq AS id,j.name,j.code AS code,j.created_at AS createdAt,
           (SELECT m.id FROM friend_group_messages m WHERE m.group_id=j.group_id
             AND m.seq<=j.after_seq AND m.seq>? AND (m.source_seq IS NULL OR m.source_seq>?)
             ORDER BY m.seq DESC LIMIT 1) AS afterId

@@ -11,9 +11,10 @@ export function groupPortraits(room: MatrixRoomSummary, own?: string) {
   return room.portraits?.map(member => friendPersonPortrait(member.mxid === own ? "self" : member.mxid, member.name));
 }
 
-export function MatrixGroupInfo({ room, official, own, roster, friends, invite, leave, agents, close }: {
+export function MatrixGroupInfo({ room, official, own, roster, friends, invite, leave, agents, close, onOpenMember }: {
   room: MatrixRoomSummary; official?: boolean; own?: string; roster?: MatrixGroupRoster; friends: MatrixGroupMember[];
   invite(mxid: string, requestId?: string): Promise<void>; leave(): Promise<void>; agents(): void; close(): void;
+  onOpenMember?(person: MatrixGroupMember): void;
 }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<"joined" | "invite" | "requests" | "examples">("joined");
@@ -84,7 +85,11 @@ export function MatrixGroupInfo({ room, official, own, roster, friends, invite, 
       }))} /> : !people ? <p role="status">{t("webchat.search.loading")}</p> : <GroupPeople key={section} ownServer={ownServer} people={people.map(person => ({
         key: person.mxid, server: memberServer(person.mxid), name: person.name + " " + person.mxid,
         row: <div className="group-person">
-          <Avatar contact={friendPersonPortrait(person.mxid === own ? "self" : person.mxid, person.name)} size="small" />
+          {onOpenMember && person.mxid !== own
+            ? <button type="button" className="group-member-avatar-button" data-testid="matrix-group-member-avatar" aria-haspopup="dialog"
+                aria-label={t("friends.chat.viewFriendCardOf", { name: person.name })} onClick={() => onOpenMember(person)}>
+                <Avatar contact={friendPersonPortrait(person.mxid, person.name)} size="small" /></button>
+            : <Avatar contact={friendPersonPortrait(person.mxid === own ? "self" : person.mxid, person.name)} size="small" />}
           <details className="group-account">
             <summary data-testid="group-account-toggle"><strong dir="auto">{person.name}</strong>{person.mxid === own && <small>{t("nav.me")}</small>}
               <small dir="ltr">{shortAccount(person.mxid)}</small></summary>

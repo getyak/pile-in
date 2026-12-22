@@ -60,6 +60,7 @@ try {
     { ...peerMessage, id: '$route', sender: '@lin:studio.test:8448', senderName: '小林', text: '路线图我放在这儿了。' },
   ];
   const invites = [];
+  const friendRequests = [];
   let requestId = '$knock';
   let pinned = [];
   const groupAgents = [
@@ -83,6 +84,7 @@ try {
       invites.push(command);
       requestId = null;
     }
+    if (command.action === 'friend-request') friendRequests.push(command);
     if (command.action === 'pin-set') pinned = command.active ? [command.eventId] : [];
     if (command.action === 'agent-view' && command.expectedAccount) accessReads.push(command);
     if (['send', 'own-agent-ask', 'agent-ask-in-room'].includes(command.action)) composerCommands.push(command);
@@ -335,6 +337,35 @@ try {
   await expect(page.getByTestId('matrix-message').nth(1)).toHaveAttribute('data-continued', 'true');
   await expect(page.getByTestId('matrix-group-message-sender-toggle')).toHaveCount(2);
   await expect(page.getByTestId('matrix-chat-date')).toHaveCount(1);
+  const join = page.getByTestId('group-join').filter({ hasText: '小林' });
+  const joinContact = join.getByTestId('group-join-contact');
+  await expect(joinContact).toBeVisible();
+  const memberCard = page.getByTestId('matrix-member-card');
+  await joinContact.click();
+  await expect(memberCard).toBeVisible();
+  await expect(memberCard).toContainText('小林');
+  await expect(memberCard.getByTestId('matrix-member-mxid')).toHaveText('@lin:studio.test:8448');
+  await page.getByTestId('personal-modal-close').click();
+  await expect(memberCard).toHaveCount(0);
+  const linMessage = page.getByTestId('matrix-message').filter({ hasText: '路线图我放在这儿了。' });
+  await expect(linMessage.getByTestId('matrix-message-contact')).toBeVisible();
+  const senderName = linMessage.getByTestId('matrix-group-sender-contact');
+  await expect(senderName).toHaveText('小林');
+  await linMessage.getByTestId('matrix-message-contact').click();
+  await expect(memberCard).toBeVisible();
+  await expect(memberCard.getByTestId('matrix-member-add')).toBeVisible();
+  await memberCard.getByTestId('matrix-member-add').click();
+  await expect(memberCard.getByTestId('matrix-member-confirm')).toContainText('小林');
+  await memberCard.getByTestId('matrix-member-confirm-send').click();
+  await expect(memberCard.getByTestId('matrix-member-status')).toHaveText('好友申请已发送');
+  assert.equal(friendRequests.length, 1);
+  assert.deepEqual(friendRequests[0], { action: 'friend-request', mxid: '@lin:studio.test:8448',
+    expectedAccount: snapshot.account.mxid, expectedDeviceId: snapshot.account.deviceId });
+  await page.getByTestId('personal-modal-close').click();
+  await senderName.click();
+  await expect(memberCard).toBeVisible();
+  await expect(linMessage.getByTestId('matrix-group-message-sender-id')).toBeHidden();
+  await page.getByTestId('personal-modal-close').click();
   if (evidence) await page.screenshot({ path: resolve(evidence, 'group-chat.png') });
   await page.getByTestId('matrix-group-title').click();
   await expect(page.getByTestId('matrix-group-intro')).toContainText('沿湖散步');
@@ -358,6 +389,12 @@ try {
   await page.evaluate(() => window.refreshRoster());
   await page.getByTestId('matrix-group-send-invite').click();
   await expect.poll(() => invites.at(-1)?.requestId).toBe('$new-knock');
+  await page.getByTestId('personal-modal-close').click();
+  await page.getByTestId('matrix-group-title').click();
+  await page.getByTestId('group-member-search').fill('小林');
+  await expect(page.getByTestId('matrix-group-member-avatar')).toHaveCount(1);
+  await page.getByTestId('matrix-group-member-avatar').click();
+  await expect(page.getByTestId('matrix-member-card')).toBeVisible();
   await page.getByTestId('personal-modal-close').click();
   await page.getByTestId('chat-history-open').click();
   await page.getByTestId('chat-history-links').click();
