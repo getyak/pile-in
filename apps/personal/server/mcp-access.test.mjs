@@ -672,3 +672,42 @@ test('web permission guard isolates owner chats and checks mode and revocation a
   f.store.put('thread', { ...chat, sharedAgent: {} });
   assert.equal(web.read('chat'), null);
 });
+
+test('local UI stays private and lost approvals or dispatched attempts cannot replay on restart', async t => {
+  const { store, access, context } = await fixture(t);
+  const tools = () => {
+    const thread = store.require('thread', 'chat');
+    return access.uiTools(thread, thread.runs[0]).map(tool => tool.name);
+  };
+  access.options.localUI = { browser_use: () => {} };
+  access.options.waitForUI = (_context, id) => id;
+  assert.deepEqual(tools(), []);
+  store.updateThread('chat', thread => {
+    thread.kind = 'direct';
+    thread.members.pop(); thread.memberIds.pop();
+    thread.runs[0].participantMemberships = thread.members;
+  });
+  assert.deepEqual(tools(), ['browser_use']);
+  const thread = store.require('thread', 'chat');
+  for (const change of [{ sharedAgent: true }, { purpose: 'device_request' }, { friendAgentGrant: {} }, { taskTeam: {} }]) {
+    assert.deepEqual(access.uiTools({ ...thread, ...change }, thread.runs[0]), []);
+  }
+  assert.deepEqual(access.uiTools(thread, { ...thread.runs[0], agentSchedule: {} }), []);
+  const enqueue = id => access.requestUI(context, 'browser_use', { url: 'https://example.com/', steps: [] }, id);
+  const first = await enqueue('pending'), second = await enqueue('dispatched');
+  store.put('decision_attempt', { id: second, state: 'claimed' });
+  store.updateThread('chat', value => {
+    value.runs[0].status = 'completed';
+    value.runs[1].status = 'needs_input';
+    value.decisions.push({ id: 'pending', runId: first, state: 'pending', version: 1 });
+    Object.assign(value.runs[2], { status: 'running', deliveryState: 'sending', actionState: 'running' });
+  });
+  store.recover();
+  const after = store.require('thread', 'chat');
+  assert.equal(after.decisions[0].state, 'cancelled');
+  assert.equal(after.runs[1].status, 'cancelled');
+  assert.equal(after.runs[2].deliveryState, 'unknown');
+  assert.equal(store.require('decision_attempt', second).state, 'unknown');
+  assert.equal(after.runs.some(run => store.unresolved(run)), false);
+  assert.equal(store.nextQueuedRun(after), null);
+});

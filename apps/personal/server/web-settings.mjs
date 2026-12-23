@@ -72,7 +72,7 @@ export async function saveWebSettings(store, input, signal) {
           const run = thread.runs.find(item => item.id === card.runId);
           if (run?.status !== 'needs_input' || store.get('decision_attempt', run.id)) continue;
           card.state = 'cancelled'; card.version++;
-          store.interruptWebRead(thread, run, 'cancelled');
+          store.interruptHostOperation(thread, run, 'cancelled');
           changed = true;
         }
         if (changed) { store.refreshThread(thread); store.put('thread', thread); }

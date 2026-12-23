@@ -86,8 +86,11 @@ export async function runBrowser(input, signal) {
     await context.route('**/*', route => servePublicRoute(route, origin, active).catch(() => route.abort().catch(() => {})));
     const page = await context.newPage();
     context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
-    page.setDefaultTimeout(12000);
-    await page.goto(args.url, { waitUntil: 'domcontentloaded' });
+    page.setDefaultTimeout(40000);
+    page.setDefaultNavigationTimeout(45000);
+    // A slow stylesheet must not block an already actionable target. Locators
+    // wait for the exact control. Snapshot-only calls wait for the DOM.
+    await page.goto(args.url, { waitUntil: args.steps.length ? 'commit' : 'domcontentloaded' });
     const observations = [];
     const check = () => {
       signal.throwIfAborted();

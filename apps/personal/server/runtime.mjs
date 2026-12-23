@@ -826,8 +826,8 @@ export class PersonalWorker {
               settle(null, { status: 'failed', operationId: childId, result: child.remoteReceipt.result });
               return;
             }
-            if (request.web && child?.deliveryState === 'unknown') {
-              settle(null, { status: child.status, operationId: childId, deliveryState: 'unknown', message: child.error });
+            if ((request.web || request.uiTarget) && child?.deliveryState === 'unknown') {
+              settle(null, { status: request.uiTarget ? 'unknown' : child.status, operationId: childId, deliveryState: 'unknown', message: child.error });
               return;
             }
             settle(null, { status: child?.status || 'unknown', operationId: childId, executed: child?.deliveryState === 'delivered' });
@@ -941,7 +941,7 @@ export class PersonalWorker {
         }
         this.change(thread.id, run.id, (item, selected) => {
           const uncertain = conversationUnknown || selected.deliveryState === 'sending' || selected.deliveryState === 'delivered' || error.code === 'codex_interrupted' || this.closed;
-          if (uncertain && this.store.interruptWebRead(item, selected)) return;
+          if (uncertain && this.store.interruptHostOperation(item, selected)) return;
           selected.status = uncertain && selected.mode !== 'local' ? 'unknown' : 'blocked';
           if (selected.workingProject && !selected.directoryDispatch && error.directoryStatus) {
             selected.directoryBlocked = error.directoryStatus.reason;
@@ -1250,6 +1250,9 @@ export class PersonalWorker {
           if (message.steering?.runId === runId && message.steering.state === 'sending') message.steering.state = 'unknown';
         }
       });
+      if (run.localAgentId !== 'dsh' && this.options.mcpAccess?.uiQueue.has(runId)) {
+        this.options.mcpAccess.cancelChildren(threadId, runId, true);
+      }
       session?.close();
     }
     if (signal.aborted) return;
@@ -1669,8 +1672,8 @@ export class PersonalWorker {
       operationType: 'mcp', schemaFingerprint, preparedBinding: binding, payload: run.action,
       title: target.name,
       summary: browser ? '在独立 Chrome 中访问指定站点并执行下列步骤，页面内容会返回聊天和模型。'
-        : '操作指定 Mac 窗口。输入会替换原文，读取的内容会返回聊天和模型。请先核对窗口和步骤。',
-      preview: JSON.stringify(run.action, null, 2),
+        : '按批准时的应用和标题匹配 Mac 窗口。输入会替换原文，读取的内容会返回聊天和模型。请勿切换同名窗口。',
+      preview: JSON.stringify({ endpoint: target.url, params: { name: run.action.toolName, arguments: run.action.arguments } }, null, 2),
     });
     if (decision.state === 'pending') return;
     const { toolName, arguments: args } = this.decisions.executor.claim(thread.id, run.id, schemaFingerprint, binding).payload;
@@ -1681,9 +1684,15 @@ export class PersonalWorker {
       deadline.throwIfAborted();
       const output = await access.options.localUI[toolName](args, deadline);
       deadline.throwIfAborted();
-      result = { content: [{ type: 'text', text: JSON.stringify(this.store.vault.redact(output)).slice(0, 24000) }] };
+      const safe = this.store.vault.redact(output);
+      while (safe.observations?.length && JSON.stringify(safe).length > 24000) {
+        safe.observations.pop();
+        safe.truncated = true;
+      }
+      result = { content: [{ type: 'text', text: JSON.stringify(safe) }] };
     } catch (error) {
       signal.throwIfAborted();
+      parent.controller.signal.throwIfAborted();
       const detail = error.message === 'permission' ? '请在 Mac 系统设置中检查辅助功能权限。'
         : browser ? '请检查 Chrome、网址和控件名称。' : '请核对应用、窗口标题和控件是否唯一。';
       result = { isError: true, content: [{ type: 'text', text: '操作未能确认，部分步骤可能已执行。请先核对，勿自动重试。' + detail }] };

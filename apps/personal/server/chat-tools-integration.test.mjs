@@ -690,6 +690,7 @@ for (const agent of ['codex', 'claude', 'pi']) test(agent + ': UI actions wait f
   const card = await pending();
   assert.equal(invoked, 0);
   assert.deepEqual(card.payload.arguments, args);
+  assert.deepEqual(JSON.parse(card.preview), { endpoint: args.url, params: { name: 'browser_use', arguments: args } });
   assert.equal(card.exactOnly, true);
   assert.equal(card.webPermission, undefined);
   const decide = (item, choice, extra) => f.api('/decisions/' + item.id, { version: item.version, clientId: key(), choice, ...extra });
@@ -702,4 +703,28 @@ for (const agent of ['codex', 'claude', 'pi']) test(agent + ': UI actions wait f
   assert.equal(done.runs.length, 3);
   assert.equal(invoked, 1);
   assert.equal(f.app.store.list('decision_attempt').length, 1);
+});
+
+test('cancelling a dispatched desktop action preserves uncertainty without locking the DM', async t => {
+  let outcome;
+  const f = await fixture(t, { localUI: {
+    computer_use: (_args, signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })),
+  }, execute: async ({ toolSession }) => {
+    const response = await fetch(toolSession.endpoint, { method: 'POST',
+      headers: { authorization: 'Bearer ' + toolSession.token, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'computer_use', arguments: { bundleId: 'com.apple.TextEdit', window: 'Sample',
+        steps: [{ action: 'fill', role: 'AXTextArea', text: 'Test' }] }, callId: 'dispatch' }) });
+    outcome = (await response.json()).result;
+    return { markdown: 'stopped', identity: { agent: 'codex' } };
+  } });
+  await f.api('/threads/' + f.chat.id + '/messages', { text: 'Test stop', clientId: key() });
+  const { decisions: [card] } = await f.wait(f.chat.id, thread => thread.decisions.length);
+  assert.equal((await f.api('/decisions/' + card.id, { version: card.version, choice: 'approve', clientId: key() })).status, 200);
+  await f.wait(f.chat.id, thread => thread.runs[1]?.deliveryState === 'sending');
+  assert.equal((await f.api('/threads/' + f.chat.id + '/cancel', { runId: card.runId, clientId: key() })).status, 200);
+  const done = await f.wait(f.chat.id, thread => thread.runs[0].status === 'completed');
+  assert.equal(outcome.status, 'unknown');
+  assert.equal(done.runs[1].actionState, 'unknown');
+  assert.equal(f.app.store.unresolved(done.runs[1]), false);
+  assert.equal(f.app.store.require('decision_attempt', card.runId).state, 'unknown');
 });

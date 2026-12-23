@@ -575,9 +575,10 @@ export class MCPAccess {
     if (!this.assertRequest(thread, run)) return;
     for (const accepted of this.store.require('mcp_request', run.id).tools) if (canonical(accepted) !== canonical(tools.find(tool => tool.name === accepted.name))) fail('tool_contract_changed', t('serveractions.toolDeclaration'));
   }
-  cancelChildren(threadId, parentRunId) {
+  cancelChildren(threadId, parentRunId, uiOnly = false) {
     const byThread = new Map();
     for (const request of this.store.list('mcp_request')) {
+      if (uiOnly && !request.uiTarget) continue;
       if ((request.parentThreadId ?? request.threadId) !== threadId || request.parentRunId !== parentRunId) continue;
       if (!byThread.has(request.threadId)) byThread.set(request.threadId, new Set());
       byThread.get(request.threadId).add(request.id);

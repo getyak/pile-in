@@ -417,17 +417,20 @@ export class PersonalStore {
     return metadata;
   }
 
-  // Fixed web reads have no remote task to reconcile. Keep the attempt and
-  // unknown delivery evidence (including possible charges) without locking a DM.
-  interruptWebRead(thread, run, status = 'failed') {
-    if (run.mode !== 'connection' || !this.get('mcp_request', run.id)?.web) return false;
+  // Neither public reads nor desktop actions have a remote reconciliation
+  // endpoint. Keep uncertain attempts visible and never replay them.
+  interruptHostOperation(thread, run, status = 'failed') {
+    if (run.mode !== 'connection') return false;
+    const request = this.get('mcp_request', run.id);
+    if (!request?.web && !request?.uiTarget) return false;
     const attempt = this.get('decision_attempt', run.id);
     if (run.deliveryState === 'sending') run.deliveryState = 'unknown';
     if (run.actionState === 'running') run.actionState = 'unknown';
     run.status = status;
     run.requiresReconciliation = false;
     run.finishedAt = now();
-    run.error = !attempt ? '网页请求已停止，未发出。' : run.action?.toolName === 'web_search'
+    run.error = request.uiTarget ? (attempt ? '本机操作中断，部分步骤可能已执行。请先核对，不会自动重试。' : '本机操作已停止，未执行。')
+      : !attempt ? '网页请求已停止，未发出。' : run.action?.toolName === 'web_search'
       ? '搜索中断，可能已计费。不会自动重发。' : '网页请求中断，不会自动重发。';
     if (attempt && attempt.state === 'claimed') this.put('decision_attempt', { ...attempt, state: 'unknown' });
     const decision = thread.decisions.find(item => item.runId === run.id && item.state === 'decided');
@@ -451,6 +454,16 @@ export class PersonalStore {
         decision.state = 'cancelled'; decision.version++; changed = true;
       }
       for (const run of thread.runs) {
+        // Only DSH can reclaim a parked tool call after a process restart.
+        const ui = run.mode === 'connection' && ['needs_input', 'queued'].includes(run.status) && this.get('mcp_request', run.id);
+        if (ui?.uiTarget && !thread.runs.some(parent => parent.id === ui.parentRunId && parent.localAgentId === 'dsh' &&
+            parent.dshWaitingFor === run.id && ['queued', 'running'].includes(parent.status))) {
+          for (const card of thread.decisions.filter(d => d.runId === run.id && d.state === 'pending')) {
+            card.state = 'cancelled'; card.version++;
+          }
+          this.interruptHostOperation(thread, run, 'cancelled');
+          changed = true; continue;
+        }
         const stoppedBeforePrompt = thread.purpose === matrixOwnAgentPurpose && run.stopUnconfirmed && !Number.isSafeInteger(run.matrixOwnAgentPid);
         if (!isProcessingRunStatus(run.status) && !run.cancelPending && !stoppedBeforePrompt) continue;
         delete run.remoteReconnecting;
@@ -508,7 +521,7 @@ export class PersonalStore {
           run.status = 'queued'; run.phase = 'prepare'; delete run.finishedAt; delete run.error;
           this.event(thread, 'recovery', '原操作尚未派发，恢复排队并重新核对授权', { runId: run.id }); changed = true; continue;
         }
-        if (this.interruptWebRead(thread, run)) { changed = true; continue; }
+        if (this.interruptHostOperation(thread, run)) { changed = true; continue; }
         if (thread.taskTeam && run.mode === 'connection' && run.phase === 'prepare' && run.deliveryState === 'not_sent'
           && !run.externalTaskId && !run.cancelPending && !run.stopUnconfirmed && !run.requiresReconciliation && !this.get('decision_attempt', run.id)) {
           run.status = 'queued'; delete run.finishedAt; delete run.error;

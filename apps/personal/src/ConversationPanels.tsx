@@ -483,6 +483,7 @@ export function DecisionView({
     not_required: translate("approvals.receipt.notRequired"),
     stale: translate("approvals.receipt.stale"),
   };
+  const macWindow = readable?.endpoint?.startsWith("macos://") && readable.params?.name === "computer_use";
   const localService = (() => {
     try {
       const endpoint = new URL(readable?.endpoint || "");
@@ -505,7 +506,7 @@ export function DecisionView({
       {decision.kind === "provider_approval" && decision.providerSource && (decision.providerSource !== "original" || decision.state === "decided") && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
       {readable && (
         <dl className="decision-scope" data-testid="personal-decision-scope">
-          {decision.identity && (
+          {decision.identity && !macWindow && (
             <div>
               <dt>{translate("approvals.decision.identity")}</dt>
               <dd>
