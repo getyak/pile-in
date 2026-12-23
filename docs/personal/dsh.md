@@ -42,6 +42,12 @@ In an owner DM, use the globe below the message field on the executing Mac. The 
 
 The DSH Cordis plugin registers the host tools and rejects unavailable providers with `tools.guard`. The [oh-my-dsh vocabulary](https://github.com/LaplaceYoung/oh-my-dsh/tree/37b66715ce55f1ad7669f12d73c7a56763e90eeb/plugins/approval-vocabulary) informed the host plugin. Only the owner API can change a rule. The worker gets no permission editor. As in [OpenCode’s permission rules](https://opencode.ai/docs/permissions/), requesting a tool and authorizing it are separate. Generic MCP operations, private writes, ACP and provider prompts keep their existing approval paths.
 
+## Experimental Auto Review
+
+In the globe menu of an owner DSH direct chat with local Mac tools, turn on **Experimental DSH Auto Review**. Each reviewed tool call sends the proposed action and context to the configured model. This may increase usage costs. Changes apply when a new worker starts. This option defaults off. A Mac owner can set the boolean preference `PileInDSHAutoReview` in the app domain and restart to change the local default. An explicit conversation setting takes precedence for the same Agent binding. Automation and test profiles ignore the Mac default.
+
+The worker mounts the official [DSH experimental reviewer](https://github.com/deepseek-ai/deepseek-harness/tree/master/packages/experimental/auto-review) and user approval service with a fixed Auto selector for the worker lifetime. No shell or permission editor is installed. DSH policy `never` prevents a second DSH prompt from overriding a denial. A failed review also blocks execution. A successful review still requires all existing host checks and cards. Scheduled runs, shared chats and model verification do not opt in. Look for `dsh_auto_review` in the activity receipt. Returned means the call passed review, with execution tracked separately.
+
 Desktop test IDs include `im-web-permission`, `im-web-permission-menu`, `im-web-mode-{ask,standard,auto}`, `im-web-revoke-{tool}` and `personal-decision-{approve,hour,always,reject}`.
 
 ## Verification

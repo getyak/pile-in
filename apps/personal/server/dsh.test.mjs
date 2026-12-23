@@ -26,7 +26,7 @@ test('model routes reject insecure remote URLs, embedded credentials and unknown
 });
 
 // Real DSH and pi-ai, with a deterministic local streaming provider and MCP peer.
-async function fixture(t, decisionClock) {
+async function fixture(t, decisionClock, options = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'pile-native-test-'));
   let app, calls = 0, requests = 0, error;
   const events = new EventEmitter();
@@ -70,7 +70,15 @@ async function fixture(t, decisionClock) {
         return { tool_calls: [{ index: 0, id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] };
       };
       let delta;
-      if (names.includes('verify_connection')) {
+      if (raw.includes('REVIEW_POLICY')) {
+        assert.deepEqual(names, []);
+        delta = { content: raw.includes('REVIEW_INVALID') ? 'invalid' : JSON.stringify(raw.includes('REVIEW_DENY')
+          ? { risk: 'high', decision: 'deny' } : { risk: 'low', decision: 'allow' }) };
+      } else if (raw.includes('REVIEW_TEST')) {
+        delta = last.role === 'tool' ? { content: 'Finished' } : call('browser_use', {
+          url: 'https://example.com/', steps: raw.includes('REVIEW_CLICK') ? [{ action: 'click', role: 'button', name: 'Send' }] : [],
+        });
+      } else if (names.includes('verify_connection')) {
         delta = last.role !== 'tool' ? call('verify_connection', {}) : { content: data.model === 'broken' ? 'wrong' : last.content };
       } else if (raw.includes('BOT_PUBLIC_SKILL_TEST')) {
         assert(names.includes('skill'));
@@ -218,7 +226,7 @@ async function fixture(t, decisionClock) {
   await new Promise(resolve => remote.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + remote.address().port;
   const start = async () => {
-    app = await createPersonalServer({ dataDir, port: 0, maxConcurrentRuns: 1, decisionClock,
+    app = await createPersonalServer({ dataDir, port: 0, maxConcurrentRuns: 1, decisionClock, ...options,
       toolPresets: [{ id: 'exa', name: 'Exa', type: 'mcp', auth: 'none', url: url + '/exa' }],
       discoverLocalAgents: async () => ({ agents: [] }), onChange: () => events.emit('change') });
     await app.listen();
@@ -772,3 +780,39 @@ test('Bot diagnostics expose only public failure categories for this owner and r
   thread.kind = 'group';
   await assert.rejects(inspect(), { code: 'operation_unavailable' });
 });
+
+for (const [scenario, outcome, expectedCalls] of [
+  ['ALLOW', 'returned', 1], ['DENY', 'denied', 0], ['INVALID', 'failed', 0],
+  ['CLICK', 'returned', 0], ['OFF', undefined, 1],
+]) {
+  test('DSH Auto Review with host checks — ' + scenario, async t => {
+    let calls = 0;
+    const f = await fixture(t, undefined, {
+      dshAutoReviewDefault: scenario !== 'ALLOW',
+      localUI: { browser_use: async () => { calls++; return { snapshot: 'example' }; } },
+    });
+    const path = '/threads/' + f.read().id + '/web-permissions';
+    const { autoReview, revision } = await f.api(path);
+    assert.equal(autoReview, scenario !== 'ALLOW');
+    if (scenario === 'ALLOW' || scenario === 'OFF') {
+      await assert.rejects(f.api(path, { revision, autoReview: 'false' }), { status: 400 });
+      await assert.rejects(f.api(path, { revision, autoReview: true, mode: 'auto' }), { status: 400 });
+      await f.api(path, { revision, autoReview: !autoReview });
+      await assert.rejects(f.api(path, { revision, autoReview }), { status: 409 });
+      await f.restart();
+      assert.equal((await f.api(path)).autoReview, !autoReview);
+    }
+    await f.send('REVIEW_TEST REVIEW_' + scenario + ' https://example.com/');
+    if (scenario === 'CLICK') {
+      const card = (await f.wait(thread => thread.decisions.some(d => d.state === 'pending'))).decisions.at(-1);
+      assert.equal(card.localUI, true);
+      assert.equal(calls, 0);
+      await f.api('/decisions/' + card.id, { version: card.version, choice: 'reject' });
+    }
+    const thread = await f.wait(thread => thread.runs[0].status === 'completed');
+    assert.equal(calls, expectedCalls);
+    assert.equal(thread.decisions.length, scenario === 'CLICK' ? 1 : expectedCalls);
+    if (expectedCalls) assert.equal(thread.decisions[0].decision.basis, 'ui_smart');
+    assert.deepEqual(thread.runs[0].toolReceipt?.calls.dsh_auto_review, outcome && { count: 1, last: outcome });
+  });
+}

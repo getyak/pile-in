@@ -191,6 +191,7 @@ process.parentPort.on('message', async ({ data }) => {
     application = await createPersonalServer({ connectorFree: data.connectorFree === true, dataDir: data.dataDir, port: 0, host: '127.0.0.1', staticDir: data.staticDir,
       ...(data.staticDir ? { staticAssetsDir: resolve(data.staticDir, '..', 'assets') } : {}),
       buildRef: data.buildRef, codexCommand: data.codexCommand, workspaceDiscovery: true, accountIM: true, localExecutionProjects: true, localUI: desktopUITools(),
+      dshAutoReviewDefault: data.dshAutoReviewDefault === true,
       executionDirectoryHelper: process.platform === 'darwin' ? fileURLToPath(new URL('./working-directory-host', import.meta.url)) : undefined,
       prepareContactPortrait,
       federatedAgentCalls: federated.hostOptions(),

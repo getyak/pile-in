@@ -10,10 +10,11 @@ import "./web-permissions.css";
 const modes = ["ask", "standard", "auto"] as const;
 type Mode = typeof modes[number];
 type UIMode = "smart" | "ask";
-type Policy = { uiMode?: UIMode; revision: string; mode: Mode; rules: { id: string; tool: WebTool; expiresAt: number | null }[] };
+type Policy = { autoReview?: boolean; uiMode?: UIMode; revision: string; mode: Mode; rules: { id: string; tool: WebTool; expiresAt: number | null }[] };
 
 function validPolicy(value: Policy | null): value is Policy {
-  return !!value && modes.includes(value.mode) && (value.uiMode === undefined || value.uiMode === "smart" || value.uiMode === "ask") && typeof value.revision === "string" && Array.isArray(value.rules) &&
+  return !!value && modes.includes(value.mode) && (value.uiMode === undefined || value.uiMode === "smart" || value.uiMode === "ask") &&
+    (value.autoReview === undefined || typeof value.autoReview === "boolean") && typeof value.revision === "string" && Array.isArray(value.rules) &&
     value.rules.every(rule => rule && typeof rule.id === "string" &&
       ["web_fetch", "web_search", "web_fetch_exa", "web_search_exa"].includes(rule.tool) &&
       (rule.expiresAt === null || Number.isFinite(new Date(rule.expiresAt).getTime())));
@@ -41,7 +42,7 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
     void load();
     return () => { sequence.current++; };
   }, [load, binding]);
-  async function update(change: { mode: Mode } | { uiMode: UIMode } | { revoke: string }) {
+  async function update(change: { autoReview: boolean } | { mode: Mode } | { uiMode: UIMode } | { revoke: string }) {
     if (!policy || saving) return;
     ++sequence.current;
     setSaving(true);
@@ -82,6 +83,11 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
             {uiMode === policy.uiMode && <Check size={16} />}
           </button>)}
         </>}
+        {policy.autoReview !== undefined && <button type="button" data-testid="im-dsh-auto-review"
+          disabled={saving} aria-pressed={policy.autoReview} onClick={() => void update({ autoReview: !policy.autoReview })}>
+          <span>{t("approvals.ui.autoReview")}<small>{t("approvals.ui.autoReviewHint")}</small></span>
+          {policy.autoReview && <Check size={16} />}
+        </button>}
         {!!policy.rules.length && <strong>{t("approvals.web.saved")}</strong>}
         {policy.rules.map(rule => <div key={rule.id}>
           <span>{t(`approvals.web.${rule.tool}`)}<small>{rule.expiresAt === null ? t("approvals.web.always") :

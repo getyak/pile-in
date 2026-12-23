@@ -142,6 +142,7 @@ type HostOptions = {
   env?: NodeJS.ProcessEnv;
   buildRef?: string;
   codexCommand?: string;
+  dshAutoReviewDefault?: boolean;
   testExportDir?: string;
   startTimeoutMs?: number;
   stopTimeoutMs?: number;
@@ -292,7 +293,8 @@ export class PersonalHost {
         this.options.onChanged({});
       });
       try { child.postMessage({ type: "start", ownerId, ...(this.options.connectorFree && { connectorFree: true }), dataDir: this.options.dataDir, staticDir: this.options.staticDir,
-        buildRef: this.options.buildRef, codexCommand: this.options.codexCommand }); }
+        buildRef: this.options.buildRef, codexCommand: this.options.codexCommand,
+        dshAutoReviewDefault: this.options.dshAutoReviewDefault === true }); }
       catch { fail(t("desktopstatus.host.unreachable")); }
     });
     const tracked = pending.finally(() => { if (this.startPromise === tracked) this.startPromise = null; });
