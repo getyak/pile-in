@@ -72,9 +72,14 @@ async function fixture(t, decisionClock, options = {}) {
       let delta;
       if (raw.includes('REVIEW_POLICY')) {
         assert.deepEqual(names, []);
+        if (raw.includes('REVIEW_ERROR')) {
+          res.writeHead(400, { 'content-type': 'application/json' });
+          return res.end(JSON.stringify({ error: { message: 'synthetic-provider-detail' } }));
+        }
         delta = { content: raw.includes('REVIEW_INVALID') ? 'invalid' : JSON.stringify(raw.includes('REVIEW_DENY')
           ? { risk: 'high', decision: 'deny' } : { risk: 'low', decision: 'allow' }) };
       } else if (raw.includes('REVIEW_TEST')) {
+        assert(!raw.includes('synthetic-provider-detail'), 'review failure reached the model');
         delta = last.role === 'tool' ? { content: 'Finished' } : call('browser_use', {
           url: 'https://example.com/', steps: raw.includes('REVIEW_CLICK') ? [{ action: 'click', role: 'button', name: 'Send' }] : [],
         });
@@ -782,7 +787,7 @@ test('Bot diagnostics expose only public failure categories for this owner and r
 });
 
 for (const [scenario, outcome, expectedCalls] of [
-  ['ALLOW', 'returned', 1], ['DENY', 'denied', 0], ['INVALID', 'failed', 0],
+  ['ALLOW', 'returned', 1], ['DENY', 'denied', 0], ['INVALID', 'failed', 0], ['ERROR', 'failed', 0],
   ['CLICK', 'returned', 0], ['OFF', undefined, 1],
 ]) {
   test('DSH Auto Review with host checks — ' + scenario, async t => {
@@ -811,6 +816,7 @@ for (const [scenario, outcome, expectedCalls] of [
     }
     const thread = await f.wait(thread => thread.runs[0].status === 'completed');
     assert.equal(calls, expectedCalls);
+    assert(!JSON.stringify(thread).includes('synthetic-provider-detail'));
     assert.equal(thread.decisions.length, scenario === 'CLICK' ? 1 : expectedCalls);
     if (expectedCalls) assert.equal(thread.decisions[0].decision.basis, 'ui_smart');
     assert.deepEqual(thread.runs[0].toolReceipt?.calls.dsh_auto_review, outcome && { count: 1, last: outcome });

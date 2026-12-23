@@ -121,6 +121,12 @@ async function enableAutoReview(ctx, mount) {
     const outcome = result.kind === 'allow' ? 'returned' :
       result.info?.code === 'AUTO_REVIEW_DENIED' ? 'denied' : 'failed';
     send({ type: 'activity', name: 'dsh_auto_review', outcome });
+    // DSH feeds deny reasons back to the model. Provider failures may
+    // contain headers, prompts or other details outside this conversation.
+    if (result.kind === 'deny' && result.info?.code === 'AUTO_REVIEW_FAILED') {
+      return { kind: 'deny', reason: 'Auto review failed. The tool was not executed.',
+        info: { name: 'AutoReviewFailedError', code: 'AUTO_REVIEW_FAILED' } };
+    }
     return result;
   }, { prepend: true });
   // Do not let a denial become a second, bypassable DSH prompt. This
