@@ -350,7 +350,8 @@ export async function createPersonalServer(options = {}) {
   const presets = options.toolPresets || TOOL_PRESETS;
   const webPreset = presets.find(item => item.id === 'exa' && item.type === 'mcp' && item.auth === 'none');
   const mcpAccess = new MCPAccess(store, {
-    webPreset,
+    webPreset, localUI: options.localUI,
+    waitForUI: (context, childId) => worker.waitForDshOperation(context.threadId, context.runId, childId, context.signal),
     prepareWeb: (signal, check) => saveConnection(presetConnection('exa', presets), {
       presetId: 'exa', builtinWeb: true, signal, check,
     }),

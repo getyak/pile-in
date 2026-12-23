@@ -1,3 +1,4 @@
+import { isLocalUI } from './local-ui-tools.mjs';
 import { isWebTool, webSettings } from './web-tools.mjs';
 import { t } from './i18n.mjs';
 import { APIError, id, now } from './store.mjs';
@@ -289,7 +290,7 @@ export class CollaborationRuntime {
     const isSocial = name => social.some(tool => tool.name === name);
     const plans = activeChat && chat.options?.scheduler?.managementTools(activeChat) || [];
     const offeredSettings = webSettings(this.store);
-    const webTools = activeChat && mcp ? mcp.webTools(activeChat.thread, activeChat.run) : [];
+    const webTools = activeChat && mcp ? [...mcp.webTools(activeChat.thread, activeChat.run), ...mcp.uiTools(activeChat.thread, activeChat.run)] : [];
     if (chat) { this.store.updateThread(threadId, thread => { thread.runs.find(r => r.id === runId).chatToolsEnabled = true; }); }
     const catalog = [...this.service.tools(context), ...social, ...plans, ...attachments, ...replyFiles, ...(chat ? CHAT_TOOLS : []), ...(mcp ? MCP_AGENT_TOOLS : []), ...webTools, ...(workspace?.runTools(threadId, runId) || [])];
     const extensions = context.localAgentId === 'dsh' && chat && !context.sharedGroup
@@ -303,6 +304,7 @@ export class CollaborationRuntime {
       if (chat && name === replyWithFilesTool.name) return chat.stageReplyFiles(trusted, args);
       if (workspace && name === 'workspace_read') return workspace.readRunFile(threadId, runId, args);
       if (chat && CHAT_TOOLS.some(tool => tool.name === name)) return chat.call(trusted, name, args, callId);
+      if (mcp && isLocalUI(name)) return mcp.requestUI(trusted, name, args, callId);
       if (mcp && isWebTool(name)) return mcp.requestWeb(trusted, name, args, callId, offeredSettings);
       if (mcp && name === 'mcp_search') return mcp.search(trusted, args);
       if (mcp && name === 'mcp_request') return mcp.request(trusted, args, callId);
@@ -310,7 +312,7 @@ export class CollaborationRuntime {
     }, {
       native: context.localAgentId === 'dsh',
       retainResult: name => isSocial(name) || plans.some(tool => tool.name === name) ? false : extensions?.has(name) ? name === 'pile_handoff' : isReplyFile(name) || !CHAT_TOOLS.some(tool => tool.name === name && tool.annotations.readOnlyHint) && !['artifact_read', 'mcp_search', 'mcp_request', 'workspace_read', readMessageAttachmentTool.name].includes(name) && !name.startsWith('group_') && !name.startsWith('project_'),
-      validate: (trusted, name, args, callId) => extensions?.has(name) ? extensions.validate(trusted, name, args) : chat && (isSocial(name) || plans.some(tool => tool.name === name) || isReplyFile(name) || name === 'workspace_read' || attachments.some(tool => tool.name === name) || CHAT_TOOLS.some(tool => tool.name === name)) ? chat.context({ threadId, runId }) : mcp && (isWebTool(name) || ['mcp_search', 'mcp_request'].includes(name)) ? mcp.context({ threadId, runId }) : this.service.validateSessionCall(threadId, runId, name, args, callId),
+      validate: (trusted, name, args, callId) => extensions?.has(name) ? extensions.validate(trusted, name, args) : chat && (isSocial(name) || plans.some(tool => tool.name === name) || isReplyFile(name) || name === 'workspace_read' || attachments.some(tool => tool.name === name) || CHAT_TOOLS.some(tool => tool.name === name)) ? chat.context({ threadId, runId }) : mcp && (isLocalUI(name) || isWebTool(name) || ['mcp_search', 'mcp_request'].includes(name)) ? mcp.context({ threadId, runId }) : this.service.validateSessionCall(threadId, runId, name, args, callId),
     });
     this.activeSessions.set(runId, session);
     const abort = () => session.close(); signal?.addEventListener('abort', abort, { once: true });

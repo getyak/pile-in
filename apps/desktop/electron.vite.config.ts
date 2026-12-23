@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, realpathSync } from "node:fs";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import { build as buildVite } from "vite";
@@ -56,6 +56,11 @@ export default defineConfig({
         const output = resolve(mainOutput, "personal");
         mkdirSync(output, { recursive: true });
         if (process.platform === "darwin") {
+          execFileSync("/usr/bin/xcrun", ["swiftc", "-O",
+            resolve(__dirname, "src/native/window-tools.swift"), "-o", resolve(output, "window-tools")]);
+          // Keep Playwright's runtime assets beside its code. Never copy a browser profile.
+          cpSync(realpathSync(resolve(__dirname, "node_modules/playwright-core")), resolve(output, "playwright-core"),
+            { recursive: true, filter: source => !source.endsWith("/bin") && !source.endsWith("/types") });
           execFileSync("/usr/bin/xcrun", ["clang", "-O2", "-Wall", "-Werror",
             resolve(__dirname, "src/native/working-directory.c"), "-o", resolve(output, "working-directory-host")]);
         }

@@ -1,3 +1,4 @@
+import { localUIAction, localUITarget, localUITools } from './local-ui-tools.mjs';
 import { acpChat, isACPAgent } from './chat-tool-transport.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest, now } from './store.mjs';
@@ -326,6 +327,33 @@ export class MCPAccess {
     if (thread.kind !== 'direct' || thread.memberIds.length !== 2) return null;
     return { connection, policy: { scopeVersion: 0, toolNames: [] } };
   }
+  uiTools(thread, run) {
+    if (!this.options.localUI || !this.#builtinWeb(thread, run) || run.agentSchedule || thread.friendAgentGrant ||
+        thread.federatedAgentScope || thread.sharedAgent || run.mode !== 'codex') return [];
+    return localUITools.filter(tool => typeof this.options.localUI[tool.name] === 'function');
+  }
+  uiQueue = new Map();
+  async requestUI(context, name, args, callId) {
+    const enqueue = () => {
+      context.signal?.throwIfAborted();
+      const { thread, run, contact } = this.context(context);
+      const tools = this.uiTools(thread, run);
+      if (context.federatedCallId || !tools.some(tool => tool.name === name)) fail('mcp_access_changed', 'Local UI unavailable.', 403);
+      const action = localUIAction(name, args);
+      if (typeof callId !== 'string' || !callId || callId.length > 200 ||
+          canonical(this.store.vault.redact(action)) !== canonical(action)) fail('invalid_tool_arguments', 'Invalid local action.', 400);
+      return this.#enqueue(context, action, callId, { run, contact, connection: localUITarget(action),
+        ui: true, policy: { scopeVersion: 0 }, catalog: { tools } });
+    };
+    // Native DSH owns its durable continuation. Other transports keep the
+    // tool call open and serialize parallel calls before creating approvals.
+    if (this.context(context).run.localAgentId === 'dsh') return enqueue();
+    const previous = this.uiQueue.get(context.runId) || Promise.resolve();
+    const task = previous.catch(() => {}).then(() => this.options.waitForUI(context, enqueue().runId));
+    this.uiQueue.set(context.runId, task);
+    try { return await task; }
+    finally { if (this.uiQueue.get(context.runId) === task) this.uiQueue.delete(context.runId); }
+  }
   webTools(thread, run) {
     const scope = this.#webScope(thread, run);
     const builtin = this.#builtinWeb(thread, run);
@@ -460,19 +488,19 @@ export class MCPAccess {
     if (![input.toolName, input.verification?.toolName].filter(Boolean).every(name => catalog.tools.some(tool => tool.name === name))) fail('tool_unavailable', t('serveractions.toolDenied'), 403);
     return this.#enqueue(context, input, callId, { run, contact, connection, policy, catalog });
   }
-  #enqueue(context, input, callId, { run, contact, connection, policy, catalog, web }) {
+  #enqueue(context, input, callId, { run, contact, connection, policy, catalog, web, ui }) {
     const builtin = web && connection.type === 'web';
-    const action = builtin ? input : this.options.validateAction(input, catalog.tools);
+    const action = builtin || ui ? input : this.options.validateAction(input, catalog.tools);
     const result = this.store.idempotent(`mcp-request:${run.id}`, digest(callId), input, () => {
       const { thread, run: accepted } = this.context(context);
       if (run.localAgentId !== 'dsh' && this.store.list('mcp_request').filter(item => item.parentRunId === run.id).length >= 10) fail('budget_exceeded', t('serveractions.mcpLimit'), 429);
       if (context.federatedCallId) return this.#requestFederated(context, accepted, contact, connection, policy, catalog, action);
       const child = this.store.appendRun(thread, { mode: 'connection', connectionId: connection.id, action, reuseMessageId: run.messageId, preservePending: true,
-        ...Object.fromEntries(['contactId', 'contactSnapshot', 'participantSnapshot', 'participantMemberships', 'conversationSnapshot', 'visibleAfterMessageId', 'responsePolicy', 'imPolicy', 'localAgentId', 'executionSnapshot', 'memoryIds'].map(key => [key, structuredClone(accepted[key])])) }, builtin ? connection : undefined);
+        ...Object.fromEntries(['contactId', 'contactSnapshot', 'participantSnapshot', 'participantMemberships', 'conversationSnapshot', 'visibleAfterMessageId', 'responsePolicy', 'imPolicy', 'localAgentId', 'executionSnapshot', 'memoryIds'].map(key => [key, structuredClone(accepted[key])])) }, builtin || ui ? connection : undefined);
       child.artifactReads = structuredClone(accepted.artifactReads || []);
       child.chatToolReads = structuredClone(accepted.chatToolReads || []);
       if (accepted.localAgentId === 'dsh') accepted.dshWaitingFor = child.id;
-      this.store.put('mcp_request', { id: child.id, ...(web && { web: true, webRevision: webRevision(webSettings(this.store), action.toolName) }), ...(builtin && { webTarget: connection }), threadId: thread.id, sharingIdentity: this.sharingIdentity(thread.id), parentRunId: run.id, contactId: run.contactId, accessVersion: policy.scopeVersion,
+      this.store.put('mcp_request', { id: child.id, ...(web && { web: true, webRevision: webRevision(webSettings(this.store), action.toolName) }), ...(ui && { uiTarget: connection }), ...(builtin && { webTarget: connection }), threadId: thread.id, sharingIdentity: this.sharingIdentity(thread.id), parentRunId: run.id, contactId: run.contactId, accessVersion: policy.scopeVersion,
         localBinding: structuredClone(contact.binding), binding: connectionBinding(connection), actionHash: digest(canonical(action)),
         tools: catalog.tools.filter(tool => [action.toolName, action.verification?.toolName].includes(tool.name)), createdAt: now() });
       this.store.put('thread', thread);
@@ -526,6 +554,11 @@ export class MCPAccess {
       if (thread.purpose !== 'federated_tool' || request.parentThreadId !== job.threadId || request.parentRunId !== job.runId || request.contactId !== job.binding.contactId ||
           !(parent.state === 'succeeded' || (parent.state === 'running' && !requireCompletedParent))) fail('mcp_access_changed', t('serveractions.federatedScope'), 403);
       policy = this.#federatedScope(job, run.connectionId, run.contactId);
+    } else if (request.uiTarget) {
+      const target = localUITarget(run.action);
+      if (parentRun?.status === 'running' && parentRun.contactId === run.contactId && target.id === run.connectionId &&
+          canonical(target) === canonical(request.uiTarget) && this.uiTools(thread, parentRun).some(tool =>
+            tool.name === run.action.toolName && canonical(tool) === canonical(request.tools[0]))) policy = { scopeVersion: 0 };
     } else if (request.webTarget) {
       const target = webTarget(this.store, run, run.action);
       if (this.#builtinWeb(thread, run) && target.id === run.connectionId &&
@@ -534,7 +567,7 @@ export class MCPAccess {
       const scope = this.#webScope(thread, run);
       if (scope?.connection?.id === run.connectionId && (!scope.policy.toolNames.length || scope.policy.toolNames.includes(run.action?.toolName))) policy = scope.policy;
     } else policy = this.allowed(run.connectionId, thread.id, run.contactId);
-    const connection = request.webTarget ?? this.store.get('connection', run.connectionId), contact = this.store.get('contact', run.contactId);
+    const connection = request.uiTarget ?? request.webTarget ?? this.store.get('connection', run.connectionId), contact = this.store.get('contact', run.contactId);
     if (run.sharedGroup || this.store.list('play_room').some(room => room.threadId === thread.id && room.state === 'published' && !room.closedAt) || this.sharingIdentity(thread.id) !== (request.sharingIdentity || null) || request.threadId !== thread.id || request.contactId !== run.contactId || !policy || policy.scopeVersion !== request.accessVersion || !local(contact) || canonical(contact.binding) !== canonical(request.localBinding) || !connection || canonical(connectionBinding(connection)) !== canonical(request.binding) || digest(canonical(run.action)) !== request.actionHash || memberships(thread.members) !== memberships(run.participantMemberships) || !thread.memberIds.includes(run.contactId) || this.options.canPublish?.(thread.id, run.id) === false) fail('mcp_access_changed', t('serveractions.requestAgain'));
     return true;
   }

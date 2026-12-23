@@ -10,7 +10,7 @@ import { createPersonalServer } from './index.mjs';
 let sequence = 0;
 const key = () => `chat-tools-integration-${++sequence}`;
 const inventory = ['codex', 'claude', 'pi'].map(id => ({ id, name: id, installed: true, auth: { status: 'configured' }, execution: { supported: true } }));
-async function fixture(t, { agent = 'codex', execute, remoteHandler, remoteNode = true } = {}) {
+async function fixture(t, { agent = 'codex', execute, remoteHandler, localUI, remoteNode = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'agentroom-chat-integration-')), changes = new EventEmitter();
   let remote, app;
   if (remoteHandler) {
@@ -24,7 +24,7 @@ async function fixture(t, { agent = 'codex', execute, remoteHandler, remoteNode 
   }
   const start = async () => {
     app = await createPersonalServer({ dataDir: dir, port: 0, codexCommand: process.execPath, discoverLocalAgents: async () => ({ agents: inventory }),
-      executeLocalAgent: execute, onChange: () => changes.emit('change'), remotePollMs: 1 });
+      executeLocalAgent: execute, localUI, onChange: () => changes.emit('change'), remotePollMs: 1 });
     await app.listen();
   };
   await start();
@@ -660,4 +660,46 @@ for (const agent of ['codex', 'claude', 'pi']) test(`${agent}: chat drafts a pla
   assert.equal(result.runs[1].status, 'completed', result.runs[1].error);
   assert.equal(result.messages.at(-1).text, 'No open tasks');
   assert.equal((await f.api(path + '/control')).body.plans[0].state, 'completed');
+});
+
+for (const agent of ['codex', 'claude', 'pi']) test(agent + ': UI actions wait for exact approval and return results to the same turn', async t => {
+  let invoked = 0;
+  const steps = [{ action: 'click', role: 'button', name: 'Open' }];
+  const args = { url: 'https://example.com/', steps };
+  const f = await fixture(t, { agent, localUI: {
+    browser_use: async input => { invoked++; assert.deepEqual(input, args); return { snapshot: 'new button' }; },
+    computer_use: async () => { throw new Error('denied actions must not run'); },
+  }, execute: async ({ toolSession }) => {
+    const call = async (name, args, callId) => {
+      const response = await fetch(toolSession.endpoint, { method: 'POST',
+        headers: { authorization: 'Bearer ' + toolSession.token, 'content-type': 'application/json' },
+        body: JSON.stringify({ name, arguments: args, callId }) });
+      return (await response.json()).result;
+    };
+    assert(toolSession.toolNames.includes('browser_use') && toolSession.toolNames.includes('computer_use'));
+    const receipt = await call('browser_use', args, 'first');
+    assert.equal(receipt.status, 'succeeded');
+    assert.match(receipt.result.content[0].text, /new button/);
+    assert.deepEqual(await call('browser_use', args, 'first'), receipt);
+    const denied = await call('computer_use', { bundleId: 'com.apple.TextEdit', window: 'Sample', steps: [{ action: 'read', role: 'AXTextArea' }] }, 'second');
+    assert.notEqual(denied.status, 'succeeded');
+    return { markdown: 'checked', identity: { agent } };
+  } });
+  await f.api('/threads/' + f.chat.id + '/messages', { text: 'Test actions', clientId: key() });
+  const pending = async () => (await f.wait(f.chat.id, thread => thread.decisions.some(d => d.state === 'pending'))).decisions.find(d => d.state === 'pending');
+  const card = await pending();
+  assert.equal(invoked, 0);
+  assert.deepEqual(card.payload.arguments, args);
+  assert.equal(card.exactOnly, true);
+  assert.equal(card.webPermission, undefined);
+  const decide = (item, choice, extra) => f.api('/decisions/' + item.id, { version: item.version, clientId: key(), choice, ...extra });
+  assert.equal((await decide(card, 'approve', { grantDuration: 'conversation_exact' })).status, 400);
+  assert.equal((await decide(card, 'approve')).status, 200);
+  const second = await pending();
+  assert.equal(second.payload.toolName, 'computer_use');
+  assert.equal((await decide(second, 'reject')).status, 200);
+  const done = await f.wait(f.chat.id, thread => thread.runs[0].status === 'completed');
+  assert.equal(done.runs.length, 3);
+  assert.equal(invoked, 1);
+  assert.equal(f.app.store.list('decision_attempt').length, 1);
 });
