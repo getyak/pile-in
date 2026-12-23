@@ -201,7 +201,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar, guid
               {item.url && /^https:\/\/github\.com\/getyak\/pile-in\/issues\/\d+(?:#issuecomment-\d+)?$/.test(item.url) &&
                 <a href={item.url} target="_blank" rel="noreferrer" data-testid="feedback-issue">{item.issue ? l("View comment", "查看评论", "查看留言", "コメントを見る") : "GitHub #" + item.url.split("/").at(-1)} <ExternalLink size={12}/></a>}
             </article>}
-            {stateLabel[item.state] && <small role="status">{stateLabel[item.state]}</small>}
+            {stateLabel[item.state] && <small role="status" className={desktop ? "im-reply-state" : undefined}>{stateLabel[item.state]}</small>}
           </div>)}
           {copyError && <p role="alert">{copyError}</p>}
           {error && <button type="button" ref={refreshButton} className={desktop ? "im-secondary" : "web-button"}

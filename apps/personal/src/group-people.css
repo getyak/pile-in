@@ -1,4 +1,4 @@
-.group-people { display: grid; gap: 5px; min-width: 0; align-content: start; grid-template-columns: minmax(0, 1fr); }
+.group-people, .group-member-results { display: grid; gap: 5px; min-width: 0; align-content: start; grid-template-columns: minmax(0, 1fr); }
 .group-people > label {
   display: flex; align-items: center; gap: 8px; padding: 0 12px; margin: 4px 0 8px;
   color: var(--im-muted, var(--web-muted)); border-radius: 10px; background: var(--im-well, #8881);
@@ -8,7 +8,7 @@
   flex: 1; width: 0; min-width: 0; height: 36px; padding: 0; border: 0; outline: 0; box-shadow: none;
   font: inherit; font-size: 13px; color: var(--im-ink, var(--web-ink)); background: transparent;
 }
-.group-people > p { font-size: 13px; text-align: center; color: var(--im-muted, var(--web-muted)); }
+.group-member-results > p { font-size: 13px; text-align: center; color: var(--im-muted, var(--web-muted)); }
 .group-person, .matrix-group-identity { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .group-person > span:not(.im-avatar), .matrix-group-identity > div { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .group-person strong { font-size: 14px; font-weight: 550; overflow-wrap: anywhere; }
@@ -18,8 +18,9 @@
   font-size: 13px; padding: 9px 0; color: var(--im-muted); border-bottom: 2px solid transparent;
 }
 .im-app .matrix-group-info-body nav button[aria-pressed=true] { color: var(--im-blue); border-color: currentColor; }
-.matrix-group-info-body .group-people { height: clamp(190px, 42dvh, 365px); overflow: auto; padding: 2px; }
-.matrix-group-info-body .group-people > label { position: sticky; top: 0; box-shadow: 0 0 0 5px var(--im-paper); z-index: 1; margin-inline: 2px; background: var(--im-well); }
+.matrix-group-info-body .group-people { height: clamp(190px, 42dvh, 365px); grid-template-rows: auto minmax(0, 1fr); padding: 2px; }
+.matrix-group-info-body .group-people > label { margin-inline: 2px; }
+.matrix-group-info-body .group-member-results { overflow-y: auto; }
 .matrix-group-info-body footer { border-top: 1px solid var(--im-line); padding-top: 8px; display: flex; gap: 12px; justify-content: flex-end; }
 .matrix-group-info-body .group-leave { color: var(--danger); }
 .matrix-members-trigger { position: relative; }
@@ -66,7 +67,7 @@
   margin: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap;
   max-height: 15dvh; overflow: auto;
 }
-.matrix-group-info-body .group-people > p { margin: 0 0 6px; font-size: 12px; }
+.matrix-group-info-body .group-member-results > p { margin: 0 0 6px; font-size: 12px; }
 @media (max-width: 440px) {
   .im-app .im-dialog.matrix-group-info.modal { height: fit-content; }
   .im-app .im-dialog.matrix-group-info .modal-inner { height: auto; max-height: calc(100dvh - 30px); }

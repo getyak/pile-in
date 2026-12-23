@@ -51,6 +51,7 @@ Legacy stack state, logs and generated secrets live in `.local/`, which is git-i
 
 ## Conventions
 
+- **IM design:** Continuously study and refine Pile In’s overall messaging experience, from visual style to interaction details, drawing on strong examples from Telegram’s design and source code and other open-source messaging clients where relevant.
 - **Go:**
   - module `github.com/DolphinMiner/agentstudio/server`
   - Go 1.26, `log/slog` for logs, `pgx/v5` for Postgres

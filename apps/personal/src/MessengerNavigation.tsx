@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { dateTimeFormat } from "@agentstudio/i18n";
 import { createPortal } from "react-dom";
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Bot, CalendarClock, Check, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Bot, CalendarClock, Check, CloudSync, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import "./pinned-conversations.css";
 import { useInboxMenu, usePinPress } from "./inbox-menu";
 import { contactPresenceBadge } from "./contact-presence";
@@ -57,15 +57,12 @@ function UnreadBadge({ count = 0, testId }: { count?: number; testId: string }) 
   return count > 0 ? <span className="im-unread-badge" data-testid={testId} aria-label={t("nav.unread", { count })}>{count > 99 ? "99+" : count}</span> : null;
 }
 
-export function NavigationRail({ onPlans, page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, refreshing = false, syncFailed = false, updateControl }: {
+export function NavigationRail({ onPlans, page, owner, ownerContact, pending, unread = 0, friendsUnread = false, onScreen, onProfile, onSettings, onRefresh, refreshing = false, updateControl }: {
   onPlans?: () => void; page: MessengerScreen; owner: string; ownerContact?: Contact; pending: number; unread?: number; friendsUnread?: boolean;
-  onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; refreshing?: boolean; syncFailed?: boolean; updateControl?: ReactNode;
+  onScreen: (screen: MessengerScreen) => void; onProfile: () => void; onSettings: () => void; onRefresh: () => void; refreshing?: boolean; updateControl?: ReactNode;
 }) {
   const { t } = useI18n();
   const separator = t("common.separator");
-  const refreshLabel = syncFailed
-    ? [t("nav.refresh"), t("webworkspace.owned.syncFailed")].join(" — ")
-    : t("nav.refresh");
   const [pinned, setPinned] = useState(savedPages);
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
@@ -117,12 +114,10 @@ export function NavigationRail({ onPlans, page, owner, ownerContact, pending, un
       </div>
     </div>
     <div className="im-rail-bottom">{updateControl}
-      <button type="button" className="im-icon" aria-label={refreshLabel} title={refreshLabel} data-testid="im-refresh"
+      <button type="button" className="im-icon" aria-label={t("nav.refresh")} title={t("nav.refresh")} data-testid="im-refresh"
         aria-disabled={refreshing || undefined} aria-busy={refreshing || undefined} onClick={onRefresh}>
         <RefreshCw size={18} className={refreshing ? "working" : undefined} />
-        {syncFailed && <span className="im-sync-error" aria-hidden="true" data-testid="im-account-history-error" />}
       </button>
-      <span className="sr-only" role="status">{syncFailed && t("webworkspace.owned.syncFailed")}</span>
       <button type="button" className="im-icon" aria-label={t("nav.settings")} title={t("nav.settings")} data-testid="im-settings" onClick={onSettings}><Settings2 size={21} strokeWidth={1.7} /></button></div>
   </nav>;
 }
@@ -166,11 +161,22 @@ function navigateFilters(event: ReactKeyboardEvent<HTMLDetailsElement>) {
   options[index < 0 ? start : (index + (key === "ArrowDown" ? 1 : -1) + options.length) % options.length]?.focus();
 }
 
-export function ListToolbar({ sourceFilter, screen, archived, onArchive, work, search, filter, attention = 0, inputRef, onSearch, onFilter, onNew }: {
+function AccountSyncStatus() {
+  const { t } = useI18n();
+  const description = useId();
+  return <span className="im-account-sync" role="status" tabIndex={0}
+    aria-label={t("webworkspace.owned.syncIncomplete")} aria-describedby={description}
+    data-testid="im-account-history-error">
+    <CloudSync size={15} aria-hidden="true" />
+    <span className="im-account-sync-tooltip" id={description} role="tooltip" data-testid="im-account-history-tooltip">{t("webworkspace.owned.syncFailed")}</span>
+  </span>;
+}
+
+export function ListToolbar({ sourceFilter, screen, archived, onArchive, work, search, filter, attention = 0, inputRef, onSearch, onFilter, onNew, syncFailed = false }: {
   sourceFilter?: SourceFilter;
   work?: boolean; archived: boolean; onArchive: (value: boolean) => void;
   screen: MessengerScreen; search: string; filter: string; attention?: number; inputRef: RefObject<HTMLInputElement | null>;
-  onSearch: (value: string) => void; onFilter: (value: string) => void; onNew: () => void;
+  onSearch: (value: string) => void; onFilter: (value: string) => void; onNew: () => void; syncFailed?: boolean;
 }) {
   const { t } = useI18n();
   const disclosure = useRef<HTMLDetailsElement>(null);
@@ -208,6 +214,7 @@ export function ListToolbar({ sourceFilter, screen, archived, onArchive, work, s
         </div>
       </details>}
     </div>
+    {syncFailed && <AccountSyncStatus />}
     {(screen === "chats" || screen === "contacts" || screen === "agents") && <button type="button" className="im-new-button" aria-label={addLabel} title={screen === "chats" ? t("chatlist.newChatShortcut") : addLabel} data-testid="im-new" onClick={onNew}><Plus size={21} strokeWidth={1.7} /></button>}
     {canFilter && (viewingArchive || screen === "chats" && sourceFilter?.id || filter !== "all" && activeLabel) && <div className="im-filter-applied">
       {screen === "chats" && sourceFilter?.id && <button type="button" data-testid="im-filter-device-clear"

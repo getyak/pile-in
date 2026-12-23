@@ -65,13 +65,13 @@ export function MatrixGroupInfo({ room, official, own, roster, friends, invite, 
       {intro && <p className="group-intro" dir="auto" data-testid="matrix-group-intro">{intro}</p>}
       <nav>
         <button type="button" aria-pressed={section === "joined"} data-testid="matrix-group-members" onClick={() => setTab("joined")}>{t("groupchat.tab.people")}</button>
-        {official && <button type="button" aria-pressed={section === "examples"} data-testid="matrix-group-examples"
-          onClick={() => setTab("examples")}>{t("timeline.directory.examples")}</button>}
         {roster?.canInvite && <>
           <button type="button" aria-pressed={section === "invite"} data-testid="matrix-group-invite" onClick={() => setTab("invite")}>{t("timeline.search.invite")}</button>
           {(requests.length > 0 || section === "requests") && <button type="button" aria-pressed={section === "requests"} data-testid="matrix-group-requests"
             onClick={() => setTab("requests")}>{t("timeline.search.requests")} · {requests.length}</button>}
         </>}
+        {official && <button type="button" aria-pressed={section === "examples"} data-testid="matrix-group-examples"
+          onClick={() => setTab("examples")}>{t("timeline.directory.examples")}</button>}
       </nav>
       {error && <p role="alert">{error}</p>}
       {section === "examples" ? <GroupPeople key="examples" examples people={welcomeExamples.map(({ server, name, agent, task }) => ({
