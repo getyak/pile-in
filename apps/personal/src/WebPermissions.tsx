@@ -9,10 +9,11 @@ import "./web-permissions.css";
 
 const modes = ["ask", "standard", "auto"] as const;
 type Mode = typeof modes[number];
-type Policy = { revision: string; mode: Mode; rules: { id: string; tool: WebTool; expiresAt: number | null }[] };
+type UIMode = "smart" | "ask";
+type Policy = { uiMode?: UIMode; revision: string; mode: Mode; rules: { id: string; tool: WebTool; expiresAt: number | null }[] };
 
 function validPolicy(value: Policy | null): value is Policy {
-  return !!value && modes.includes(value.mode) && typeof value.revision === "string" && Array.isArray(value.rules) &&
+  return !!value && modes.includes(value.mode) && (value.uiMode === undefined || value.uiMode === "smart" || value.uiMode === "ask") && typeof value.revision === "string" && Array.isArray(value.rules) &&
     value.rules.every(rule => rule && typeof rule.id === "string" &&
       ["web_fetch", "web_search", "web_fetch_exa", "web_search_exa"].includes(rule.tool) &&
       (rule.expiresAt === null || Number.isFinite(new Date(rule.expiresAt).getTime())));
@@ -40,7 +41,7 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
     void load();
     return () => { sequence.current++; };
   }, [load, binding]);
-  async function update(change: { mode: Mode } | { revoke: string }) {
+  async function update(change: { mode: Mode } | { uiMode: UIMode } | { revoke: string }) {
     if (!policy || saving) return;
     ++sequence.current;
     setSaving(true);
@@ -61,18 +62,26 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
     if (value && !saving) { setError(""); void load(); }
   }}>
     <Popover.Trigger type="button" ref={trigger} className="web-permission-trigger" data-testid="im-web-permission"
-      data-mode={policy.mode} title={t("approvals.web.label")}>
+      data-mode={policy.mode} title={policy.uiMode ? t("approvals.ui.permissions") : t("approvals.web.label")}>
       <Globe size={15} />{t(`approvals.web.${policy.mode}`)}<ChevronDown size={13} />
     </Popover.Trigger>
     <Popover.Portal container={trigger.current?.closest<HTMLElement>(".im-app")}>
       <Popover.Content side="top" align="start" collisionPadding={10} sideOffset={8}
-        className="web-permission-menu" aria-label={t("approvals.web.label")} data-testid="im-web-permission-menu">
+        className="web-permission-menu" aria-label={policy.uiMode ? t("approvals.ui.permissions") : t("approvals.web.label")} data-testid="im-web-permission-menu">
         <strong>{t("approvals.web.label")}</strong>
         {modes.map(mode => <button key={mode} type="button" data-testid={`im-web-mode-${mode}`}
           disabled={saving} aria-pressed={mode === policy.mode} onClick={() => void update({ mode })}>
           <span>{t(`approvals.web.${mode}`)}<small>{t(`approvals.web.${mode}Hint`)}</small></span>
           {mode === policy.mode && <Check size={16} />}
         </button>)}
+        {policy.uiMode && <>
+          <strong>{t("approvals.ui.modes")}</strong>
+          {(["smart", "ask"] as const).map(uiMode => <button key={uiMode} type="button" data-testid={`im-ui-mode-${uiMode}`}
+            disabled={saving} aria-pressed={uiMode === policy.uiMode} onClick={() => void update({ uiMode })}>
+            <span>{t(`approvals.ui.${uiMode}`)}<small>{t(`approvals.ui.${uiMode}Hint`)}</small></span>
+            {uiMode === policy.uiMode && <Check size={16} />}
+          </button>)}
+        </>}
         {!!policy.rules.length && <strong>{t("approvals.web.saved")}</strong>}
         {policy.rules.map(rule => <div key={rule.id}>
           <span>{t(`approvals.web.${rule.tool}`)}<small>{rule.expiresAt === null ? t("approvals.web.always") :

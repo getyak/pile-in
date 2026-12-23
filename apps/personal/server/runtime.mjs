@@ -1676,13 +1676,14 @@ export class PersonalWorker {
       preview: JSON.stringify({ endpoint: target.url, params: { name: run.action.toolName, arguments: run.action.arguments } }, null, 2),
     });
     if (decision.state === 'pending') return;
-    const { toolName, arguments: args } = this.decisions.executor.claim(thread.id, run.id, schemaFingerprint, binding).payload;
+    const { payload, uiOptions } = this.decisions.executor.claim(thread.id, run.id, schemaFingerprint, binding);
+    const { toolName, arguments: args } = payload;
     const parent = this.active.get(request.parentRunId);
     const deadline = AbortSignal.any([signal, parent.controller.signal, AbortSignal.timeout(60000)]);
     let result;
     try {
       deadline.throwIfAborted();
-      const output = await access.options.localUI[toolName](args, deadline);
+      const output = await access.options.localUI[toolName](args, deadline, uiOptions);
       deadline.throwIfAborted();
       const safe = this.store.vault.redact(output);
       while (safe.observations?.length && JSON.stringify(safe).length > 24000) {

@@ -167,6 +167,7 @@ export type TaskTeamStep = { contactId: string; instruction: string; expectedIde
 export type WebTool = "web_fetch" | "web_search" | "web_fetch_exa" | "web_search_exa";
 export type Decision = {
   localUI?: boolean;
+  verifyFill?: boolean;
   webPermission?: { tool: WebTool; canRemember: boolean; duration?: "web_always" | "web_hour" };
   taskTeamDraft?: { title: string; text: string; steps: TaskTeamStep[]; sourceMessageId?: string; attachmentIds?: string[] };
   kind?: "provider_approval" | "chat_action" | "acp_permission";
@@ -194,7 +195,7 @@ export type Decision = {
   preview: unknown;
   choices: { key: string; label: string }[];
   state: string;
-  decision: { choice: string; decidedAt: string; basis?: "owner" | "grant" | "web_auto" | "web_always" | "web_hour" } | null;
+  decision: { choice: string; decidedAt: string; basis?: "owner" | "ui_smart" | "grant" | "web_auto" | "web_always" | "web_hour" } | null;
   deliveryState: string | null;
   actionState: string | null;
   verificationState: string | null;

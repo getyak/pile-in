@@ -1129,3 +1129,7 @@ A request-only control reports progress for exactly as long as its own request r
 ### Mac action previews
 
 In a private local chat, the existing `personal-decision-scope` shows the URL or app and window, followed by each numbered action, target and replacement text. A zero-step browser request shows a page snapshot read. The host marks these decisions with `localUI: true`. The existing `personal-decision-preview-open` reveals the full parameters. `personal-decision-approve` approves just this list, and `personal-decision-reject` declines it. No repeat grant is available.
+
+### Mac browser and window permissions
+
+In an eligible private chat open `im-web-permission`. Under `im-web-permission-menu`, `im-ui-mode-smart` and `im-ui-mode-ask` expose the selected mode through `aria-pressed`. They are independent of public search permissions. See the [static inspection and local verification scope](api.md#browser-use-and-computer-use-on-mac). Confirm an owner-supplied static page has an automatic receipt, then check that a click or Mac edit still shows `personal-decision` before dispatch.
