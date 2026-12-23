@@ -52,10 +52,13 @@ try {
       agentCard: { ...agentCard, publicationId: publication.publicationId } },
     { ...peerMessage, id: '$mention', sentAt: Date.now() + 2, text: '@Owner hello', mentionsMe: true },
   ];
+  const managed = '@ar_' + 'a'.repeat(64) + ':agentroom-matrix.roamorrow.com';
+  const unnamed = '@ar_' + 'b'.repeat(64) + ':agentroom-matrix.roamorrow.com';
   const groupMessages = [
     { ...peerMessage, id: '$plan', text: '周六去湖边走走？' },
     { ...peerMessage, id: '$link', text: '集合地点 https://example.test/walk' },
-    { ...peerMessage, id: '$join', sender: '@lin:studio.test:8448', welcomeContact: true, senderName: '小林' },
+    { ...peerMessage, id: '$join', sender: managed, welcomeContact: true, senderName: '小林 (' + managed + ')' },
+    { ...peerMessage, id: '$unnamed', sender: unnamed, welcomeContact: true, senderName: unnamed },
     { ...peerMessage, id: '$mine', sender: snapshot.account.mxid, text: '好，我带相机。' },
     { ...peerMessage, id: '$route', sender: '@lin:studio.test:8448', senderName: '小林', text: '路线图我放在这儿了。' },
   ];
@@ -344,7 +347,31 @@ try {
   await joinContact.click();
   await expect(memberCard).toBeVisible();
   await expect(memberCard).toContainText('小林');
-  await expect(memberCard.getByTestId('matrix-member-mxid')).toHaveText('@lin:studio.test:8448');
+  const accountToggle = memberCard.getByTestId('matrix-member-account-toggle');
+  const fullAccount = memberCard.getByTestId('matrix-member-mxid');
+  await expect(memberCard).not.toContainText(/ar_|roamorrow|pilein\.im|Matrix ID/);
+  await expect(fullAccount).toHaveCount(0);
+  if (evidence) await page.getByTestId('personal-modal').screenshot({ path: resolve(evidence, 'member-card.png') });
+  await accountToggle.click();
+  await expect(fullAccount).toHaveText(managed);
+  assert.equal((await memberCard.innerText()).split(managed).length, 2);
+  await accountToggle.click();
+  await memberCard.getByTestId('matrix-member-add').dblclick();
+  assert.equal(friendRequests.length, 0, 'A double click must not skip confirmation');
+  await expect(memberCard).toHaveText('小林取消发送好友申请');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(memberCard.getByTestId('matrix-member-confirm-send')).toBeInViewport();
+  assert(await memberCard.evaluate(node => node.scrollWidth <= node.clientWidth));
+  if (evidence) await page.getByTestId('personal-modal').screenshot({ path: resolve(evidence, 'member-confirm-dark.png') });
+  await memberCard.getByTestId('matrix-member-cancel').click();
+  assert.equal(friendRequests.length, 0);
+  await page.getByTestId('personal-modal-close').click();
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.getByTestId('group-join-contact').last()).toHaveText('成员');
+  await page.getByTestId('group-join-contact').last().click();
+  await expect(memberCard).toHaveText('成员添加好友');
   await page.getByTestId('personal-modal-close').click();
   await expect(memberCard).toHaveCount(0);
   const linMessage = page.getByTestId('matrix-message').filter({ hasText: '路线图我放在这儿了。' });
@@ -355,7 +382,9 @@ try {
   await expect(memberCard).toBeVisible();
   await expect(memberCard.getByTestId('matrix-member-add')).toBeVisible();
   await memberCard.getByTestId('matrix-member-add').click();
-  await expect(memberCard.getByTestId('matrix-member-confirm')).toContainText('小林');
+  await expect(memberCard.getByTestId('matrix-member-confirm')).toBeVisible();
+  await expect(memberCard).toHaveText('小林取消发送好友申请');
+  if (evidence) await page.getByTestId('personal-modal').screenshot({ path: resolve(evidence, 'member-confirm.png') });
   await memberCard.getByTestId('matrix-member-confirm-send').click();
   await expect(memberCard.getByTestId('matrix-member-status')).toHaveText('好友申请已发送');
   assert.equal(friendRequests.length, 1);

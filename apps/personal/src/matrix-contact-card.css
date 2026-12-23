@@ -127,10 +127,35 @@
   user-select: text;
 }
 .matrix-copy-status { margin: 0; color: var(--im-muted); font-size: 12px; }
-.matrix-member-card .matrix-contact-facts { padding-block-end: 0; border-bottom: 0; }
-.matrix-member-confirm { display: grid; gap: 9px; padding: 12px; border: 1px solid var(--im-line); border-radius: 10px; }
-.matrix-member-confirm p { margin: 0; }
-.matrix-member-confirm .matrix-discard-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.im-app .im-dialog.matrix-contact-popover.modal:has(.matrix-member-card) {
+  width: min(304px, calc(100vw - 24px));
+}
+.matrix-contact-popover .matrix-member-card {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 24px 18px 18px;
+  text-align: center;
+}
+.matrix-member-card .matrix-member-more {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 10px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+.matrix-member-card .im-contact-summary {
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+}
+.matrix-member-card .im-contact-summary > .im-avatar { width: 72px; height: 72px; flex: none; }
+.matrix-member-card .im-contact-summary > div { width: 100%; }
+.matrix-member-card .im-contact-summary p { margin-top: 8px; user-select: text; }
+.matrix-member-confirm { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+.matrix-member-confirm p { grid-column: 1 / -1; margin: 0; color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
+.matrix-member-card :is(.im-primary, .im-secondary) { padding-inline: 14px; font-size: 13px; }
+.matrix-member-confirm .im-secondary { background: var(--im-well); color: var(--im-ink); }
 .matrix-member-status { margin: 0; color: var(--im-muted); font-size: 13px; }
 .matrix-contact-settings .matrix-name-editor {
   padding: 7px 8px;

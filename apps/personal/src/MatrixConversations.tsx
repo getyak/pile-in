@@ -146,6 +146,11 @@ function matrixNickname(name?: string, mxid?: string) {
   return /^@([^\s:]+):/.exec(mxid ?? cleanName ?? "")?.[1];
 }
 
+function matrixMemberName(name: string | undefined, peer: string) {
+  const nickname = matrixNickname(name, peer);
+  return nickname && !/^@?ar_[a-f0-9]{64}$/i.test(nickname) ? nickname : t("contacts.member.fallback");
+}
+
 export function matrixRoomName(room: MatrixRoomSummary, useAlias = true, official = false) {
   if (room.kind === "group") return official ? t("timeline.officialGroupName") : room.title;
   if (useAlias && room.alias) return room.alias;
@@ -316,8 +321,8 @@ export function MatrixMemberCard({ peer, name, relationship, account, deviceId, 
   act: MatrixAction; onOpenRequest?(roomId: string): void;
 }) {
   useI18n();
-  const displayName = matrixNickname(name, peer) ?? matrixNickname(undefined, peer) ?? t("matrixconversations.fallback.friend");
-  const server = memberServer(peer);
+  const displayName = matrixMemberName(name, peer);
+  const [showAccount, setShowAccount] = useState(false);
   const incoming = relationship && isMatrixInvitation(relationship);
   const outgoing = relationship && isMatrixOutgoingRequest(relationship);
   const [confirm, setConfirm] = useState(false);
@@ -325,7 +330,6 @@ export function MatrixMemberCard({ peer, name, relationship, account, deviceId, 
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(false);
-  const [requestBefore, requestAfter] = t("matrixagentcard.request.body").split("{name}");
   async function add() {
     if (!account || !deviceId || request.current) return;
     request.current = true;
@@ -343,33 +347,27 @@ export function MatrixMemberCard({ peer, name, relationship, account, deviceId, 
     }
   }
   return <article className="matrix-contact-card matrix-member-card profile-card-surface" data-testid="matrix-member-card">
-    <header className="matrix-profile-hero matrix-person-profile profile-card-header">
-      <ContactSummary contact={{ id: peer, name: displayName, kind: "human", color: "teal" }}>
-        <p dir="ltr" data-testid="matrix-member-mxid">{peer}</p>
-      </ContactSummary>
-    </header>
-    <dl className="matrix-contact-facts">
-      <dt>Matrix ID</dt><dd dir="ltr">{peer}</dd>
-      {server && <><dt>{t("matrixconversations.contact.server")}</dt><dd><bdi dir="ltr" title={serverLabel(server) === server ? undefined : server}>{serverLabel(server)}</bdi></dd></>}
-    </dl>
-    <div className="matrix-person-actions">
-      {incoming && relationship ? <button className="im-primary" type="button" data-testid="matrix-member-view-request"
-        onClick={() => onOpenRequest?.(relationship.id)}>{t("matrixconversations.action.viewFriendRequest")}</button>
-        : outgoing || sent ? <p className="matrix-member-status" role="status" data-testid="matrix-member-status">{t("matrixagentcard.status.requestSent")}</p>
-        : !confirm ? <button className="im-primary" type="button" data-testid="matrix-member-add" disabled={!account || !deviceId}
-          onClick={() => { setError(""); setConfirm(true); }}><UserPlus size={16} aria-hidden="true" />{t("profile.home.addFriend")}</button>
-        : null}
-    </div>
-    {confirm && <div className="matrix-member-confirm" data-testid="matrix-member-confirm">
-      <p>{requestBefore}<strong dir="auto">{displayName}</strong>{requestAfter}</p>
-      <p className="matrix-card-account" dir="ltr">{peer}</p>
-      {error && <p role="alert" data-testid="matrix-member-error">{error}</p>}
-      <div className="matrix-discard-actions">
-        <button className="im-secondary" type="button" disabled={sending} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
-        <button className="im-primary" type="button" disabled={sending} data-testid="matrix-member-confirm-send"
-          onClick={() => void add()}>{sending ? t("matrixagentcard.action.sending") : t("matrixagentcard.action.sendRequest")}</button>
+    <button type="button" className="im-icon matrix-member-more" data-testid="matrix-member-account-toggle"
+      aria-expanded={showAccount} aria-label={t("contacts.editor.moreInfo")} title={t("contacts.editor.moreInfo")}
+      onClick={() => setShowAccount(open => !open)}><Ellipsis size={18} aria-hidden="true" /></button>
+    <ContactSummary contact={friendPersonPortrait(peer, displayName)}>
+      {showAccount && <p dir="ltr" data-testid="matrix-member-mxid">{peer}</p>}
+    </ContactSummary>
+    {incoming && relationship ? <button className="im-primary" type="button" data-testid="matrix-member-view-request"
+      onClick={() => onOpenRequest?.(relationship.id)}>{t("matrixconversations.action.viewFriendRequest")}</button>
+      : outgoing || sent ? <p className="matrix-member-status" role="status" data-testid="matrix-member-status">{t("matrixagentcard.status.requestSent")}</p>
+      : confirm ? <div className="matrix-member-confirm" data-testid="matrix-member-confirm">
+        {error && <p role="alert" data-testid="matrix-member-error">{error}</p>}
+        <button className="im-secondary" type="button" disabled={sending} data-testid="matrix-member-cancel"
+          onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
+        <button className="im-primary" type="button" disabled={sending || !account || !deviceId} data-testid="matrix-member-confirm-send"
+          onClick={event => {
+            // This button replaces Add in place. Ignore the second click of a double-click.
+            if (event.detail <= 1) void add();
+          }}>{sending ? t("matrixagentcard.action.sending") : t("profile.preview.sendRequest")}</button>
       </div>
-    </div>}
+      : <button className="im-primary" type="button" data-testid="matrix-member-add" disabled={!account || !deviceId}
+        onClick={() => { setError(""); setConfirm(true); }}><UserPlus size={16} aria-hidden="true" />{t("profile.home.addFriend")}</button>}
   </article>;
 }
 
@@ -760,7 +758,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
     {sentAt && <time className="im-peer-message-time" dateTime={sentAt.toISOString()}>{peerMessageTime.format(sentAt)}</time>}
   </MessageTools>;
   const senderName = mine ? ownName || t("nav.me") : room?.peerMxid === message.sender ? matrixRoomName(room) :
-    matrixNickname(message.senderName, message.sender) ?? t("matrixconversations.fallback.friend");
+    matrixMemberName(message.senderName, message.sender);
   const { agent, agentCard, contactCard } = message;
   const portrait = agent ? {
     id: `${message.sender}/${agent.name}`, kind: "agent" as const, name: agent.name, color: "teal",
@@ -1124,7 +1122,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
           const startsDay = startsPeerMessageDay(day, new Date(previous?.sentAt ?? NaN));
           const dateLabel = startsDay && <div className="im-date im-peer-message-date" data-testid="matrix-chat-date"><span>{peerMessageDay.format(day)}</span></div>;
           if (message.welcomeContact) {
-            const joinName = message.contactCard?.name ?? matrixNickname(message.senderName, message.sender) ?? message.sender;
+            const joinName = matrixMemberName(message.contactCard?.name ?? message.senderName, message.sender);
             return <Fragment key={message.id}>{dateLabel}
               <GroupJoin server={memberServer(message.sender)} name={joinName} time={message.sentAt}
                 avatar={friendPersonPortrait(message.sender === mxid ? "self" : message.sender, joinName)}
