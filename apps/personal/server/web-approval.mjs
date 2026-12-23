@@ -1,5 +1,6 @@
 // Host-side approval plugin. A DSH worker lives for just one turn and must
 // never have a model-callable way to edit its own authorization rules.
+import { smartInspection } from './local-ui-tools.mjs';
 import { APIError, digest, id, now } from './store.mjs';
 import { canonical } from './decisions.mjs';
 import { t } from './i18n.mjs';
@@ -19,6 +20,9 @@ export function webApprovalPlugin(store, access, clock) {
     const saved = store.get('web_policy', thread.id);
     const policy = saved?.scope === scope ? saved :
       { id: thread.id, scope, mode: 'standard', revision: fingerprint([scope, saved?.revision]), rules: [] };
+    // Preserve an existing always-ask choice on upgrade. Other web settings
+    // (including automatic search) never grant desktop access.
+    policy.uiMode ??= (saved?.uiMode ?? saved?.mode) === 'ask' ? 'ask' : 'smart';
     policy.rules = policy.rules.filter(rule => rule.expiresAt === null || rule.expiresAt > clock());
     return policy;
   }
@@ -28,9 +32,11 @@ export function webApprovalPlugin(store, access, clock) {
     store.put('web_policy', policy);
   }
 
-  function view(policy) {
+  function view(policy, thread) {
     if (!policy) return null;
-    return { mode: policy.mode, revision: policy.revision,
+    const contactId = thread.memberIds.find(value => value !== 'self');
+    const ui = access.uiTools(thread, { contactId, mode: 'codex' }).length > 0;
+    return { mode: policy.mode, ...(ui && { uiMode: policy.uiMode }), revision: policy.revision,
       rules: policy.rules.map(({ id, tool, expiresAt }) => ({ id, tool, expiresAt })) };
   }
 
@@ -39,7 +45,12 @@ export function webApprovalPlugin(store, access, clock) {
       const thread = store.require('thread', threadId);
       const policy = policyFor(thread);
       if (!policy || command.revision !== policy.revision) changed();
-      if (modes.includes(command.mode) && command.revoke === undefined) {
+      if (command.uiMode !== undefined) {
+        if (!['smart', 'ask'].includes(command.uiMode) || command.mode !== undefined || command.revoke !== undefined ||
+            !view(policy, thread).uiMode) invalid();
+        policy.uiMode = command.uiMode;
+        policy.uiModeId = id('uiMode');
+      } else if (modes.includes(command.mode) && command.revoke === undefined) {
         policy.mode = command.mode;
         policy.modeId = id('mode');
       } else if (command.mode === undefined && policy.rules.some(rule => rule.id === command.revoke)) {
@@ -62,7 +73,7 @@ export function webApprovalPlugin(store, access, clock) {
         }
       }
       if (changedCard) store.put('thread', thread);
-      return view(policy);
+      return view(policy, thread);
     });
   }
 
@@ -104,12 +115,33 @@ export function webApprovalPlugin(store, access, clock) {
     return { id: rule.id, basis: duration };
   }
 
+  function uiPolicy(thread, run, spec) {
+    const request = store.get('mcp_request', run.id);
+    if (!request?.uiTarget || request.web || request.sharingIdentity || request.federatedCallId ||
+        request.threadId !== thread.id || request.contactId !== run.contactId || !spec.schemaFingerprint ||
+        request.actionHash !== fingerprint(spec.payload) || spec.operationType !== 'mcp' ||
+        canonical(request.localBinding) !== canonical(store.get('contact', run.contactId)?.binding)) return;
+    const parent = thread.runs.find(item => item.id === request.parentRunId);
+    if (!parent || parent.status !== 'running' || parent.contactId !== run.contactId ||
+        !access.uiTools(thread, parent).some(tool => tool.name === spec.payload.toolName)) return;
+    const policy = policyFor(thread);
+    if (!policy || policy.uiMode !== 'smart') return;
+    const message = thread.messages.find(item => item.id === parent.messageId && item.role === 'user');
+    if (!smartInspection(spec.payload, message?.text)) return { smart: true };
+    const key = fingerprint([policy.scope, policy.uiModeId, parent.id, message.id, request.actionHash, spec.schemaFingerprint]);
+    return { smart: true, authorization: { basis: 'ui_smart', id: key } };
+  }
+
   function guard(thread, run, decision, authorization) {
-    const current = request(thread, run, decision)?.authorization;
+    const current = (authorization.basis === 'ui_smart' ? uiPolicy : request)(thread, run, decision)?.authorization;
     if (!current || current.id !== authorization.id || current.basis !== authorization.basis) {
       throw new APIError(409, 'grant_revoked', t('serverchat.decisions.grantRevoked'));
     }
   }
 
-  return { name: 'web', request, remember, guard, read: threadId => view(policyFor(store.require('thread', threadId))), update };
+  function read(threadId) {
+    const thread = store.require('thread', threadId);
+    return view(policyFor(thread), thread);
+  }
+  return { name: 'web', request, uiPolicy, remember, guard, read, update };
 }

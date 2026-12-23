@@ -52,9 +52,13 @@ export class Decisions {
       const grant = !exactOnly && spec.operationType === 'mcp' && spec.schemaFingerprint ? this.store.list('decision_grant').find(item =>
         item.scopeFingerprint === scopeFingerprint && item.state === 'active' && item.expiresAt > this.clock() && item.used < item.maxUses) : null;
       const web = this.options.webApproval?.request(thread, run, spec);
-      const basis = web?.authorization?.basis ?? (grant ? 'grant' : null);
+      const ui = original?.uiTarget && this.options.webApproval?.uiPolicy(thread, run, spec);
+      const authorization = ui?.authorization ?? web?.authorization;
+      const basis = authorization?.basis ?? (grant ? 'grant' : null);
       const decision = { id: id('dec'), runId, version: 1, requestType: 'authorization', authority: 'agentroom', operationType: spec.operationType,
         ...(original?.uiTarget && { localUI: true }),
+        ...(ui?.smart && spec.payload.toolName === 'computer_use' &&
+          spec.payload.arguments.steps.some(step => step.action === 'fill') && { verifyFill: true }),
         title: spec.title, summary: spec.summary, preview: spec.preview, payload: structuredClone(spec.payload), endpoint: connection.url,
         identity: { label: connection.name, authentication: connection.credentialRef || connection.profileId ? 'bearer' : 'none', identityVerified: false },
         ...(spec.schemaFingerprint ? { schemaFingerprint: spec.schemaFingerprint } : {}), ...(exactOnly ? { exactOnly: true } : {}),
@@ -63,10 +67,10 @@ export class Decisions {
         state: basis ? 'decided' : 'pending', decision: basis ? { choice: 'approve', decidedAt: now(), basis } : null,
         ...(grant ? { grantId: grant.id } : {}), deliveryState: 'not_sent', actionState: 'not_started', verificationState: 'not_started', createdAt: now() };
       this.store.put('decision_identity', { id: decision.id, ...connectionIdentity(connection), binding: identity,
-        ...(web?.authorization && { webAuthorization: web.authorization }),
+        ...(authorization && { webAuthorization: authorization }),
         payloadHash: fingerprint, scopeFingerprint, schemaFingerprint: spec.schemaFingerprint || null });
       thread.decisions.push(decision); run.status = basis ? 'running' : 'needs_input'; run.phase = 'prepare';
-      thread.status = run.status; thread.summary = web?.authorization ? '已按本次对话的联网权限批准' : grant ? '沿用已明确授权的相同操作' : spec.summary; thread.updatedAt = now();
+      thread.status = run.status; thread.summary = ui?.authorization ? '已按智能模式批准静态读取' : web?.authorization ? '已按本次对话的联网权限批准' : grant ? '沿用已明确授权的相同操作' : spec.summary; thread.updatedAt = now();
       this.store.event(thread, basis ? 'decision' : 'needs_input', thread.summary, { runId, decisionId: decision.id });
       this.store.refreshThread(thread);
       this.store.put('thread', thread); return decision;
@@ -247,6 +251,7 @@ export class Decisions {
       if (grant && grant.used >= grant.maxUses) fail('grant_exhausted', t('serverchat.decisions.grantExhausted'));
       if (!run || !['running','queued'].includes(run.status)) fail('inactive_decision', t('serverchat.decisions.runCannotDispatch'));
       const { connection, stored } = this.assertIdentity(decision, run, thread);
+      if (decision.decision.basis === 'ui_smart' && stored?.webAuthorization?.basis !== 'ui_smart') fail('grant_revoked', t('serverchat.decisions.grantRevoked'));
       if (stored?.webAuthorization) {
         if (!this.options.webApproval) fail('grant_revoked', t('serverchat.decisions.grantRevoked'));
         this.options.webApproval.guard(thread, run, decision, stored.webAuthorization);
@@ -265,7 +270,8 @@ export class Decisions {
         payloadHash: payloadHash(decision.payload), ...(grant ? { grantId: grant.id, authorityEpoch: grant.authorityEpoch } : {}), createdAt: now() });
       run.status = 'running'; run.deliveryState = 'sending'; run.actionState = 'running'; run.phase = 'dispatch';
       decision.deliveryState = 'sending'; decision.actionState = 'running'; this.store.put('thread', thread);
-      return { operationId: runId, payload: structuredClone(decision.payload) };
+      return { operationId: runId, payload: structuredClone(decision.payload),
+        ...(decision.localUI && { uiOptions: { staticOnly: decision.decision.basis === 'ui_smart', verifyFill: !!decision.verifyFill } }) };
     });
   }
 

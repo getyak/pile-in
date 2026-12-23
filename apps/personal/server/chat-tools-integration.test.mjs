@@ -730,3 +730,77 @@ test('cancelling a dispatched desktop action preserves uncertainty without locki
   assert.equal(f.app.store.unresolved(done.runs[1]), false);
   assert.equal(f.app.store.require('decision_attempt', card.runId).state, 'unknown');
 });
+
+test('smart UI is per chat, independent of web auto and reversible without approving pending actions', async t => {
+  const calls = [];
+  const url = 'https://example.com/guide.html';
+  const f = await fixture(t, { localUI: {
+    browser_use: async (_args, _signal, options) => { calls.push(options); return { snapshot: 'example' }; },
+    computer_use: async (_args, _signal, options) => { calls.push(options); return { fillChecks: [true] }; },
+  }, execute: async ({ toolSession }) => {
+    const call = async (name, args) => {
+      const response = await fetch(toolSession.endpoint, { method: 'POST',
+        headers: { authorization: 'Bearer ' + toolSession.token, 'content-type': 'application/json' },
+        body: JSON.stringify({ name, arguments: args, callId: key() }) });
+      return (await response.json()).result;
+    };
+    await call('browser_use', { url, steps: [] });
+    await call('computer_use', { bundleId: 'com.apple.TextEdit', window: 'Sample',
+      steps: [{ action: 'fill', role: 'AXTextArea', text: 'test' }] });
+    await call('browser_use', { url, steps: [] });
+    return { markdown: 'done', identity: { agent: 'codex' } };
+  } });
+  const path = '/threads/' + f.chat.id + '/web-permissions';
+  let policy = (await f.api(path)).body;
+  assert.equal(policy.uiMode, 'smart');
+  const change = async settings => {
+    const r = await f.api(path, { ...settings, revision: policy.revision, clientId: key() });
+    assert.equal(r.status, 200);
+    policy = r.body;
+  };
+  assert.equal((await f.api(path, { uiMode: 'auto', revision: policy.revision, clientId: key() })).status, 400);
+  await change({ mode: 'auto' });
+  await f.api('/threads/' + f.chat.id + '/messages', { text: 'Read ' + url, clientId: key() });
+  const pending = () => f.wait(f.chat.id, thread => thread.decisions.some(d => d.state === 'pending'));
+  const first = await pending();
+  assert.equal(first.decisions[0].decision?.basis, 'ui_smart');
+  assert.equal(first.decisions[0].webPermission, undefined);
+  assert.deepEqual(calls, [{ staticOnly: true, verifyFill: false }]);
+  const edit = first.decisions[1];
+  assert.equal(edit.verifyFill, true);
+  await change({ uiMode: 'ask' });
+  assert.equal(policy.mode, 'auto');
+  const decide = (card, choice) => f.api('/decisions/' + card.id, { version: card.version, choice, clientId: key() });
+  await decide(edit, 'approve');
+  const second = await pending();
+  assert.deepEqual(calls[1], { staticOnly: false, verifyFill: true });
+  assert.equal(second.decisions[2].state, 'pending');
+  await change({ uiMode: 'smart' });
+  await decide(second.decisions[2], 'reject');
+  await f.wait(f.chat.id, thread => thread.runs[0].status === 'completed');
+  assert.equal(calls.length, 2);
+  await change({ uiMode: 'ask' });
+  await f.restart();
+  assert.equal((await f.api(path)).body.uiMode, 'ask');
+});
+
+test('smart Mac verification failures do not report a completed edit or retry it', async t => {
+  let calls = 0;
+  const f = await fixture(t, { localUI: {
+    computer_use: async () => { calls++; return { fillChecks: [false] }; },
+  }, execute: async ({ toolSession }) => {
+    const response = await fetch(toolSession.endpoint, { method: 'POST',
+      headers: { authorization: 'Bearer ' + toolSession.token, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'computer_use', arguments: { bundleId: 'com.apple.TextEdit', window: 'Sample',
+        steps: [{ action: 'fill', role: 'AXTextArea', text: 'test' }] }, callId: key() }) });
+    assert.equal((await response.json()).result.status, 'failed');
+    return { markdown: 'stopped', identity: { agent: 'codex' } };
+  } });
+  await f.api('/threads/' + f.chat.id + '/messages', { text: 'Test mismatch', clientId: key() });
+  const { decisions: [card] } = await f.wait(f.chat.id, thread => thread.decisions.length);
+  assert.equal(card.verifyFill, true);
+  await f.api('/decisions/' + card.id, { version: card.version, choice: 'approve', clientId: key() });
+  const done = await f.wait(f.chat.id, thread => thread.runs[0].status === 'completed');
+  assert.equal(done.runs[1].actionState, 'failed');
+  assert.equal(calls, 1);
+});

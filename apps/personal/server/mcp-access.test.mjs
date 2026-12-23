@@ -711,3 +711,62 @@ test('local UI stays private and lost approvals or dispatched attempts cannot re
   assert.equal(after.runs.some(run => store.unresolved(run)), false);
   assert.equal(store.nextQueuedRun(after), null);
 });
+
+test('smart browser checks the originating owner message and mode generation at dispatch', async t => {
+  const { webApprovalPlugin } = await import('./web-approval.mjs');
+  const { store, access, context } = await fixture(t);
+  access.options.localUI = { browser_use: () => {} };
+  access.options.waitForUI = (_context, id) => id;
+  const url = 'https://example.com/';
+  store.updateThread('chat', thread => {
+    thread.kind = 'direct';
+    thread.members.pop();
+    thread.memberIds.pop();
+    thread.runs[0].participantMemberships = thread.members;
+    thread.messages[0].text = 'Inspect ' + url;
+  });
+  const policy = webApprovalPlugin(store, access, Date.now);
+  const decisions = new Decisions(store, { webApproval: policy, assertMCPRequest: (thread, run) => access.assertRequest(thread, run) });
+  async function prepare(callId) {
+    const id = await access.requestUI(context, 'browser_use', { url, steps: [] }, callId);
+    const run = store.require('thread', 'chat').runs.find(item => item.id === id);
+    const card = decisions.request('chat', id, { operationType: 'mcp', schemaFingerprint: 'browser', payload: run.action });
+    assert.equal(card.decision.basis, 'ui_smart');
+    return () => decisions.executor.claim('chat', id, 'browser');
+  }
+  const first = await prepare('first');
+  for (const uiMode of ['ask', 'smart']) {
+    policy.update('chat', { uiMode, revision: policy.read('chat').revision, clientId: crypto.randomUUID() });
+  }
+  assert.throws(first, { code: 'grant_revoked' });
+  const second = await prepare('second');
+  store.updateThread('chat', thread => { thread.messages[0].text = 'Changed'; });
+  assert.throws(second, { code: 'grant_revoked' });
+  assert.equal(store.list('decision_attempt').length, 0);
+});
+
+test('changing the local Agent cannot drop a restrictive UI preference, including legacy ask', async t => {
+  const { webApprovalPlugin } = await import('./web-approval.mjs');
+  const { store, access, context } = await fixture(t);
+  access.options.localUI = { browser_use: () => {} };
+  access.options.waitForUI = (_context, id) => id;
+  const url = 'https://example.com/';
+  store.updateThread('chat', thread => {
+    thread.kind = 'direct';
+    thread.members.pop();
+    thread.memberIds.pop();
+    thread.runs[0].participantMemberships = thread.members;
+    thread.messages[0].text = url;
+  });
+  const policy = webApprovalPlugin(store, access, Date.now);
+  store.put('web_policy', { id: 'chat', mode: 'ask', scope: 'old', rules: [] });
+  assert.equal(policy.read('chat').uiMode, 'ask');
+  policy.update('chat', { revision: policy.read('chat').revision, uiMode: 'ask', clientId: crypto.randomUUID() });
+  store.put('contact', { ...store.require('contact', 'planner'), binding: { type: 'local', localAgentId: 'pi' } });
+  store.updateThread('chat', thread => { thread.runs[0].localAgentId = 'pi'; });
+  assert.equal(policy.read('chat').uiMode, 'ask');
+  const id = await access.requestUI(context, 'browser_use', { url, steps: [] }, 'after-switch');
+  const run = store.require('thread', 'chat').runs.find(item => item.id === id);
+  const decisions = new Decisions(store, { webApproval: policy });
+  assert.equal(decisions.request('chat', id, { operationType: 'mcp', schemaFingerprint: 'browser', payload: run.action }).state, 'pending');
+});

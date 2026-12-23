@@ -13,6 +13,7 @@ struct Command: Decodable {
     let bundleId: String
     let window: String
     let steps: [Step]
+    let verifyFill: Bool?
 }
 func stop(_ code: String) -> Never {
     print(code)
@@ -57,6 +58,7 @@ func elements() -> [AXUIElement] {
     return items
 }
 var observations = [[String:String]]()
+var fillChecks = [Bool]()
 for step in request.steps {
     let matches = elements().filter { string($0, "AXRole") == step.role && (step.name == nil || label($0) == step.name) }
     guard matches.count == 1, let item = matches.first else { stop("element") }
@@ -67,11 +69,21 @@ for step in request.steps {
     case "fill":
         guard let text = step.text, ["AXTextArea", "AXTextField"].contains(step.role),
               AXUIElementSetAttributeValue(item, "AXValue" as CFString, text as CFString) == .success else { stop("fill") }
+        if request.verifyFill == true {
+            guard CFEqual(target, selectedWindow()), let current = attribute(item, "AXWindow"), CFEqual(current, target) else { stop("changed") }
+            // Never disclose pre-existing or transformed text without an explicit read.
+            guard let value = attribute(item, "AXValue") as? String, value.utf8.elementsEqual(text.utf8) else {
+                stop("mismatch")
+            }
+            fillChecks.append(true)
+        }
     case "read":
         guard let value = attribute(item, "AXValue") else { stop("read") }
         observations.append(["role":step.role, "value":String(String(describing: value).prefix(4000))])
     default: stop("invalid")
     }
 }
-let data = try JSONSerialization.data(withJSONObject: ["completedSteps": request.steps.count, "observations": observations])
+var result: [String: Any] = ["completedSteps": request.steps.count, "observations": observations]
+if !fillChecks.isEmpty { result["fillChecks"] = fillChecks }
+let data = try JSONSerialization.data(withJSONObject: result)
 FileHandle.standardOutput.write(data)

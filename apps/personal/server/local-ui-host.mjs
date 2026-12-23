@@ -18,26 +18,26 @@ export function desktopUITools() {
   };
 }
 
-export function runComputer(input, signal, executable = helper) {
+export function runComputer(input, signal, { verifyFill = false } = {}) {
   const { arguments: args } = localUIAction('computer_use', input);
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const child = execFile(executable, [], { signal, timeout: 30000, maxBuffer: 256000, env: {} }, (error, stdout) => {
+    const child = execFile(helper, [], { signal, timeout: 30000, maxBuffer: 256000, env: {} }, (error, stdout) => {
       if (error) {
         const reason = stdout?.trim();
-        const code = ['permission', 'application', 'window', 'element', 'changed', 'read', 'press', 'fill', 'too_large'].includes(reason) ? reason : 'unavailable';
+        const code = ['permission', 'application', 'window', 'element', 'changed', 'read', 'press', 'fill', 'mismatch', 'too_large'].includes(reason) ? reason : 'unavailable';
         reject(new Error(code)); return;
       }
       try { resolve(JSON.parse(stdout)); } catch { reject(new Error('unavailable')); }
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify(args));
+    child.stdin.end(JSON.stringify({ ...args, verifyFill }));
   });
 }
 
 // Never continue a page request through Chromium's network stack. Pin DNS at
 // socket creation, drop cookies and referrers, and validate every redirect.
-export async function servePublicRoute(route, origin, signal) {
+export async function servePublicRoute(route, origin, signal, staticOnly = false) {
   const request = route.request();
   const url = publicWebURL(request.url());
   if (!url || url.origin !== origin || request.method() !== 'GET' ||
@@ -61,12 +61,29 @@ export async function servePublicRoute(route, origin, signal) {
     for (const key of ['content-type', 'content-security-policy', 'x-content-type-options', 'content-encoding']) {
       if (response.headers[key]) headers[key] = response.headers[key];
     }
+    if (staticOnly) {
+      if (!/^text\/(?:html|plain|markdown)(?:;|$)/i.test(headers['content-type'] || '')) return route.abort();
+      headers['content-security-policy'] = "default-src 'none'; base-uri 'none'; form-action 'none'; sandbox";
+    }
     await route.fulfill({ status, headers, body: Buffer.concat(chunks) });
   } finally { response.destroy(); }
 }
 
-export async function runBrowser(input, signal) {
+// An automatic inspection can spend exactly one anonymous request on the
+// reviewed document. Even same-site scripts, frames and refreshes are blocked.
+export function staticDocument(url) {
+  let sent = false;
+  return request => {
+    if (sent || request.method() !== 'GET' || request.resourceType() !== 'document' || request.url() !== url) return false;
+    sent = true;
+    return true;
+  };
+}
+
+export async function runBrowser(input, signal, { staticOnly = false } = {}) {
   const { arguments: args } = localUIAction('browser_use', input);
+  if (staticOnly && args.steps.some(step => step.action !== 'read')) throw new Error('interactive');
+  const allow = staticOnly && staticDocument(args.url);
   const { origin } = new URL(args.url);
   const packaged = asset('./playwright-core/index.js');
   const { chromium } = createRequire(import.meta.url)(existsSync(packaged) ? packaged : '../../desktop/node_modules/playwright-core');
@@ -81,9 +98,12 @@ export async function runBrowser(input, signal) {
   signal.addEventListener('abort', abort, { once: true });
   try {
     signal.throwIfAborted();
-    const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+    const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false, javaScriptEnabled: !staticOnly });
     await context.routeWebSocket('**/*', socket => socket.close());
-    await context.route('**/*', route => servePublicRoute(route, origin, active).catch(() => route.abort().catch(() => {})));
+    await context.route('**/*', route => {
+      if (allow && !allow(route.request())) return route.abort();
+      return servePublicRoute(route, origin, active, staticOnly).catch(() => route.abort().catch(() => {}));
+    });
     const page = await context.newPage();
     context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
     page.setDefaultTimeout(40000);
@@ -105,7 +125,7 @@ export async function runBrowser(input, signal) {
     }
     const snapshot = await page.locator('body').ariaSnapshot();
     check();
-    return { completedSteps: args.steps.length, url: page.url(), observations, snapshot: snapshot.slice(0, 12000), truncated: snapshot.length > 12000 };
+    return { ...(staticOnly && { staticOnly: true }), completedSteps: args.steps.length, url: page.url(), observations, snapshot: snapshot.slice(0, 12000), truncated: snapshot.length > 12000 };
   } finally {
     controller.abort();
     signal.removeEventListener('abort', abort);
