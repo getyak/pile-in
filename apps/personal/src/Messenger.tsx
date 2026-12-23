@@ -2522,7 +2522,7 @@ function Messenger() {
         Boolean(conversationReading.enabled && effectiveReads?.some(item => item.manualUnread)) ||
         localThreads.some(item => !localAccountThreads.has(item.id) && !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
-      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)} syncFailed={accountState?.accountSyncFailed}
+      onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)}
       onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
@@ -2537,7 +2537,8 @@ function Messenger() {
           setShowArchive(value); setFilter("all"); setSearch("");
         }} work={showingWork} search={showingWork ? workSearch : search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
         onSearch={showingWork ? setWorkSearch : value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
-        onFilter={value => { if (screen === "approvals") clearApprovalSelection(); setFilter(value); }} onNew={newAction} />
+        onFilter={value => { if (screen === "approvals") clearApprovalSelection(); setFilter(value); }} onNew={newAction}
+        syncFailed={Boolean(accountState?.accountSyncFailed)} />
       {directoryPage && <ContactLabelFilters />}
       {screen === "approvals" && approvalMode !== "work" && approvalAgentId && <div className="im-approval-scope" data-testid="im-approval-agent-scope">
         <span>{approvalAgent?.name || translate("messenger.list.currentAgent")}</span>

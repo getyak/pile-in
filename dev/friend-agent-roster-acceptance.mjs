@@ -27,6 +27,9 @@ const room = { id: '!friend:example.test', title: 'Neo', kind: 'contact', member
 const feedbackMxid = '@ar_48b3daf2e36a1f85c0b6246d37f7aec14c0ad5893cb992858c9d63a7943ba47b:agentroom-matrix.roamorrow.com';
 const group = { id: '!group:example.test', title: '周末计划', kind: 'group', membership: 'join', encrypted: true, updatedAt: room.updatedAt };
 group.portraits = [{ mxid: '@owner:example.test', name: '小雨' }, { mxid: room.peerMxid, name: 'Neo' }, { mxid: '@lin:studio.test:8448', name: '小林' }];
+group.portraits.push(...Array.from({ length: 5 }, (_, index) => ({
+  mxid: `@visitor${index}:example.test`, name: `周末小队成员 ${index + 1}`,
+})));
 const snapshot = { state: 'ready', account: { mxid: '@owner:example.test', deviceId: 'SYNTHETIC', homeserver: 'https://example.test' }, rooms: [room, group] };
 const publication = { agentId: 'researcher', name: '研究助手', avatar: null, capability: 'conversation', availability: 'ready',
   publicationId: 'published-researcher', publicationVersion: 1, targetKey: 'researcher-key', skills: ['文档摘要', '资料整理'] };
@@ -41,6 +44,17 @@ const roster = { ready: true, friendshipOnly: true, cards: [publication], friend
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' && { channel: 'chrome' }) });
 try {
   const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+  async function checkRosterScroll(screenshot) {
+    const search = page.getByTestId('group-member-search');
+    const results = page.getByTestId('group-member-results');
+    const before = await search.boundingBox();
+    await results.evaluate(node => { node.scrollTop = 90; });
+    assert(await results.evaluate(node => node.scrollTop > 0), 'Fixture must overflow the roster');
+    assert.deepEqual(await search.boundingBox(), before, 'Search stays in place while scrolling');
+    const list = await results.boundingBox();
+    assert(before && list && list.y >= before.y + before.height, 'Rows are clipped below the search field');
+    if (evidence) await page.getByTestId('matrix-group-info').screenshot({ path: resolve(evidence, screenshot), animations: 'disabled' });
+  }
   const errors = [], calls = [], shareCommands = [], verificationCommands = [], composerCommands = [];
   page.on('pageerror', error => errors.push(error.message));
   const peerMessage = { sender: room.peerMxid, senderName: room.title, sentAt: Date.now() };
@@ -65,6 +79,7 @@ try {
   const invites = [];
   const friendRequests = [];
   let requestId = '$knock';
+  let canInvite = true;
   let pinned = [];
   const groupAgents = [
     { ownerMxid: snapshot.account.mxid, agentId: 'local-codex-test', enableEventId: '$enabled-weekend', name: '周末顾问', proactive: false },
@@ -119,7 +134,7 @@ try {
         messages: command.history ? [{ ...peerMessage, id: '$old', text: '上次的集合地点', sentAt: peerMessage.sentAt - 86400000 }, ...groupMessages] : groupMessages,
         hasEarlier: !command.history,
         pins: { eventIds: pinned, canEdit: true, timelineRevision: 1 },
-        groupRoster: { topic: '周六沿湖散步，记得带上相机。', joined: group.portraits, invited: [], canInvite: true,
+        groupRoster: { topic: '周六沿湖散步，记得带上相机。', joined: group.portraits, invited: [], canInvite,
           requests: requestId ? [{ mxid: '@new:example.test', name: '小夏', requestId }] : [] },
         groupParticipation: { proactive: groupProactive, canManage: true, canManageAgents: true, agents: groupAgents } }), ...(['agent-view', 'agent-share', 'agent-call'].includes(command.action) &&
       { agents: { ...roster, cards: profiles?.length && publicationAvailable
@@ -401,10 +416,16 @@ try {
   await expect(page.getByTestId('matrix-group-examples')).toHaveCount(0);
   await expect(page.getByTestId('group-server-heading')).toHaveCount(2);
   await expect(page.getByTestId('group-sender-server').last()).toHaveText('studio.test:8448');
+  await checkRosterScroll('group-scrolled.png');
+  await page.getByTestId('group-member-search').fill('example.test');
+  await expect(page.getByTestId('group-member-results')).toHaveJSProperty('scrollTop', 0);
   await page.getByTestId('group-member-search').fill('studio.test 小林');
   await expect(page.getByTestId('group-member-row')).toHaveCount(1);
+  await page.getByTestId('group-account-toggle').click();
+  await expect(page.getByTestId('group-full-id')).toHaveText('@lin:studio.test:8448');
+  await page.getByTestId('group-account-toggle').click();
   await page.getByTestId('group-member-search').clear();
-  await expect(page.getByTestId('group-member-row')).toHaveCount(3);
+  await expect(page.getByTestId('group-member-row')).toHaveCount(group.portraits.length);
   const avatar = await page.getByTestId('group-member-row').first().getByTestId('im-avatar').boundingBox();
   assert(avatar && avatar.width === avatar.height, 'Roster portraits stay square');
   if (evidence) await page.screenshot({ path: resolve(evidence, 'group-info.png') });
@@ -540,6 +561,7 @@ try {
 
   // Simulate a linked community, including a later switch to a different Friends identity.
   group.title = '来都来了';
+  canInvite = false;
   await page.evaluate(() => window.refreshRoster());
   await page.evaluate(({ id, mxid }) => {
     const original = window.agentStudioPersonal.request;
@@ -559,6 +581,8 @@ try {
   assert.equal(composerCommands[10].action, 'send');
   await page.getByTestId('matrix-group-title').click();
   if (evidence) await page.screenshot({ path: resolve(evidence, 'community-info.png'), animations: 'disabled' });
+  await expect(page.getByTestId('matrix-group-invite')).toHaveCount(0);
+  await checkRosterScroll('community-scrolled.png');
   await page.getByTestId('matrix-group-examples').click();
   await expect(page.getByTestId('group-example-row')).toHaveCount(6);
   await expect(page.getByTestId('group-member-row')).toHaveCount(0);
@@ -566,10 +590,11 @@ try {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.emulateMedia({ colorScheme: 'dark' });
   assert(await page.getByTestId('matrix-group-info').evaluate(node => node.scrollWidth <= node.clientWidth));
+  await checkRosterScroll('examples-scrolled-narrow.png');
   if (evidence) await page.screenshot({ path: resolve(evidence, 'group-examples-narrow.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.getByTestId('matrix-group-members').click();
-  await expect(page.getByTestId('group-member-row')).toHaveCount(3);
+  await expect(page.getByTestId('group-member-row')).toHaveCount(group.portraits.length);
   await page.getByTestId('matrix-group-leave').click();
   await page.getByTestId('matrix-group-leave').click();
   await expect(page.getByTestId('matrix-room-row').filter({ hasText: group.title })).toHaveCount(0);

@@ -90,7 +90,7 @@ export function AgentTurn({ turn, name, desktop, interactive, saveReaction, ques
     <ChatBubble incoming={false} label={you} testId={testId} author="user" messageId={question.id}
       actions={actions(question, questionActions)} className={desktop ? "" : "web-message web-user-message"}>
       {quote && <ReplyQuote target={{ ...quote, name: quote.id.endsWith("/reply") ? name : you }} jump={jumpToQuote} />}
-      <p dir="auto" className="agent-question">{question.text}{time}</p>{attachments}
+      <p dir="auto" className={desktop ? "agent-question prose" : "agent-question"}>{question.text}{time}</p>{attachments}
     </ChatBubble>
     {(turn.reply || turn.partial) && <ChatBubble incoming label={name} testId={testId} author="agent" messageId={answer.id}
       actions={actions(answer, replyActions)} className={desktop ? "" : "web-message web-agent-reply"}>
