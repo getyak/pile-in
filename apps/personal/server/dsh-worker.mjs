@@ -19,6 +19,8 @@ const plugins = {
   'tools': () => import('@deepseek-ai/dsh-tools'),
   'tool-registry-native': () => import('@deepseek-ai/dsh-tool-registry-native'),
   'agent': () => import('@deepseek-ai/dsh-agent'),
+  'user-approval': () => import('@deepseek-ai/dsh-user-approval'),
+  'experimental-auto-review': () => import('@deepseek-ai/dsh-experimental-auto-review'),
   'agent-loop': () => import('@deepseek-ai/dsh-agent-loop'),
   'fs-local': () => import('@deepseek-ai/dsh-fs-local'),
   'working-directory': () => import('@deepseek-ai/dsh-working-directory'),
@@ -92,7 +94,47 @@ function providers(profile) {
   return { [provider]: route };
 }
 
-async function run({ profile, key, tools, prompt, skills, scheduled, verify, root }) {
+// DSH's bundled preset selector requires a shell executor and changes
+// its sandbox mode. This worker has no shell. Expose only Auto registration
+// and a fixed turn-scoped selection to the official reviewer, never an
+// executor or a writable permission surface. Every allow still goes through
+// remoteTool and the host's exact dispatch checks.
+async function enableAutoReview(ctx, mount) {
+  await mount('user-approval');
+  const { setApprovalPolicy } = await plugins['user-approval']();
+  let admission;
+  ctx.provide('permissionPresets', {
+    registerAuto(admit) {
+      admission = admit;
+      return async () => { admission = undefined; };
+    },
+    current() { return 'auto'; },
+    // Auto requests a switch to full access when unloaded. Fail closed.
+    set() { admission = undefined; },
+  });
+  await mount('experimental-auto-review');
+  if (!admission) throw new Error('reviewer unavailable');
+  admission();
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    if (!admission || !exec.agent) return { kind: 'cancel' };
+    const result = await next();
+    const outcome = result.kind === 'allow' ? 'returned' :
+      result.info?.code === 'AUTO_REVIEW_DENIED' ? 'denied' : 'failed';
+    send({ type: 'activity', name: 'dsh_auto_review', outcome });
+    // DSH feeds deny reasons back to the model. Provider failures may
+    // contain headers, prompts or other details outside this conversation.
+    if (result.kind === 'deny' && result.info?.code === 'AUTO_REVIEW_FAILED') {
+      return { kind: 'deny', reason: 'Auto review failed. The tool was not executed.',
+        info: { name: 'AutoReviewFailedError', code: 'AUTO_REVIEW_FAILED' } };
+    }
+    return result;
+  }, { prepend: true });
+  // Do not let a denial become a second, bypassable DSH prompt. This
+  // policy affects DSH's own prompts only. Pile In can still ask the owner.
+  return agent => setApprovalPolicy(agent.session, 'never');
+}
+
+async function run({ profile, key, tools, prompt, skills, scheduled, verify, root, autoReview }) {
   const ctx = new Context();
   // The key is scoped to this one child. No plugin which starts user commands
   // or exposes the process environment is mounted in the chat worker.
@@ -140,7 +182,9 @@ async function run({ profile, key, tools, prompt, skills, scheduled, verify, roo
       }
       return decision;
     });
+    const configureReview = autoReview && !scheduled && !verify ? await enableAutoReview(ctx, mount) : null;
     handle = await ctx.agents.create({ sessionId: randomUUID(), agentOptions: { provider: profile.provider, model: profile.model } });
+    configureReview?.(handle.agent);
     handle.agent.followup(userMessage(prompt));
     do {
       await handle.agent.whenIdle();

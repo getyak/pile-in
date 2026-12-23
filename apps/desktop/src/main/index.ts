@@ -1101,6 +1101,8 @@ if (!gotLock) {
           return metric ? { pid: metric.pid, creationTime: metric.creationTime, type: metric.type, name: metric.name || "" } : null;
         },
         buildRef: process.env.PERSONAL_BUILD_REF || __APP_REVISION__, codexCommand: process.env.AGENTSTUDIO_CODEX_BIN,
+        dshAutoReviewDefault: process.platform === "darwin" && !workspaceProfile.testMode && !automation.enabled &&
+          systemPreferences.getUserDefault("PileInDSHAutoReview", "boolean") === true,
         testExportDir: process.env.AGENTSTUDIO_PERSONAL_EXPORT_DIR,
         onFederatedReady: () => {
           matrixHost?.recheckAgentAuthority();

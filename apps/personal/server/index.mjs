@@ -363,7 +363,7 @@ export async function createPersonalServer(options = {}) {
     authorizeFederated: (jobId, phase) => federatedAgentHost?.authorizeMCP(jobId, phase) });
   if (federatedAgentHost) federatedAgentHost.options.mcpAccess = mcpAccess;
   worker.options.mcpAccess = mcpAccess; creation.runtime.options.mcpAccess = mcpAccess;
-  const webApproval = webApprovalPlugin(store, mcpAccess, decisions.clock);
+  const webApproval = webApprovalPlugin(store, mcpAccess, decisions.clock, options.dshAutoReviewDefault);
   decisions.options.webApproval = webApproval;
   decisions.options.assertMCPRequest = (thread, run) => mcpAccess.assertRequest(thread, run, true);
   const chatTools = new ChatTools(store, messenger, { creation, notify, assertSharedAgentRun, mcpAccess });

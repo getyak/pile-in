@@ -10,7 +10,7 @@ const changed = () => { throw new APIError(409, 'version_conflict', t('servercha
 const fingerprint = value => digest(canonical(value));
 const modes = ['standard', 'ask', 'auto'];
 
-export function webApprovalPlugin(store, access, clock) {
+export function webApprovalPlugin(store, access, clock, reviewDefault = false) {
   function policyFor(thread) {
     const contactId = thread.memberIds?.find(value => value !== 'self');
     const contact = contactId && store.get('contact', contactId);
@@ -36,7 +36,9 @@ export function webApprovalPlugin(store, access, clock) {
     if (!policy) return null;
     const contactId = thread.memberIds.find(value => value !== 'self');
     const ui = access.uiTools(thread, { contactId, mode: 'codex' }).length > 0;
-    return { mode: policy.mode, ...(ui && { uiMode: policy.uiMode }), revision: policy.revision,
+    const dsh = store.get('contact', contactId)?.binding?.localAgentId === 'dsh';
+    return { ...(ui && dsh && { autoReview: policy.autoReview ?? (reviewDefault === true) }),
+      mode: policy.mode, ...(ui && { uiMode: policy.uiMode }), revision: policy.revision,
       rules: policy.rules.map(({ id, tool, expiresAt }) => ({ id, tool, expiresAt })) };
   }
 
@@ -45,7 +47,11 @@ export function webApprovalPlugin(store, access, clock) {
       const thread = store.require('thread', threadId);
       const policy = policyFor(thread);
       if (!policy || command.revision !== policy.revision) changed();
-      if (command.uiMode !== undefined) {
+      if (command.autoReview !== undefined) {
+        if (typeof command.autoReview !== 'boolean' || command.mode !== undefined || command.revoke !== undefined ||
+            command.uiMode !== undefined || view(policy, thread).autoReview === undefined) invalid();
+        policy.autoReview = command.autoReview;
+      } else if (command.uiMode !== undefined) {
         if (!['smart', 'ask'].includes(command.uiMode) || command.mode !== undefined || command.revoke !== undefined ||
             !view(policy, thread).uiMode) invalid();
         policy.uiMode = command.uiMode;
