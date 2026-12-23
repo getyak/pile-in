@@ -5,6 +5,8 @@ import type { NamespaceCatalogs } from "../../types.js";
  * connections, tool calls, approvals and the scheduling of a task.
  */
 const en = {
+  "run.browserDone": "Chrome returned the page snapshot.",
+  "run.windowDone": "The Mac returned the window action result.",
   "run.messageMissing": "The run record has no original input, so it stopped",
   "run.visibilityBoundaryMissing": "The member context boundary is missing, so it stopped",
   "run.taskTeamInputChanged": "The visible scope of the task material changed, so this step did not continue.",
@@ -245,6 +247,8 @@ const en = {
 export default {
   en,
   "zh-Hans": {
+  "run.browserDone": "Chrome 已返回网页快照。",
+  "run.windowDone": "Mac 已返回窗口操作结果。",
   "run.messageMissing": "运行记录缺少原始输入，已停止执行",
   "run.visibilityBoundaryMissing": "缺少成员的上下文边界，已停止执行",
   "run.taskTeamInputChanged": "任务资料的可见范围已有变化，这一步没有继续。",
@@ -482,6 +486,8 @@ export default {
   "material.importPending": "作品版本已保留，当前工作副本待核对",
   },
   "zh-Hant": {
+  "run.browserDone": "Chrome 已傳回網頁快照。",
+  "run.windowDone": "Mac 已傳回視窗操作結果。",
   "run.messageMissing": "執行紀錄缺少原始輸入，已停止執行",
   "run.visibilityBoundaryMissing": "缺少成員的脈絡邊界，已停止執行",
   "run.taskTeamInputChanged": "任務資料的可見範圍已有變化，這一步沒有繼續。",
@@ -719,6 +725,8 @@ export default {
   "material.importPending": "作品版本已保留，目前工作副本待查核",
   },
   ja: {
+  "run.browserDone": "Chrome からページの内容が届きました。",
+  "run.windowDone": "Mac からウィンドウの操作結果が届きました。",
   "run.messageMissing": "実行記録に元の入力がないため、実行を停止しました",
   "run.visibilityBoundaryMissing": "メンバーのコンテキスト境界がないため、実行を停止しました",
   "run.taskTeamInputChanged": "タスク資料の可視範囲が変わったため、このステップは続行しませんでした",

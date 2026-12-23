@@ -1704,7 +1704,10 @@ export class PersonalWorker {
       selected.actionState = result.isError ? 'failed' : 'completed';
       selected.phase = 'response_received';
     });
-    this.finish(thread.id, run.id, result.content[0].text, target.name, 'mcp', {
+    // Keep untrusted page content and desktop text out of the rendered
+    // Markdown transcript. The model receives the structured tool receipt.
+    const summary = result.isError ? result.content[0].text : t(browser ? 'serverrun.run.browserDone' : 'serverrun.run.windowDone');
+    this.finish(thread.id, run.id, summary, target.name, 'mcp', {
       status: result.isError ? 'failed' : 'completed', verificationState: 'not_provided', summary: target.name,
     });
   }

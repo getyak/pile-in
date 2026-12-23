@@ -702,6 +702,7 @@ for (const agent of ['codex', 'claude', 'pi']) test(agent + ': UI actions wait f
   assert.equal((await decide(second, 'reject')).status, 200);
   const done = await f.wait(f.chat.id, thread => thread.runs[0].status === 'completed');
   assert.equal(done.runs.length, 3);
+  assert(!done.messages.some(message => message.text.includes('new button')));
   assert.equal(invoked, 1);
   assert.equal(f.app.store.list('decision_attempt').length, 1);
 });

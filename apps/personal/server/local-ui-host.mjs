@@ -88,7 +88,7 @@ export async function runBrowser(input, signal) {
     context.on('page', popup => { if (popup !== page) void popup.close().catch(() => {}); });
     page.setDefaultTimeout(40000);
     page.setDefaultNavigationTimeout(45000);
-    // A slow stylesheet must not block an already actionable target. Locators
+    // A slow resource need not block an already actionable target. Locators
     // wait for the exact control. Snapshot-only calls wait for the DOM.
     await page.goto(args.url, { waitUntil: args.steps.length ? 'commit' : 'domcontentloaded' });
     const observations = [];
