@@ -6,6 +6,7 @@ import type { NamespaceCatalogs } from "../../types.js";
  */
 const en = {
   "run.browserDone": "Chrome returned the page snapshot.",
+  "run.fillMismatch": "The Mac could not verify the edit. Check the window before continuing. Do not retry automatically.",
   "run.windowDone": "The Mac returned the window action result.",
   "run.messageMissing": "The run record has no original input, so it stopped",
   "run.visibilityBoundaryMissing": "The member context boundary is missing, so it stopped",
@@ -248,6 +249,7 @@ export default {
   en,
   "zh-Hans": {
   "run.browserDone": "Chrome 已返回网页快照。",
+  "run.fillMismatch": "Mac 未能核对写入结果。请先检查窗口内容，不要自动重试。",
   "run.windowDone": "Mac 已返回窗口操作结果。",
   "run.messageMissing": "运行记录缺少原始输入，已停止执行",
   "run.visibilityBoundaryMissing": "缺少成员的上下文边界，已停止执行",
@@ -487,6 +489,7 @@ export default {
   },
   "zh-Hant": {
   "run.browserDone": "Chrome 已傳回網頁快照。",
+  "run.fillMismatch": "Mac 無法核對寫入結果。請先檢查視窗內容，不要自動重試。",
   "run.windowDone": "Mac 已傳回視窗操作結果。",
   "run.messageMissing": "執行紀錄缺少原始輸入，已停止執行",
   "run.visibilityBoundaryMissing": "缺少成員的脈絡邊界，已停止執行",
@@ -726,6 +729,7 @@ export default {
   },
   ja: {
   "run.browserDone": "Chrome からページの内容が届きました。",
+  "run.fillMismatch": "Mac で入力内容を確認できませんでした。自動で再試行せず、ウインドウを確認してください。",
   "run.windowDone": "Mac からウィンドウの操作結果が届きました。",
   "run.messageMissing": "実行記録に元の入力がないため、実行を停止しました",
   "run.visibilityBoundaryMissing": "メンバーのコンテキスト境界がないため、実行を停止しました",

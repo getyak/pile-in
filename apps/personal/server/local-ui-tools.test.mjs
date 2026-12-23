@@ -41,7 +41,12 @@ test('smart inspection covers only the owner URL and an entirely read-only plan'
   const read = { action: 'read', role: 'heading', name: 'Hello' };
   const inspect = (address, steps = [], text = address) =>
     smartInspection({ toolName: 'browser_use', arguments: { url: address, steps } }, text);
-  assert(inspect(url, [read], 'Read ' + url + '（仅标题）'));
+  for (const text of ['Read ' + url + ' （仅标题）', 'Read\n' + url, '[Doc](' + url + ')', '<' + url + '>']) {
+    assert(inspect(url, [read], text));
+  }
+  for (const text of [url + "(old)", url + "'extra", url + "（旧版）", '[Doc](' + url + '(old))', url + '，other']) {
+    assert(!inspect(url, [read], text));
+  }
   assert(inspect('https://example.com/', [], 'Read https://example.com'));
   for (const suffix of ['?q=value', '#token', '/more']) {
     assert(!inspect(url + suffix));

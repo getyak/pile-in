@@ -22,7 +22,7 @@ export function webApprovalPlugin(store, access, clock) {
       { id: thread.id, scope, mode: 'standard', revision: fingerprint([scope, saved?.revision]), rules: [] };
     // Preserve an existing always-ask choice on upgrade. Other web settings
     // (including automatic search) never grant desktop access.
-    policy.uiMode ??= policy.mode === 'ask' ? 'ask' : 'smart';
+    policy.uiMode ??= (saved?.uiMode ?? saved?.mode) === 'ask' ? 'ask' : 'smart';
     policy.rules = policy.rules.filter(rule => rule.expiresAt === null || rule.expiresAt > clock());
     return policy;
   }

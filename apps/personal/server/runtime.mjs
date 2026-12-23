@@ -1685,6 +1685,9 @@ export class PersonalWorker {
       deadline.throwIfAborted();
       const output = await access.options.localUI[toolName](args, deadline, uiOptions);
       deadline.throwIfAborted();
+      if (uiOptions.verifyFill && (!Array.isArray(output?.fillChecks) ||
+          output.fillChecks.length !== args.steps.filter(step => step.action === 'fill').length ||
+          output.fillChecks.some(match => match !== true))) throw new Error('mismatch');
       const safe = this.store.vault.redact(output);
       while (safe.observations?.length && JSON.stringify(safe).length > 24000) {
         safe.observations.pop();
@@ -1696,7 +1699,8 @@ export class PersonalWorker {
       parent.controller.signal.throwIfAborted();
       const detail = error.message === 'permission' ? '请在 Mac 系统设置中检查辅助功能权限。'
         : browser ? '请检查 Chrome、网址和控件名称。' : '请核对应用、窗口标题和控件是否唯一。';
-      result = { isError: true, content: [{ type: 'text', text: '操作未能确认，部分步骤可能已执行。请先核对，勿自动重试。' + detail }] };
+      result = { isError: true, content: [{ type: 'text', text: error.message === 'mismatch'
+        ? t('serverrun.run.fillMismatch') : '操作未能确认，部分步骤可能已执行。请先核对，勿自动重试。' + detail }] };
     }
     assertCurrent();
     this.change(thread.id, run.id, (_item, selected) => {

@@ -783,3 +783,24 @@ test('smart UI is per chat, independent of web auto and reversible without appro
   await f.restart();
   assert.equal((await f.api(path)).body.uiMode, 'ask');
 });
+
+test('smart Mac verification failures do not report a completed edit or retry it', async t => {
+  let calls = 0;
+  const f = await fixture(t, { localUI: {
+    computer_use: async () => { calls++; return { fillChecks: [false] }; },
+  }, execute: async ({ toolSession }) => {
+    const response = await fetch(toolSession.endpoint, { method: 'POST',
+      headers: { authorization: 'Bearer ' + toolSession.token, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'computer_use', arguments: { bundleId: 'com.apple.TextEdit', window: 'Sample',
+        steps: [{ action: 'fill', role: 'AXTextArea', text: 'test' }] }, callId: key() }) });
+    assert.equal((await response.json()).result.status, 'failed');
+    return { markdown: 'stopped', identity: { agent: 'codex' } };
+  } });
+  await f.api('/threads/' + f.chat.id + '/messages', { text: 'Test mismatch', clientId: key() });
+  const { decisions: [card] } = await f.wait(f.chat.id, thread => thread.decisions.length);
+  assert.equal(card.verifyFill, true);
+  await f.api('/decisions/' + card.id, { version: card.version, choice: 'approve', clientId: key() });
+  const done = await f.wait(f.chat.id, thread => thread.runs[0].status === 'completed');
+  assert.equal(done.runs[1].actionState, 'failed');
+  assert.equal(calls, 1);
+});

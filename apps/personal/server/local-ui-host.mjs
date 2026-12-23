@@ -25,7 +25,7 @@ export function runComputer(input, signal, { verifyFill = false } = {}) {
     const child = execFile(helper, [], { signal, timeout: 30000, maxBuffer: 256000, env: {} }, (error, stdout) => {
       if (error) {
         const reason = stdout?.trim();
-        const code = ['permission', 'application', 'window', 'element', 'changed', 'read', 'press', 'fill', 'too_large'].includes(reason) ? reason : 'unavailable';
+        const code = ['permission', 'application', 'window', 'element', 'changed', 'read', 'press', 'fill', 'mismatch', 'too_large'].includes(reason) ? reason : 'unavailable';
         reject(new Error(code)); return;
       }
       try { resolve(JSON.parse(stdout)); } catch { reject(new Error('unavailable')); }

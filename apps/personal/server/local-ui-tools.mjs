@@ -58,6 +58,12 @@ export function smartInspection(action, text) {
   // an arbitrary GET endpoint (including sign-in links) is safe.
   if (!/^\/(?:[\w-]+\/)*[\w-]*\.(?:html?|txt|md)$/i.test(target.pathname) && target.pathname !== '/') return false;
   if (/(?:^|[./_-])(?:auth|login|logout|oauth|verify|activate|token|reset|delete|unsubscribe|cancel|approve|confirm|pay|checkout|subscribe|invite|accept|send)(?=[./_-]|$)/i.test(target.host + target.pathname)) return false;
-  return text.split(/[\s<>"'()（）【】“”，。！？、]+/u).some(part =>
-    part === url || (target.pathname === '/' && part === target.origin));
+  // Parentheses and punctuation can belong to a path. Accept only a
+  // complete whitespace token, optionally wrapped as a whole link.
+  const matches = part => part === url || (target.pathname === '/' && part === target.origin);
+  return text.split(/\s+/u).some(part => {
+    if (matches(part)) return true;
+    const wrapped = /^(?:\[[^\]]*\])?\(([^()]*)\)$|^<([^<>]*)>$/.exec(part);
+    return !!wrapped && matches(wrapped[1] ?? wrapped[2]);
+  });
 }

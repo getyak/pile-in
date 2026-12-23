@@ -72,7 +72,10 @@ for step in request.steps {
         if request.verifyFill == true {
             guard CFEqual(target, selectedWindow()), let current = attribute(item, "AXWindow"), CFEqual(current, target) else { stop("changed") }
             // Never disclose pre-existing or transformed text without an explicit read.
-            fillChecks.append((attribute(item, "AXValue") as? String) == text)
+            guard let value = attribute(item, "AXValue") as? String, value.utf8.elementsEqual(text.utf8) else {
+                stop("mismatch")
+            }
+            fillChecks.append(true)
         }
     case "read":
         guard let value = attribute(item, "AXValue") else { stop("read") }
