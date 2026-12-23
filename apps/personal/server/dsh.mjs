@@ -1,4 +1,5 @@
 import { botSkills } from './bot-template.mjs';
+import { isLocalUI } from './local-ui-tools.mjs';
 import { isWebTool } from './web-tools.mjs';
 import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -231,7 +232,7 @@ export async function executeDsh(runtime, thread, run, prompt, session, signal, 
     if (outcome) session?.native?.record(name, outcome);
     progress({ phase: 'tool', text: '' });
   };
-  const waitsForReceipt = name => name === 'mcp_request' || isWebTool(name);
+  const waitsForReceipt = name => name === 'mcp_request' || isWebTool(name) || isLocalUI(name);
   const operation = async (name, args, callId) => {
     signal.throwIfAborted();
     const result = await session.native.call(name, args, callId);

@@ -1,3 +1,4 @@
+import { isLocalUI } from './local-ui-tools.mjs';
 import { isWebTool, deepseekProfile, webSettings } from './web-tools.mjs';
 import { acpChat, discoveryInstructions } from './chat-tool-transport.mjs';
 import { isSharedAgentHarness } from './local-harness.mjs';
@@ -821,8 +822,12 @@ export class PersonalWorker {
           const child = thread.runs.find(r => r.id === childId);
           if (child && isActiveRunStatus(child.status)) return;
           if (!child || child.status !== 'completed') {
-            if (request.web && child?.deliveryState === 'unknown') {
-              settle(null, { status: child.status, operationId: childId, deliveryState: 'unknown', message: child.error });
+            if (request.uiTarget && child?.remoteReceipt?.result?.isError) {
+              settle(null, { status: 'failed', operationId: childId, result: child.remoteReceipt.result });
+              return;
+            }
+            if ((request.web || request.uiTarget) && child?.deliveryState === 'unknown') {
+              settle(null, { status: request.uiTarget ? 'unknown' : child.status, operationId: childId, deliveryState: 'unknown', message: child.error });
               return;
             }
             settle(null, { status: child?.status || 'unknown', operationId: childId, executed: child?.deliveryState === 'delivered' });
@@ -936,7 +941,7 @@ export class PersonalWorker {
         }
         this.change(thread.id, run.id, (item, selected) => {
           const uncertain = conversationUnknown || selected.deliveryState === 'sending' || selected.deliveryState === 'delivered' || error.code === 'codex_interrupted' || this.closed;
-          if (uncertain && this.store.interruptWebRead(item, selected)) return;
+          if (uncertain && this.store.interruptHostOperation(item, selected)) return;
           selected.status = uncertain && selected.mode !== 'local' ? 'unknown' : 'blocked';
           if (selected.workingProject && !selected.directoryDispatch && error.directoryStatus) {
             selected.directoryBlocked = error.directoryStatus.reason;
@@ -1140,13 +1145,17 @@ export class PersonalWorker {
       }
     }
     const laneBinding=run.contactId && this.store.get('conversation_binding',digest(`${thread.id}\n${run.contactId}`)),prior=laneBinding && this.store.get('conversation_session',laneBinding.sessionId);
-    if(prior && ['awaiting_result','reconcile_required'].includes(prior.state) && prior.pendingRunId!==runId)throw new APIError(409,'conversation_reconcile_required',t('serverrun.run.contactConversationUnchecked'));
+    const uiRequest = run.mode === 'connection' && this.store.get('mcp_request', run.id);
+    const uiChild = uiRequest?.uiTarget && this.active.get(uiRequest.parentRunId)?.waitingFor === run.id;
+    if (uiRequest?.uiTarget && !uiChild) throw new APIError(409, 'inactive_ui_parent', '原对话已结束，未执行操作。');
+    if(prior && ['awaiting_result','reconcile_required'].includes(prior.state) && prior.pendingRunId!==runId && !(uiChild && prior.pendingRunId === uiRequest.parentRunId))throw new APIError(409,'conversation_reconcile_required',t('serverrun.run.contactConversationUnchecked'));
     if (thread.purpose === 'device_request') this.options.assertDeviceRun(thread, run);
     if (thread.sharedAgent) await this.options.revalidateSharedAgentRun?.(thread, run);
     if (signal.aborted) return;
     if (run.collaboration) return this.options.creationService.runtime.execute(thread, run, signal);
     if (thread.purpose === 'agent_onboarding') return this.options.executeOnboarding(thread, run, signal);
     if (run.mode === 'connection') {
+      if (uiChild) return this.executeUI(thread, run, uiRequest, signal);
       const target = this.store.get('mcp_request', run.id)?.webTarget;
       if (target) return this.executeWeb(thread, run, target, signal);
       return this.executeRemote(thread, run, signal);
@@ -1200,9 +1209,10 @@ export class PersonalWorker {
       else if (useChatTools) {
         const offeredSettings = webSettings(this.store);
         const replyFiles = acpTools ? [] : this.options.friendsReplyFiles?.tools(threadId, runId) ?? [];
-        const tools = [...(useMCPTools ? [...MCP_AGENT_TOOLS, ...this.options.mcpAccess.webTools(thread, run)] : []), ...(!acpTools && run.workingProject && creation ? projectTools : []), ...replyFiles];
+        const tools = [...(useMCPTools ? [...MCP_AGENT_TOOLS, ...this.options.mcpAccess.webTools(thread, run), ...this.options.mcpAccess.uiTools(thread, run)] : []), ...(!acpTools && run.workingProject && creation ? projectTools : []), ...replyFiles];
         const call = (context, name, args, callId) => {
           if (replyFiles.some(tool => tool.name === name)) return this.options.friendsReplyFiles.call(threadId, runId, args, callId);
+          if (isLocalUI(name)) return this.options.mcpAccess.requestUI(context, name, args, callId);
           if (isWebTool(name)) return this.options.mcpAccess.requestWeb(context, name, args, callId, offeredSettings);
           if (name === 'mcp_search') return this.options.mcpAccess.search(context, args);
           if (name === 'mcp_request') return this.options.mcpAccess.request(context, args, callId);
@@ -1240,6 +1250,9 @@ export class PersonalWorker {
           if (message.steering?.runId === runId && message.steering.state === 'sending') message.steering.state = 'unknown';
         }
       });
+      if (run.localAgentId !== 'dsh' && this.options.mcpAccess?.uiQueue.has(runId)) {
+        this.options.mcpAccess.cancelChildren(threadId, runId, true);
+      }
       session?.close();
     }
     if (signal.aborted) return;
@@ -1641,6 +1654,62 @@ export class PersonalWorker {
     });
     const fresh = this.store.require('thread', threadId);
     return this.executeRemote(fresh, fresh.runs.find(r => r.id === runId), signal);
+  }
+
+  async executeUI(thread, run, request, signal) {
+    const target = request.uiTarget;
+    const access = this.options.mcpAccess;
+    const assertCurrent = () => {
+      signal.throwIfAborted();
+      const current = this.store.require('thread', thread.id);
+      if (!access.assertRequest(current, current.runs.find(item => item.id === run.id))) throw new Error('UI request missing');
+    };
+    assertCurrent();
+    const binding = connectionBinding(target);
+    const schemaFingerprint = digest(canonical(request.tools));
+    const browser = run.action.toolName === 'browser_use';
+    const decision = this.decisions.request(thread.id, run.id, {
+      operationType: 'mcp', schemaFingerprint, preparedBinding: binding, payload: run.action,
+      title: target.name,
+      summary: browser ? '在独立 Chrome 中访问指定站点并执行下列步骤，页面内容会返回聊天和模型。'
+        : '按批准时的应用和标题匹配 Mac 窗口。输入会替换原文，读取的内容会返回聊天和模型。请勿切换同名窗口。',
+      preview: JSON.stringify({ endpoint: target.url, params: { name: run.action.toolName, arguments: run.action.arguments } }, null, 2),
+    });
+    if (decision.state === 'pending') return;
+    const { toolName, arguments: args } = this.decisions.executor.claim(thread.id, run.id, schemaFingerprint, binding).payload;
+    const parent = this.active.get(request.parentRunId);
+    const deadline = AbortSignal.any([signal, parent.controller.signal, AbortSignal.timeout(60000)]);
+    let result;
+    try {
+      deadline.throwIfAborted();
+      const output = await access.options.localUI[toolName](args, deadline);
+      deadline.throwIfAborted();
+      const safe = this.store.vault.redact(output);
+      while (safe.observations?.length && JSON.stringify(safe).length > 24000) {
+        safe.observations.pop();
+        safe.truncated = true;
+      }
+      result = { content: [{ type: 'text', text: JSON.stringify(safe) }] };
+    } catch (error) {
+      signal.throwIfAborted();
+      parent.controller.signal.throwIfAborted();
+      const detail = error.message === 'permission' ? '请在 Mac 系统设置中检查辅助功能权限。'
+        : browser ? '请检查 Chrome、网址和控件名称。' : '请核对应用、窗口标题和控件是否唯一。';
+      result = { isError: true, content: [{ type: 'text', text: '操作未能确认，部分步骤可能已执行。请先核对，勿自动重试。' + detail }] };
+    }
+    assertCurrent();
+    this.change(thread.id, run.id, (_item, selected) => {
+      selected.remoteReceipt = { receivedAt: now(), protocol: 'mcp', requestId: run.id, toolName, result };
+      selected.deliveryState = 'delivered';
+      selected.actionState = result.isError ? 'failed' : 'completed';
+      selected.phase = 'response_received';
+    });
+    // Keep untrusted page content and desktop text out of the rendered
+    // Markdown transcript. The model receives the structured tool receipt.
+    const summary = result.isError ? result.content[0].text : t(browser ? 'serverrun.run.browserDone' : 'serverrun.run.windowDone');
+    this.finish(thread.id, run.id, summary, target.name, 'mcp', {
+      status: result.isError ? 'failed' : 'completed', verificationState: 'not_provided', summary: target.name,
+    });
   }
 
   async executeWeb(thread, run, target, signal) {

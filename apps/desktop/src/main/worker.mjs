@@ -1,5 +1,6 @@
 // Copied beside the backend ESM modules. No browser sessions or
 // renderer-provided paths are read here; only the owning main process configures it.
+import { desktopUITools } from './local-ui-host.mjs';
 import { createPersonalServer } from './index.mjs';
 import { FederatedAgentUtility } from './federated-agent-utility.mjs';
 import { APIError } from './store.mjs';
@@ -189,7 +190,7 @@ process.parentPort.on('message', async ({ data }) => {
     federated = new FederatedAgentUtility({ publish: publishFederatedReceipt, checkGroupDispatch });
     application = await createPersonalServer({ connectorFree: data.connectorFree === true, dataDir: data.dataDir, port: 0, host: '127.0.0.1', staticDir: data.staticDir,
       ...(data.staticDir ? { staticAssetsDir: resolve(data.staticDir, '..', 'assets') } : {}),
-      buildRef: data.buildRef, codexCommand: data.codexCommand, workspaceDiscovery: true, accountIM: true, localExecutionProjects: true,
+      buildRef: data.buildRef, codexCommand: data.codexCommand, workspaceDiscovery: true, accountIM: true, localExecutionProjects: true, localUI: desktopUITools(),
       executionDirectoryHelper: process.platform === 'darwin' ? fileURLToPath(new URL('./working-directory-host', import.meta.url)) : undefined,
       prepareContactPortrait,
       federatedAgentCalls: federated.hostOptions(),

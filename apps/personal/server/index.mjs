@@ -350,7 +350,8 @@ export async function createPersonalServer(options = {}) {
   const presets = options.toolPresets || TOOL_PRESETS;
   const webPreset = presets.find(item => item.id === 'exa' && item.type === 'mcp' && item.auth === 'none');
   const mcpAccess = new MCPAccess(store, {
-    webPreset,
+    webPreset, localUI: options.localUI,
+    waitForUI: (context, childId) => worker.waitForDshOperation(context.threadId, context.runId, childId, context.signal),
     prepareWeb: (signal, check) => saveConnection(presetConnection('exa', presets), {
       presetId: 'exa', builtinWeb: true, signal, check,
     }),
@@ -649,7 +650,7 @@ export async function createPersonalServer(options = {}) {
     const uncertain = run.mode === 'connection' && ['sending', 'delivered', 'unknown'].includes(run.deliveryState);
     const conversationUncertain = !localStopping && Boolean(conversation && ['sending', 'result_received', 'unknown'].includes(conversation.state));
     const unconfirmed = uncertain || conversationUncertain;
-    if (uncertain && store.interruptWebRead(thread, run, 'cancelled')) return;
+    if (uncertain && store.interruptHostOperation(thread, run, 'cancelled')) return;
     run.status = 'cancelled'; run.finishedAt = now(); thread.status = 'cancelled';
     thread.summary = conversationUncertain ? `已请求停止；${t('servererrors.conversationReconcileRequired')}` : uncertain ? '已停止本机等待；远端执行未获取消确认，请在远端核查' : '任务已取消';
     run.requiresReconciliation = !dismissNote && unconfirmed;

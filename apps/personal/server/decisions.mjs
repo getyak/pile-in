@@ -9,7 +9,10 @@ export const canonical = value => JSON.stringify(value, function (_key, item) {
 export const connectionBinding = connection => ({ ...connectionIdentity(connection), sessionId: connection.sessionId || null, protocolVersion: connection.protocolVersion || null });
 // Built-in web operations have a private target bound to this one request.
 // They never create a general-purpose connection to a page or model endpoint.
-const targetFor = (store, run) => store.get('mcp_request', run.id)?.webTarget ?? store.require('connection', run.connectionId);
+const targetFor = (store, run) => {
+  const request = store.get('mcp_request', run.id);
+  return request?.uiTarget ?? request?.webTarget ?? store.require('connection', run.connectionId);
+};
 const fail = (code, message, status = 409) => { throw new APIError(status, code, message); };
 const payloadHash = payload => digest(canonical(payload));
 const localOnlyDecision = item => ['provider_approval', 'chat_action', 'acp_permission'].includes(item.kind);
@@ -44,12 +47,14 @@ export class Decisions {
       if (spec.preparedBinding && canonical(spec.preparedBinding) !== canonical(identity)) fail('approval_identity_changed', t('serverchat.decisions.catalogMismatch'));
       const scopeFingerprint = digest(canonical({ threadId, contactId: run.contactId || null, audience: audience(run),
         operationType: spec.operationType, payload: spec.payload, identity, schemaFingerprint: spec.schemaFingerprint || null }));
-      const exactOnly = thread.purpose === 'federated_tool' || this.store.get('mcp_request', runId)?.web === true;
+      const original = this.store.get('mcp_request', runId);
+      const exactOnly = thread.purpose === 'federated_tool' || original?.web === true || Boolean(original?.uiTarget);
       const grant = !exactOnly && spec.operationType === 'mcp' && spec.schemaFingerprint ? this.store.list('decision_grant').find(item =>
         item.scopeFingerprint === scopeFingerprint && item.state === 'active' && item.expiresAt > this.clock() && item.used < item.maxUses) : null;
       const web = this.options.webApproval?.request(thread, run, spec);
       const basis = web?.authorization?.basis ?? (grant ? 'grant' : null);
       const decision = { id: id('dec'), runId, version: 1, requestType: 'authorization', authority: 'agentroom', operationType: spec.operationType,
+        ...(original?.uiTarget && { localUI: true }),
         title: spec.title, summary: spec.summary, preview: spec.preview, payload: structuredClone(spec.payload), endpoint: connection.url,
         identity: { label: connection.name, authentication: connection.credentialRef || connection.profileId ? 'bearer' : 'none', identityVerified: false },
         ...(spec.schemaFingerprint ? { schemaFingerprint: spec.schemaFingerprint } : {}), ...(exactOnly ? { exactOnly: true } : {}),
