@@ -689,6 +689,7 @@ for (const agent of ['codex', 'claude', 'pi']) test(agent + ': UI actions wait f
   const pending = async () => (await f.wait(f.chat.id, thread => thread.decisions.some(d => d.state === 'pending'))).decisions.find(d => d.state === 'pending');
   const card = await pending();
   assert.equal(invoked, 0);
+  assert.equal(card.localUI, true);
   assert.deepEqual(card.payload.arguments, args);
   assert.deepEqual(JSON.parse(card.preview), { endpoint: args.url, params: { name: 'browser_use', arguments: args } });
   assert.equal(card.exactOnly, true);

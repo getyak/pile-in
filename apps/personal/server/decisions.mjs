@@ -54,6 +54,7 @@ export class Decisions {
       const web = this.options.webApproval?.request(thread, run, spec);
       const basis = web?.authorization?.basis ?? (grant ? 'grant' : null);
       const decision = { id: id('dec'), runId, version: 1, requestType: 'authorization', authority: 'agentroom', operationType: spec.operationType,
+        ...(original?.uiTarget && { localUI: true }),
         title: spec.title, summary: spec.summary, preview: spec.preview, payload: structuredClone(spec.payload), endpoint: connection.url,
         identity: { label: connection.name, authentication: connection.credentialRef || connection.profileId ? 'bearer' : 'none', identityVerified: false },
         ...(spec.schemaFingerprint ? { schemaFingerprint: spec.schemaFingerprint } : {}), ...(exactOnly ? { exactOnly: true } : {}),

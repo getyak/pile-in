@@ -483,7 +483,12 @@ export function DecisionView({
     not_required: translate("approvals.receipt.notRequired"),
     stale: translate("approvals.receipt.stale"),
   };
-  const macWindow = readable?.endpoint?.startsWith("macos://") && readable.params?.name === "computer_use";
+  const localUI = decision.localUI && Array.isArray(readable?.params?.arguments?.steps);
+  const stepLabels: Record<string, string> = {
+    fill: translate("approvals.ui.fill"),
+    click: translate("approvals.ui.click"),
+    read: translate("approvals.ui.read"),
+  };
   const localService = (() => {
     try {
       const endpoint = new URL(readable?.endpoint || "");
@@ -506,7 +511,7 @@ export function DecisionView({
       {decision.kind === "provider_approval" && decision.providerSource && (decision.providerSource !== "original" || decision.state === "decided") && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
       {readable && (
         <dl className="decision-scope" data-testid="personal-decision-scope">
-          {decision.identity && !macWindow && (
+          {decision.identity && !localUI && (
             <div>
               <dt>{translate("approvals.decision.identity")}</dt>
               <dd>
@@ -517,7 +522,7 @@ export function DecisionView({
               </dd>
             </div>
           )}
-          {readable.endpoint && (
+          {readable.endpoint && !localUI && (
             <div>
               <dt>{translate("approvals.decision.sendTo")}</dt>
               <dd>{localService ? translate("approvals.decision.viaThisMac", { agent: decision.identity?.label || translate("approvals.decision.personalAgent") }) : readable.endpoint}</dd>
@@ -529,14 +534,24 @@ export function DecisionView({
               <dd>{readable.params.name}</dd>
             </div>
           )}
-          {Object.entries(readable.params?.arguments ?? {}).map(
-            ([name, value]) => (
-              <div key={name}>
-                <dt>{labels[name] ?? name}</dt>
-                <DecisionValue value={value} />
-              </div>
-            ),
-          )}
+          {Object.entries(readable.params?.arguments ?? {}).map(([name, value]) => {
+            if (localUI && name === "steps" && Array.isArray(value)) {
+              if (!value.length) return <div key={name}><dt>{stepLabels.read}</dt><dd>{translate("approvals.ui.page")}</dd></div>;
+              return value.map((step, index) => {
+                const role = step.role === "AXTextArea" ? translate("approvals.ui.textArea") : step.role;
+                const target = step.name ? JSON.stringify(step.name) + " · " + role : role;
+                return (
+                  <div key={index}>
+                    <dt>{index + 1}. {stepLabels[step.action]}</dt>
+                    <DecisionValue value={step.action === "fill" ? target + " → " + JSON.stringify(step.text) : target} />
+                  </div>
+                );
+              });
+            }
+            const label = localUI && name === "bundleId" ? translate("approvals.ui.app")
+              : localUI && name === "window" ? translate("approvals.ui.window") : labels[name] ?? name;
+            return <div key={name}><dt>{label}</dt><DecisionValue value={value} /></div>;
+          })}
           {readable.readback && (
             <>
               <div data-testid="personal-decision-readback">
