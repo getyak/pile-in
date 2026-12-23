@@ -1209,6 +1209,7 @@ async function verifyAgentRequest(a, b) {
       await field.fill(question);
       const consent = bob.getByTestId('matrix-agent-owner-consent');
       await bob.getByTestId('matrix-agent-owner-disclosure').waitFor();
+      assert.equal(await bob.getByTestId('matrix-agent-chat').getByTestId('matrix-agent-owner-disclosure').count(), 1);
       assert.equal(await bob.getByTestId('matrix-agent-call-submit').isDisabled(), true);
       await consent.check();
       if (testAgentComposer) {
@@ -1221,6 +1222,7 @@ async function verifyAgentRequest(a, b) {
       } else await bob.getByTestId('matrix-agent-call-submit').click();
       const approval = alice.getByTestId('matrix-agent-approval').filter({ hasText: purpose });
       await bob.getByTestId('matrix-agent-call-result').filter({ hasText: '等待对方审批' }).waitFor({ timeout: 40_000 });
+      assert.match(await bob.getByTestId('im-header-status').innerText(), /等待/u);
       if (testAgentComposer) {
         await approval.waitFor({ timeout: 40_000 });
         let ownerDecision = approval;
@@ -1362,7 +1364,8 @@ async function verifyAgentRequest(a, b) {
         await sourceVisibility.click();
         await expectVisibility(sourceVisibility, 'false');
         await alice.screenshot({ path: join(artifact, 'same-owner-agent-toggle-off.png') });
-        await bob.getByTestId('matrix-agent-call-submit').waitFor({ state: 'hidden', timeout: 45_000 });
+        await bob.waitForFunction(() => document.querySelector('[data-testid="matrix-agent-call-submit"]')?.hasAttribute('disabled') === true, null, { timeout: 45_000 });
+        assert.equal(await bob.getByTestId('matrix-agent-call-purpose').isDisabled(), true);
         await bob.getByTestId('matrix-agent-profile-open').click();
         const unavailable = bob.getByTestId('matrix-agent-profile').filter({ hasText: '当前不可用' });
         await unavailable.waitFor({ timeout: 30_000 });

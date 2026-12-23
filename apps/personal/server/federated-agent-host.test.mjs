@@ -87,6 +87,24 @@ test('verified source admission and restart redelivery queue and execute once', 
   assert.equal(f.store.list('thread')[0].runs.length, 1);
 });
 
+test('a reusable approval receipt carries the authorization expiry', async t => {
+  const f = await fixture(t);
+  const pending = f.receive();
+  f.allow(pending, { duration: 'day', maxUses: 2, maxConcurrent: 1, maxCostUnits: 2 });
+  await f.settle();
+  const grant = f.store.list('agent_call_grant')[0];
+  assert.ok(grant.expiresAt);
+  const allowed = f.receipts.find(payload => payload.event.state === 'allowed');
+  const result = f.receipts.find(payload => payload.event.state === 'succeeded');
+  assert.equal(allowed.event.expiresAt, grant.expiresAt);
+  assert.equal(result.event.expiresAt, grant.expiresAt);
+  assert.equal('expiresAt' in f.receipts.find(payload => payload.event.state === 'pending').event, false);
+  const single = await fixture(t);
+  single.allow(single.receive());
+  await single.settle();
+  assert.equal('expiresAt' in single.receipts.find(payload => payload.event.state === 'allowed').event, false);
+});
+
 test('a reply that filters to empty publishes a body-free failure', async t => {
   const f = await fixture(t, { execute: async () => ({ markdown: '\u0001' }) });
   f.allow(f.receive('empty-result'));

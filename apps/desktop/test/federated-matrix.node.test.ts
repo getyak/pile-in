@@ -232,6 +232,11 @@ test("Agent device packets bind the room and request and forbid bodies on contro
     requestVersion: 4, state: "revoked", reason: "scope-changed" } };
   assert.deepEqual(readAgentDeviceEnvelope(receipt, now), receipt);
   assert.equal(readAgentDeviceEnvelope({ ...receipt, event: { ...receipt.event, state: "pending" } }, now), undefined);
+  const expiring = { ...base, kind: "receipt", event: { version: 1, requestId: call.requestId, publicationId: call.publicationId,
+    requestVersion: 2, state: "allowed", expiresAt: "2027-02-01T00:00:00.000Z" } };
+  assert.deepEqual(readAgentDeviceEnvelope(expiring, now), expiring);
+  assert.equal(readAgentDeviceEnvelope({ ...expiring, event: { ...expiring.event, expiresAt: "not-a-date" } }, now), undefined);
+  assert.equal(readAgentDeviceEnvelope({ ...expiring, event: { ...expiring.event, state: "denied" } }, now), undefined);
 });
 
 test("local approval accepts exact workspace references and rejects payload overrides", () => {

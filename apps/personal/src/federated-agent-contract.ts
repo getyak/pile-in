@@ -83,7 +83,7 @@ export type FederatedOutgoingCall = {
   roomTransactionId?: string;
   roomEventId?: string;
   id: string; publicationId: string; targetKey: string; agentName: string; purpose: string; createdAt: number;
-  sentAt: number | null; state: AgentCallState | null; reason?: AgentCallReason; result?: string; groupRoomId?: string; canRetry?: boolean; ownerReadable?: true; projectSave?: CallerProjectSave;
+  sentAt: number | null; state: AgentCallState | null; reason?: AgentCallReason; result?: string; authorizedUntil?: string; groupRoomId?: string; canRetry?: boolean; ownerReadable?: true; projectSave?: CallerProjectSave;
   folder?: { active: boolean; name?: string; count?: number; truncated?: boolean;
     drafts: { id: string; path: string; before: string; after: string; applied?: boolean }[] };
 };

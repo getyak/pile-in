@@ -152,6 +152,7 @@ const targetKey = (publicationId, device) => digest(canonical([publicationId, de
 const templateKey = card => digest(canonical([card.publicationId, card.publicationVersion, card.identityFiles]));
 const outgoingView = (call, time) => ({ id: call.requestId, publicationId: call.publicationId, targetKey: targetKey(call.publicationId, call.device), agentName: call.agentName, purpose: call.purpose,
   createdAt: call.createdAt, sentAt: call.sentAt, state: call.receipt?.state ?? (time - call.createdAt >= 86_400_000 ? 'expired' : null),
+  ...(call.receipt?.expiresAt ? { authorizedUntil: call.receipt.expiresAt } : {}),
   ...(call.group ? { groupRoomId: call.group.roomId } : {}), ...(call.ownerReadable ? { ownerReadable: true } : {}),
   ...(call.roomTransactionId && { roomTransactionId: call.roomTransactionId, roomEventId: call.roomEventId }),
   ...(call.receipt?.result || call.receivedResult ? { result: call.receipt?.result || call.receivedResult } : {}),
@@ -603,7 +604,9 @@ export class FederatedAgentUtility {
     if (!localRequestId(event?.requestId) || event.version !== 1 || !Number.isSafeInteger(event.requestVersion) || event.requestVersion <= 0 ||
         !['pending', 'allowed', 'running', 'succeeded', 'failed', 'unknown', 'denied', 'expired', 'revoked'].includes(event.state) ||
         (event.reason !== undefined && (event.state !== 'revoked' || event.reason !== 'scope-changed')) ||
-        (event.result !== undefined && (event.state !== 'succeeded' || typeof event.result !== 'string' || event.result.length > 8192))) throw invalid();
+        (event.result !== undefined && (event.state !== 'succeeded' || typeof event.result !== 'string' || event.result.length > 8192)) ||
+        (event.expiresAt !== undefined && (typeof event.expiresAt !== 'string' || event.expiresAt.length > 40 ||
+          !Number.isFinite(Date.parse(event.expiresAt)) || !['allowed', 'running', 'succeeded', 'failed'].includes(event.state)))) throw invalid();
     const call = this.store.get(outgoingCalls, digest(canonical([scopeKey, event.requestId])));
     if (!call || (friendshipOnly && (call.delegated || call.group || call.callerFolder)) || (call.roomEventId && event.result !== undefined) ||
         canonical(call.device) !== canonical(device) || call.publicationId !== event.publicationId) throw changed();
