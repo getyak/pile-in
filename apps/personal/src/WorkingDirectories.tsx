@@ -34,7 +34,7 @@ export function useDirectoryCatalog() {
     try {
       const result = await work();
       if (result) {
-        setProjects(result.projects);
+        setProjects(Array.isArray(result.projects) ? result.projects : []);
         if (changed) window.dispatchEvent(new Event(directoriesChanged));
       }
       return result;
@@ -52,7 +52,7 @@ export function useDirectoryCatalog() {
       chosen = choice.projectId;
       return api<Catalog>(endpoint);
     }, true);
-    return result?.projects.find(item => item.id === chosen);
+    return Array.isArray(result?.projects) ? result.projects.find(item => item.id === chosen) : undefined;
   }
   const update = (project: Entry, action: string, fields?: { name?: string; replacementId?: string }) =>
     run(() => api<Catalog>(endpoint, { clientId: key(), action, projectId: project.id, revision: project.revision, ...fields }), true);

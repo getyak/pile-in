@@ -533,8 +533,12 @@ export class FederatedAgentHost {
         continue;
       }
       const { scope, request } = record;
+      const grant = record.grantId ? this.permissions.getGrant(record.grantId) : null;
+      const expiresAt = grant?.status === 'active' && grant.duration !== 'once' && grant.expiresAt && ['allowed', 'running', 'succeeded', 'failed'].includes(row.state)
+        ? grant.expiresAt : undefined;
       const event = { version: 1, requestId: request.requestId, publicationId: request.publicationId,
-        requestVersion: row.version * 2 + (row.bodySuppressed ? 1 : 0), state: row.state, ...(row.reason ? { reason: row.reason } : {}) };
+        requestVersion: row.version * 2 + (row.bodySuppressed ? 1 : 0), state: row.state, ...(row.reason ? { reason: row.reason } : {}),
+        ...(expiresAt ? { expiresAt } : {}) };
       const origin = this.store.get(requestOrigins, record.id);
       let roomReply;
       if (row.state === 'succeeded' && !row.roomStatus) {

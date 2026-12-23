@@ -4,8 +4,8 @@ import { MessageActions, turnRows } from "./MessageActions";
 import type { Contact } from "./types";
 import type { MatrixGroupParticipation } from "./matrix-group-contract";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Bot, LockKeyhole } from "lucide-react";
-import { t, type MessageId } from "@agentstudio/i18n";
+import { ArrowLeft, Bot, ListChecks, LockKeyhole } from "lucide-react";
+import { activeLocale, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { Avatar } from "./ContactAvatar";
@@ -491,7 +491,31 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   const hasSharedCalls = calls.some(call => call.ownerReadable);
   const needsShareAcknowledgement = sharedDirect && !hasSharedCalls;
   const canShareOwnerActivity = !sharedDirect || !needsShareAcknowledgement || shareAcknowledged;
-  const canSend = (!projectId || canUseFolder) && card?.availability === "ready" && canShareOwnerActivity && !waiting && !pending &&
+  const ready = card?.availability === "ready";
+  const friendName = owner?.name ?? t("matrixagents.chat.thisFriend");
+  const authorizedUntil = last?.authorizedUntil ? Date.parse(last.authorizedUntil) : NaN;
+  const authorizationActive = Number.isFinite(authorizedUntil) && authorizedUntil > Date.now();
+  const showShareCard = !groupRoomId && (sharedDirect || hasSharedCalls);
+  const composerLocked = Boolean(waiting || !ready || attempt?.folderProjectId);
+  const folderDisabled = !canUseFolder || Boolean(waiting) || pending || Boolean(attempt);
+  const checklistDisabled = !canPickChecklist || Boolean(waiting) || pending || readingChecklist || !ready;
+  const composerPlaceholder = !ready
+    ? view?.ready ? t("matrixagents.chat.agentUnavailable") : t("matrixagents.chat.syncingPermissions")
+    : waiting ? t("matrixagents.chat.placeholderWaiting")
+    : application ? calls.length ? t("matrixagents.chat.placeholderAskAgain") : t("matrixagents.chat.placeholderFirst")
+    : t("friends.chat.composerPlaceholder");
+  const headerStatus = groupRoomId
+    ? `${groupTitle ?? t("matrixconversations.agent.groupLabel")}${t("connections.run.separator")}${t("matrixagents.group.privateCall")}`
+    : !view?.ready ? t("matrixagents.chat.checkingAvailability")
+    : !ready ? t("matrixagents.chat.unavailableNow")
+    : waiting ? t("matrixagents.chat.headerWaiting", { name: friendName })
+    : authorizationActive ? t("matrixagents.chat.headerAuthorizedUntil", { date: new Date(authorizedUntil).toLocaleString(intlTag(activeLocale()), { dateStyle: "medium", timeStyle: "short" }) })
+    : last?.authorizedUntil && Number.isFinite(authorizedUntil) && (last.state === "allowed" || last.state === "running" || last.state === "succeeded")
+      ? callStateLabel("expired")
+    : last?.state === "allowed" || last?.state === "running" ? t("matrixagents.chat.headerAuthorized")
+    : last?.state && last.state !== "succeeded" ? callStateLabel(last.state)
+    : ownerLabel;
+  const canSend = (!projectId || canUseFolder) && ready && canShareOwnerActivity && !waiting && !pending &&
     !attempt && !readingChecklist && !requestTooLong && !controlDraft && Boolean(requestText);
   useEffect(() => {
     if (timeline.current && nearBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
@@ -544,7 +568,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
     <header className="im-header im-conversation-header">
       <button className="im-icon" type="button" aria-label={groupRoomId ? t("matrixagents.chat.backToGroup") : t("matrixagents.chat.backToFriend")} title={groupRoomId ? t("matrixagents.chat.backToGroup") : t("matrixagents.chat.backToFriend")} data-testid="matrix-agent-chat-back" onClick={onBack}><ArrowLeft size={20} /></button>
       <ConversationIdentity name={contact.name} portrait={portrait} testId="matrix-agent-profile-open"
-        status={groupRoomId ? `${groupTitle ?? t("matrixconversations.agent.groupLabel")}${t("connections.run.separator")}${t("matrixagents.group.privateCall")}` : ownerLabel}
+        status={headerStatus}
         className="im-chat-contact-trigger" onOpen={setProfileAnchor} />
       <ChatHistory title={contact.name} timeline={timeline} rows={() => calls.flatMap(call => [
         { id: call.id, text: call.purpose, name: t("timeline.sender.you"), at: call.createdAt },
@@ -580,9 +604,22 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
       templateRuntimes={view?.templateRuntimes} act={act} onImported={onImported} onClose={() => setIdentityOpen(false)} />}
     <div className="im-timeline matrix-agent-timeline" ref={timeline} data-testid="matrix-agent-chat" aria-live="polite"
       onScroll={event => { const node = event.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; }}>
-      {!calls.length && !groupRoomId && card?.availability === "ready" && <div className="matrix-agent-welcome">
+      {showShareCard && <section className={`matrix-agent-share-card${hasSharedCalls ? " is-confirmed" : ""}`} data-testid="matrix-agent-owner-disclosure">
+        <span className="matrix-agent-lock" aria-hidden="true"><LockKeyhole size={18} /></span>
+        <div className="matrix-agent-share-copy">
+          {!hasSharedCalls && <strong>{t("matrixagents.conversation.title", { name: contact.name })}</strong>}
+          <p>{t("matrixagents.chat.ownerDisclosure", { friend: friendName })}</p>
+          {!hasSharedCalls && ready && !calls.length && <p>{t("matrixagents.chat.firstQuestion")}</p>}
+          <label className="matrix-agent-consent">
+            <input type="checkbox" data-testid="matrix-agent-owner-consent" checked={hasSharedCalls || shareAcknowledged} disabled={hasSharedCalls}
+              onChange={event => setShareAcknowledged(event.target.checked)} />
+            {t("matrixagents.chat.shareConsent")}
+          </label>
+        </div>
+      </section>}
+      {!calls.length && !groupRoomId && ready && !showShareCard && <div className="matrix-agent-welcome">
         <span className="matrix-agent-lock"><LockKeyhole size={20} aria-hidden="true" /></span>
-        <h2>{t("matrixagents.conversation.title", { name: card.name })}</h2>
+        <h2>{t("matrixagents.conversation.title", { name: contact.name })}</h2>
         <p>{t("matrixagents.chat.firstQuestion")}</p>
       </div>}
       {calls.map(call => <div className="matrix-agent-turn" key={call.id} data-testid="matrix-agent-call-result">
@@ -627,48 +664,39 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
       {(error || copyError || checklistError || requestTooLong) && <p className="im-error" role="alert">
         {error || copyError || checklistError || t("matrixagents.chat.requestTooLong")}
       </p>}
-      {!groupRoomId && (sharedDirect || hasSharedCalls) && <div className="im-composer-hint" data-testid="matrix-agent-owner-disclosure">
-        {t("matrixagents.chat.ownerDisclosure", { friend: owner?.name ?? t("matrixagents.chat.thisFriend") })}
-        {needsShareAcknowledgement && <label className="matrix-agent-consent">
-          <input type="checkbox" data-testid="matrix-agent-owner-consent" checked={shareAcknowledged}
-            onChange={event => setShareAcknowledged(event.target.checked)} />
-          {t("matrixagents.chat.shareConsent")}
-        </label>}
-      </div>}
-      {!groupRoomId && card?.availability === "ready" && !sharedDirect && <p className="im-composer-hint">
+      {!groupRoomId && ready && !sharedDirect && <p className="im-composer-hint">
         {t("matrixagents.chat.shareUnsupported")}
       </p>}
       {projectId && !canUseFolder && <button type="button" data-testid="matrix-agent-folder-clear" className="im-text-button"
         onClick={() => setProjectId("")}>{t("matrixagents.folder.clearUnavailable")}</button>}
-      {card?.availability === "ready" ? <>
-        {canPickChecklist && checklist && <section className="matrix-agent-checklist" data-testid="matrix-agent-checklist-preview">
-          <div><strong>{checklist.name}</strong><button type="button" className="im-text-button" data-testid="matrix-agent-checklist-remove"
-            disabled={pending || readingChecklist} onClick={() => { setChecklist(undefined); setChecklistError(""); }}>{t("social.editor.remove")}</button></div>
-          <pre>{checklist.text}</pre>
-          <small>{t("matrixagents.chat.checklistBody")}</small>
-        </section>}
-        {controlDraft && <p className="im-composer-hint" role="status" data-testid="matrix-agent-control-notice">{controlCharactersNotice()}
-          <button type="button" className="im-text-button" data-testid="matrix-agent-control-cleanup" onClick={() => {
-            setPurpose(stripControlCharacters(purpose));
-            composerInput.current?.focus();
-          }}>{t("friends.chat.cleanControl")}</button></p>}
-        <form data-testid="matrix-agent-call-form" onSubmit={event => { event.preventDefault(); void send(); }}>
-          <ChatComposer tools={<>
-            {canUseFolder && <CallerFolderPicker value={projectId} onChange={setProjectId} disabled={!!waiting || pending || !!attempt} />}
-            {canPickChecklist && <>
-              <input hidden type="file" accept=".txt,.md" ref={checklistPicker} data-testid="matrix-agent-checklist-file"
-                onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectChecklist(file); }} />
-              <button type="button" className="im-text-button" data-testid="matrix-agent-checklist-open"
-                disabled={Boolean(waiting) || pending || readingChecklist} onClick={() => checklistPicker.current?.click()}>{t("matrixagents.chat.attachChecklist")}</button>
-            </>}
-            <ComposerEmojiButton input={composerInput} onChange={setPurpose} disabled={Boolean(waiting)} />
-          </>} send={<ChatSendButton testId="matrix-agent-call-submit" label={application ? t("matrixagents.chat.sendRequest") : t("message.send.label")} disabled={!canSend} sending={pending} />}>
-            <textarea ref={composerInput} aria-label={t("matrixagents.chat.messageLabel", { name: card.name })} placeholder={waiting ? t("matrixagents.chat.placeholderWaiting") : application ? calls.length ? t("matrixagents.chat.placeholderAskAgain") : t("matrixagents.chat.placeholderFirst") : t("friends.chat.composerPlaceholder")}
-              data-testid="matrix-agent-call-purpose" value={purpose} maxLength={matrixAgentRequestLimit} rows={1} disabled={Boolean(waiting || attempt?.folderProjectId)}
-              onChange={event => setPurpose(event.target.value)} onKeyDown={submitComposerOnEnter} />
-          </ChatComposer>
-        </form>
-      </> : <p className="im-composer-hint">{view?.ready ? t("matrixagents.chat.agentUnavailable") : t("matrixagents.chat.syncingPermissions")}</p>}
+      {canPickChecklist && checklist && <section className="matrix-agent-checklist" data-testid="matrix-agent-checklist-preview">
+        <div><strong>{checklist.name}</strong><button type="button" className="im-text-button" data-testid="matrix-agent-checklist-remove"
+          disabled={pending || readingChecklist} onClick={() => { setChecklist(undefined); setChecklistError(""); }}>{t("social.editor.remove")}</button></div>
+        <pre>{checklist.text}</pre>
+        <small>{t("matrixagents.chat.checklistBody")}</small>
+      </section>}
+      {controlDraft && <p className="im-composer-hint" role="status" data-testid="matrix-agent-control-notice">{controlCharactersNotice()}
+        <button type="button" className="im-text-button" data-testid="matrix-agent-control-cleanup" onClick={() => {
+          setPurpose(stripControlCharacters(purpose));
+          composerInput.current?.focus();
+        }}>{t("friends.chat.cleanControl")}</button></p>}
+      <form data-testid="matrix-agent-call-form" onSubmit={event => { event.preventDefault(); void send(); }}>
+        <ChatComposer tools={<>
+          <CallerFolderPicker value={projectId} onChange={setProjectId} disabled={folderDisabled}
+            disabledHint={!canUseFolder ? t("matrixagents.chat.folderUnavailable") : undefined} />
+          <input hidden type="file" accept=".txt,.md" ref={checklistPicker} data-testid="matrix-agent-checklist-file"
+            onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectChecklist(file); }} />
+          <button type="button" className="im-icon" data-testid="matrix-agent-checklist-open"
+            aria-label={canPickChecklist ? t("matrixagents.chat.attachChecklist") : t("matrixagents.chat.checklistUnavailableHere")}
+            title={canPickChecklist ? t("matrixagents.chat.attachChecklist") : t("matrixagents.chat.checklistUnavailableHere")}
+            disabled={checklistDisabled} onClick={() => checklistPicker.current?.click()}><ListChecks size={18} aria-hidden="true" /></button>
+          <ComposerEmojiButton input={composerInput} onChange={setPurpose} disabled={composerLocked} />
+        </>} send={<ChatSendButton testId="matrix-agent-call-submit" label={application ? t("matrixagents.chat.sendRequest") : t("message.send.label")} disabled={!canSend} sending={pending} />}>
+          <textarea ref={composerInput} aria-label={t("matrixagents.chat.messageLabel", { name: contact.name })} placeholder={composerPlaceholder}
+            data-testid="matrix-agent-call-purpose" value={purpose} maxLength={matrixAgentRequestLimit} rows={1} disabled={composerLocked}
+            onChange={event => setPurpose(event.target.value)} onKeyDown={submitComposerOnEnter} />
+        </ChatComposer>
+      </form>
     </div>
   </MessageActions>;
 }

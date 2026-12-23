@@ -5,7 +5,7 @@ import { friendAgentProfileLifetime, friendConversationCard, readFriendAgentRost
 export const AGENT_DEVICE_EVENT = "com.agentstudio.agent.call.v1";
 
 export type AgentCallEvent = {
-  version: 1; requestId: string; publicationId: string; requestVersion: number; state: AgentCallState; reason?: AgentCallReason; result?: string;
+  version: 1; requestId: string; publicationId: string; requestVersion: number; state: AgentCallState; reason?: AgentCallReason; result?: string; expiresAt?: string;
 };
 export type AgentIdentityEvent = { kind: "identity"; version: 1; requestId: string; publicationId: string; requestVersion: number; state: AgentIdentityState };
 export type AgentDeviceScope = {
@@ -184,12 +184,14 @@ export function readAgentDeviceEnvelope(value: unknown, now = Date.now()): Agent
   }
   if (frame.kind === "receipt" && frame.event && typeof frame.event === "object" && !Array.isArray(frame.event)) {
     const body = frame.event as Record<string, unknown>;
-    const { requestId, publicationId, requestVersion, state, result, reason } = body;
+    const { requestId, publicationId, requestVersion, state, result, reason, expiresAt } = body;
     if (body.version === 1 && id(requestId) && token(publicationId) && typeof requestVersion === "number" && Number.isSafeInteger(requestVersion) && requestVersion > 0 &&
         typeof state === "string" && states.has(state) && (reason === undefined || (state === "revoked" && reason === "scope-changed")) &&
-        (result === undefined || (state === "succeeded" && text(result, 8192)))) {
+        (result === undefined || (state === "succeeded" && text(result, 8192))) &&
+        (expiresAt === undefined || (["allowed", "running", "succeeded", "failed"].includes(state) &&
+          typeof expiresAt === "string" && expiresAt.length > 0 && expiresAt.length <= 40 && Number.isFinite(Date.parse(expiresAt))))) {
       return { ...base, kind: "receipt", event: { version: 1, requestId, publicationId, requestVersion, state: state as AgentCallState,
-        ...(reason ? { reason } : {}), ...(typeof result === "string" ? { result } : {}) } };
+        ...(reason ? { reason } : {}), ...(typeof result === "string" ? { result } : {}), ...(typeof expiresAt === "string" ? { expiresAt } : {}) } };
     }
   }
 }

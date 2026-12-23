@@ -4,13 +4,13 @@ import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { useDirectoryCatalog } from "./WorkingDirectories";
 
-export function CallerFolderPicker({ value, disabled, onChange }: {
-  value: string; disabled: boolean; onChange(value: string): void;
+export function CallerFolderPicker({ value, disabled, disabledHint, onChange }: {
+  value: string; disabled: boolean; disabledHint?: string; onChange(value: string): void;
 }) {
   useI18n();
   const { projects, choose, busy, error, refresh } = useDirectoryCatalog();
   const active = projects.find(item => item.id === value);
-  return <label className="im-working-directory-trigger caller-folder-picker" title={active?.root || t("matrixagents.folder.readOnceHint")}>
+  return <label className="im-working-directory-trigger caller-folder-picker" title={disabled && disabledHint ? disabledHint : active?.root || t("matrixagents.folder.readOnceHint")}>
     <Folder size={15} />
     <strong>{error ? t("matrixagents.folder.refresh") : active?.name || t("matrixagents.folder.localDirectory")}</strong>
     <ChevronDown size={13} />
