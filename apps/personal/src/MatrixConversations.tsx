@@ -361,7 +361,10 @@ export function MatrixMemberCard({ peer, name, relationship, account, deviceId, 
         <button className="im-secondary" type="button" disabled={sending} data-testid="matrix-member-cancel"
           onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
         <button className="im-primary" type="button" disabled={sending || !account || !deviceId} data-testid="matrix-member-confirm-send"
-          onClick={() => void add()}>{sending ? t("matrixagentcard.action.sending") : t("profile.preview.sendRequest")}</button>
+          onClick={event => {
+            // This button replaces Add in place. Ignore the second click of a double-click.
+            if (event.detail <= 1) void add();
+          }}>{sending ? t("matrixagentcard.action.sending") : t("profile.preview.sendRequest")}</button>
       </div>
       : <button className="im-primary" type="button" data-testid="matrix-member-add" disabled={!account || !deviceId}
         onClick={() => { setError(""); setConfirm(true); }}><UserPlus size={16} aria-hidden="true" />{t("profile.home.addFriend")}</button>}

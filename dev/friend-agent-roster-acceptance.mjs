@@ -356,7 +356,8 @@ try {
   await expect(fullAccount).toHaveText(managed);
   assert.equal((await memberCard.innerText()).split(managed).length, 2);
   await accountToggle.click();
-  await memberCard.getByTestId('matrix-member-add').click();
+  await memberCard.getByTestId('matrix-member-add').dblclick();
+  assert.equal(friendRequests.length, 0, 'A double click must not skip confirmation');
   await expect(memberCard).toHaveText('小林取消发送好友申请');
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: 'dark' });
