@@ -193,7 +193,14 @@ async function run({ profile, key, tools, prompt, skills, scheduled, verify, roo
     const end = log.findLast(event => event.type === 'turn/end')?.data.reason;
     const last = log.findLast(event => event.type === 'assistant/message')?.data.message;
     const text = last?.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim();
-    if (end?.kind !== 'completed' || !text) throw new Error('model_response_failed');
+    if (end?.kind !== 'completed' || !text) {
+      // Carry only the provider-neutral code and HTTP status. The failure
+      // message can quote prompts, headers or upstream bodies.
+      const failure = end?.kind === 'error' ? end.error : undefined;
+      const providerCode = typeof failure?.code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(failure.code) ? failure.code : undefined;
+      const providerStatus = Number.isInteger(failure?.status) ? failure.status : undefined;
+      throw Object.assign(new Error('model_response_failed'), { providerCode, providerStatus });
+    }
     return text;
   } finally {
     delete process.env.PILE_MODEL_KEY;
@@ -211,8 +218,12 @@ process.on('message', message => {
   } else if (message.type === 'start') {
     run(message).then(text => send({ type: 'done', text }), error => {
       // Never send raw provider errors, which can include headers and prompts.
-      const status = /\b(401|403|404|429|5\d\d)\b/.exec(error.message)?.[1];
-      send({ type: 'failed', status });
+      const code = typeof error?.providerCode === 'string' ? error.providerCode
+        : typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(error.code) ? error.code : undefined;
+      const status = Number.isInteger(error?.providerStatus) ? error.providerStatus
+        : Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status
+          : Number(/\b(4\d\d|5\d\d)\b/.exec(String(error?.message || ''))?.[1]) || undefined;
+      send({ type: 'failed', code, status });
     });
   }
 });
