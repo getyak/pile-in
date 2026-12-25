@@ -31,7 +31,7 @@ test('DSH worker environment follows supplied proxies and scrubs unrelated varia
   assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
   assert.equal(env.NODE_USE_ENV_PROXY, '1');
   assert.equal(env.HTTPS_PROXY, 'http://127.0.0.1:7897');
-  assert.equal(env.NO_PROXY, 'corp.example,localhost,127.0.0.1,::1');
+  assert.equal(env.NO_PROXY, 'corp.example,localhost,127.0.0.1,[::1]');
   assert.equal(env.no_proxy, env.NO_PROXY);
   assert.equal(env.SECRET_TOKEN, undefined);
   const direct = dshWorkerEnv({ PATH: '/bin' });

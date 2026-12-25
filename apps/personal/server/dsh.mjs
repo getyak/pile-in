@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { ownerWorkspaceRun } from './agent-workspaces.mjs';
-import { isLoopbackHost } from './loopback.mjs';
+import { LOOPBACK_HOSTNAMES, isLoopbackHost } from './loopback.mjs';
 import { isLiveRunStatus } from './run-phase.mjs';
 
 const endpoints = new Map([
@@ -167,7 +167,7 @@ export function dshWorkerEnv(source = process.env) {
   const env = { ELECTRON_RUN_AS_NODE: '1', LANG: 'en_US.UTF-8', PATH: source.PATH };
   for (const key of proxyVariables) if (source[key]) env[key] = source[key];
   if (env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy) {
-    const bypass = new Set([...(env.NO_PROXY || env.no_proxy || '').split(','), 'localhost', '127.0.0.1', '::1']
+    const bypass = new Set([...(env.NO_PROXY || env.no_proxy || '').split(','), ...LOOPBACK_HOSTNAMES]
       .map(value => value.trim()).filter(Boolean));
     env.NO_PROXY = env.no_proxy = [...bypass].join(',');
     env.NODE_USE_ENV_PROXY = '1';

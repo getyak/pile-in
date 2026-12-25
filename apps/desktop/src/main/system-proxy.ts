@@ -3,8 +3,9 @@
 // Node fetch ignores them, so model workers would otherwise connect directly
 // through a poisoned DNS answer or an unreachable route.
 
+import { LOOPBACK_HOSTNAMES } from "../../../personal/src/loopback.mjs";
+
 const PROXY_ENTRY = /^\s*PROXY\s+(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+):(\d{1,5})\s*$/;
-const LOOPBACK = ["localhost", "127.0.0.1", "::1"];
 
 /** Read Chromium's proxy resolution into a proxy URL Node's fetch can use. */
 export function proxyUrlFromResolution(resolution: string): string | undefined {
@@ -38,6 +39,6 @@ export async function systemProxyEnv(
   });
   const url = proxyUrlFromResolution(resolved);
   if (!url) return {};
-  const noProxy = env.NO_PROXY || env.no_proxy || LOOPBACK.join(",");
+  const noProxy = env.NO_PROXY || env.no_proxy || LOOPBACK_HOSTNAMES.join(",");
   return { HTTPS_PROXY: url, HTTP_PROXY: url, https_proxy: url, http_proxy: url, NO_PROXY: noProxy, no_proxy: noProxy };
 }
