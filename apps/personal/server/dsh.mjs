@@ -191,7 +191,7 @@ const providerFailures = {
 };
 // Only public categories and status codes leave the worker; provider bodies,
 // headers and prompts are never persisted in a run.
-function providerFailure(code, status) {
+export function dshProviderFailure(code, status) {
   const http = Number.isInteger(status) ? ' (HTTP ' + status + ')' : '';
   const known = Object.hasOwn(providerFailures, code) ? providerFailures[code]
     : status === 401 || status === 403 ? providerFailures.AUTH
@@ -241,7 +241,7 @@ export function invokeWorker({ profile, key, tools, skills = [], prompt, signal,
       try {
         if (message.type === 'done') return finish(null, message.text);
         if (message.type === 'failed') {
-          const [code, text] = providerFailure(message.code, message.status);
+          const [code, text] = dshProviderFailure(message.code, message.status);
           return finish(new APIError(502, code, text));
         }
         if (message.type === 'activity') return activity?.(message.name, message.outcome);

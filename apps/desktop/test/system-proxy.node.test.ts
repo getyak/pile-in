@@ -16,16 +16,24 @@ describe("system proxy env", () => {
       HTTPS_PROXY: "http://127.0.0.1:7897", HTTP_PROXY: "http://127.0.0.1:7897",
       https_proxy: "http://127.0.0.1:7897", http_proxy: "http://127.0.0.1:7897",
       NO_PROXY: "localhost,127.0.0.1,[::1]", no_proxy: "localhost,127.0.0.1,[::1]",
+      NODE_USE_ENV_PROXY: "1",
     });
   });
 
-  it("does not override an explicit shell proxy or a direct route", async () => {
-    expect(await systemProxyEnv(async () => "PROXY 127.0.0.1:7897", { https_proxy: "http://127.0.0.1:9999" })).toEqual({});
-    expect(await systemProxyEnv(async () => "DIRECT", {})).toEqual({});
-    expect(await systemProxyEnv(async () => { throw new Error("proxy unavailable"); }, {})).toEqual({});
+  it("keeps an explicit shell proxy and still bypasses loopback for Node fetch", async () => {
+    const env = await systemProxyEnv(async () => "PROXY 127.0.0.1:7897", {
+      https_proxy: "http://127.0.0.1:9999", NO_PROXY: "corp.example",
+    });
+    expect(env).toEqual({
+      NO_PROXY: "corp.example,localhost,127.0.0.1,[::1]", no_proxy: "corp.example,localhost,127.0.0.1,[::1]",
+      NODE_USE_ENV_PROXY: "1",
+    });
   });
 
-  it("does not hold startup on an unresolved proxy lookup", async () => {
+  it("does not hold startup on a failed, direct or unresolved proxy lookup", async () => {
+    expect(await systemProxyEnv(async () => "DIRECT", {})).toEqual({});
+    expect(await systemProxyEnv(async () => { throw new Error("proxy unavailable"); }, {})).toEqual({});
+    expect(await systemProxyEnv(() => { throw new Error("sync failure"); }, {})).toEqual({});
     const started = Date.now();
     expect(await systemProxyEnv(() => new Promise(() => {}), {}, 25)).toEqual({});
     expect(Date.now() - started).toBeLessThan(1000);
