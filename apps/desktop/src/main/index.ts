@@ -43,6 +43,7 @@ import { buildDiagnostics, writeDiagnostics } from "./diagnostics";
 import { FederatedAgentBridgeError, PersonalHost, type MobilePairingPrompt } from "./personal-host";
 import { PersonalServices } from "./personal-services";
 import { LocalLoginHost, localExecutionEnv } from "./local-login";
+import { systemProxyEnv } from "./system-proxy";
 import { coreProfile, resolveWorkspaceProfile, testWorkspaceArgs, type TestWorkspaceAction } from "./workspace-profile";
 import { resolveAutomation } from "./automation";
 import type { NativeIntegrationReply } from "@agentstudio/personal/desktop-contract";
@@ -1027,7 +1028,7 @@ if (!gotLock) {
     }
     if (connectors?.handleLink(url) || personalServices?.handleLink(url)) focusWindow();
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     if (workspaceProfile !== originalProfile && !automation.enabled && !existsSync(confirmProfile)) {
       const zh = app.getLocale().startsWith("zh");
       const choice = dialog.showMessageBoxSync({
@@ -1040,6 +1041,9 @@ if (!gotLock) {
       if (choice !== 1) { app.quit(); return; }
       writeFileSync(confirmProfile, "1", { mode: 0o600, flag: "wx" });
     }
+    // Finder launches inherit no shell proxy variables. Use the OS proxy for
+    // Node-based model workers so they follow the same route as Chromium.
+    const proxyEnv = personalMode ? await systemProxyEnv(url => session.defaultSession.resolveProxy(url)) : {};
     app.setAboutPanelOptions({ applicationName: "Pile In", applicationVersion: __APP_VERSION__, version: __APP_REVISION__ });
     // Run from source, the app is Electron's own bundle: give it Pile In's icon in the Dock.
     if (process.platform === "darwin" && !app.isPackaged && existsSync(appIcon)) app.dock?.setIcon(appIcon);
@@ -1094,7 +1098,7 @@ if (!gotLock) {
         workerPath: join(__dirname, "personal/worker.mjs"), staticDir: join(__dirname, "../renderer/personal"),
         // Finder launches have a minimal PATH. Add ordinary installation paths
         // without sourcing shell startup files or changing the selected account.
-        env: { ...localExecutionEnv(), AGENTROOM_FRIENDS_URL: friendsServiceUrl },
+        env: { ...localExecutionEnv(), ...proxyEnv, AGENTROOM_FRIENDS_URL: friendsServiceUrl },
         fork: (path, args, options) => utilityProcess.fork(path, args, options),
         processIdentity: (pid) => {
           const metric = app.getAppMetrics().find((entry) => entry.pid === pid && entry.type === "Utility" && entry.name === "AgentRoom Personal Runtime");

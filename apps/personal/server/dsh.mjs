@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { APIError, id, now } from './store.mjs';
 import { validateBearerToken } from './vault.mjs';
 import { ownerWorkspaceRun } from './agent-workspaces.mjs';
-import { isLoopbackHost } from './loopback.mjs';
+import { LOOPBACK_HOSTNAMES, isLoopbackHost } from './loopback.mjs';
 import { isLiveRunStatus } from './run-phase.mjs';
 
 const endpoints = new Map([
@@ -159,12 +159,57 @@ export function deleteModelProfile(store, profileId) {
   store.delete('dsh_profile', profileId);
 }
 
+const proxyVariables = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy'];
+// Node's fetch ignores the macOS system proxy. The host passes the OS proxy
+// (or an explicit shell proxy) only to this short-lived worker process, and
+// Node enables HTTP(S)_PROXY for fetch through NODE_USE_ENV_PROXY.
+export function dshWorkerEnv(source = process.env) {
+  const env = { ELECTRON_RUN_AS_NODE: '1', LANG: 'en_US.UTF-8', PATH: source.PATH };
+  for (const key of proxyVariables) if (source[key]) env[key] = source[key];
+  if (env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy) {
+    const bypass = new Set([...(env.NO_PROXY || env.no_proxy || '').split(','), ...LOOPBACK_HOSTNAMES]
+      .map(value => value.trim()).filter(Boolean));
+    env.NO_PROXY = env.no_proxy = [...bypass].join(',');
+    env.NODE_USE_ENV_PROXY = '1';
+  }
+  if (source.SystemRoot) env.SystemRoot = source.SystemRoot;
+  return env;
+}
+
+const providerFailures = {
+  AUTH: ['provider_authentication_failed', '模型服务拒绝了认证。请检查 API Key 或重新连接模型。'],
+  INVALID_CREDENTIAL: ['provider_authentication_failed', '模型凭据无效。请重新连接模型。'],
+  MISSING_CREDENTIAL: ['provider_authentication_failed', '缺少模型凭据。请重新连接模型。'],
+  RATE_LIMIT: ['provider_rate', '模型服务暂时限流，请稍后重试。'],
+  QUOTA: ['provider_quota', '模型服务报告额度或余额不足，请检查账户用量。'],
+  ACCOUNT_QUOTA: ['provider_quota', '模型服务报告额度或余额不足，请检查账户用量。'],
+  TIMEOUT: ['provider_unreachable', '连接模型服务超时。请检查网络或代理设置。'],
+  TRANSPORT: ['provider_unreachable', '无法连接模型服务。请检查网络或代理设置。'],
+  STREAM_CLOSED: ['provider_unreachable', '与模型服务的连接中断。请检查网络或代理设置。'],
+  MODEL_UNSUPPORTED: ['model_unavailable', '当前模型不可用，请重新读取模型列表或重新连接模型。'],
+  UNKNOWN_MODEL: ['model_unavailable', '当前模型不可用，请重新读取模型列表或重新连接模型。'],
+};
+// Only public categories and status codes leave the worker; provider bodies,
+// headers and prompts are never persisted in a run.
+export function dshProviderFailure(code, status) {
+  const http = Number.isInteger(status) ? ' (HTTP ' + status + ')' : '';
+  const known = Object.hasOwn(providerFailures, code) ? providerFailures[code]
+    : status === 401 || status === 403 ? providerFailures.AUTH
+      : status === 429 ? providerFailures.RATE_LIMIT : undefined;
+  if (known) return known;
+  if (code === 'CONTEXT_WINDOW_EXCEEDED') return ['dsh_provider_error', '本轮上下文超过模型上限，请缩短对话后重试。'];
+  if (code === 'EMPTY_RESPONSE') return ['dsh_provider_error', '模型返回了空回复，请重试。'];
+  if (Number.isInteger(status) && status >= 500) return ['dsh_provider_error', '模型服务暂时不可用' + http + '，请稍后重试。'];
+  if (Number.isInteger(status) && status >= 400) return ['dsh_provider_error', '模型请求被拒绝' + http + '。请检查模型与请求内容。'];
+  return ['dsh_provider_error', '模型请求未完成' + http + '。请检查模型、认证、服务地址和可用额度。'];
+}
+
 export function invokeWorker({ profile, key, tools, skills = [], prompt, signal, call, activity, autoReview = false, scheduled = false, verify = false }) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = fork(fileURLToPath(new URL('./dsh-worker.mjs', import.meta.url)), [], {
       execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      env: { ELECTRON_RUN_AS_NODE: '1', LANG: 'en_US.UTF-8', PATH: process.env.PATH, ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }) },
+      env: dshWorkerEnv(),
     });
     // Host owns files so aborting the worker cannot leave Skill contents on disk.
     let root;
@@ -196,10 +241,8 @@ export function invokeWorker({ profile, key, tools, skills = [], prompt, signal,
       try {
         if (message.type === 'done') return finish(null, message.text);
         if (message.type === 'failed') {
-          const code = ({ 401: 'provider_authentication_failed', 403: 'provider_authentication_failed',
-            429: 'provider_rate' })[message.status] || 'dsh_provider_error';
-          return finish(new APIError(502, code,
-            '模型请求未完成' + (message.status ? ' (HTTP ' + message.status + ')' : '') + '。请检查模型、认证、服务地址和可用额度。'));
+          const [code, text] = dshProviderFailure(message.code, message.status);
+          return finish(new APIError(502, code, text));
         }
         if (message.type === 'activity') return activity?.(message.name, message.outcome);
         if (message.type !== 'call') return;

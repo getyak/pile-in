@@ -25,6 +25,36 @@ test('model routes reject insecure remote URLs, embedded credentials and unknown
   assert.equal(profileInput({ ...input, provider: 'deepseek', url: 'https://example.com' }).url, 'https://api.deepseek.com/v1');
 });
 
+test('DSH worker environment follows supplied proxies and scrubs unrelated variables', async () => {
+  const { dshWorkerEnv } = await import(moduleRoot + 'dsh.mjs');
+  const env = dshWorkerEnv({ PATH: '/bin', HTTPS_PROXY: 'http://127.0.0.1:7897', NO_PROXY: 'corp.example', SECRET_TOKEN: 'private' });
+  assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(env.NODE_USE_ENV_PROXY, '1');
+  assert.equal(env.HTTPS_PROXY, 'http://127.0.0.1:7897');
+  assert.equal(env.NO_PROXY, 'corp.example,localhost,127.0.0.1,[::1]');
+  assert.equal(env.no_proxy, env.NO_PROXY);
+  assert.equal(env.SECRET_TOKEN, undefined);
+  const direct = dshWorkerEnv({ PATH: '/bin' });
+  assert.equal(direct.HTTPS_PROXY, undefined);
+  assert.equal(direct.NODE_USE_ENV_PROXY, undefined);
+});
+
+test('DSH provider failures map to public categories and statuses only', async () => {
+  const { dshProviderFailure } = await import(moduleRoot + 'dsh.mjs');
+  assert.deepEqual(dshProviderFailure('TRANSPORT', undefined), ['provider_unreachable', '无法连接模型服务。请检查网络或代理设置。']);
+  assert.deepEqual(dshProviderFailure(undefined, 401), ['provider_authentication_failed', '模型服务拒绝了认证。请检查 API Key 或重新连接模型。']);
+  assert.deepEqual(dshProviderFailure('INVALID_REQUEST', 400), ['dsh_provider_error', '模型请求被拒绝 (HTTP 400)。请检查模型与请求内容。']);
+  assert.deepEqual(dshProviderFailure('SERVER', 503), ['dsh_provider_error', '模型服务暂时不可用 (HTTP 503)，请稍后重试。']);
+  assert.equal(dshProviderFailure('CONSTRUCTOR', 400)[0], 'dsh_provider_error');
+});
+
+test('DSH transport failures report provider_unreachable without connection details', async () => {
+  const profile = { id: 'model_unreachable', type: 'dsh', provider: 'custom', protocol: 'openai-completions',
+    model: 'probe', url: 'http://127.0.0.1:1/v1' };
+  await assert.rejects(invokeWorker({ profile, key, tools: [], prompt: 'hi', call: async () => '{}' }),
+    error => error.code === 'provider_unreachable' && !/ECONNREFUSED|127\.0\.0\.1/.test(error.message));
+});
+
 // Real DSH and pi-ai, with a deterministic local streaming provider and MCP peer.
 async function fixture(t, decisionClock, options = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'pile-native-test-'));
