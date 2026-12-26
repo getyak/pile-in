@@ -26,6 +26,7 @@ const testAgentLifecycle = process.env.AGENTROOM_EVAL_AGENT_LIFECYCLE === '1';
 let testQuotes = process.env.AGENTROOM_EVAL_QUOTES === '1';
 const testQuoteUnavailable = process.env.AGENTROOM_EVAL_QUOTE_UNAVAILABLE === '1';
 const testDrafts = process.env.AGENTROOM_EVAL_DRAFTS === '1';
+const testInlineHistory = process.env.AGENTROOM_EVAL_INLINE_HISTORY === '1';
 const testCards = process.env.AGENTROOM_EVAL_CONTACT_CARDS === '1';
 const draftOriginal = '回执中断后只发送一次 👍🏽\n确认草稿保留';
 const draftNewer = '下一封消息仍在草稿里 🇨🇳';
@@ -776,6 +777,43 @@ async function verifyDraftRecovery(page, otherChat, peerChat, account) {
   await page.screenshot({ path: join(artifact, 'draft-send-recovered.png') });
 }
 
+const historyMarkers = Array.from({ length: 8 }, (_, i) => 'Earlier itinerary ' + (i + 1) + ' ·');
+
+async function verifyInlineHistory(page) {
+  const timeline = page.getByTestId('matrix-timeline');
+  const marker = text => timeline.getByTestId('matrix-message').filter({ hasText: text });
+  const oldest = marker(reactionSeed);
+  const latest = marker('Federated encrypted reply after Alice restart');
+  const history = timeline.getByTestId('friends-older-messages');
+  const input = page.getByTestId('matrix-composer');
+  const draft = 'Remember to ask about dinner';
+  await input.fill(draft);
+  await history.waitFor({ timeout: 10_000 });
+  await history.scrollIntoViewIfNeeded();
+  await timeline.evaluate(node => { node.scrollTop = 0; });
+  const anchor = timeline.getByTestId('matrix-message').first();
+  const anchorId = await anchor.getAttribute('data-message-id');
+  assert(anchorId);
+  const top = await anchor.evaluate(node => node.getBoundingClientRect().top);
+  await history.click();
+  await oldest.waitFor();
+  for (const text of historyMarkers) await marker(text).waitFor();
+  await page.waitForFunction(({ id, top }) => {
+    const row = [...document.querySelectorAll('[data-testid="matrix-message"]')].find(node => node.dataset.messageId === id);
+    return row && Math.abs(row.getBoundingClientRect().top - top) <= 2;
+  }, { id: anchorId, top });
+  const ids = await timeline.getByTestId('matrix-message').evaluateAll(nodes => nodes.map(node => node.dataset.messageId));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(await input.inputValue(), draft);
+  await page.getByTestId('matrix-jump-to-latest').click();
+  await page.getByTestId('matrix-jump-to-latest').waitFor({ state: 'hidden' });
+  assert(await latest.evaluate(node => node.getBoundingClientRect().bottom <=
+    document.querySelector('[data-testid="matrix-timeline"]').getBoundingClientRect().bottom + 2));
+  assert.equal(await input.inputValue(), draft);
+  await input.fill('');
+  console.log('PASS encrypted history opens directly above the conversation and preserves the visible row and draft');
+}
+
 async function exercise(stage, { a, b, evaluationId }) {
   const bobDisplayName = testFriendOnboarding ? 'Bob River' : 'bob';
   const label = stage.startsWith('alice-') ? 'alice' : 'bob';
@@ -881,6 +919,13 @@ async function exercise(stage, { a, b, evaluationId }) {
       assert.equal(await message.chip('👍').getAttribute('aria-pressed'), 'false');
       assert.equal((await message.chip('👍').innerText()).trim(), '', 'A single reaction has no count');
       await page.screenshot({ path: join(artifact, 'reaction-replaced.png') });
+    }
+    if (testInlineHistory) {
+      for (const text of historyMarkers) {
+        await page.getByTestId('matrix-composer').fill(text + '\n' + 'Train, lunch and museum.\n'.repeat(5).trim());
+        await page.getByTestId('matrix-send').click();
+        await assertMessage(page, text);
+      }
     }
     await page.getByTestId('matrix-composer').fill('Federated encrypted reply after Alice restart');
     await page.getByTestId('matrix-send').click();
@@ -1043,6 +1088,7 @@ async function exercise(stage, { a, b, evaluationId }) {
     await matrixAccount(page, b.mxid);
     await page.getByTestId('personal-modal').getByTestId('matrix-room-row').filter({ hasText: 'alice' }).click({ timeout: 30_000 });
     await assertMessage(page, 'Federated encrypted reply after Alice restart');
+    if (testInlineHistory) await verifyInlineHistory(page);
     if (testAgentCardMention) {
       const timeline = page.getByTestId('matrix-timeline');
       const shared = timeline.getByTestId('matrix-agent-card').filter({ hasText: mentionedCardName });

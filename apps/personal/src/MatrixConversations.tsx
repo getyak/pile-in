@@ -5,6 +5,7 @@ import { communityHost } from "./community-host";
 import { isSharedAgentHarness } from "../server/local-harness.mjs";
 import { memberServer, serverLabel } from "../../desktop/src/shared/group-directory";
 import { ChatHistory } from "./ChatHistory";
+import { FriendHistoryControl } from "./FriendHistory";
 import { MatrixGroupInfo, groupPortraits } from "./MatrixGroupInfo";
 import { GroupJoin } from "./GroupJoin";
 import { MessageActions, ForwardDraft } from "./MessageActions";
@@ -876,28 +877,62 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
   const previousMessages = useRef<readonly MatrixMessage[]>(emptyMatrixTimeline);
   const [historyStatus, setHistoryStatus] = useState<"latest" | "history" | "new">("latest");
   const timelineRequest = useRef(0);
-  const loadTimeline = useCallback(async (older = false) => {
+  const paging = useRef<{ inline: boolean } | undefined>(undefined);
+  const prepend = useRef<{ row: HTMLElement; top: number; focus: boolean } | undefined>(undefined);
+  const canPage = Boolean(chatTimeline.hasEarlier && mxid && deviceId && room?.encrypted && room.membership === "join");
+  const loadTimeline = useCallback(async (older = false, inline = false) => {
+    const page = older ? { inline } : undefined;
     if (older) {
+      if (paging.current) return;
+      paging.current = page;
       expanded.current = true;
       setEarlierError("");
       setLoadingEarlier(true);
     }
-    const request = ++timelineRequest.current;
+    let request = ++timelineRequest.current;
     try {
-      const result = await act({ action: "timeline", roomId, expectedAccount: mxid, expectedDeviceId: mxid ? deviceId : undefined,
-        ...(expanded.current && { history: older ? "older" : "expanded" }) });
-      if (request === timelineRequest.current) setChatTimeline({ messages: result.messages, groupRoster: result.groupRoster, hasEarlier: result.hasEarlier, ownAgentFailures: result.ownAgentFailures, mentionableMxids: result.mentionableMxids,
+      const read = (previous: boolean) => act({ action: "timeline", roomId, expectedAccount: mxid,
+        expectedDeviceId: mxid ? deviceId : undefined, ...(expanded.current && { history: previous ? "older" : "expanded" }) });
+      let result = await read(older);
+      if (page && paging.current === page && request !== timelineRequest.current) {
+        // A sync notification can overtake scrollback before its new events have decrypted.
+        // Read the current window again without advancing a second page.
+        request = ++timelineRequest.current;
+        result = await read(false);
+      }
+      if (request !== timelineRequest.current) return;
+      const area = timeline.current;
+      const first = previousMessages.current[0]?.id;
+      if (area && paging.current && first && result.messages?.[0]?.id !== first &&
+          (!following.current || paging.current.inline)) {
+        const bounds = area.getBoundingClientRect();
+        const row = Array.from(area.querySelectorAll<HTMLElement>("[data-message-id]")).find(node => {
+          const rect = node.getBoundingClientRect();
+          return rect.bottom > bounds.top && rect.top < bounds.bottom;
+        });
+        if (row) {
+          // For a short initial window reveal some earlier messages alongside the original first row.
+          const reveal = area.scrollHeight <= area.clientHeight + 1 ? area.clientHeight / 2 : 0;
+          prepend.current = { row, top: row.getBoundingClientRect().top + reveal,
+            focus: !result.hasEarlier && Boolean(document.activeElement?.closest("[data-friend-history]")) };
+        }
+      }
+      setChatTimeline({ messages: result.messages, groupRoster: result.groupRoster, hasEarlier: result.hasEarlier, ownAgentFailures: result.ownAgentFailures, mentionableMxids: result.mentionableMxids,
         friendAgentCalls: result.friendAgentCalls, groupParticipation: result.groupParticipation, pins: result.pins });
     } catch {
-      if (older) setEarlierError(t("friends.history.error.readFailed"));
+      if (page && paging.current === page) setEarlierError(t("friends.history.error.readFailed"));
     } finally {
-      if (older) setLoadingEarlier(false);
+      if (page && paging.current === page) {
+        paging.current = undefined;
+        setLoadingEarlier(false);
+      }
     }
   }, [act, roomId, mxid, deviceId, locale]);
   useEffect(() => {
+    setLoadingEarlier(false);
     void loadTimeline();
     const unsubscribe = bridge?.onMatrixChanged?.(() => void loadTimeline());
-    return () => { timelineRequest.current++; unsubscribe?.(); };
+    return () => { timelineRequest.current++; paging.current = undefined; prepend.current = undefined; unsubscribe?.(); };
   }, [bridge, loadTimeline]);
   useEffect(() => {
     setPinBusy(false);
@@ -909,6 +944,13 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
     previousMessages.current = messages;
     const area = timeline.current;
     if (!area) return;
+    const anchor = prepend.current;
+    prepend.current = undefined;
+    if (anchor && area.contains(anchor.row)) {
+      area.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
+      if (anchor.focus) anchor.row.focus({ preventScroll: true });
+      updateScrollPosition(area);
+    }
     if (following.current) {
       area.scrollTop = area.scrollHeight;
     } else {
@@ -1057,7 +1099,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
           <span className="im-header-copy"><strong>{name}</strong>{isGroup && <small>{room.encrypted ? t("chatlist.row.encrypted") : "Matrix"}</small>}</span>
         </>}
       <ChatHistory title={name} timeline={timeline} jump={jumpTo}
-        paging={{ hasMore: Boolean(chatTimeline.hasEarlier && mxid && deviceId), loading: loadingEarlier, error: earlierError, older: () => void loadTimeline(true) }}
+        paging={{ hasMore: canPage, loading: loadingEarlier, error: earlierError, older: () => void loadTimeline(true) }}
         rows={() => messages.flatMap(message => {
           if (message.welcomeContact || message.text === null) return [];
           const author = message.agent?.name || (message.sender === mxid ? t("timeline.sender.you") :
@@ -1116,6 +1158,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
     <div className="matrix-chat-history">
       <div className="im-timeline matrix-chat-timeline" ref={timeline} data-testid="matrix-timeline" aria-live="polite" role="region" aria-label={t("matrixconversations.chat.history")} tabIndex={0}
         onScroll={event => updateScrollPosition(event.currentTarget)}>
+        <FriendHistoryControl hasMore={canPage} loading={loadingEarlier} error={earlierError} older={() => loadTimeline(true, true)} />
         {messages.map((message, index) => {
           const previous = messages[index - 1];
           const day = new Date(message.sentAt);

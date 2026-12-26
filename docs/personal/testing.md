@@ -75,6 +75,8 @@ AGENTROOM_NATIVE_ROOT="$PWD/apps/desktop" node dev/account-drafts-native-accepta
 node dev/integrated-groups-native-acceptance.mjs
 ```
 
+在两个隔离的 Synapse 服务之间验收已加密的私聊时，设置 `AGENTROOM_EVAL_INLINE_HISTORY=1` 后运行 `node dev/federated-im-acceptance.mjs`。重启收端，向上翻到更早消息入口，点开后检查首个可见消息的位置和输入框草稿，再验证回到最新。保留正常的消息加密、身份检查和原生自动化锁。
+
 使用打包目标时传 `AGENTSTUDIO_PACKAGED_APP=/绝对路径/AgentRoom.app`，入口直接启动该文件，不用应用名或 Bundle ID 查找。恢复副本保存为 `.bundle` 或归档，不保留可被 LaunchServices 发现的 `.app` 副本；替换前保留原资料和恢复引用，不能删除唯一证据。
 
 依据：[Electron BrowserWindow 的 show、focus 与后台渲染行为](https://www.electronjs.org/docs/latest/api/browser-window)。
