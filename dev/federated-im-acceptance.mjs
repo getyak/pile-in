@@ -89,6 +89,8 @@ async function homeserver(label, managedSecret) {
     '-days', '1', '-subj', '/CN=127.0.0.1', '-keyout', key, '-out', cert], { stdio: 'ignore' });
   writeFileSync(config, JSON.stringify({
     server_name: serverName, public_baseurl: `${endpoint}/`, report_stats: false,
+    // Seed more than one initial sync window in the two disposable loopback homeservers.
+    ...(testInlineHistory && { rc_message: { per_second: 5, burst_count: 70 } }),
     pid_file: join(dir, 'synapse.pid'), signing_key_path: join(dir, 'signing.key'), media_store_path: join(dir, 'media'),
     tls_certificate_path: cert, tls_private_key_path: key,
     suppress_key_server_warning: true, trusted_key_servers: [], presence: { enabled: true },
@@ -777,7 +779,7 @@ async function verifyDraftRecovery(page, otherChat, peerChat, account) {
   await page.screenshot({ path: join(artifact, 'draft-send-recovered.png') });
 }
 
-const historyMarkers = Array.from({ length: 8 }, (_, i) => 'Earlier itinerary ' + (i + 1) + ' ·');
+const historyMarkers = Array.from({ length: 54 }, (_, i) => 'Earlier itinerary ' + (i + 1) + ' ·');
 
 async function verifyInlineHistory(page) {
   const timeline = page.getByTestId('matrix-timeline');
@@ -794,6 +796,8 @@ async function verifyInlineHistory(page) {
   const anchor = timeline.getByTestId('matrix-message').first();
   const anchorId = await anchor.getAttribute('data-message-id');
   assert(anchorId);
+  const count = await timeline.getByTestId('matrix-message').count();
+  assert.equal(await oldest.count(), 0, 'The test must begin outside the oldest message window');
   const top = await anchor.evaluate(node => node.getBoundingClientRect().top);
   await history.click();
   await oldest.waitFor();
@@ -803,12 +807,17 @@ async function verifyInlineHistory(page) {
     return row && Math.abs(row.getBoundingClientRect().top - top) <= 2;
   }, { id: anchorId, top });
   const ids = await timeline.getByTestId('matrix-message').evaluateAll(nodes => nodes.map(node => node.dataset.messageId));
+  const earlier = ids.indexOf(await oldest.getAttribute('data-message-id'));
+  assert(ids.length > count && earlier >= 0 && earlier < ids.indexOf(anchorId), 'An earlier page must precede the anchor');
   assert.equal(new Set(ids).size, ids.length);
   assert.equal(await input.inputValue(), draft);
   await page.getByTestId('matrix-jump-to-latest').click();
   await page.getByTestId('matrix-jump-to-latest').waitFor({ state: 'hidden' });
-  assert(await latest.evaluate(node => node.getBoundingClientRect().bottom <=
-    document.querySelector('[data-testid="matrix-timeline"]').getBoundingClientRect().bottom + 2));
+  assert(await latest.evaluate(node => {
+    const bounds = document.querySelector('[data-testid="matrix-timeline"]').getBoundingClientRect();
+    const rect = node.getBoundingClientRect();
+    return rect.top >= bounds.top - 2 && rect.bottom <= bounds.bottom + 2;
+  }));
   assert.equal(await input.inputValue(), draft);
   await input.fill('');
   console.log('PASS encrypted history opens directly above the conversation and preserves the visible row and draft');

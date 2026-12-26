@@ -877,34 +877,33 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
   const previousMessages = useRef<readonly MatrixMessage[]>(emptyMatrixTimeline);
   const [historyStatus, setHistoryStatus] = useState<"latest" | "history" | "new">("latest");
   const timelineRequest = useRef(0);
-  const paging = useRef<{ inline: boolean } | undefined>(undefined);
+  const paging = useRef<{ refresh: boolean } | undefined>(undefined);
   const prepend = useRef<{ row: HTMLElement; top: number; focus: boolean } | undefined>(undefined);
   const canPage = Boolean(chatTimeline.hasEarlier && mxid && deviceId && room?.encrypted && room.membership === "join");
-  const loadTimeline = useCallback(async (older = false, inline = false) => {
-    const page = older ? { inline } : undefined;
+  const loadTimeline = useCallback(async (older = false, inline = false): Promise<void> => {
+    if (paging.current) {
+      // SDK scrollback emits sync events while the older messages are still decrypting.
+      // Apply this page and its anchor first, then refresh once for all intervening events.
+      if (!older) paging.current.refresh = true;
+      return;
+    }
+    const page = older ? { refresh: false } : undefined;
     if (older) {
-      if (paging.current) return;
       paging.current = page;
       expanded.current = true;
       setEarlierError("");
       setLoadingEarlier(true);
     }
-    let request = ++timelineRequest.current;
+    const request = ++timelineRequest.current;
     try {
-      const read = (previous: boolean) => act({ action: "timeline", roomId, expectedAccount: mxid,
-        expectedDeviceId: mxid ? deviceId : undefined, ...(expanded.current && { history: previous ? "older" : "expanded" }) });
-      let result = await read(older);
-      if (page && paging.current === page && request !== timelineRequest.current) {
-        // A sync notification can overtake scrollback before its new events have decrypted.
-        // Read the current window again without advancing a second page.
-        request = ++timelineRequest.current;
-        result = await read(false);
-      }
+      const result = await act({ action: "timeline", roomId, expectedAccount: mxid,
+        expectedDeviceId: mxid ? deviceId : undefined, ...(expanded.current && { history: older ? "older" : "expanded" }) });
       if (request !== timelineRequest.current) return;
       const area = timeline.current;
       const first = previousMessages.current[0]?.id;
-      if (area && paging.current && first && result.messages?.[0]?.id !== first &&
-          (!following.current || paging.current.inline)) {
+      const added = first && result.messages?.[0]?.id !== first;
+      const focus = !result.hasEarlier && Boolean(area?.querySelector("[data-friend-history]")?.contains(document.activeElement));
+      if (area && page && (focus || (added && (!following.current || inline)))) {
         const bounds = area.getBoundingClientRect();
         const row = Array.from(area.querySelectorAll<HTMLElement>("[data-message-id]")).find(node => {
           const rect = node.getBoundingClientRect();
@@ -912,9 +911,10 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
         });
         if (row) {
           // For a short initial window reveal some earlier messages alongside the original first row.
-          const reveal = area.scrollHeight <= area.clientHeight + 1 ? area.clientHeight / 2 : 0;
-          prepend.current = { row, top: row.getBoundingClientRect().top + reveal,
-            focus: !result.hasEarlier && Boolean(document.activeElement?.closest("[data-friend-history]")) };
+          const reveal = added && area.scrollHeight <= area.clientHeight + 1 ? area.clientHeight / 2 : 0;
+          prepend.current = { row, top: row.getBoundingClientRect().top + reveal, focus };
+        } else if (focus) {
+          area.focus({ preventScroll: true });
         }
       }
       setChatTimeline({ messages: result.messages, groupRoster: result.groupRoster, hasEarlier: result.hasEarlier, ownAgentFailures: result.ownAgentFailures, mentionableMxids: result.mentionableMxids,
@@ -925,6 +925,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
       if (page && paging.current === page) {
         paging.current = undefined;
         setLoadingEarlier(false);
+        if (page.refresh) void loadTimeline();
       }
     }
   }, [act, roomId, mxid, deviceId, locale]);
@@ -957,7 +958,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
       const latest = messages.at(-1);
       if (latest && !previous.some(message => message.id === latest.id)) setHistoryStatus("new");
     }
-  }, [messages, outgoing?.transactionId]);
+  }, [messages, outgoing?.transactionId, canPage]);
 
   function updateScrollPosition(area: HTMLDivElement) {
     const atEnd = area.scrollHeight - area.clientHeight - area.scrollTop <= 48;
