@@ -499,7 +499,7 @@ struct RoomMatrixChatView: View {
     @State private var isDictating = false
     @State private var nearBottom = true
     @State private var followingLatest = true
-    @State private var unseenCount = 0
+    @State private var unseenMessages: Set<String> = []
     @State private var sendFeedback = 0
     @State private var timestampReveal: CGFloat = 0
     @Environment(\.calendar) private var calendar
@@ -905,7 +905,7 @@ struct RoomMatrixChatView: View {
             geometry.contentSize.height - geometry.visibleRect.maxY <= 36
         } action: { _, current in
             nearBottom = current
-            if current { unseenCount = 0 }
+            if current { unseenMessages.removeAll() }
         }
         .onChange(of: rows.last?.displayID) { previous, latest in
             // An arriving row changes the content height before the new offset settles.
@@ -913,7 +913,7 @@ struct RoomMatrixChatView: View {
             if followingLatest, latest != nil {
                 scroll.scrollTo("matrix-timeline-bottom", anchor: .bottom)
             } else if !nearBottom, let previous, let index = rows.lastIndex(where: { $0.displayID == previous }) {
-                unseenCount += rows.dropFirst(index + 1).count { !$0.isMine && $0.joinedMember == nil }
+                unseenMessages.formUnion(rows.dropFirst(index + 1).lazy.filter { !$0.isMine && $0.joinedMember == nil }.map(\.id))
             }
         }
         .onChange(of: sendFeedback) {
@@ -923,7 +923,9 @@ struct RoomMatrixChatView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if !nearBottom, timelineID != nil, !rows.isEmpty {
-                RoomJumpToLatestButton(accessibilityID: "room-matrix-latest", unseenCount: unseenCount) {
+                // A remote redaction can remove any of the new rows, including one in the middle.
+                let count = rows.count { $0.body != nil && unseenMessages.contains($0.id) }
+                RoomJumpToLatestButton(accessibilityID: "room-matrix-latest", unseenCount: count) {
                     jumpToLatest(scroll)
                 }
             }
@@ -932,7 +934,7 @@ struct RoomMatrixChatView: View {
             if current == false, pendingQuoteFocus == pending { pendingQuoteFocus = nil }
         }
         .onChange(of: timelineID) { _, current in
-            unseenCount = 0
+            unseenMessages.removeAll()
             followingLatest = true
             if pendingQuoteFocus?.timelineID != current { pendingQuoteFocus = nil }
             if quoteHistoryRequest?.timelineID != current { quoteHistoryRequest = nil }

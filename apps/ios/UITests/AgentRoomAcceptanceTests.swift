@@ -309,7 +309,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             format: "identifier BEGINSWITH %@", "room-workspace-approval-" + identity.sourceId + "/card_"
         )).firstMatch
         tapListItem(approval, in: app)
-        wait(app.staticTexts[fixture.inference?.visitor.prompt ?? "May I talk with this Agent?"])
+        checkVisitorPrompt(fixture, in: app)
         tap(app.buttons["room-choice-once"])
         tap(app.sheets.buttons["room-confirm-choice"].firstMatch)
         wait(identified("room-approval-resolved-state", in: app))
@@ -1162,7 +1162,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             .matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier CONTAINS %@", "room-approval-", "/card_"))
             .firstMatch
         tap(approval)
-        wait(app.staticTexts[fixture.inference?.visitor.prompt ?? "May I talk with this Agent?"])
+        checkVisitorPrompt(fixture, in: app)
         capture("Pending Agent access approval", in: app)
         if fixture.inference != nil {
             let pending: Status = try await read("check-visitor-pending", at: endpoint)
@@ -1677,12 +1677,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["room-share-agent"])
         tap(identified("room-agent-invite-access", in: app))
         tap(app.buttons["room-agent-share-audience-public"])
-        let welcome = identified("room-share-agent-welcome", in: app)
-        reveal(welcome, in: app)
-        enterFixtureText("Bring your notes.", into: welcome)
-        let starter = identified("room-share-agent-starter-0", in: app)
-        reveal(starter, in: app)
-        enterFixtureText("Summarize these notes.", into: starter)
+        func fillGuide(_ id: String, _ text: String) {
+            let field = identified(id, in: app)
+            reveal(field, in: app)
+            // A field underneath the translucent sheet toolbar may still report isHittable.
+            let top = app.buttons["room-create-agent-share"].frame.maxY + 12
+            for _ in 0..<3 where field.frame.minY < top {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.27))
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 150)),
+                            withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            XCTAssertGreaterThanOrEqual(field.frame.minY, top)
+            enterFixtureText(text, into: field)
+            XCTAssertEqual(field.value as? String, text)
+        }
+        fillGuide("room-share-agent-welcome", "Bring your notes.")
+        fillGuide("room-share-agent-starter-0", "Summarize these notes.")
         tap(app.buttons["room-create-agent-share"])
         wait(identified("room-agent-share-receipt-public", in: app))
         let guide: Status = try await read("published-share-guide", at: endpoint)
@@ -1700,7 +1710,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(title)
         let agentName = try XCTUnwrap(fixture.agentName)
         XCTAssertEqual(title.label, "Request to chat with \(agentName)")
-        wait(app.staticTexts[fixture.inference?.visitor.prompt ?? "May I talk with this Agent?"])
+        checkVisitorPrompt(fixture, in: app)
         let allow = app.buttons["room-choice-once"]
         let decline = app.buttons["room-choice-deny"]
         wait(allow)
@@ -2613,12 +2623,17 @@ final class AgentRoomAcceptanceTests: XCTestCase {
                        "A reply from the Matrix peer.", "Exact iPhone reply.", "Encrypted message from iPhone."]
         let anchor = try XCTUnwrap(anchors.map { app.staticTexts[$0].firstMatch }.first(where: { $0.isHittable }))
         let anchorY = anchor.frame.midY
-        let arrived: Status = try await read("matrix-peer-send-while-reading", at: endpoint)
-        XCTAssertTrue(arrived.ok)
-        let badge = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "1 "), object: latest)
-        XCTAssertEqual(XCTWaiter.wait(for: [badge], timeout: 20), .completed)
-        XCTAssertTrue(anchor.isHittable)
-        XCTAssertEqual(anchor.frame.midY, anchorY, accuracy: 2, "New messages should preserve the reading position.")
+        for action in ["send", "retract", "send"] {
+            let changed: Status = try await read("matrix-peer-\(action)-while-reading", at: endpoint)
+            XCTAssertTrue(changed.ok)
+            let badge = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
+                guard let button = element as? XCUIElement, button.isHittable else { return false }
+                return (button.value as? String ?? "") == (action == "send" ? "1 new message" : "")
+            }, object: latest)
+            XCTAssertEqual(XCTWaiter.wait(for: [badge], timeout: 20), .completed)
+            XCTAssertTrue(anchor.isHittable)
+            XCTAssertEqual(anchor.frame.midY, anchorY, accuracy: 2, "New messages should preserve the reading position.")
+        }
         tap(latest)
         XCTAssertTrue(latest.waitForNonExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["A new message while reading."].isHittable)
@@ -2780,6 +2795,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
                                         file: StaticString = #filePath, line: UInt = #line) {
         reveal(element, in: app, file: file, line: line)
         tap(element, file: file, line: line)
+    }
+
+    @MainActor private func checkVisitorPrompt(_ fixture: Contract, in app: XCUIApplication) {
+        // A prompt can exceed the length XCTest accepts as an element identifier.
+        let preview = identified("room-approval-preview", in: app)
+        wait(preview)
+        let expected = fixture.inference?.visitor.prompt ?? "May I talk with this Agent?"
+        XCTAssertTrue(preview.label == expected || preview.value as? String == expected,
+                      "The request must show the exact question before approval.")
     }
 
     @MainActor private func enterFixtureText(_ value: String, into field: XCUIElement) {

@@ -232,6 +232,7 @@ let groupAgentId = randomUUID();
 let acceptedGroupId;
 let matrixTextFileEventId;
 let matrixNativeReplyOriginalId;
+let matrixReadingMarker;
 let directReplyTarget;
 let receivedCards;
 let visitorAccess;
@@ -1153,7 +1154,11 @@ control = createServer(async (request, response) => {
     }
     if (command === 'matrix-peer-send' && matrix) return responseJSON(response, { ok: await matrix.send() });
     if (command === 'matrix-peer-send-while-reading' && matrix) {
-      return responseJSON(response, { ok: await matrix.send(undefined, 'A new message while reading.') });
+      matrixReadingMarker = await matrix.sendTextMarker('A new message while reading.');
+      return responseJSON(response, { ok: Boolean(matrixReadingMarker) });
+    }
+    if (command === 'matrix-peer-retract-while-reading' && matrix && matrixReadingMarker) {
+      return responseJSON(response, { ok: await matrix.redactOriginal(matrixReadingMarker) });
     }
     if (command === 'matrix-peer-prepare-native-reply' && matrix) {
       const targets = await matrix.sendReply('Original for iPhone reply.', 'A reply from the Matrix peer.', 'Fixture quote');

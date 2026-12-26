@@ -3396,6 +3396,7 @@ struct RoomApprovalView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Request details").font(.headline)
                     Text(verbatim: preview).textSelection(.enabled)
+                        .accessibilityIdentifier("room-approval-preview")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
