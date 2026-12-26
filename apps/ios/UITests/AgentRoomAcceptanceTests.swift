@@ -530,6 +530,39 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testStoreScreenshots() async throws {
+        struct Scene: Decodable { let groupID: String }
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let scenario: Scene = try await read("prepare-store", at: endpoint)
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+        let group = identified("room-chat-" + scenario.groupID, in: app)
+        wait(group)
+        capture("Store 03 Find your conversations", in: app)
+
+        pairWorkspace(fixture, in: app)
+        let agent = prefix("room-agent-", ending: "/agent_pi", in: app)
+        wait(agent)
+        capture("Store 04 Agents in one place", in: app)
+        tap(agent)
+        tap(app.buttons["room-open-agent-chat"])
+        wait(identified("room-chat-detail", in: app))
+        capture("Store 02 Continue with your agent", in: app)
+        back(in: app)
+
+        tap(tab("Chats", in: app))
+        tap(group)
+        wait(identified("room-chat-detail", in: app))
+        capture("Store 01 Invite your friends and AI", in: app)
+    }
+
+    @MainActor
     func testFriendsAndSourceJourney() async throws {
         continueAfterFailure = false
         let endpoint = try fixtureEndpoint()
@@ -2128,7 +2161,10 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor private func tab(_ label: String, in app: XCUIApplication) -> XCUIElement {
-        app.tabBars.buttons[label].firstMatch
+        let compact = app.tabBars.buttons[label].firstMatch
+        if compact.exists { return compact }
+        let icons = ["Chats": "bubble.left.and.bubble.right", "Agents": "sparkles", "Inbox": "tray", "Friends": "person.2"]
+        return identified("room-tabs", in: app).buttons.matching(identifier: icons[label] ?? label).firstMatch
     }
 
     @MainActor private func wait(_ element: XCUIElement, timeout: TimeInterval = 25, file: StaticString = #filePath, line: UInt = #line) {

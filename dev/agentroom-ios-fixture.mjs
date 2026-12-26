@@ -36,7 +36,7 @@ function inferenceTurn(label) {
 }
 const inference = model ? { agentId, owned: inferenceTurn('Owned'), shared: inferenceTurn('Shared'),
   group: inferenceTurn('Group'), visitor: inferenceTurn('Visitor') } : undefined;
-const ownedPrompt = inference?.owned.prompt ?? 'Continue the source conversation.';
+const ownedPrompt = inference?.owned.prompt ?? 'Can you turn our notes into a short handoff?';
 const sharedPrompt = inference?.shared.prompt ?? 'Continue this shared conversation.';
 const visitorPrompt = inference?.visitor.prompt ?? 'May I talk with this Agent?';
 const token = () => randomBytes(32).toString('base64url');
@@ -206,9 +206,9 @@ async function enroll(email, name) {
   const { challengeId } = await friend({ action: 'auth-start', email }, auth);
   return friend({ action: 'auth-verify', challengeId, code: codes.get(email), name }, auth);
 }
-const phone = await enroll(emails.phone, 'Mobile Tester');
-const peer = await enroll(emails.peer, 'Desktop Tester');
-const cardOwner = await enroll(emails.owner, 'Agent Owner');
+const phone = await enroll(emails.phone, 'Alex Chen');
+const peer = await enroll(emails.peer, 'Maya Morgan');
+const cardOwner = await enroll(emails.owner, 'Jordan Lee');
 const peerAuth = { bearer: peer.sessionToken };
 let groupAgentId = randomUUID();
 let acceptedGroupId;
@@ -318,7 +318,7 @@ const execute = async ({ signal } = {}) => {
       if (prompt === liveActivity.targetPrompt) return { markdown: liveActivity.result };
     }
   }
-  return { markdown: 'Confirmed on the source Agent.' };
+  return { markdown: '## Weekend guide\n\n- **Ready:** route, cover, and three stops\n- **Next:** ask Maya to check the map\n- **Friday:** share the guide in the group' };
 };
 function findFixtureRun(prompt) {
   const current = workspace.store.get('thread', activityThreadId);
@@ -373,13 +373,13 @@ async function signInWorkspace(server, email, account, name) {
 try {
   workspace = await openWorkspace('source', {
     port: 0, publicOrigin: sourceOrigin, ownerCode: phone.profile.code, pairingCodeHash: digest(pairingCode),
-    sourceName: 'Fixture Mac', agentIds: [agentId], allowApprovals: true, allowSharing: true,
+    sourceName: 'Studio Mac', agentIds: [agentId], allowApprovals: true, allowSharing: true,
     allowWebChats: accountWorkspaceEnabled,
   });
   await signInWorkspace(workspace, emails.phone, phone, 'Mac Codex');
   if (model) {
     peerWorkspace = await openWorkspace('peer');
-    await signInWorkspace(peerWorkspace, emails.peer, peer, 'Desktop Group Agent');
+    await signInWorkspace(peerWorkspace, emails.peer, peer, 'Weekend guide');
     cardWorkspace = await openWorkspace('card-owner');
     await signInWorkspace(cardWorkspace, emails.owner, cardOwner, 'Research Agent');
   }
@@ -437,6 +437,52 @@ control = createServer(async (request, response) => {
   if (request.method !== 'GET' || !url.pathname.startsWith('/' + pathSecret + '/')) return responseJSON(response, {}, 404);
   const command = url.pathname.slice(pathSecret.length + 2);
   try {
+    if (command === 'prepare-store' && !inference) {
+      const alternate = await enroll(emails.alternate, 'Sam Rivera');
+      const guide = workspace.store.get('contact', agentId);
+      workspace.store.put('contact', { ...guide, description: 'Plans, notes, and handoffs' });
+      const phoneAuth = { bearer: phone.sessionToken };
+      const contacts = [
+        [peer, 'I found a good route along the water.'],
+        [cardOwner, 'The cover is ready. Could you check the map?'],
+        [alternate, 'I can bring coffee for everyone.']
+      ];
+      for (const [contact, message] of contacts) {
+        const auth = { bearer: contact.sessionToken };
+        const found = await friend({ action: 'lookup', code: contact.profile.code }, phoneAuth);
+        if (found.relationship?.state !== 'accepted') {
+          const { relationship } = await friend({ action: 'request', code: contact.profile.code, version: 0 }, phoneAuth);
+          await friend({ action: 'respond', code: phone.profile.code, version: relationship.version, decision: 'accept' }, auth);
+        }
+        await friend({ action: 'send', code: phone.profile.code, text: message, clientId: randomUUID() }, auth);
+      }
+      const { room } = await friend({ action: 'group-create', title: 'Saturday in the city',
+        people: [peer.profile.code], clientId: randomUUID() }, phoneAuth);
+      const groupId = room.id;
+      await friend({ action: 'group-answer', groupId, decision: 'join' }, peerAuth);
+      await friend({ action: 'group-agent-add', groupId, agentId: groupAgentId, name: 'Weekend guide' }, peerAuth);
+      await friend({ action: 'group-send', groupId, text: 'Want to do the market first, then coffee?', clientId: randomUUID() }, peerAuth);
+      await friend({ action: 'group-send', groupId, text: 'I can meet at 10. Is Union Square easy for everyone?', clientId: randomUUID() }, phoneAuth);
+      await friend({ action: 'group-send', groupId, targetAgentId: groupAgentId,
+        text: 'Can you put that into a quick plan?', clientId: randomUUID() }, phoneAuth);
+      const { jobs } = await friend({ action: 'group-work' }, peerAuth);
+      const job = jobs.find(job => job.groupId === groupId && job.agentId === groupAgentId);
+      if (!job) throw new Error('Missing group Agent job');
+      const claim = token();
+      await friend({ action: 'group-claim', jobId: job.id, claim }, peerAuth);
+      const { state } = await friend({ action: 'group-finish', jobId: job.id, claim, failed: false,
+        text: 'Start at Union Square at 10. Browse the market for 45 minutes, then walk over for coffee.' }, peerAuth);
+      if (state !== 'finished') throw new Error('Missing group Agent reply');
+      await desktop('/threads/' + thread.id + '/messages', { text: ownedPrompt, clientId: randomUUID() });
+      for (let n = 0; n < 40; n++) {
+        const source = workspace.store.get('thread', thread.id);
+        if (source?.messages.some(message => message.role === 'assistant' && message.text?.includes('Weekend guide'))) {
+          return responseJSON(response, { groupID: groupId });
+        }
+        await delay(125);
+      }
+      throw new Error('Missing workspace Agent reply');
+    }
     if (command === 'contract') {
       return responseJSON(response, { run, email: emails.phone, peerCode: peer.profile.code, invitation,
         messageReplies: phone.messageReplies === true,
@@ -681,13 +727,13 @@ control = createServer(async (request, response) => {
       if (lookup.relationship?.state === 'pending') {
         await friend({ action: 'respond', code: phone.profile.code, version: lookup.relationship.version, decision: 'accept' }, peerAuth);
       }
-      const { message } = await friend({ action: 'send', code: phone.profile.code, text: 'Hello from the desktop account.', clientId: randomUUID() }, peerAuth);
+      const { message } = await friend({ action: 'send', code: phone.profile.code, text: 'I found a good route along the water.', clientId: randomUUID() }, peerAuth);
       directReplyTarget = message.id;
       return responseJSON(response, { ok: true });
     }
     if (command === 'read-friend') {
       const { messages } = await friend({ action: 'messages', code: phone.profile.code }, peerAuth);
-      return responseJSON(response, { ok: messages.some(message => message.text === 'Hello from the iPhone account.') });
+      return responseJSON(response, { ok: messages.some(message => message.text === 'Send me the first stop when you have it.') });
     }
     if (command === 'count-im') {
       const { messages } = await friend({ action: 'messages', code: phone.profile.code }, peerAuth);
@@ -701,7 +747,7 @@ control = createServer(async (request, response) => {
     }
     if (command === 'live-friend-message') {
       if (!(await waitForFriendWatch())) return responseJSON(response, { ok: false }, 409);
-      await friend({ action: 'send', code: phone.profile.code, text: 'Desktop followed up while the chat was open.',
+      await friend({ action: 'send', code: phone.profile.code, text: 'Let’s start at the ferry building.',
         clientId: randomUUID() }, peerAuth);
       return responseJSON(response, { ok: true });
     }
@@ -741,7 +787,7 @@ control = createServer(async (request, response) => {
     }
     if (command === 'accept-group') {
       const state = await fetch(friends.origin + '/api/friends', { headers: { Authorization: 'Bearer ' + peer.sessionToken } }).then(res => res.json());
-      const room = state.rooms.find(room => room.title === 'iPhone acceptance group' && room.owner === phone.profile.code);
+      const room = state.rooms.find(room => room.title === 'Saturday in the city' && room.owner === phone.profile.code);
       if (!room) return responseJSON(response, {}, 404);
       if (room.membership === 'invited') await friend({ action: 'group-answer', groupId: room.id, decision: 'join' }, peerAuth);
       if (inference) {
@@ -749,16 +795,16 @@ control = createServer(async (request, response) => {
           action: 'add', groupId: room.id, contactId: agentId, recipients: [phone.profile.code],
         }));
       } else {
-        await friend({ action: 'group-agent-add', groupId: room.id, agentId: groupAgentId, name: 'Desktop Group Agent' }, peerAuth);
+        await friend({ action: 'group-agent-add', groupId: room.id, agentId: groupAgentId, name: 'Weekend guide' }, peerAuth);
       }
-      await friend({ action: 'group-send', groupId: room.id, text: 'Desktop joined the group.', clientId: randomUUID() }, peerAuth);
+      await friend({ action: 'group-send', groupId: room.id, text: 'Want to do the market first, then coffee?', clientId: randomUUID() }, peerAuth);
       acceptedGroupId = room.id;
       return responseJSON(response, { ok: true, id: room.id, agentId: groupAgentId });
     }
     if (command === 'read-group') {
       if (!acceptedGroupId) return responseJSON(response, {}, 404);
       const detail = await friend({ action: 'group-view', groupId: acceptedGroupId }, peerAuth);
-      const message = detail.messages.find(item => item.from === phone.profile.code && item.text === 'iPhone joined the conversation.');
+      const message = detail.messages.find(item => item.from === phone.profile.code && item.text === 'I can meet at 10. Is Union Square easy for everyone?');
       return responseJSON(response, { ok: Boolean(message && !message.targetAgentId && !message.jobState) });
     }
     if (command === 'check-group-agent' && inference && acceptedGroupId) {
@@ -881,9 +927,9 @@ control = createServer(async (request, response) => {
       if (!job) return responseJSON(response, {}, 404);
       const claim = token();
       const { context } = await friend({ action: 'group-claim', jobId: job.id, claim }, peerAuth);
-      if (context.request !== 'Please reply in this group.') return responseJSON(response, {}, 409);
+      if (context.request !== 'Can you put that into a quick plan?') return responseJSON(response, {}, 409);
       const { state } = await friend({ action: 'group-finish', jobId: job.id, claim,
-        failed: false, text: 'Confirmed on the Desktop Group Agent.' }, peerAuth);
+        failed: false, text: 'Start at Union Square at 10, browse the market, then walk over for coffee. I’d leave 45 minutes for the market.' }, peerAuth);
       return responseJSON(response, { ok: state === 'finished' });
     }
     if (command === 'published-share-guide') {
@@ -935,7 +981,7 @@ control = createServer(async (request, response) => {
       if (!draftBrowserAuth) {
         timeOffset += 60_001;
         const { challengeId } = await friend({ action: 'auth-start', email: emails.phone }, { originHeader: true });
-        const browser = await friend({ action: 'auth-verify', challengeId, code: codes.get(emails.phone), name: 'Mobile Tester' },
+        const browser = await friend({ action: 'auth-verify', challengeId, code: codes.get(emails.phone), name: 'Alex Chen' },
           { originHeader: true });
         if (!browser.cookie || browser.profile.code !== phone.profile.code) throw new Error('Unexpected draft browser account');
         draftBrowserAuth = { originHeader: true, cookie: browser.cookie };
@@ -1084,7 +1130,8 @@ control = createServer(async (request, response) => {
     if (command === 'matrix-revoke-preview-device' && matrix) return responseJSON(response, { ok: await matrix.revokePreviewDevice() });
     if (command === 'matrix-peer-verify' && matrix) return responseJSON(response, { ok: await matrix.verify() });
     return responseJSON(response, {}, 404);
-  } catch {
+  } catch (error) {
+    if (command === 'prepare-store') console.error(error.message, error.code || '');
     return responseJSON(response, { error: 'Fixture state did not satisfy the requested operation' }, 409);
   }
 });
