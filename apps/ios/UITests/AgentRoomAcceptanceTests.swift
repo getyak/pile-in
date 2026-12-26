@@ -768,6 +768,16 @@ final class AgentRoomAcceptanceTests: XCTestCase {
 
     @MainActor
     func testNewGroupScopeSurvivesDelayedDirectoryResponse() async throws {
+        try await checkDirectoryAfterGroupScopeChange(expireSession: false)
+    }
+
+    @MainActor
+    func testSignOutWinsOverGroupScopeRetry() async throws {
+        try await checkDirectoryAfterGroupScopeChange(expireSession: true)
+    }
+
+    @MainActor
+    private func checkDirectoryAfterGroupScopeChange(expireSession: Bool) async throws {
         struct Seed: Decodable { let groupId, groupLast: String }
         struct Receipt: Decodable { let messageId: String }
         continueAfterFailure = false
@@ -787,9 +797,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         back(in: app)
         XCTAssertTrue(group.label.contains("Platform three."))
 
-        // Hold the server's actual pre-block response. A later group read must supersede it.
+        // Hold an old snapshot, or delay the read itself until the login expires.
         let held: Status = try await read("hold-account-state", at: endpoint, queryItems: [
-            .init(name: "authenticated", value: "1"), .init(name: "phase", value: "response")])
+            .init(name: "authenticated", value: "1"), .init(name: "phase", value: expireSession ? "request" : "response")])
         XCTAssertTrue(held.ok)
         let _: Receipt = try await read("send-while-closed", at: endpoint)
         let arrived: Status = try await read("account-state-arrived", at: endpoint)
@@ -803,9 +813,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(group.label.contains("See the new timetable."))
 
         // Keep the corrective refresh pending so it cannot hide a transient rollback.
+        if expireSession {
+            let expired: Status = try await read("expire-account-sessions", at: endpoint)
+            XCTAssertTrue(expired.ok)
+        }
         let released: Status = try await read("release-account-state", at: endpoint,
                                               queryItems: [.init(name: "holdNext", value: "1")])
         XCTAssertTrue(released.ok)
+        if expireSession {
+            let notice = app.alerts.firstMatch
+            wait(notice, timeout: 10)
+            tap(notice.buttons.firstMatch)
+            wait(app.buttons["room-login-apple"], timeout: 6)
+            XCTAssertFalse(identified("room-chat-list", in: app).exists)
+            XCTAssertFalse(group.exists)
+            return
+        }
         let retry: Status = try await read("account-state-arrived", at: endpoint)
         XCTAssertTrue(retry.ok)
         XCTAssertTrue(group.label.contains("See the new timetable."))

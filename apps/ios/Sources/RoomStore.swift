@@ -1261,6 +1261,13 @@ final class RoomStore {
                 pending?.task.cancel()
                 state = try await service.state(current.token)
             }
+            // Session invalidation outranks directory ordering, even if the next read would fail.
+            guard accountSessionID == sessionID, account?.token == current.token else { return nil }
+            guard state.auth?.signedIn == true, let profile = state.profile, profile.code == current.profile.code else {
+                clearAccount()
+                errorMessage = "Your account session expired. Sign in again to continue."
+                return nil
+            }
             var restoredReads: [String: Int] = [:]
             if let partition {
                 restoredReads = (try? await localHistory.read([String: Int].self, partition: partition, key: "agent-reads")) ?? [:]
@@ -1270,11 +1277,6 @@ final class RoomStore {
             // A newer detail may already have revoked the scope captured in this response.
             if decisionRevision != friendDecisionRevision || priorGroupRevision != groupAccess.revision {
                 return retryAfterDecision ? await refreshFriendsState(current, retryAfterDecision: false) : nil
-            }
-            guard state.auth?.signedIn == true, let profile = state.profile, profile.code == current.profile.code else {
-                clearAccount()
-                errorMessage = "Your account session expired. Sign in again to continue."
-                return nil
             }
             // An in-flight poll can complete after a read or a newer inbound message.
             if let revision = state.revision, let applied = contactState?.revision, revision < applied {
@@ -1373,13 +1375,13 @@ final class RoomStore {
             }
             return state
         } catch {
-            guard !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token,
-                  decisionRevision == friendDecisionRevision else { return nil }
+            guard accountSessionID == sessionID, account?.token == current.token else { return nil }
             if (error as? RoomServerError)?.status == 401 {
                 clearAccount()
                 errorMessage = "Your account session expired. Sign in again to continue."
                 return nil
             }
+            guard !Task.isCancelled, decisionRevision == friendDecisionRevision else { return nil }
             devicePresenceStale = true
             if session == nil {
                 // Keep the verified credential for a later retry, with no cached private data.
