@@ -1,5 +1,6 @@
 import { canonical } from './decisions.mjs';
 import { APIError, digest } from './store.mjs';
+import { t } from './i18n.mjs';
 
 export const minimumRoomMembers = 3;
 export const maximumRoomMembers = 8;
@@ -58,7 +59,7 @@ export function createOwnedRoomApprovals({ store, decisions, availableAgent, thr
   function command(request) {
     if (!reviewFingerprint.test(request.receiptKey ?? '') || !reviewFingerprint.test(request.reviewTag ?? '')
         || !approvalChoices.has(request.choice) || !Number.isSafeInteger(request.version) || request.version < 1) {
-      throw new APIError(400, 'owned_workspace_invalid', '请检查工作区操作');
+      throw new APIError(400, 'owned_workspace_invalid', t('serverfriends.ownedworkspace.invalid'));
     }
     return { choice: request.choice, version: request.version, clientId: `web-approval-${request.receiptKey}` };
   }

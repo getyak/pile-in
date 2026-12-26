@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { APIError } from './store.mjs';
+import { t } from './i18n.mjs';
 
 /** Owns only this workspace's narrow guest tunnel; never exposes the personal listener. */
 export class PlayNetwork {
@@ -40,7 +41,7 @@ export class PlayNetwork {
         child.stdout.on('data', read); child.stderr.on('data', read);
         child.once('error', () => done(new Error('tunnel_unavailable')));
         child.once('exit', () => {
-          if (this.child === child) { this.child = null; this.rooms.publicOrigin = null; if (this.state !== 'off') { this.state = 'failed'; this.error = '网页邀请通道断开了，房间内容已保存，可以重新开启。'; this.options.notify?.(); } }
+          if (this.child === child) { this.child = null; this.rooms.publicOrigin = null; if (this.state !== 'off') { this.state = 'failed'; this.error = t('serverfriends.playnetwork.disconnected'); this.options.notify?.(); } }
           done(new Error('tunnel_exited'));
         });
       });
@@ -50,7 +51,7 @@ export class PlayNetwork {
       const child = this.child; this.child = null; this.rooms.publicOrigin = null;
       await this.stopChild(child); if (generation !== this.generation) return this.status();
       this.state = 'failed';
-      this.error = '暂时无法开启网页邀请。请检查网络与本机 cloudflared，再重试。'; this.options.notify?.();
+      this.error = t('serverfriends.playnetwork.unavailable'); this.options.notify?.();
       throw new APIError(503, 'tunnel_unavailable', this.error);
     }
   }

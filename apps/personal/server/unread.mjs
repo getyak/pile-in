@@ -1,4 +1,5 @@
 import { APIError } from './store.mjs';
+import { t } from './i18n.mjs';
 
 export function notificationItems(thread, unread, now, control = () => null) {
   const attention = [], results = [];
@@ -105,7 +106,7 @@ export class UnreadMessages {
     return this.store.transaction(() => {
       const thread = this.store.require('thread', threadId);
       const index = typeof messageId === 'string' ? thread.messages.findIndex(message => message.id === messageId && message.role === 'assistant') : -1;
-      if (index < 0) throw new APIError(400, 'bad_request', '请选择这段聊天中已显示的回复');
+      if (index < 0) throw new APIError(400, 'bad_request', t('serverchat.unread.selectReply'));
       const cursor = this.store.get('thread_read', threadId);
       const previous = cursor ? thread.messages.findIndex(message => message.id === cursor.messageId) : -1;
       const changed = index > previous;

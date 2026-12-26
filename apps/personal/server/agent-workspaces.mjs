@@ -1,6 +1,7 @@
 import { APIError, digest, now } from './store.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { canonical } from './decisions.mjs';
+import { t } from './i18n.mjs';
 
 export const STANDING_FILES = ['AGENTS.md', 'SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md'];
 const ROOT_FILES = [...STANDING_FILES, 'BOOTSTRAP.md', 'HEARTBEAT.md', 'TOOLS.md'];
@@ -29,10 +30,10 @@ const excerptFields = new Set(['path', 'revision', 'start', 'end', 'text', 'clie
 
 function validateFile({ path, expectedRevision, text }) {
   if (typeof path !== 'string' || path.length > 200 || (!ROOT_FILES.includes(path) && !SCOPED_PATH.test(path))) {
-    workspaceError(400, 'workspace_invalid_path', '请选择工作区内支持的资料路径');
+    workspaceError(400, 'workspace_invalid_path', t('serverrun.agentworkspace.invalidPath'));
   }
-  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) workspaceError(400, 'workspace_invalid_revision', '请提供资料的原版本');
-  if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_FILE_BYTES || text.includes('\0')) workspaceError(400, 'workspace_invalid_text', '请输入 64 KiB 以内的纯文本');
+  if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) workspaceError(400, 'workspace_invalid_revision', t('serverrun.agentworkspace.invalidRevision'));
+  if (typeof text !== 'string' || Buffer.byteLength(text) > MAX_FILE_BYTES || text.includes('\0')) workspaceError(400, 'workspace_invalid_text', t('serverrun.agentworkspace.invalidText'));
 }
 
 function standingText(file) {
@@ -67,7 +68,7 @@ export class AgentWorkspaces {
     const contact = this.store.get('contact', agentId);
     if (allowGuide && contact?.kind === 'agent' && contact.systemRole === 'guide') return contact;
     if (contact?.kind !== 'agent' || contact.binding?.type !== 'local' || contact.systemRole || contact.added === false) {
-      workspaceError(404, 'workspace_agent_unavailable', '只能配置已添加的本机 Agent 的工作区');
+      workspaceError(404, 'workspace_agent_unavailable', t('serverrun.agentworkspace.agentUnavailable'));
     }
     return contact;
   }
@@ -113,7 +114,7 @@ export class AgentWorkspaces {
         typeof clientId !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(clientId) ||
         typeof groupId !== 'string' || !/^fg_[0-9a-f-]{36}$/.test(groupId) ||
         typeof audienceVersion !== 'string' || !/^[a-f0-9]{64}$/.test(audienceVersion)) {
-      workspaceError(400, 'workspace_invalid_excerpt', '请选择已保存的记忆片段和目标群聊');
+      workspaceError(400, 'workspace_invalid_excerpt', t('serverrun.agentworkspace.invalidExcerpt'));
     }
     friends.requireSessionActor(actorCode);
     const kind = 'agent_workspace_excerpt_share';
@@ -121,24 +122,24 @@ export class AgentWorkspaces {
     const attempt = this.store.transaction(() => {
       const previous = this.store.get(kind, clientId);
       if (previous) {
-        if (previous.requestHash !== requestHash) workspaceError(409, 'workspace_excerpt_request_changed', '分享内容已变化，请重新确认');
+        if (previous.requestHash !== requestHash) workspaceError(409, 'workspace_excerpt_request_changed', t('serverrun.agentworkspace.excerptChanged'));
         return previous;
       }
       const reference = fileKey(agentId, path, revision);
       if (this.manifest(agentId).files[path] !== reference) {
-        workspaceError(409, 'workspace_revision_conflict', '记忆已更新，请重新载入后选择要分享的文字');
+        workspaceError(409, 'workspace_revision_conflict', t('serverrun.agentworkspace.excerptRevisionConflict'));
       }
       // Textarea offsets are UTF-16 and use LF for line breaks.
       const source = this.store.require('agent_workspace_revision', reference).text.replace(/\r\n?/g, '\n');
       if (end > source.length || source.slice(start, end) !== text || this.store.vault.redact(text) !== text) {
-        workspaceError(400, 'workspace_invalid_excerpt', '片段与保存的原文不一致，或包含受保护的内容');
+        workspaceError(400, 'workspace_invalid_excerpt', t('serverrun.agentworkspace.excerptMismatch'));
       }
       return this.store.put(kind, { id: clientId, requestHash });
     });
     if (attempt.receipt) return attempt.receipt;
     const { message } = await friends.act({ action: 'group-share-excerpt', actorCode, groupId, audienceVersion, clientId, text });
     if (typeof message?.id !== 'string' || message.from !== actorCode || message.text !== text) {
-      workspaceError(503, 'workspace_excerpt_unconfirmed', '暂时无法确认已发送，请用原分享请求重试');
+      workspaceError(503, 'workspace_excerpt_unconfirmed', t('serverrun.agentworkspace.excerptUnconfirmed'));
     }
     const receipt = { groupId, messageId: message.id };
     this.store.put(kind, { ...attempt, receipt });
@@ -157,10 +158,10 @@ export class AgentWorkspaces {
   pinForAgentCall(agentId, references) {
     this.ownerAgent(agentId);
     return references.map(({ path, revision }) => {
-      if (!onDemandPath(path)) workspaceError(400, 'workspace_invalid_path', '请选择可按需读取的工作区资料');
+      if (!onDemandPath(path)) workspaceError(400, 'workspace_invalid_path', t('serverrun.agentworkspace.onDemandPathRequired'));
       const file = this.store.get('agent_workspace_revision', fileKey(agentId, path, revision));
       if (file?.agentId !== agentId || file.path !== path || file.revision !== revision) {
-        workspaceError(404, 'workspace_missing_revision', '找不到批准的资料版本');
+        workspaceError(404, 'workspace_missing_revision', t('serverrun.agentworkspace.missingRevision'));
       }
       return { path, revision, size: Buffer.byteLength(file.text), contentHash: digest(file.text) };
     });
@@ -169,10 +170,10 @@ export class AgentWorkspaces {
   readForAgentCall(agentId, allowed, input) {
     const { path, revision } = input || {};
     const pin = allowed.find(file => file.path === path && file.revision === revision);
-    if (!pin || Object.keys(input).length !== 2) workspaceError(403, 'workspace_read_forbidden', '本次运行没有读取这份资料的此版本权限');
+    if (!pin || Object.keys(input).length !== 2) workspaceError(403, 'workspace_read_forbidden', t('serverrun.agentworkspace.readForbidden'));
     const file = this.store.get('agent_workspace_revision', fileKey(agentId, path, revision));
     if (file?.agentId !== agentId || file.path !== path || file.revision !== revision || digest(file.text) !== pin.contentHash) {
-      workspaceError(404, 'workspace_missing_revision', '找不到批准的资料版本');
+      workspaceError(404, 'workspace_missing_revision', t('serverrun.agentworkspace.missingRevision'));
     }
     return { path, revision, text: file.text };
   }
@@ -184,8 +185,8 @@ export class AgentWorkspaces {
       this.ownerAgent(agentId, { allowGuide: path === 'SOUL.md' });
       const manifest = this.manifest(agentId);
       const previous = manifest.files[path] && this.store.require('agent_workspace_revision', manifest.files[path]);
-      if (expectedRevision !== (previous?.revision || 0)) workspaceError(409, 'workspace_revision_conflict', '资料已更新，请刷新后再保存');
-      if (!previous && Object.keys(manifest.files).length >= 100) workspaceError(409, 'workspace_file_limit', '这个 Agent 的工作区已达到 100 份资料');
+      if (expectedRevision !== (previous?.revision || 0)) workspaceError(409, 'workspace_revision_conflict', t('serverrun.agentworkspace.saveConflict'));
+      if (!previous && Object.keys(manifest.files).length >= 100) workspaceError(409, 'workspace_file_limit', t('serverrun.agentworkspace.fileLimit'));
       const revision = expectedRevision + 1, updatedAt = now(), id = fileKey(agentId, path, revision);
       const saved = this.store.put('agent_workspace_revision', { id, agentId, path, revision, text, updatedAt });
       this.store.put('agent_workspace', { ...manifest, files: { ...manifest.files, [path]: id } });
@@ -195,9 +196,9 @@ export class AgentWorkspaces {
 
   capture(thread, run, actorId, selected, publication, lifecycleIdentity) {
     const inScope = actorId === 'self' && !publication && ownerWorkspaceRun(thread, run);
-    if (selected !== undefined && (!Array.isArray(selected) || selected.length > 20)) workspaceError(400, 'workspace_invalid_scope', '请选择最多 20 份工作区资料和确定的版本');
+    if (selected !== undefined && (!Array.isArray(selected) || selected.length > 20)) workspaceError(400, 'workspace_invalid_scope', t('serverrun.agentworkspace.invalidScope'));
     if (selected?.length && (!inScope || run.workspaceTrigger || !scopedAdapters.includes(run.localAgentId) || run.executionSnapshot?.runtime?.protocol === 'acp')) {
-      workspaceError(403, 'workspace_read_forbidden', '这次会话没有私有工作区的按需读取权限');
+      workspaceError(403, 'workspace_read_forbidden', t('serverrun.agentworkspace.privateScopeForbidden'));
     }
     if (!inScope) return;
     const manifest = this.manifest(run.contactId);
@@ -209,10 +210,10 @@ export class AgentWorkspaces {
     const onDemand = [...new Map((selected || []).map(reference => {
       const { path, revision } = reference || {};
       if (typeof path !== 'string' || path.length > 200 || !onDemandPath(path) || !Number.isSafeInteger(revision) || revision < 1) {
-        workspaceError(400, 'workspace_invalid_scope', '请选择工作区内按需读取的资料和确定的版本');
+        workspaceError(400, 'workspace_invalid_scope', t('serverrun.agentworkspace.onDemandScopeRequired'));
       }
       const file = this.store.get('agent_workspace_revision', fileKey(run.contactId, path, revision));
-      if (!file) workspaceError(404, 'workspace_missing_revision', '找不到这个 Agent 对应的资料版本');
+      if (!file) workspaceError(404, 'workspace_missing_revision', t('serverrun.agentworkspace.agentRevisionMissing'));
       return [file.id, { path, revision, size: Buffer.byteLength(file.text) }];
     })).values()];
     if (files.length || onDemand.length) this.store.put('agent_workspace_snapshot', { id: run.id, threadId: thread.id, agentId: run.contactId, files, onDemand,
@@ -227,10 +228,10 @@ export class AgentWorkspaces {
   readRunFile(threadId, runId, { path, revision }) {
     const thread = this.store.get('thread', threadId), run = thread?.runs.find(item => item.id === runId);
     if (run?.status !== 'running' || !agentWorkspaceContext(this.store, thread, run)?.onDemand?.some(file => file.path === path && file.revision === revision)) {
-      workspaceError(403, 'workspace_read_forbidden', '本次运行没有读取这份资料的此版本权限');
+      workspaceError(403, 'workspace_read_forbidden', t('serverrun.agentworkspace.readForbidden'));
     }
     const file = this.store.get('agent_workspace_revision', fileKey(run.contactId, path, revision));
-    if (!file) workspaceError(404, 'workspace_missing_revision', '找不到批准的资料版本');
+    if (!file) workspaceError(404, 'workspace_missing_revision', t('serverrun.agentworkspace.missingRevision'));
     return { path, revision, text: file.text };
   }
 
@@ -262,7 +263,7 @@ export class AgentWorkspaces {
 
   lifecycleBinding(agentId) {
     const contact = this.ownerAgent(agentId);
-    if (!this.lifecycleSupported(contact)) workspaceError(409, 'workspace_lifecycle_unsupported', '无法核对这个 Agent 的本机认证与运行绑定');
+    if (!this.lifecycleSupported(contact)) workspaceError(409, 'workspace_lifecycle_unsupported', t('serverrun.agentworkspace.lifecycleUnsupported'));
     const localAgentId = contact.binding.localAgentId;
     const profile = this.store.get('contact', `agent_${localAgentId}`)?.profile;
     const binding = digest(canonical({ binding: contact.binding, configuration: contact.configuration, runtime: profile?.runtime, profileVersion: profile?.version }));
@@ -273,22 +274,22 @@ export class AgentWorkspaces {
     const { localAgentId, binding } = this.lifecycleBinding(agentId);
     const credential = await (this.options.bindingIdentity || agentBindingIdentity)(localAgentId, this.options.deps);
     if (typeof credential !== 'string' || !credential || this.lifecycleBinding(agentId).binding !== binding) {
-      workspaceError(409, 'workspace_lifecycle_identity_changed', 'Agent 认证或运行绑定已变化，请重新确认工作区触发');
+      workspaceError(409, 'workspace_lifecycle_identity_changed', t('serverrun.agentworkspace.lifecycleIdentityChanged'));
     }
     return { binding, credential };
   }
 
   checkLifecycleIdentity(agentId, identity) {
     if (!identity?.credential || this.lifecycleBinding(agentId).binding !== identity.binding) {
-      workspaceError(409, 'workspace_lifecycle_identity_changed', 'Agent 认证或运行绑定已变化，请重新确认工作区触发');
+      workspaceError(409, 'workspace_lifecycle_identity_changed', t('serverrun.agentworkspace.lifecycleIdentityChanged'));
     }
   }
 
   assertLifecycleFile(agentId, kind) {
-    if (!this.lifecycleSupported(this.ownerAgent(agentId))) workspaceError(409, 'workspace_lifecycle_unsupported', '这个 Agent 尚未支持工作区调度');
+    if (!this.lifecycleSupported(this.ownerAgent(agentId))) workspaceError(409, 'workspace_lifecycle_unsupported', t('serverrun.agentworkspace.lifecycleNotSupported'));
     const path = LIFECYCLE_FILES[kind], reference = this.manifest(agentId).files[path];
     if (!reference || !this.store.require('agent_workspace_revision', reference).text.trim()) {
-      workspaceError(409, 'workspace_trigger_empty', `请先保存 ${path} 的内容`);
+      workspaceError(409, 'workspace_trigger_empty', t('serverrun.agentworkspace.triggerFileEmpty', { path }));
     }
   }
 
@@ -306,12 +307,12 @@ export class AgentWorkspaces {
 
   configureHeartbeat(agentId, { version, enabled, intervalMinutes }, date, identity) {
     if (typeof enabled !== 'boolean' || !Number.isInteger(intervalMinutes) || intervalMinutes < 15 || intervalMinutes > 1440) {
-      workspaceError(400, 'workspace_invalid_heartbeat', '请输入 15 至 1440 分钟的运行间隔');
+      workspaceError(400, 'workspace_invalid_heartbeat', t('serverrun.agentworkspace.invalidHeartbeat'));
     }
     return this.store.transaction(() => {
       this.ownerAgent(agentId);
       const previous = this.heartbeat(agentId);
-      if (previous.version !== version) workspaceError(409, 'workspace_heartbeat_conflict', '心跳配置已更新，请刷新后重试');
+      if (previous.version !== version) workspaceError(409, 'workspace_heartbeat_conflict', t('serverrun.agentworkspace.heartbeatConflict'));
       if (enabled) {
         this.assertLifecycleFile(agentId, 'heartbeat');
         this.checkLifecycleIdentity(agentId, identity);
@@ -335,7 +336,7 @@ export class AgentWorkspaces {
           const policy = this.heartbeat(due.id);
           if (policy.version !== due.version || policy.nextRunAt !== due.nextRunAt) return 0;
           this.checkLifecycleIdentity(due.id, policy.identity);
-          if (policy.identity.credential !== identity.credential) workspaceError(409, 'workspace_lifecycle_identity_changed', 'Agent 认证已变化，请重新启用工作区心跳');
+          if (policy.identity.credential !== identity.credential) workspaceError(409, 'workspace_lifecycle_identity_changed', t('serverrun.agentworkspace.heartbeatIdentityChanged'));
           const busy = this.store.list('thread').some(thread => thread.runs.some(run => run.contactId === due.id &&
             (['queued', 'running', 'verifying', 'needs_input'].includes(run.status) || this.store.unresolved(run))));
           const nextRunAt = nextHeartbeat(date, policy.intervalMinutes);
@@ -369,12 +370,12 @@ export class AgentWorkspaces {
 
   async assertLifecycleDispatch(threadId, runId) {
     const thread = this.store.require('thread', threadId), run = thread.runs.find(item => item.id === runId);
-    if (!run?.workspaceTrigger || !this.lifecycleAllowed(thread, run)) workspaceError(409, 'workspace_lifecycle_identity_changed', '工作区触发已停用或运行绑定已变化');
+    if (!run?.workspaceTrigger || !this.lifecycleAllowed(thread, run)) workspaceError(409, 'workspace_lifecycle_identity_changed', t('serverrun.agentworkspace.triggerDisabled'));
     const expected = this.store.require('agent_workspace_snapshot', run.id).lifecycleIdentity;
     const currentIdentity = await this.lifecycleIdentity(run.contactId);
     const latest = this.store.require('thread', threadId), selected = latest.runs.find(item => item.id === runId);
     if (!selected || selected.status !== 'running' || currentIdentity.credential !== expected.credential || currentIdentity.binding !== expected.binding || !this.lifecycleAllowed(latest, selected)) {
-      workspaceError(409, 'workspace_lifecycle_identity_changed', 'Agent 认证或运行绑定已变化，工作区触发没有执行');
+      workspaceError(409, 'workspace_lifecycle_identity_changed', t('serverrun.agentworkspace.triggerNotExecuted'));
     }
   }
 
@@ -388,17 +389,17 @@ export class AgentWorkspaces {
     this.ownerAgent(agentId);
     const { proposalId, path, expectedRevision, text } = input;
     if (source?.verified !== true || typeof source.senderMxid !== 'string' || !source.senderMxid.startsWith('@') || typeof source.roomId !== 'string' || !source.roomId.startsWith('!')) {
-      workspaceError(403, 'workspace_proposal_unverified', '身份提案需要已验证的好友会话');
+      workspaceError(403, 'workspace_proposal_unverified', t('serverrun.agentworkspace.proposalUnverified'));
     }
-    if (!['AGENTS.md', 'SOUL.md', 'IDENTITY.md'].includes(path)) workspaceError(403, 'workspace_proposal_path', '好友只能提议修改 Agent 身份和角色文件');
-    if (typeof proposalId !== 'string' || !/^[a-zA-Z0-9_-]{8,160}$/.test(proposalId)) workspaceError(400, 'workspace_invalid_proposal', '身份提案缺少有效标识');
+    if (!['AGENTS.md', 'SOUL.md', 'IDENTITY.md'].includes(path)) workspaceError(403, 'workspace_proposal_path', t('serverrun.agentworkspace.proposalPathRestricted'));
+    if (typeof proposalId !== 'string' || !/^[a-zA-Z0-9_-]{8,160}$/.test(proposalId)) workspaceError(400, 'workspace_invalid_proposal', t('serverrun.agentworkspace.invalidProposal'));
     validateFile(input);
     const id = digest(JSON.stringify([agentId, source.senderMxid, source.roomId, proposalId]));
     const fingerprint = digest(JSON.stringify([path, expectedRevision, text, ...(source.federated ? [source.federated.publicationId, source.federated.shareId] : [])]));
     return this.store.transaction(() => {
       const previous = this.store.get('agent_workspace_proposal', id);
       if (previous) {
-        if (previous.fingerprint !== fingerprint) workspaceError(409, 'workspace_proposal_conflict', '相同身份提案的内容已改变');
+        if (previous.fingerprint !== fingerprint) workspaceError(409, 'workspace_proposal_conflict', t('serverrun.agentworkspace.proposalConflict'));
         return { id, state: previous.state, version: previous.version };
       }
       this.store.put('agent_workspace_proposal', { id, threadId: agentId, agentId, senderMxid: source.senderMxid, roomId: source.roomId,
@@ -409,16 +410,16 @@ export class AgentWorkspaces {
   }
 
   decide(agentId, proposalId, { choice, version }) {
-    if (!['approve', 'reject'].includes(choice)) workspaceError(400, 'workspace_invalid_decision', '请选择接受或拒绝身份提案');
+    if (!['approve', 'reject'].includes(choice)) workspaceError(400, 'workspace_invalid_decision', t('serverrun.agentworkspace.invalidDecision'));
     return this.store.transaction(() => {
       this.ownerAgent(agentId);
       const proposal = this.store.get('agent_workspace_proposal', proposalId);
-      if (proposal?.agentId !== agentId) workspaceError(404, 'workspace_proposal_not_found', '找不到这个 Agent 的身份提案');
-      if (proposal.version !== version || proposal.state !== 'pending') workspaceError(409, 'workspace_proposal_conflict', '身份提案已更新，请刷新后处理');
+      if (proposal?.agentId !== agentId) workspaceError(404, 'workspace_proposal_not_found', t('serverrun.agentworkspace.proposalNotFound'));
+      if (proposal.version !== version || proposal.state !== 'pending') workspaceError(409, 'workspace_proposal_conflict', t('serverrun.agentworkspace.proposalUpdated'));
       let file = null, state = choice === 'approve' ? 'approved' : 'rejected';
       if (choice === 'approve') {
         if (proposal.federated) {
-          if (!this.options.federatedProposalApproved) workspaceError(403, 'workspace_proposal_unverified', '请先恢复已验证的好友会话');
+          if (!this.options.federatedProposalApproved) workspaceError(403, 'workspace_proposal_unverified', t('serverrun.agentworkspace.sessionRestoreRequired'));
           const current = this.manifest(agentId).files[proposal.path];
           if (this.store.get('agent_workspace_revision', current ?? '')?.revision !== proposal.expectedRevision) state = 'conflict';
           else {

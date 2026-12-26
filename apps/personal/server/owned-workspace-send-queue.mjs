@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { APIError } from './store.mjs';
+import { t } from './i18n.mjs';
 
 const queuedLifetime = 7 * 24 * 60 * 60_000;
 const receiptLifetime = 30 * 24 * 60 * 60_000;
@@ -9,9 +10,9 @@ const authorizationWindow = 4_000;
 const maximumPendingSends = 24;
 const maximumReceipts = 10_000;
 const stoppedState = "CASE WHEN claim_hash IS NULL THEN 'unavailable' ELSE 'unknown' END";
-const busy = () => new APIError(429, 'owned_workspace_busy', '目前有较多未完成的工作区操作');
-const unavailable = () => new APIError(404, 'owned_workspace_unavailable', '这个工作区或 Agent 当前不可用');
-const conflicted = () => new APIError(409, 'owned_workspace_changed', '工作区状态已变化，请刷新后重试');
+const busy = () => new APIError(429, 'owned_workspace_busy', t('serverfriends.ownedworkspace.busy'));
+const unavailable = () => new APIError(404, 'owned_workspace_unavailable', t('serverfriends.ownedworkspace.unavailable'));
+const conflicted = () => new APIError(409, 'owned_workspace_changed', t('serverfriends.ownedworkspace.changed'));
 
 export class OwnedWorkspaceSendQueue {
   constructor(db, dataDir) {

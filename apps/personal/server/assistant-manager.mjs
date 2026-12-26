@@ -6,15 +6,16 @@ import { randomUUID, createHash } from 'node:crypto';
 import { spawn as nativeSpawn } from 'node:child_process';
 import { AssistantManagerError, fail, boundedDownload, safeRelative, webURL, runChild, installBinary, npmExecutable, ownedExecutable, ownedDirectory, installerEnvironment, installedNpmOwner, processGroupAlive, uvExecutable } from './assistant-install.mjs';
 export { AssistantManagerError } from './assistant-install.mjs';
+import { t } from './i18n.mjs';
 export const ASSISTANT_REGISTRY_URL = 'https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json';
 const ICON_DIRECTORY = new URL('.', ASSISTANT_REGISTRY_URL).href;
 const MINION_PYPI_URL = 'https://pypi.org/pypi/minion-code/json';
 const DAY = 24 * 60 * 60 * 1000;
 const LEGACY_UV_REASON = '这个助手需要 Python/uv 安装，暂请从项目主页安装';
-const runtimeMissing = {
-  npm: '需要 Node.js 和 npm。安装后重新检查即可继续。',
-  uv: '需要 uv。安装后重新检查即可继续。'
-};
+const runtimeMissing = runtime => ({
+  npm: t('serverrun.assistant.runtimeMissingNpm'),
+  uv: t('serverrun.assistant.runtimeMissingUv')
+}[runtime]);
 const packageRuntime = plan => plan?.type === 'npm' || plan?.type === 'uv' ? plan.type : null;
 
 export function assistantEnvironment(env = process.env, home = homedir()) {
@@ -27,7 +28,7 @@ export function assistantEnvironment(env = process.env, home = homedir()) {
 const NATIVE = Object.freeze([{
   id: 'codex',
   name: 'Codex',
-  description: '阅读仓库、修改代码并运行验证。',
+  descriptionKey: 'serverrun.assistant.native.codex.description',
   package: '@openai/codex',
   bin: 'codex',
   repository: 'https://github.com/openai/codex',
@@ -36,7 +37,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'claude',
   name: 'Claude Code',
-  description: '理解大型代码库、重构和审查代码。',
+  descriptionKey: 'serverrun.assistant.native.claude.description',
   package: '@anthropic-ai/claude-code',
   bin: 'claude',
   repository: 'https://github.com/anthropics/claude-code',
@@ -45,7 +46,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'pi',
   name: 'Pi',
-  description: '轻量终端编码助手，可沿用已配好的模型与扩展。',
+  descriptionKey: 'serverrun.assistant.native.pi.description',
   package: '@mariozechner/pi-coding-agent',
   bin: 'pi',
   repository: 'https://github.com/badlogic/pi-mono',
@@ -54,7 +55,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'gemini',
   name: 'Gemini CLI',
-  description: '在终端分析项目、编辑代码和运行命令。',
+  descriptionKey: 'serverrun.assistant.native.gemini.description',
   package: '@google/gemini-cli',
   bin: 'gemini',
   repository: 'https://github.com/google-gemini/gemini-cli',
@@ -63,13 +64,21 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'opencode',
   name: 'OpenCode',
-  description: '开源编码助手，可使用已配置的模型提供商。',
+  descriptionKey: 'serverrun.assistant.native.opencode.description',
   package: 'opencode-ai',
   bin: 'opencode',
   repository: 'https://github.com/anomalyco/opencode',
   protocol: 'acp',
   args: ['acp']
 }]);
+/** The shipped catalogue's assistant descriptions, in the language of the request. */
+const nativeDescription = id => ({
+  codex: t('serverrun.assistant.native.codex.description'),
+  claude: t('serverrun.assistant.native.claude.description'),
+  pi: t('serverrun.assistant.native.pi.description'),
+  gemini: t('serverrun.assistant.native.gemini.description'),
+  opencode: t('serverrun.assistant.native.opencode.description')
+}[id]);
 const safeId = value => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,99}$/.test(value);
 const safeVersion = value => typeof value === 'string' && value.length <= 100 && /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(value);
 const text = (value, max = 200) => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '';
@@ -186,7 +195,7 @@ function registryDetails(item) {
   };
 }
 function cleanRegistry(body, platform, arch, previous, observedAt) {
-  if (!body || !Array.isArray(body.agents) || body.agents.length > 500) fail(502, 'invalid_registry', '官方目录格式暂不可用');
+  if (!body || !Array.isArray(body.agents) || body.agents.length > 500) fail(502, 'invalid_registry', t('serverrun.assistant.registryInvalid'));
   const seen = new Set(),
     entries = [];
   for (const item of body.agents) {
@@ -264,7 +273,7 @@ export class AssistantManager {
       this.source = {
         status: 'unavailable',
         checkedAt: null,
-        error: '助手管理目录暂不可写，本机已有助手仍可使用'
+        error: t('serverrun.assistant.storageUnavailable')
       };
     });
     this.timer = setInterval(() => {
@@ -346,7 +355,7 @@ export class AssistantManager {
         this.source = {
           status: 'unavailable',
           checkedAt: null,
-          error: '本机助手目录缓存不可用，重新检查即可恢复'
+          error: t('serverrun.assistant.cacheUnavailable')
         };
       }
     }
@@ -487,7 +496,7 @@ export class AssistantManager {
   recordStateError() {
     this.source = {
       ...this.source,
-      error: '助手状态暂未保存，请检查磁盘后重试'
+      error: t('serverrun.assistant.stateNotSaved')
     };
     this.notify();
   }
@@ -525,7 +534,7 @@ export class AssistantManager {
     this.children.add(child);
     this.childJobs.set(child, op);
     if (Number.isInteger(child.pid) && child.pid > 0) op._pid = child.pid;
-    this.persistBackground(() => controller.abort(new AssistantManagerError(503, 'state_write_failed', '安装状态暂未保存，已停止这次安装')));
+    this.persistBackground(() => controller.abort(new AssistantManagerError(503, 'state_write_failed', t('serverrun.assistant.installStateNotSaved'))));
     child.once('close', () => {
       this.closedChildren.add(child);
       this.releaseFinishedChildren();
@@ -608,14 +617,14 @@ export class AssistantManager {
           status: failed ? 'cached' : 'fresh',
           checkedAt: next.checkedAt,
           ...(failed ? {
-            error: '部分官方版本暂未更新，已保留上次信息'
+            error: t('serverrun.assistant.partialVersionsStale')
           } : {})
         };
         await this.persist();
       } else this.source = {
         status: this.state.catalog.checkedAt ? 'cached' : 'unavailable',
         checkedAt: this.state.catalog.checkedAt,
-        error: '暂时无法更新官方目录，已保留本机助手和缓存'
+        error: t('serverrun.assistant.catalogRefreshFailed')
       };
     })().finally(() => {
       clearTimeout(timeout);
@@ -642,7 +651,7 @@ export class AssistantManager {
         id: item.id,
         localAgentId: item.id,
         name: item.name,
-        description: item.description,
+        description: nativeDescription(item.id),
         kind: 'native',
         installed: Boolean(launch),
         installedVersion: launch?.version || null,
@@ -653,11 +662,11 @@ export class AssistantManager {
         path: launch?.command || null,
         repository: item.repository,
         ...(!this.storageAvailable ? {
-          reason: '助手管理目录暂不可写'
+          reason: t('serverrun.assistant.storageNotWritable')
         } : !latest ? {
-          reason: '正在检查官方最新版本'
+          reason: t('serverrun.assistant.checkingLatestVersion')
         } : !npm ? {
-          runtimeRequired: 'npm', reason: runtimeMissing.npm
+          runtimeRequired: 'npm', reason: runtimeMissing('npm')
         } : {})
       };
     }));
@@ -670,7 +679,7 @@ export class AssistantManager {
           description: text(active.entry?.description, 500),
           repository: webURL(active.entry?.repository),
           latestVersion: null,
-          reason: '这个助手已不在最新目录中，本机已安装版本仍会保留'
+          reason: t('serverrun.assistant.notInCatalog')
         });
       }
     }
@@ -700,9 +709,9 @@ export class AssistantManager {
         ...(item.reason ? {
           reason: item.reason
         } : !this.storageAvailable && plan ? {
-          reason: '助手管理目录暂不可写'
+          reason: t('serverrun.assistant.storageNotWritable')
         } : missing ? {
-          runtimeRequired: missing, reason: runtimeMissing[missing]
+          runtimeRequired: missing, reason: runtimeMissing(missing)
         } : {})
       };
     }));
@@ -771,10 +780,10 @@ export class AssistantManager {
     expectedVersion
   } = {}) {
     await this.ready;
-    if (this.closed) fail(503, 'manager_closed', '助手管理已停止');
-    if (!this.storageAvailable) fail(503, 'storage_unavailable', '助手管理目录暂不可写，请检查后再安装');
-    if (!safeId(agentId) || !['install', 'update'].includes(action) || typeof clientId !== 'string' || !clientId || clientId.length > 128 || /[\u0000\r\n]/.test(clientId)) fail(400, 'invalid_install', '请选择助手和安装操作');
-    if (expectedVersion !== undefined && !safeVersion(expectedVersion)) fail(400, 'invalid_version', '请选择目录中显示的版本');
+    if (this.closed) fail(503, 'manager_closed', t('serverrun.assistant.managerStopped'));
+    if (!this.storageAvailable) fail(503, 'storage_unavailable', t('serverrun.assistant.storageNotWritableInstall'));
+    if (!safeId(agentId) || !['install', 'update'].includes(action) || typeof clientId !== 'string' || !clientId || clientId.length > 128 || /[\u0000\r\n]/.test(clientId)) fail(400, 'invalid_install', t('serverrun.assistant.selectAgentAndAction'));
+    if (expectedVersion !== undefined && !safeVersion(expectedVersion)) fail(400, 'invalid_version', t('serverrun.assistant.selectVersion'));
     const fingerprint = hash({
         agentId,
         action,
@@ -782,22 +791,22 @@ export class AssistantManager {
       }),
       existing = this.state.requests[clientId];
     if (existing) {
-      if (existing.fingerprint !== fingerprint) fail(409, 'request_conflict', '这次安装请求内容已变化，请重新发起');
+      if (existing.fingerprint !== fingerprint) fail(409, 'request_conflict', t('serverrun.assistant.requestChanged'));
       const op = this.state.operations.find(item => item.id === existing.operationId);
       if (op) return publicOperation(op);
-      fail(409, 'request_expired', '这次安装记录已归档，请重新发起');
+      fail(409, 'request_expired', t('serverrun.assistant.requestArchived'));
     }
     let plan = this.descriptor(agentId);
     if (!plan) {
       await this.refresh();
       plan = this.descriptor(agentId);
     }
-    if (!plan) fail(409, 'install_unsupported', '这个助手暂不能自动安装，请查看项目主页或重新检查目录');
-    if (expectedVersion !== undefined && expectedVersion !== plan.version) fail(409, 'version_changed', '目录版本已更新，请重新检查后再安装');
+    if (!plan) fail(409, 'install_unsupported', t('serverrun.assistant.installUnsupported'));
+    if (expectedVersion !== undefined && expectedVersion !== plan.version) fail(409, 'version_changed', t('serverrun.assistant.versionChanged'));
     const runtime = packageRuntime(plan);
-    if (runtime && !(await this.findCommand(runtime))) fail(409, `${runtime}_missing`, runtimeMissing[runtime]);
-    if (this.state.operations.some(op => op.agentId === agentId && ['queued', 'running'].includes(op.state))) fail(409, 'install_in_progress', '这个助手正在安装或升级');
-    if (this.closed) fail(503, 'manager_closed', '助手管理已停止');
+    if (runtime && !(await this.findCommand(runtime))) fail(409, `${runtime}_missing`, runtimeMissing(runtime));
+    if (this.state.operations.some(op => op.agentId === agentId && ['queued', 'running'].includes(op.state))) fail(409, 'install_in_progress', t('serverrun.assistant.installInProgress'));
+    if (this.closed) fail(503, 'manager_closed', t('serverrun.assistant.managerStopped'));
     const entry = this.state.catalog.registry.find(item => item.id === agentId);
     const op = {
       id: `assistant_${randomUUID()}`,
@@ -853,13 +862,13 @@ export class AssistantManager {
     let timedOut = false;
     const installTimeout = setTimeout(() => {
       timedOut = true;
-      controller.abort(new AssistantManagerError(504, 'install_timeout', '安装超时，请稍后重试'));
+      controller.abort(new AssistantManagerError(504, 'install_timeout', t('serverrun.assistant.install.timeout')));
     }, Math.min(300000, Math.max(50, Number(this.options.installTimeoutMs) || 300000)));
     installTimeout.unref();
     let staging;
     try {
       const plan = this.validatePlan(op._plan);
-      if (!plan) fail(400, 'invalid_plan', '安装信息已失效，请刷新目录');
+      if (!plan) fail(400, 'invalid_plan', t('serverrun.assistant.installPlanExpired'));
       op.state = 'running';
       op.progress = '准备独立版本目录';
       op.updatedAt = this.stamp();
@@ -878,7 +887,7 @@ export class AssistantManager {
       const runtime = packageRuntime(plan);
       if (runtime) {
         const executable = await this.findCommand(runtime);
-        if (!executable) fail(409, `${runtime}_missing`, runtimeMissing[runtime]);
+        if (!executable) fail(409, `${runtime}_missing`, runtimeMissing(runtime));
         const env = await installerEnvironment(this.root, this.env);
         const runInstaller = async (args, extraEnv = {}) => {
           const result = await runChild(executable, args, {
@@ -888,7 +897,7 @@ export class AssistantManager {
             signal: controller.signal,
             onChild: child => this.trackInstallerChild(op, controller, child)
           });
-          if (result.code !== 0) fail(503, 'install_failed', '安装未完成，请检查网络和运行环境后重试');
+          if (result.code !== 0) fail(503, 'install_failed', t('serverrun.assistant.installFailed'));
         };
         if (runtime === 'npm') {
           await runInstaller(['install', '--prefix', staging, '--no-audit', '--no-fund', '--save-exact', `${plan.package}@${plan.version}`]);
@@ -900,11 +909,11 @@ export class AssistantManager {
         fetch: this.fetch,
         signal: controller.signal
       });
-      if (controller.signal.aborted || this.closed) fail(409, 'install_interrupted', '安装已停止');
+      if (controller.signal.aborted || this.closed) fail(409, 'install_interrupted', t('serverrun.assistant.install.interrupted'));
       const directory = join('versions', op.agentId, `${plan.version}-${hash(plan).slice(0, 12)}`),
         final = join(this.root, directory),
         relativeCommand = relative(staging, command);
-      if (!safeRelative(relativeCommand)) fail(400, 'invalid_executable', '安装结果不可用');
+      if (!safeRelative(relativeCommand)) fail(400, 'invalid_executable', t('serverrun.assistant.invalidExecutable'));
       await ownedDirectory(this.root, ['versions', op.agentId], {
         create: true
       });
@@ -988,7 +997,7 @@ export class AssistantManager {
       await this.queue.catch(() => {});
       await this.refreshing?.catch(() => {});
       await this.persistence;
-      if (this.hasPendingOperations()) fail(503, 'stop_unconfirmed', '安装进程停止尚未确认，暂不能切换或重置工作区');
+      if (this.hasPendingOperations()) fail(503, 'stop_unconfirmed', t('serverrun.assistant.stopUnconfirmed'));
     })();
     return this.closing;
   }

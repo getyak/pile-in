@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { maximumWorkspaceResultBytes } from './owned-workspace-relay.mjs';
 import { APIError } from './store.mjs';
+import { t } from './i18n.mjs';
 
 function boundedResult(value, directories) {
   const { id, title, agentId, messages, readSequence, readBaseline, sentMessageId } = value.thread;
@@ -60,7 +61,7 @@ async function serviceDurableSends({ pending, directories, scope, current, isSto
   try {
     if (!grantCurrent()) return;
     result = chats.receiveDurableSend(request, () => {
-      if (!grantCurrent()) throw new APIError(503, 'owned_workspace_send_grant_expired', '本次跨设备投递授权已过期');
+      if (!grantCurrent()) throw new APIError(503, 'owned_workspace_send_grant_expired', t('serverfriends.ownedworkspace.sendGrantExpired'));
     });
   } catch (error) {
     if (![400, 403, 404].includes(error?.status) && error?.code !== 'idempotency_conflict') throw error;

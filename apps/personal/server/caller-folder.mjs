@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { APIError, digest } from './store.mjs';
+import { t } from './i18n.mjs';
 
-const denied = () => new APIError(403, 'folder_unavailable', '授权已失效，或文件不可用，请重新选择目录');
-const conflict = () => new APIError(409, 'folder_changed', '文件已变化，请重新发起任务');
+const denied = () => new APIError(403, 'folder_unavailable', t('serverconnect.callerfolder.unavailable'));
+const conflict = () => new APIError(409, 'folder_changed', t('serverconnect.callerfolder.changed'));
 const schema = (name, description, fields) => ({
   name, description, inputSchema: { type: 'object', additionalProperties: false, required: fields,
     properties: Object.fromEntries(fields.map(field => [field, { type: 'string' }])) },
@@ -132,7 +133,7 @@ export class CallerFolders {
     if (!project || project.root === homedir() || !record || (binding && binding.callerMxid !== owner)) throw denied();
     const { files, truncated } = run(project);
     const safe = files.filter(file => allowedText(this.store, file.path) && allowedText(this.store, file.text));
-    if (!safe.length) throw new APIError(400, 'folder_empty', '没有可提供的文本文件，请选择更小的项目目录');
+    if (!safe.length) throw new APIError(400, 'folder_empty', t('serverconnect.callerfolder.noTextFiles'));
     const token = randomUUID();
     this.#offers.clear();
     this.#offers.set(token, { until: this.clock() + 120_000, project, registration: record.registration ?? 'legacy',

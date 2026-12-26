@@ -2,12 +2,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { t } from './i18n.mjs';
 
 const CLIENTS = [['codex', 'Codex'], ['claude', 'Claude Code'], ['pi', 'Pi'], ['gemini', 'Gemini CLI'], ['opencode', 'OpenCode']];
 const TABLES = ['providers', 'mcp_servers', 'skills', 'prompts', 'profiles'];
 const empty = status => ({ status, clients: [], profiles: null });
 export const ccSwitchNotFound = () => empty('not_found');
-const label = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 100) || '未命名扩展' : '未命名扩展';
+const label = value => typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 100) || t('serverconnect.ccswitch.unnamedExtension') : t('serverconnect.ccswitch.unnamedExtension');
 
 /** Fixed, server-only metadata projection. No commands, URLs, secrets or prompt bodies are selected. */
 export async function readCcSwitch({ home = homedir() } = {}) {

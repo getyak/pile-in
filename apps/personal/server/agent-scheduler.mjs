@@ -1,5 +1,6 @@
 import { APIError, connectionIdentity, digest } from './store.mjs';
 import { controlCharacterCode, hasControlCharacters, stripControlCharacters } from './message-control.mjs';
+import { t } from './i18n.mjs';
 
 const MINUTE = 60_000;
 const active = ['queued', 'running', 'verifying', 'needs_input'];
@@ -20,14 +21,14 @@ export function nextDailyRun(after, time, timeZone) {
     const local = localParts(new Date(at), timeZone);
     if (local.time === time && (local.day > current.day || time > current.time)) return new Date(at).toISOString();
   }
-  fail('无法计算这个时区的下一次运行');
+  fail(t('serverrun.scheduler.nextRunUncomputable'));
 }
 function nextDay(after, timeZone) {
   const day = localParts(after, timeZone).day;
   for (let at = Math.floor(+after / MINUTE) * MINUTE + MINUTE; at <= +after + 27 * 60 * MINUTE; at += MINUTE) {
     if (localParts(new Date(at), timeZone).day > day) return new Date(at).toISOString();
   }
-  fail('无法计算下一天的运行额度');
+  fail(t('serverrun.scheduler.nextDayUncomputable'));
 }
 function nextTime(date, scheduler) {
   return scheduler.mode === 'daily' ? nextDailyRun(date, scheduler.time, scheduler.timeZone) : new Date(+date + scheduler.intervalMinutes * MINUTE).toISOString();
@@ -36,7 +37,7 @@ function nextTime(date, scheduler) {
 export function parseGoalDecision(output) {
   let value;
   try { value = JSON.parse(output); } catch { /* Never interpret prose as a scheduling command. */ }
-  const invalid = () => fail('Agent 没有返回有效的目标进度；已停止自动续跑，请检查本次记录。', 'invalid_goal_decision', 502);
+  const invalid = () => fail(t('serverrun.scheduler.invalidGoalDecision'), 'invalid_goal_decision', 502);
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['reply', 'goalStatus', 'nextRunMinutes', 'reason'].includes(key)) ||
       typeof value.reply !== 'string' || !value.reply.trim() || value.reply.length > 200_000 ||
       typeof value.reason !== 'string' || !value.reason.trim() || value.reason.length > 1000 || !['continue', 'completed', 'needs_input'].includes(value.goalStatus)) invalid();
@@ -59,7 +60,7 @@ export class AgentScheduler {
     const supportsACP = local && contact.execution?.runtime?.protocol === 'acp';
     const supported = contact.kind === 'agent' && (autonomousSupported || supportsACP || connection?.type === 'a2a');
     return { contact, supported, autonomousSupported,
-      unsupportedReason: supported ? '' : contact.kind === 'human' ? '人类联系人没有 Agent 调度器' : '工具连接需要明确的聊天后端，暂不支持自动调度' };
+      unsupportedReason: supported ? '' : contact.kind === 'human' ? t('serverrun.scheduler.humanUnsupported') : t('serverrun.scheduler.toolConnectionUnsupported') };
   }
   record(contactId) {
     return this.store.get('agent_control', contactId) || { id: contactId, version: 0, goal: { text: '', status: 'paused' }, scheduler: defaults(), nextRunAt: null, state: 'idle' };
@@ -82,21 +83,21 @@ export class AgentScheduler {
   }
   save(contactId, body) {
     const previous = this.record(contactId), capability = this.capability(contactId);
-    if (body.version !== previous.version) fail('目标或调度已更新，请刷新后再保存', 'version_conflict', 409);
+    if (body.version !== previous.version) fail(t('serverrun.scheduler.versionConflictSave'), 'version_conflict', 409);
     const goal = body.goal, scheduler = body.scheduler;
-    if (!goal || typeof goal.text !== 'string' || goal.text.length > 12000 || !['active', 'paused', 'completed'].includes(goal.status)) fail('请填写有效的目标与目标状态');
+    if (!goal || typeof goal.text !== 'string' || goal.text.length > 12000 || !['active', 'paused', 'completed'].includes(goal.status)) fail(t('serverrun.scheduler.invalidGoal'));
     // A scheduled run sends this text as a message, so it is refused here rather than when the timer fires.
-    if (hasControlCharacters(goal.text)) fail('目标里有不可见的控制字符，请删掉后再保存。', controlCharacterCode);
+    if (hasControlCharacters(goal.text)) fail(t('serverrun.scheduler.controlCharacters'), controlCharacterCode);
     if (!scheduler || typeof scheduler.enabled !== 'boolean' || !['interval', 'daily', 'autonomous'].includes(scheduler.mode) ||
         !Number.isInteger(scheduler.intervalMinutes) || scheduler.intervalMinutes < 15 || scheduler.intervalMinutes > (scheduler.mode === 'autonomous' ? 1440 : 10080) ||
         typeof scheduler.time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduler.time) ||
-        typeof scheduler.timeZone !== 'string' || scheduler.timeZone.length > 100 || !Number.isInteger(scheduler.maxRunsPerDay) || scheduler.maxRunsPerDay < 1 || scheduler.maxRunsPerDay > 24) fail('请检查调度时间、时区和每日次数（1–24 次）');
-    try { localParts(this.clock(), scheduler.timeZone); } catch { fail('请选择有效的 IANA 时区'); }
+        typeof scheduler.timeZone !== 'string' || scheduler.timeZone.length > 100 || !Number.isInteger(scheduler.maxRunsPerDay) || scheduler.maxRunsPerDay < 1 || scheduler.maxRunsPerDay > 24) fail(t('serverrun.scheduler.invalidSchedule'));
+    try { localParts(this.clock(), scheduler.timeZone); } catch { fail(t('serverrun.scheduler.invalidTimeZone')); }
     if (scheduler.enabled && !capability.supported) fail(capability.unsupportedReason);
-    if (scheduler.enabled && scheduler.mode === 'autonomous' && !capability.autonomousSupported) fail('这个 Agent 暂不支持自主决定下一次运行，请选择固定间隔或每天');
-    if (scheduler.enabled && (!goal.text.trim() || goal.status !== 'active')) fail('启用调度前，请填写并启用目标');
-    if (scheduler.enabled && this.runs(contactId).some(run => this.store.unresolved(run) || run.requiresReconciliation)) fail('原任务结果尚未核查，请先核查再启用调度', 'unknown_execution', 409);
-    if (scheduler.enabled && capability.contact.availability !== 'ready') fail('Agent 的连接或登录暂不可用，请处理后再启用', 'agent_unavailable', 409);
+    if (scheduler.enabled && scheduler.mode === 'autonomous' && !capability.autonomousSupported) fail(t('serverrun.scheduler.autonomousUnsupported'));
+    if (scheduler.enabled && (!goal.text.trim() || goal.status !== 'active')) fail(t('serverrun.scheduler.goalRequired'));
+    if (scheduler.enabled && this.runs(contactId).some(run => this.store.unresolved(run) || run.requiresReconciliation)) fail(t('serverrun.scheduler.unverifiedRun'), 'unknown_execution', 409);
+    if (scheduler.enabled && capability.contact.availability !== 'ready') fail(t('serverrun.scheduler.agentUnavailable'), 'agent_unavailable', 409);
     const normalized = Object.fromEntries(Object.keys(defaults()).map(key => [key, scheduler[key]]));
     const record = { ...previous, version: previous.version + 1, goal: { text: goal.text.trim(), status: goal.status }, scheduler: normalized,
       nextRunAt: normalized.enabled ? nextTime(this.clock(), normalized) : null,
@@ -113,18 +114,18 @@ export class AgentScheduler {
   assertPolicy(contactId, contact) {
     const previous = this.store.get('schedule_identity', contactId);
     const connection = contact.binding?.type === 'connection' ? this.store.require('connection', contact.binding.connectionId) : null;
-    if (!previous || JSON.stringify(previous.binding) !== JSON.stringify(contact.binding) || JSON.stringify(previous.connection) !== JSON.stringify(connection ? connectionIdentity(connection) : null)) fail('Agent 的连接身份已变化，请重新保存目标调度配置', 'schedule_identity_changed', 409);
+    if (!previous || JSON.stringify(previous.binding) !== JSON.stringify(contact.binding) || JSON.stringify(previous.connection) !== JSON.stringify(connection ? connectionIdentity(connection) : null)) fail(t('serverrun.scheduler.identityChanged'), 'schedule_identity_changed', 409);
   }
   busy(contactId) {
     return this.runs(contactId).some(run => active.includes(run.status) || this.store.unresolved(run) || run.requiresReconciliation);
   }
   enqueue(contactId, trigger) {
     const record = this.record(contactId), { contact, supported } = this.capability(contactId);
-    if (!supported || contact.availability !== 'ready') fail('Agent 暂不可用，尚未发送目标', 'agent_unavailable', 409);
-    if (!record.goal.text || record.goal.status !== 'active') fail('请先保存一个启用中的目标');
+    if (!supported || contact.availability !== 'ready') fail(t('serverrun.scheduler.notSent'), 'agent_unavailable', 409);
+    if (!record.goal.text || record.goal.status !== 'active') fail(t('serverrun.scheduler.goalNotSaved'));
     this.assertPolicy(contactId, contact);
-    if (this.busy(contactId)) fail('这个 Agent 正在处理任务或等待核查，请先处理原任务', 'agent_busy', 409);
-    if (this.countToday(contactId, record.scheduler) >= record.scheduler.maxRunsPerDay) fail('已达到这个 Agent 的每日运行次数，请明天再试或调整配置', 'daily_limit', 409);
+    if (this.busy(contactId)) fail(t('serverrun.scheduler.agentBusy'), 'agent_busy', 409);
+    if (this.countToday(contactId, record.scheduler) >= record.scheduler.maxRunsPerDay) fail(t('serverrun.scheduler.dailyLimitReached'), 'daily_limit', 409);
     const acceptedAt = this.clock().toISOString();
     const slot = trigger === 'timer' ? record.nextRunAt : `manual:${acceptedAt}`;
     const receiptId = digest(`${contactId}:${record.version}:${slot}`);
@@ -144,7 +145,7 @@ export class AgentScheduler {
     return { threadId: thread.id, runId: run.id, control: this.get(contactId) };
   }
   runNow(contactId, body) {
-    if (body.version !== this.record(contactId).version) fail('目标或调度已更新，请刷新后再运行', 'version_conflict', 409);
+    if (body.version !== this.record(contactId).version) fail(t('serverrun.scheduler.versionConflictRun'), 'version_conflict', 409);
     return this.enqueue(contactId, 'manual');
   }
   beforeRun(thread, run) {

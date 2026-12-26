@@ -1,6 +1,7 @@
 import { digest } from './store.mjs';
 import { groupError as fail, groupFields as fields, groupText as text } from './group-sharing.mjs';
 import { validateArtifactInput } from './artifact-tools.mjs';
+import { t } from './i18n.mjs';
 const string = { type: 'string', maxLength: 12000 };
 const definition = (name, description, properties, required = []) => ({ name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } });
 const tools = [
@@ -14,12 +15,12 @@ export class GroupArtifacts {
   tools(context) { return context.mode === 'conversation' && this.store.get('thread', context.threadId)?.kind === 'group' ? tools : []; }
   validate(context, name, args) {
     this.sharing.member(context.threadId, context.contactId);
-    const tool = this.tools(context).find(t => t.name === name); if (!tool) fail(403, 'tool_unavailable', '当前群没有这个作品工具');
+    const tool = this.tools(context).find(t => t.name === name); if (!tool) fail(403, 'tool_unavailable', t('serverchat.groupartifact.toolUnavailable'));
     validateArtifactInput(tool.inputSchema, args);
   }
   call(context, name, args, callId) {
     this.validate(context, name, args);
-    if (!this.creation.canPublishConversation(context.threadId, context.runId) || !this.creation.cardAllowed(context.threadId, context.runId, this.store.require('thread', context.threadId).memberIds)) fail(403, 'artifact_scope', '已读资料的授权不再覆盖这个群，未发布群作品');
+    if (!this.creation.canPublishConversation(context.threadId, context.runId) || !this.creation.cardAllowed(context.threadId, context.runId, this.store.require('thread', context.threadId).memberIds)) fail(403, 'artifact_scope', t('serverchat.groupartifact.scopeDenied'));
     const actor = context.contactId, clientId = `agent_${digest(`${context.runId}:${callId}`).slice(0, 40)}`;
     const run = this.store.require('thread', context.threadId).runs.find(run => run.id === context.runId);
     const publicRoom = this.sharing.current(context.threadId);
@@ -60,11 +61,11 @@ export class GroupArtifacts {
 
   operation(threadId, actor, input, operation, effect) {
     this.sharing.member(threadId, actor);
-    if (typeof input.clientId !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(input.clientId)) fail(400, 'client_id', '需要稳定的操作标识');
+    if (typeof input.clientId !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/.test(input.clientId)) fail(400, 'client_id', t('serverchat.groupartifact.clientIdRequired'));
     const id = `group_artifact_${digest(`${threadId}:${actor}:${input.clientId}`).slice(0, 40)}`, hash = digest(JSON.stringify({ operation, input })), previous = this.store.get('group_artifact_operation', id);
     if (previous) {
-      if (previous.hash !== hash) fail(409, 'idempotency_conflict', '同一操作标识的内容已变化');
-      if (previous.state !== 'completed') fail(409, 'operation_unknown', '上次修改的结果需要核查，没有重复创建');
+      if (previous.hash !== hash) fail(409, 'idempotency_conflict', t('serverchat.groupartifact.idempotencyConflict'));
+      if (previous.state !== 'completed') fail(409, 'operation_unknown', t('serverchat.groupartifact.operationUnknown'));
       if (previous.error) fail(previous.error.status, previous.error.code, previous.error.message);
       return previous.result;
     }
@@ -74,21 +75,21 @@ export class GroupArtifacts {
   }
   scope(threadId, actor, artifactId) {
     this.sharing.member(threadId, actor); const record = this.store.require('group_artifact', artifactId), room = this.sharing.current(threadId);
-    if (record.threadId !== threadId || (room?.state === 'published' && record.shareId !== room.id)) fail(403, 'artifact_scope', '这个作品版本没有分享到当前群邀请');
+    if (record.threadId !== threadId || (room?.state === 'published' && record.shareId !== room.id)) fail(403, 'artifact_scope', t('serverchat.groupartifact.versionNotShared'));
     return record;
   }
   create(threadId, actor, input, source) {
     fields(input, ['kind', 'title', 'text', 'choices', 'clientId']);
     const title = text(input.title, 120);
-    if (!['note', 'poll', 'quiz'].includes(input.kind)) fail(400, 'invalid_kind', '请选择便笺、投票或默契游戏');
-    const content = input.text ?? ''; if (typeof content !== 'string' || content.length > 12000) fail(400, 'content_limit', '便笺最多 12000 字');
+    if (!['note', 'poll', 'quiz'].includes(input.kind)) fail(400, 'invalid_kind', t('serverchat.groupartifact.invalidKind'));
+    const content = input.text ?? ''; if (typeof content !== 'string' || content.length > 12000) fail(400, 'content_limit', t('serverchat.groupartifact.noteTooLong'));
     let choices;
     if (input.kind !== 'note') {
-      if (!Array.isArray(input.choices) || input.choices.length < 2 || input.choices.length > 6) fail(400, 'invalid_choices', '小游戏需要 2–6 个选项');
+      if (!Array.isArray(input.choices) || input.choices.length < 2 || input.choices.length > 6) fail(400, 'invalid_choices', t('serverchat.groupartifact.invalidChoices'));
       choices = input.choices.map((label, index) => ({ id: `choice_${index}`, label: text(label, 100) }));
-    } else if (input.choices) fail(400, 'invalid_choices', '便笺不接受游戏选项');
+    } else if (input.choices) fail(400, 'invalid_choices', t('serverchat.groupartifact.noteChoicesRejected'));
     return this.operation(threadId, actor, input, 'create', operationId => {
-      if (this.store.list('group_artifact').filter(a => a.threadId === threadId).length >= 12) fail(429, 'artifact_limit', '这个群已有 12 件作品，先一起完善它们吧');
+      if (this.store.list('group_artifact').filter(a => a.threadId === threadId).length >= 12) fail(429, 'artifact_limit', t('serverchat.groupartifact.limitExceeded'));
       const context = { owner: true, groupArtifact: true, contactId: actor, runId: operationId };
       const artifact = this.files.create({ title, kind: 'document' }, context);
       const path = input.kind === 'note' ? 'note.md' : 'activity.json', body = input.kind === 'note' ? content : JSON.stringify({ kind: input.kind, title, description: content, choices });
@@ -107,7 +108,7 @@ export class GroupArtifacts {
   }
   read(threadId, actor, artifactId) {
     const record = this.scope(threadId, actor, artifactId), artifact = this.store.require('workspace_artifact', artifactId);
-    if (!this.sourceAllowed(artifactId, record.revisionId, threadId, this.store.require('thread', threadId).memberIds)) fail(403, 'artifact_scope', '作品引用资料的共享范围已变化，请主人核查');
+    if (!this.sourceAllowed(artifactId, record.revisionId, threadId, this.store.require('thread', threadId).memberIds)) fail(403, 'artifact_scope', t('serverchat.groupartifact.sourceScopeChanged'));
     const revision = this.files.revision(artifactId, record.revisionId), path = record.kind === 'note' ? 'note.md' : 'activity.json';
     const read = this.files.read(artifactId, record.revisionId, { owner: true }, [path]);
     const base = { id: artifactId, title: artifact.title, kind: record.kind, revisionId: record.revisionId, hash: revision.files[path].sha256, createdBy: record.createdBy };
@@ -117,15 +118,15 @@ export class GroupArtifacts {
   }
   editNote(threadId, actor, input, source) {
     fields(input, ['artifactId', 'revisionId', 'hash', 'text', 'clientId']);
-    if (typeof input.text !== 'string' || input.text.length > 12000) fail(400, 'content_limit', '便笺最多 12000 字');
+    if (typeof input.text !== 'string' || input.text.length > 12000) fail(400, 'content_limit', t('serverchat.groupartifact.noteTooLong'));
     this.scope(threadId, actor, input.artifactId);
     return this.operation(threadId, actor, input, 'edit', operationId => {
       const record = this.scope(threadId, actor, input.artifactId), current = this.read(threadId, actor, record.id);
-      if (record.kind !== 'note') fail(400, 'note_required', '这个作品不是可编辑便笺');
-      if (current.revisionId !== input.revisionId || current.hash !== input.hash) fail(409, 'notes_conflict', '朋友刚修改了便笺。你的草稿还在，请先看最新内容再合并');
+      if (record.kind !== 'note') fail(400, 'note_required', t('serverchat.groupartifact.noteRequired'));
+      if (current.revisionId !== input.revisionId || current.hash !== input.hash) fail(409, 'notes_conflict', t('serverchat.groupartifact.notesConflict'));
       const provenance = this.combinedSource(this.store.get('group_artifact_source', this.sourceId(record.id, record.revisionId)), source);
       const artifact = this.store.require('workspace_artifact', record.id);
-      if (artifact.headRevisionId !== record.revisionId) fail(409, 'unpublished_revision', 'Library 中已有其他修改，请主人先核对，未把它自动公开');
+      if (artifact.headRevisionId !== record.revisionId) fail(409, 'unpublished_revision', t('serverchat.groupartifact.unpublishedRevision'));
       this.files.ownerChange(record.id, { action: 'edit', expectedVersion: artifact.version, path: 'note.md', text: input.text, expectedHash: input.hash }, { owner: true, contactId: actor, runId: operationId });
       record.revisionId = this.store.require('workspace_artifact', record.id).headRevisionId; this.store.put('group_artifact', record);
       if (provenance) this.store.put('group_artifact_source', { ...provenance, id: this.sourceId(record.id, record.revisionId) });
@@ -136,7 +137,7 @@ export class GroupArtifacts {
     fields(input, ['artifactId', 'revisionId', 'choiceId', 'clientId']); this.scope(threadId, actor, input.artifactId);
     return this.operation(threadId, actor, input, 'act', () => {
       const activity = this.read(threadId, actor, input.artifactId);
-      if (!activity.choices?.some(choice => choice.id === input.choiceId) || activity.revisionId !== input.revisionId) fail(409, 'activity_changed', '游戏选项已变化，请刷新后选择');
+      if (!activity.choices?.some(choice => choice.id === input.choiceId) || activity.revisionId !== input.revisionId) fail(409, 'activity_changed', t('serverchat.groupartifact.activityChanged'));
       const current = this.store.get('group_activity', activity.id) || { id: activity.id, revisionId: activity.revisionId, votes: {} };
       current.votes[actor] = input.choiceId; this.store.put('group_activity', current); return this.read(threadId, actor, activity.id);
     });

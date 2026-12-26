@@ -2,6 +2,7 @@
 // endpoint, credential, raw provider option or arbitrary RPC enters this inbox.
 import { APIError, connectionIdentity, digest, id, now } from './store.mjs';
 import { rpc } from './runtime.mjs';
+import { t } from './i18n.mjs';
 const sameIdentity = (source, connection) => JSON.stringify(source.identity) === JSON.stringify(connectionIdentity(connection));
 
 export class ProviderApprovals {
@@ -21,12 +22,12 @@ export class ProviderApprovals {
     this.store.put('native_approval_source', source);
   }
   choose(thread, decision, body) {
-    if (decision.authority === 'original_app_only') throw new APIError(409, 'original_app_required', '这项权限需要在原应用中处理');
+    if (decision.authority === 'original_app_only') throw new APIError(409, 'original_app_required', t('serverrun.providerapproval.originalAppRequired'));
     const source = this.store.require('native_approval_source', decision.providerConnectionId);
     const connection = this.store.require('connection', source.id);
-    if (!sameIdentity(source, connection)) throw new APIError(409, 'approval_identity_changed', '连接身份已改变，请重新核查');
+    if (!sameIdentity(source, connection)) throw new APIError(409, 'approval_identity_changed', t('serverrun.providerapproval.identityChanged'));
     const choice = decision.choices.find(item => item.key === body.choice);
-    if (!choice) throw new APIError(400, 'bad_choice', '请选择这张卡片上的原始选项');
+    if (!choice) throw new APIError(400, 'bad_choice', t('serverrun.providerapproval.originalChoiceRequired'));
     const answer = { id: id('answer'), connectionId: source.id, cardId: decision.providerCardId, revision: decision.providerRevision,
       requestGeneration: decision.providerRequestGeneration || null,
       choice: choice.key, label: choice.label, decisionId: decision.id, threadId: thread.id, state: 'queued' };

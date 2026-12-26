@@ -158,6 +158,17 @@ const en = {
   "runtime.localMode": "Counts and excerpts locally, without a model",
   "runtime.codexBoundary": "Inherits this machine's Codex provider configuration; the shell runs read-only. A separate cwd is not filesystem isolation, and tools the CLI already configured still follow their own permissions. The result only shows that the document was saved.",
   "runtime.connectionBoundary": "A2A message/send and tasks/get; the MCP 2025 handshake, session ID, JSON/SSE responses, tools/list and tools/call after an exact approval. An optional Bearer stored encrypted on this machine; no custom authentication headers, OAuth, reverse requests, the 2026 protocol or remote callbacks.",
+
+  "store.localAgentStopUnconfirmed": "This local assistant's stop has not been confirmed yet. Check the original task or the invited room first; nothing was started again.",
+  "store.clientIdInvalid": "clientId must be a unique request identifier of 8–160 characters",
+  "store.unknownExecution": "The original task's result has not been confirmed yet. Check it first; the added text will not resubmit that operation.",
+
+  "vault.unavailable": "The local credential vault or its key could not be read. The original file is kept; fix it and try again. No new key will be generated to overwrite the original credentials.",
+  "vault.bearerTokenInvalid": "A Bearer token must be 8–8000 visible ASCII characters and must not contain spaces, line breaks or control characters",
+  "vault.locationUnverified": "The credential vault's Git ignore status could not be verified, so no key was generated",
+  "vault.unsafeLocation": "The credential vault must be in a directory Git already ignores, or outside the repository; no key was generated",
+  "vault.bindingChanged": "The connection's credential identity binding has changed. Create the connection again and verify it.",
+  "vault.cleanupPending": "The connection was removed, but the local encrypted credentials were not fully cleaned up; retry the deletion to continue cleaning up",
 } as const;
 
 export default {
@@ -310,6 +321,17 @@ export default {
     "runtime.localMode": "本地统计与摘录，无需模型",
     "runtime.codexBoundary": "继承本机 Codex 提供商配置，shell 使用 read-only；独立 cwd 不是文件系统隔离，CLI 已配置工具仍遵守其自身权限。结果仅证明文档已保存。",
     "runtime.connectionBoundary": "A2A message/send 与 tasks/get；MCP 2025 握手、会话 ID、JSON/SSE 响应、tools/list 与精确批准后的 tools/call。可选本机加密保存的 Bearer；无任意认证头、OAuth、反向请求、2026 新协议或远端回调。",
+
+    "store.localAgentStopUnconfirmed": "这个本机助手的停止状态尚未确认，请先核查原任务或邀请房间；没有再次启动执行",
+    "store.clientIdInvalid": "clientId 必须是 8–160 字符的唯一请求标识",
+    "store.unknownExecution": "原任务执行结果尚未确认，请先核查，补充内容不会重新提交该操作",
+
+    "vault.unavailable": "本机凭据库或密钥无法读取。原文件已保留，请修复后再试；不会生成新密钥覆盖原凭据。",
+    "vault.bearerTokenInvalid": "Bearer token 必须是 8–8000 个可见 ASCII 字符，不能包含空格、换行或控制字符",
+    "vault.locationUnverified": "无法核对凭据库的 Git 排除状态，未生成密钥",
+    "vault.unsafeLocation": "凭据库必须位于 Git 已忽略的目录或仓库之外；未生成密钥",
+    "vault.bindingChanged": "连接的凭据身份绑定已改变，请重新建立连接并核对",
+    "vault.cleanupPending": "连接已移除，但本机加密凭据清理未完成；重试删除可继续清理",
   },
 
   "zh-Hant": {
@@ -460,6 +482,17 @@ export default {
     "runtime.localMode": "本機統計與摘錄，不需要模型",
     "runtime.codexBoundary": "沿用本機 Codex 供應商設定，shell 使用 read-only；獨立 cwd 不是檔案系統隔離，CLI 已設定的工具仍遵守其自身權限。結果只證明文件已儲存。",
     "runtime.connectionBoundary": "A2A message/send 與 tasks/get；MCP 2025 交握、工作階段 ID、JSON/SSE 回應、tools/list 與精確核准後的 tools/call。可選本機加密儲存的 Bearer；沒有自訂驗證標頭、OAuth、反向請求、2026 新協定或遠端回呼。",
+
+    "store.localAgentStopUnconfirmed": "這個本機助手的停止狀態尚未確認，請先核對原任務或邀請房間；沒有再次啟動執行",
+    "store.clientIdInvalid": "clientId 必須是 8–160 字元的唯一請求識別碼",
+    "store.unknownExecution": "原任務執行結果尚未確認，請先核對，補充內容不會重新提交該操作",
+
+    "vault.unavailable": "本機憑證庫或金鑰無法讀取。原檔案已保留，請修復後再試；不會產生新金鑰覆蓋原憑證。",
+    "vault.bearerTokenInvalid": "Bearer token 必須是 8–8000 個可見 ASCII 字元，不能包含空格、換行或控制字元",
+    "vault.locationUnverified": "無法核對憑證庫的 Git 排除狀態，未產生金鑰",
+    "vault.unsafeLocation": "憑證庫必須位於 Git 已忽略的目錄或儲存庫之外；未產生金鑰",
+    "vault.bindingChanged": "連線的憑證身分綁定已變更，請重新建立連線並核對",
+    "vault.cleanupPending": "連線已移除，但本機加密憑證清理未完成；重試刪除可繼續清理",
   },
 
   ja: {
@@ -610,5 +643,16 @@ export default {
     "runtime.localMode": "ローカルで集計と抜粋を行うため、モデルは使いません",
     "runtime.codexBoundary": "本機の Codex プロバイダー設定を引き継ぎ、shell は read-only で動きます。独立した cwd はファイルシステムの分離ではなく、CLI が設定済みのツールは自身の権限に従います。結果はドキュメントが保存されたことのみを示します。",
     "runtime.connectionBoundary": "A2A の message/send と tasks/get、MCP 2025 のハンドシェイク、セッション ID、JSON/SSE 応答、tools/list、そして厳密な承認後の tools/call。任意で本機に暗号化して保存する Bearer。カスタム認証ヘッダー、OAuth、逆方向のリクエスト、2026 の新プロトコル、リモートコールバックには対応しません。",
+
+    "store.localAgentStopUnconfirmed": "このローカルアシスタントの停止状態はまだ確認されていません。元のタスクまたは招待されたルームを先に確認してください。再実行は開始していません。",
+    "store.clientIdInvalid": "clientId は 8–160 文字の一意なリクエスト識別子である必要があります",
+    "store.unknownExecution": "元のタスクの実行結果はまだ確認されていません。先に確認してください。追加の内容は、その操作を再送信しません。",
+
+    "vault.unavailable": "ローカルの資格情報保管庫またはその鍵を読み取れませんでした。元のファイルは保持されています。修復してから再試行してください。新しい鍵を生成して元の資格情報を上書きすることはありません。",
+    "vault.bearerTokenInvalid": "Bearer token は 8–8000 個の可視 ASCII 文字である必要があり、空白・改行・制御文字を含めることはできません",
+    "vault.locationUnverified": "資格情報保管庫の Git 除外状態を確認できなかったため、鍵は生成されていません",
+    "vault.unsafeLocation": "資格情報保管庫は Git が無視しているディレクトリ、またはリポジトリの外にある必要があります。鍵は生成されていません。",
+    "vault.bindingChanged": "接続の資格情報 ID のバインディングが変更されました。接続をやり直して確認してください。",
+    "vault.cleanupPending": "接続は削除されましたが、ローカルの暗号化資格情報のクリーンアップが完了していません。削除を再試行するとクリーンアップを続行できます。",
   },
 } satisfies NamespaceCatalogs<keyof typeof en>;

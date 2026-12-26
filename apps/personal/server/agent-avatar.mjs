@@ -1,4 +1,5 @@
 // Shared with the renderer. No IO, URLs or user-provided markup.
+import { t } from './i18n.mjs';
 export const avatarChoices = Object.freeze({
   palette: ['blue', 'violet', 'orange', 'teal', 'rose'],
   eyes: ['round', 'happy', 'eva', 'robocop'],
@@ -11,7 +12,7 @@ export function defaultAgentAvatar(contact = {}) {
   return { version: 1, style: 'bottts', seed: `agentroom:${contact.id || contact.handle || 'new-agent'}`, palette, eyes: 'round', mouth: 'smile01', top: 'antenna', motion: true };
 }
 export function normalizeAgentAvatar(value) {
-  const bad = () => { throw new Error('请选择支持的 Agent 头像外观'); };
+  const bad = () => { throw new Error(t('serverrun.avatar.unsupportedAppearance')); };
   if (!value || typeof value !== 'object' || Array.isArray(value)) bad();
   const keys = ['version', 'style', 'seed', 'palette', 'eyes', 'mouth', 'top', 'motion'];
   if (Object.keys(value).some(key => !keys.includes(key)) || value.version !== 1 || value.style !== 'bottts') bad();

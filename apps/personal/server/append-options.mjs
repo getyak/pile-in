@@ -1,5 +1,6 @@
 import { APIError, terminal } from './store.mjs';
 import { currentTaskTeam } from './task-identity.mjs';
+import { t } from './i18n.mjs';
 
 const SELF = 'self';
 const ACTIVE = ['running', 'verifying'];
@@ -14,7 +15,7 @@ export function undispatchedRun(store, run) {
 // exactly one user message per turn, and an A2A or MCP connection only offers cancel or read-back. Amending the current
 // round therefore stays unavailable until an executor can prove otherwise, so the interface never offers it on a guess.
 export function amendCapability() {
-  return { available: false, reason: '当前执行器不支持在运行中追加输入' };
+  return { available: false, reason: t('serverchat.append.amendUnsupported') };
 }
 
 function currentRound(team) {
@@ -59,7 +60,7 @@ function reconcilable(store, run) {
 // What a supplement typed in this chat would do, read from the task's own records.
 export function appendOptions(store, thread) {
   const team = currentTaskTeam(store, thread);
-  if (!team) return { target: null, queue: { available: false, reason: '这个会话还没有可以追加的任务' }, amend: amendCapability(),
+  if (!team) return { target: null, queue: { available: false, reason: t('serverchat.append.noTask') }, amend: amendCapability(),
     stopRedo: { available: false }, original: { available: false }, withdraw: [] };
   const run = currentRound(team);
   const contact = run?.contactId ? store.get('contact', run.contactId) : null;
@@ -70,7 +71,7 @@ export function appendOptions(store, thread) {
     target: { threadId: team.id, title: team.title, runId: run?.id || null, status: run?.status || null, handler },
     // A supplement only reaches the handler through its mention, so without a reachable handle nobody would answer it.
     queue: handler ? { available: true }
-      : { available: false, reason: run ? '当前轮的负责人已不在通讯录里，这句补充无人接收' : '这个任务还没有可以接收补充的负责人' },
+      : { available: false, reason: run ? t('serverchat.append.handlerMissing') : t('serverchat.append.noHandler') },
     amend: amendCapability(),
     stopRedo: stopping ? { available: false, runId: run.id, waiting: 'stop_receipt' }
       : run && [...ACTIVE, 'needs_input'].includes(run.status) ? { available: true, runId: run.id } : { available: false },
@@ -81,13 +82,13 @@ export function appendOptions(store, thread) {
 
 export function withdrawSupplement(store, thread, messageId, stamp) {
   const message = thread.messages.find(item => item.id === messageId);
-  if (!message || message.role !== 'user' || message.contactId !== SELF) throw new APIError(404, 'not_found', '找不到这条补充');
-  if (message.withdrawnAt) throw new APIError(409, 'already_withdrawn', '这条补充已经取回');
+  if (!message || message.role !== 'user' || message.contactId !== SELF) throw new APIError(404, 'not_found', t('serverchat.append.notFound'));
+  if (message.withdrawnAt) throw new APIError(409, 'already_withdrawn', t('serverchat.append.alreadyWithdrawn'));
   const runs = thread.runs.filter(run => run.messageId === message.id);
-  if (!runs.length) throw new APIError(409, 'nothing_queued', '这条消息没有排队中的补充');
-  if (planMessage(thread, message)) throw new APIError(409, 'supplement_is_plan', '这条消息是任务计划本身，不能取回');
-  if ((message.attachments || []).some(attachment => attachment.media)) throw new APIError(409, 'supplement_has_attachment', '带附件的补充不能取回');
-  if (!runs.every(run => undispatchedRun(store, run))) throw new APIError(409, 'supplement_dispatched', '这条补充已经派发，无法取回');
+  if (!runs.length) throw new APIError(409, 'nothing_queued', t('serverchat.append.nothingQueued'));
+  if (planMessage(thread, message)) throw new APIError(409, 'supplement_is_plan', t('serverchat.append.supplementIsPlan'));
+  if ((message.attachments || []).some(attachment => attachment.media)) throw new APIError(409, 'supplement_has_attachment', t('serverchat.append.supplementHasAttachment'));
+  if (!runs.every(run => undispatchedRun(store, run))) throw new APIError(409, 'supplement_dispatched', t('serverchat.append.supplementDispatched'));
   for (const run of runs) Object.assign(run, { status: 'cancelled', finishedAt: stamp, error: '已取回，未派发' });
   message.withdrawnAt = stamp;
   thread.summary = '已取回一条尚未派发的补充';

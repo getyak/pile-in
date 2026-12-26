@@ -1,8 +1,9 @@
 // Public display facts only. Never project account IDs, credentials or raw responses.
+import { t } from './i18n.mjs';
 const identifier = value => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:/@+-]{0,159}$/.test(value) ? value : null;
 const date = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 const finite = (value, min, max) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-export function publicAgentInfo(value, { source = '接入服务', checkedAt = null } = {}) {
+export function publicAgentInfo(value, { source = t('serverrun.agentinfo.connectedService'), checkedAt = null } = {}) {
   const input = value || {}, quota = input.quota || {};
   const windows = (Array.isArray(quota.windows) ? quota.windows : []).slice(0, 8).flatMap(window =>
     finite(window?.remainingPercent, 0, 100) ? [{ remainingPercent: window.remainingPercent,
@@ -21,7 +22,7 @@ export function localAgentInfo(profile, execution, quota, checkedAt) {
   const configuration = execution || profile?.defaults;
   const applicable = quota?.provider && quota.provider !== configuration?.provider
     ? { status: 'unavailable', reason: 'provider_managed', provider: configuration?.provider } : quota;
-  return publicAgentInfo({ ...configuration, quota: applicable, checkedAt }, { source: '本机助手配置', checkedAt });
+  return publicAgentInfo({ ...configuration, quota: applicable, checkedAt }, { source: t('serverrun.agentinfo.localConfiguration'), checkedAt });
 }
 
 /** Codex app-server account/rateLimits/read; no thread or model invocation. */

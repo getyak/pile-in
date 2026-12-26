@@ -19,6 +19,7 @@ import { nativeAgentCardPortrait, nativeContactPhoto } from './native-agent-card
 import { robotPortrait } from './agent-card-portrait.mjs';
 import { mobileOAuthCallbackPath } from './mcp-oauth.mjs';
 import { friendGroupID } from './friends-groups.mjs';
+import { t } from './i18n.mjs';
 
 const prefix = '/api/mobile/v1';
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
@@ -40,25 +41,26 @@ const terminalRunPhases = new Set(['completed', 'failed', 'blocked', 'cancelled'
 const textFileLimit = 8 * 1024;
 const textFilesLimit = 16 * 1024;
 const runStatuses = new Set(['queued', 'running', 'verifying', 'needs_input', 'unknown', ...terminalRunPhases]);
+// The labels are read when the card is written, so they follow the language of the request.
 const defaultChoices = [
-  { key: 'once', label: '允许本次对话' },
-  { key: '1d', label: '允许 1 天' },
-  { key: '7d', label: '允许 7 天' },
-  { key: '30d', label: '允许 30 天' },
-  { key: 'deny', label: '不允许' },
+  { key: 'once', get label() { return t('sharing.visitor.choice.once'); } },
+  { key: '1d', get label() { return t('sharing.visitor.choice.1d'); } },
+  { key: '7d', get label() { return t('sharing.visitor.choice.7d'); } },
+  { key: '30d', get label() { return t('sharing.visitor.choice.30d'); } },
+  { key: 'deny', get label() { return t('sharing.visitor.choice.deny'); } },
 ];
 
-const invalid = () => new APIError(400, 'mobile_invalid_input', '请检查填写的内容');
-const forbidden = () => new APIError(403, 'mobile_access_denied', '这个操作未获移动端授权');
-const missing = () => new APIError(404, 'mobile_not_found', '找不到这条记录');
-const expired = () => new APIError(409, 'mobile_enrollment_used', '配对码已经使用，请在来源 Mac 生成新配对码');
-const pairingExpired = () => new APIError(409, 'mobile_pairing_expired', '这次配对已失效，请重新请求连接');
-const pairingLimited = () => new APIError(429, 'mobile_pairing_limited', '配对请求过多，请稍后重试');
-const invalidDevice = () => new APIError(401, 'mobile_device_required', '请重新配对此设备');
-const invalidOwner = () => new APIError(401, 'mobile_owner_required', '请使用与来源 Mac 相同的 Pile In 账号');
-const retiredSource = () => new APIError(403, 'mobile_source_retired', '此工作区的跨设备访问已撤回');
-const upstreamUnavailable = () => new APIError(503, 'mobile_owner_unavailable', '暂时无法核对 Pile In 账号');
-const invalidConfig = () => new APIError(500, 'mobile_config_invalid', '移动配对配置无效，请核对文件权限、来源账号和 Agent 范围');
+const invalid = () => new APIError(400, 'mobile_invalid_input', t('serverfriends.service.invalidInput'));
+const forbidden = () => new APIError(403, 'mobile_access_denied', t('serverfriends.companion.accessDenied'));
+const missing = () => new APIError(404, 'mobile_not_found', t('servercore.request.recordNotFound'));
+const expired = () => new APIError(409, 'mobile_enrollment_used', t('serverfriends.companion.enrollmentUsed'));
+const pairingExpired = () => new APIError(409, 'mobile_pairing_expired', t('serverfriends.companion.pairingExpired'));
+const pairingLimited = () => new APIError(429, 'mobile_pairing_limited', t('serverfriends.companion.pairingLimited'));
+const invalidDevice = () => new APIError(401, 'mobile_device_required', t('serverfriends.companion.deviceRequired'));
+const invalidOwner = () => new APIError(401, 'mobile_owner_required', t('serverfriends.companion.ownerRequired'));
+const retiredSource = () => new APIError(403, 'mobile_source_retired', t('serverfriends.mobile.sourceRetired'));
+const upstreamUnavailable = () => new APIError(503, 'mobile_owner_unavailable', t('serverfriends.companion.ownerUnavailable'));
+const invalidConfig = () => new APIError(500, 'mobile_config_invalid', t('serverfriends.companion.configInvalid'));
 
 function sourceOrigin(value) {
   try {
@@ -146,7 +148,7 @@ async function body(request, keys) {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 130_000) throw new APIError(413, 'mobile_input_too_large', '请求内容过长');
+    if (size > 130_000) throw new APIError(413, 'mobile_input_too_large', t('serverfriends.service.bodyTooLarge'));
     chunks.push(chunk);
   }
   let value;
@@ -245,7 +247,7 @@ function projectDecision(decision, thread) {
 }
 
 function projectCardRequest(request) {
-  return { id: 'card_' + request.requestId, threadId: '', title: '访客请求与 ' + request.agentName + ' 对话',
+  return { id: 'card_' + request.requestId, threadId: '', title: t('serverfriends.companion.cardRequestTitlePrefix') + request.agentName + t('serverfriends.companion.cardRequestTitleSuffix'),
     cardAgentName: request.agentName, summary: request.nickname, preview: request.text, version: 1, state: request.status,
     originalAppOnly: false, choices: request.status === 'pending' ? defaultChoices : [] };
 }
@@ -381,7 +383,7 @@ export function createMobileCompanion({
     enabledDevice: deviceId => sessionScope(store.get(accessKind, deviceId)), guard: guardRequest });
 
   function authorize(stillCurrent) {
-    if (closing) throw new APIError(503, 'mobile_source_unavailable', '来源 Mac 暂时不可用');
+    if (closing) throw new APIError(503, 'mobile_source_unavailable', t('serverfriends.companion.sourceUnavailable'));
     guardRequest();
     if (!stillCurrent()) throw invalidOwner();
   }
@@ -452,7 +454,7 @@ export function createMobileCompanion({
           onPairingPrompt(null);
           throw pairingLimited();
         }
-        throw new APIError(403, 'mobile_pairing_code_incorrect', '配对码不正确，请核对 Mac 上显示的数字');
+        throw new APIError(403, 'mobile_pairing_code_incorrect', t('serverfriends.companion.pairingCodeIncorrect'));
       }
       if (entry.receipt) {
         if (entry.receipt.attempt !== attempt || !sessionScope(store.get(accessKind, digest(entry.receipt.deviceToken)))) throw pairingExpired();
@@ -671,7 +673,7 @@ export function createMobileCompanion({
     const { requests } = await sharing.inbox();
     const record = requests.find(item => item.requestId === requestId && availableAgent(item.localAgentId));
     if (!record) throw missing();
-    if (command.version !== 1) throw new APIError(409, 'version_conflict', '确认卡已更新，请刷新后操作');
+    if (command.version !== 1) throw new APIError(409, 'version_conflict', t('serverfriends.companion.cardUpdated'));
     if (!defaultChoices.some(choice => choice.key === command.choice)) throw invalid();
     const cardScope = await revalidate();
     await sharing.decide({ conversationId: record.id, requestId, decision: command.choice, expectedStatus: 'pending' }, cardScope);
@@ -693,7 +695,7 @@ export function createMobileCompanion({
     const command = { choice: field(input.choice, 300), version: input.version, clientId: requestId,
       ...(review && { consentDigest: review, consentDeviceId: deviceId }), ...(legacy && { replacesLegacy: legacy }) };
     if (cardRequestPattern.test(id)) {
-      if (review) throw new APIError(400, 'mobile_approval_consent_unsupported', '访客请求不支持来源精确确认');
+      if (review) throw new APIError(400, 'mobile_approval_consent_unsupported', t('serverfriends.companion.cardConsentUnsupported'));
       return cardApprovals(id, command, access);
     }
     await access.revalidate();
@@ -710,12 +712,12 @@ export function createMobileCompanion({
       const expected = consentKey && consentDigest(approval, sourceIdentity, deviceId, consentKey);
       if (!expected || !timingSafeEqual(Buffer.from(review, 'hex'), Buffer.from(expected, 'hex')) ||
           !approval.choices.some(choice => choice.key === command.choice)) {
-        throw new APIError(409, 'mobile_approval_consent_changed', '请求详情或选项已变化，请重新核对');
+        throw new APIError(409, 'mobile_approval_consent_changed', t('serverfriends.companion.consentChanged'));
       }
       if (legacy) {
         const route = `decisions:${id}`;
         if (store.replay(route, legacy.clientId, legacy).found) {
-          throw new APIError(409, 'mobile_approval_legacy_attempt_recorded', '原审批请求已有回执，请查看最新状态');
+          throw new APIError(409, 'mobile_approval_legacy_attempt_recorded', t('serverfriends.companion.legacyAttemptRecorded'));
         }
         // A different fingerprint under the old key blocks its delayed write in the same SQLite transaction.
         store.idempotent(route, legacy.clientId, { retiredMobileApproval: legacy }, () => ({ retired: true }));
@@ -733,7 +735,7 @@ export function createMobileCompanion({
   function requireWriteReceipt(current) {
     try { authorize(current); } catch {
       // The upstream write may have completed before the local access changed.
-      throw new APIError(503, 'mobile_receipt_unconfirmed', '授权状态已变化，请使用原请求核对结果');
+      throw new APIError(503, 'mobile_receipt_unconfirmed', t('serverfriends.companion.receiptUnconfirmed'));
     }
   }
 
@@ -973,7 +975,7 @@ export function createMobileCompanion({
     } catch (error) {
       // Internal failures may carry upstream URLs or private request details.
       if (!response.destroyed) {
-        const problem = error instanceof APIError ? error : new APIError(500, 'mobile_source_unavailable', '来源 Mac 暂时无法处理请求');
+        const problem = error instanceof APIError ? error : new APIError(500, 'mobile_source_unavailable', t('serverfriends.companion.sourceFailed'));
         json(response, problem.status, { error: { code: problem.code, message: problem.message } });
       }
     } finally {
