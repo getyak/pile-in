@@ -498,6 +498,9 @@ struct RoomMatrixChatView: View {
     @State private var isComposing = false
     @State private var isDictating = false
     @State private var nearBottom = true
+    @State private var followingLatest = true
+    @State private var unseenMessages: Set<String> = []
+    @State private var sendFeedback = 0
     @State private var timestampReveal: CGFloat = 0
     @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
@@ -731,6 +734,7 @@ struct RoomMatrixChatView: View {
         return RoomPinnedMessagesBar(entries: entries, opening: pinnedMessageJump?.eventID, onOpen: { id in
             guard pinTimelineID == timelineID, pinnedMessageJump == nil else { return }
             if let target = messages.first(where: { $0.id == id && $0.isPinnable }) {
+                followingLatest = false
                 scroll.scrollTo(target.displayID, anchor: .center)
                 quoteFocus = target.id
             } else {
@@ -820,7 +824,18 @@ struct RoomMatrixChatView: View {
             LazyVStack(spacing: 10) {
                 if !rows.isEmpty && !matrix.historyStartReached {
                     Button("Load earlier messages") {
-                        Task { await matrix.loadEarlier(roomId: room.id, owner: owner) }
+                        let first = rows.first?.displayID
+                        let wasFollowing = followingLatest
+                        followingLatest = false
+                        Task {
+                            _ = await matrix.loadEarlier(roomId: room.id, owner: owner)
+                            // Empty and failed pages may never trigger a scroll phase change.
+                            if wasFollowing, nearBottom, first == messages.first?.displayID,
+                               let timelineID, timelineID == matrix.openTimelineID(roomID: room.id, owner: owner),
+                               pendingQuoteFocus == nil, quoteFocus == nil {
+                                followingLatest = true
+                            }
+                        }
                     }
                     .font(.footnote)
                     .disabled(matrix.isLoadingEarlier || quoteHistoryRequest != nil)
@@ -872,28 +887,66 @@ struct RoomMatrixChatView: View {
                 if let submission = composer.sendingSubmission {
                     localSendRow(submission)
                 }
+                Color.clear.frame(height: 1).id("matrix-timeline-bottom")
             }
             .padding()
         }
+        .accessibilityIdentifier("room-matrix-timeline")
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .alignment)
-        .defaultScrollAnchor(nearBottom ? .bottom : .top, for: .sizeChanges)
+        .defaultScrollAnchor(followingLatest ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { followingLatest = false }
+            if phase == .idle, nearBottom { followingLatest = true }
+        }
         .roomChatTimestampSwipe(reveal: $timestampReveal)
         .onScrollGeometryChange(for: Bool.self) { geometry in
-            let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
-            return geometry.contentSize.height - visibleBottom <= 36
+            geometry.contentSize.height - geometry.visibleRect.maxY <= 36
         } action: { _, current in
             nearBottom = current
+            if current { unseenMessages.removeAll() }
+        }
+        .onChange(of: rows.map(\.displayID)) { previous, current in
+            // An arriving row changes the content height before the new offset settles.
+            // Only user navigation should interrupt following a live conversation.
+            if followingLatest, current.last != nil, current.last != previous.last {
+                scroll.scrollTo("matrix-timeline-bottom", anchor: .bottom)
+            } else if !followingLatest, !nearBottom {
+                unseenMessages = RoomMatrixMessage.unseenAfterUpdate(unseenMessages, previous: previous, rows: rows)
+            }
+        }
+        .onChange(of: sendFeedback) {
+            // The pending bubble can be replaced by a server echo during this layout pass.
+            // Scroll once to a stable anchor, independent of row identity or keyboard geometry.
+            jumpToLatest(scroll)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !nearBottom, timelineID != nil, !rows.isEmpty {
+                // A remote redaction can remove any of the new rows, including one in the middle.
+                let count = rows.count { $0.body != nil && unseenMessages.contains($0.id) }
+                RoomJumpToLatestButton(accessibilityID: "room-matrix-latest", unseenCount: count) {
+                    jumpToLatest(scroll)
+                }
+            }
         }
         .onChange(of: pendingIsCurrent) { _, current in
             if current == false, pendingQuoteFocus == pending { pendingQuoteFocus = nil }
         }
         .onChange(of: timelineID) { _, current in
+            unseenMessages.removeAll()
+            followingLatest = true
             if pendingQuoteFocus?.timelineID != current { pendingQuoteFocus = nil }
             if quoteHistoryRequest?.timelineID != current { quoteHistoryRequest = nil }
             quoteFocus = nil
         }
+    }
+
+    private func jumpToLatest(_ scroll: ScrollViewProxy) {
+        followingLatest = true
+        pendingQuoteFocus = nil
+        quoteFocus = nil
+        scroll.scrollTo("matrix-timeline-bottom", anchor: .bottom)
     }
 
     /// Two neighbouring rows stay in one run when the same sender wrote both, neither quotes
@@ -1065,6 +1118,7 @@ struct RoomMatrixChatView: View {
                       RoomMatrixReplyTargets(rows).quote(for: message) == quote else { return }
                 pendingQuoteFocus = RoomMatrixReplyJump(timelineID: timelineID, replyID: message.id, targetID: quote.eventID)
                 if let target = rows.first(where: { $0.id == quote.eventID }) {
+                    followingLatest = false
                     scroll.scrollTo(target.displayID, anchor: .center)
                 }
             } label: {
@@ -1229,6 +1283,7 @@ struct RoomMatrixChatView: View {
               let timelineID = matrix.openTimelineID(roomID: room.id, owner: owner),
               composer.replyTarget == nil || replyOriginal != nil,
               let submission = composer.begin() else { return }
+        sendFeedback += 1
         let foreground = replyForegroundGeneration
         let friendsSession = friendsSessionID
         func isSameReplyOwner() -> Bool {

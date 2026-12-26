@@ -38,7 +38,8 @@ function api(path, body) {
 try {
   await expect(page.getByTestId('im-app')).toBeVisible();
   await api('/workspace/onboarding', { action: 'complete', name: '验收所有者', clientId: randomUUID() });
-  await api('/contacts');
+  await expect.poll(async () => (await api('/contacts')).contacts.some(contact => contact.id === 'agent_codex'),
+    { timeout: 30_000 }).toBe(true);
   const human = await api('/contacts', { kind: 'human', name: '验收联系人', handle: 'eval-person', clientId: randomUUID() });
   const agent = await api('/contacts', {
     kind: 'agent', name: '验收 Codex', handle: 'eval-group-codex', clientId: randomUUID(),
@@ -128,11 +129,14 @@ try {
       return quoted.runs.length === 2 && last?.status === 'completed';
     }, { timeout: 150_000 }).toBe(true);
 
-    assert.equal(quoted.messages.find(message => message.text === followup).replyTo, originalMessage.id);
+    const followupMessage = quoted.messages.find(message => message.role === 'user' && message.text === followup);
+    assert.equal(followupMessage.replyTo, originalMessage.id);
     assert.equal(quoted.runs[1].contactId, agent.id);
     assert.equal(quoted.messages.at(-1).text.trim(), marker);
-    const quote = page.getByTestId('im-reply-quote');
-    await quote.click();
+    // The Agent response can itself quote the follow-up. Only jump from the owner's message.
+    const outgoing = page.getByTestId('im-message').filter({ hasText: followup }).first();
+    await expect(outgoing).toHaveAttribute('data-message-id', followupMessage.id);
+    await outgoing.getByTestId('im-reply-quote').click();
     const focused = await page.evaluate(() => document.activeElement?.getAttribute('data-message-id'));
     assert.equal(focused, originalMessage.id);
     await page.screenshot({ path: join(output, 'mixed-group-quote.png') });

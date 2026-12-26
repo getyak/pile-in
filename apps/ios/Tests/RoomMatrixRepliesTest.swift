@@ -27,6 +27,17 @@ struct RoomMatrixRepliesTest {
 
         let reply = row("$reply", .text("My answer"), replyTo: "$original")
         let original = row("$original", .text("Actual\n\noriginal"))
+        let older = row("$older", .text("Earlier history"))
+        let fresh = row("$fresh", .text("New message"))
+        let previous = [original.displayID, reply.displayID]
+        precondition(RoomMatrixMessage.unseenAfterUpdate([reply.id], previous: previous,
+                     rows: [older, original, fresh]) == [fresh.id], "The old tail was redacted in the same batch")
+        precondition(RoomMatrixMessage.unseenAfterUpdate([reply.id], previous: previous,
+                     rows: [older, original, reply]) == [reply.id], "Prepending history must not increase the badge")
+        precondition(RoomMatrixMessage.unseenAfterUpdate([reply.id], previous: previous, rows: [original]).isEmpty)
+        precondition(RoomMatrixMessage.unseenAfterUpdate([reply.id], previous: previous, rows: [fresh]).isEmpty)
+        precondition(RoomMatrixMessage.unseenAfterUpdate([], previous: [original.displayID],
+                     rows: [original, reply, fresh]) == [reply.id, fresh.id])
         let expected = RoomMatrixReplyTargets.Quote(eventID: "$original", body: .text("Actual original"))
         precondition(RoomMatrixReplyTargets([reply]).quote(for: reply) == nil)
         precondition(RoomMatrixReplyTargets([reply]).reference(for: reply, canLoadEarlier: true) == .earlier)

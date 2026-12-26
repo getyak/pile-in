@@ -238,6 +238,7 @@ let groupAgentId = randomUUID();
 let acceptedGroupId;
 let matrixTextFileEventId;
 let matrixNativeReplyOriginalId;
+let matrixReadingMarker;
 let directReplyTarget;
 let receivedCards;
 let visitorAccess;
@@ -385,14 +386,20 @@ async function signInWorkspace(server, email, account, name) {
   const { challengeId } = await workspaceAction(server, '/friends', { action: 'auth-start', email });
   const { profile } = await workspaceAction(server, '/friends', { action: 'auth-verify', challengeId, code: codes.get(email) });
   if (profile?.code !== account.profile.code) throw new Error('Unexpected acceptance workspace owner');
+  if (model) {
+    // Registration itself checks a real reply. Select the requested model before that check.
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/contacts');
+    const candidate = (await response.json()).contacts?.find(contact => contact.id === agentId);
+    if (!candidate) throw new Error('The companion has not discovered Codex');
+    await workspaceAction(server, '/contacts/' + agentId, { version: candidate.version, name, clientId: randomUUID(),
+      configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } });
+  }
   const registration = { agentIds: [engine], clientId: randomUUID() };
   let receipt;
   do { receipt = await workspaceAction(server, '/contacts/local', registration); } while (receipt.pending);
   const [contact] = receipt.contacts;
   if (!model) return;
-  const updated = await workspaceAction(server, '/contacts/' + contact.id, { version: contact.version, name, clientId: randomUUID(),
-    configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } });
-  if (updated.id !== agentId || updated.availability !== 'ready' || updated.execution?.model !== model) {
+  if (contact.id !== agentId || contact.availability !== 'ready' || contact.execution?.model !== model) {
     throw new Error('Requested Codex model is unavailable in the acceptance workspace');
   }
 }
@@ -1170,6 +1177,13 @@ control = createServer(async (request, response) => {
       return;
     }
     if (command === 'matrix-peer-send' && matrix) return responseJSON(response, { ok: await matrix.send() });
+    if (command === 'matrix-peer-send-while-reading' && matrix) {
+      matrixReadingMarker = await matrix.sendTextMarker('A new message while reading.');
+      return responseJSON(response, { ok: Boolean(matrixReadingMarker) });
+    }
+    if (command === 'matrix-peer-retract-while-reading' && matrix && matrixReadingMarker) {
+      return responseJSON(response, { ok: await matrix.redactOriginal(matrixReadingMarker) });
+    }
     if (command === 'matrix-peer-prepare-native-reply' && matrix) {
       const targets = await matrix.sendReply('Original for iPhone reply.', 'A reply from the Matrix peer.', 'Fixture quote');
       matrixNativeReplyOriginalId = targets.originalId;

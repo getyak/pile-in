@@ -639,6 +639,7 @@
 "Marked as unread" = "已标记为未读";
 "Unread" = "未读";
 "%lld unread messages" = "%lld 条未读消息";
+"1 new message" = "1 条新消息";
 "%lld new messages" = "%lld 条新消息";
 "Today" = "今天";
 "Yesterday" = "昨天";

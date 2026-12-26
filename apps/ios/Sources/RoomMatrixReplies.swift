@@ -30,6 +30,18 @@ struct RoomMatrixMessage: Identifiable, Equatable, Sendable {
     var reactionSenders: [String: [String]] = [:]
 
     var displayID: String { sdkTimelineID ?? id }
+
+    static func unseenAfterUpdate(_ unseen: Set<String>, previous: [String], rows: [Self]) -> Set<String> {
+        // A single SDK batch can remove the previous tail, prepend history and append new events.
+        // A wholly new window has no shared reference point from which to infer an arrival.
+        let known = Set(previous)
+        guard let anchor = rows.lastIndex(where: { known.contains($0.displayID) }) else { return [] }
+        var result = unseen.intersection(rows.lazy.map(\.id))
+        for row in rows.dropFirst(anchor + 1) where !row.isMine && row.joinedMember == nil {
+            result.insert(row.id)
+        }
+        return result
+    }
 }
 
 struct RoomMatrixMessagePins: Codable, Sendable {

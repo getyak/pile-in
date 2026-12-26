@@ -309,12 +309,38 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             format: "identifier BEGINSWITH %@", "room-workspace-approval-" + identity.sourceId + "/card_"
         )).firstMatch
         tapListItem(approval, in: app)
-        wait(app.staticTexts[fixture.inference?.visitor.prompt ?? "May I talk with this Agent?"])
+        checkVisitorPrompt(fixture, in: app)
         tap(app.buttons["room-choice-once"])
         tap(app.sheets.buttons["room-confirm-choice"].firstMatch)
         wait(identified("room-approval-resolved-state", in: app))
         let decided: Status = try await read("check-approval", at: endpoint)
         XCTAssertTrue(decided.ok)
+    }
+
+    @MainActor
+    func testSentRequestsShortcutOpensFromInbox() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        app.launch()
+        defer { app.terminate() }
+
+        try await signIn(fixture, at: endpoint, in: app)
+        let received: ReceivedAgents = try await read("publish-received", at: endpoint)
+        XCTAssertFalse(received.ownerCode.isEmpty)
+        tap(tab("Inbox", in: app))
+        let sent = app.buttons["room-sent-agent-requests"]
+        wait(sent)
+        XCTAssertTrue(sent.isHittable)
+        tap(sent)
+        wait(identified("room-sent-agent-list", in: app), timeout: 8)
+        wait(identified("room-sent-agent-status-filter", in: app))
+        back(in: app)
+        wait(sent)
+        XCTAssertTrue(sent.isHittable)
     }
 
     @MainActor
@@ -1142,7 +1168,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let received: ReceivedAgents = try await read("publish-received", at: endpoint)
         let sharedConversationId = try await runReceivedAgentsJourney(received, inference: fixture.inference?.shared,
                                                                       at: endpoint, in: app)
-        try await verifyRemoteCardRevocation(received, at: endpoint, in: app)
+        try await verifyRemoteCardRevocation(received, inference: fixture.inference?.shared, at: endpoint, in: app)
 
         tap(tab("Friends", in: app))
         tapTabAction("room-my-qr", in: app)
@@ -1272,8 +1298,20 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             XCTAssertTrue(stopped.ok)
             tap(app.buttons["Done"].firstMatch)
         }
-        tap(app.buttons["room-share-agent"])
-        tap(identified("room-agent-invite-access", in: app))
+        func openInvitation() {
+            let share = app.buttons["room-share-agent"]
+            wait(share)
+            // Group sharing sits lower on the same scrollable profile. Its sheet
+            // can dismiss with Share behind the translucent navigation bar.
+            let bar = app.navigationBars.firstMatch
+            for _ in 0..<3 where share.frame.minY < bar.frame.maxY { app.swipeDown() }
+            XCTAssertGreaterThanOrEqual(share.frame.minY, bar.frame.maxY)
+            XCTAssertTrue(share.isHittable)
+            tap(share)
+            wait(identified("room-agent-share-done", in: app))
+            tap(identified("room-agent-invite-access", in: app))
+        }
+        openInvitation()
         let createShare = app.buttons["room-create-agent-share"]
         wait(createShare)
         XCTAssertFalse(createShare.isEnabled)
@@ -1287,8 +1325,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         capture("Agent shared to a specific friend", in: app)
         tap(app.buttons["Done"].firstMatch)
 
-        tap(app.buttons["room-share-agent"])
-        tap(identified("room-agent-invite-access", in: app))
+        openInvitation()
         tap(app.buttons["room-agent-share-audience-email"])
         let shareEmail = app.textFields["room-agent-share-email"]
         tap(shareEmail)
@@ -1323,8 +1360,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertEqual(initialShare.expiresAt, committedShare.expiresAt)
         tap(app.buttons["Done"].firstMatch)
 
-        tap(app.buttons["room-share-agent"])
-        tap(identified("room-agent-invite-access", in: app))
+        openInvitation()
         tap(app.buttons["room-agent-share-audience-public"])
         tap(createShare)
         wait(identified("room-agent-share-link", in: app))
@@ -1338,7 +1374,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             .matching(NSPredicate(format: "identifier BEGINSWITH %@ AND identifier CONTAINS %@", "room-approval-", "/card_"))
             .firstMatch
         tap(approval)
-        wait(app.staticTexts[fixture.inference?.visitor.prompt ?? "May I talk with this Agent?"])
+        checkVisitorPrompt(fixture, in: app)
         capture("Pending Agent access approval", in: app)
         if fixture.inference != nil {
             let pending: Status = try await read("check-visitor-pending", at: endpoint)
@@ -1853,12 +1889,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(app.buttons["room-share-agent"])
         tap(identified("room-agent-invite-access", in: app))
         tap(app.buttons["room-agent-share-audience-public"])
-        let welcome = identified("room-share-agent-welcome", in: app)
-        reveal(welcome, in: app)
-        enterFixtureText("Bring your notes.", into: welcome)
-        let starter = identified("room-share-agent-starter-0", in: app)
-        reveal(starter, in: app)
-        enterFixtureText("Summarize these notes.", into: starter)
+        func fillGuide(_ id: String, _ text: String) {
+            let field = identified(id, in: app)
+            reveal(field, in: app)
+            // A field underneath the translucent sheet toolbar may still report isHittable.
+            let top = app.buttons["room-create-agent-share"].frame.maxY + 12
+            for _ in 0..<3 where field.frame.minY < top {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.27))
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 150)),
+                            withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            XCTAssertGreaterThanOrEqual(field.frame.minY, top)
+            enterFixtureText(text, into: field)
+            XCTAssertEqual(field.value as? String, text)
+        }
+        fillGuide("room-share-agent-welcome", "Bring your notes.")
+        fillGuide("room-share-agent-starter-0", "Summarize these notes.")
         tap(app.buttons["room-create-agent-share"])
         wait(identified("room-agent-share-receipt-public", in: app))
         let guide: Status = try await read("published-share-guide", at: endpoint)
@@ -1876,7 +1922,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(title)
         let agentName = try XCTUnwrap(fixture.agentName)
         XCTAssertEqual(title.label, "Request to chat with \(agentName)")
-        wait(app.staticTexts[fixture.inference?.visitor.prompt ?? "May I talk with this Agent?"])
+        checkVisitorPrompt(fixture, in: app)
         let allow = app.buttons["room-choice-once"]
         let decline = app.buttons["room-choice-deny"]
         wait(allow)
@@ -2545,7 +2591,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    private func verifyRemoteCardRevocation(_ received: ReceivedAgents, at endpoint: URL, in app: XCUIApplication) async throws {
+    private func verifyRemoteCardRevocation(_ received: ReceivedAgents, inference: InferenceContract.Turn?,
+                                            at endpoint: URL, in app: XCUIApplication) async throws {
         tap(tab("Agents", in: app))
         tap(identified("room-agent-invitations", in: app))
         tap(identified("room-agent-owner-" + received.ownerCode, in: app))
@@ -2580,7 +2627,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(retainedChat)
         XCTAssertFalse(revokedChat.exists)
         tap(retainedChat)
-        wait(message("Continue this shared conversation.", in: app))
+        wait(message(inference?.prompt ?? "Continue this shared conversation.", in: app))
+        wait(message(inference?.reply ?? "Reply from the shared Agent.", in: app))
+        XCTAssertFalse(message("This preview belongs to the revoked conversation.", in: app).exists)
         back(in: app)
     }
 
@@ -2606,10 +2655,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     @MainActor
     private func verifyAccountSwitch(_ email: String, received: ReceivedAgents, previousChat: String, at endpoint: URL, in app: XCUIApplication) async throws {
         tapTabAction("room-account", in: app)
-        let signOut = identified("room-sign-out", in: app)
-        wait(signOut)
-        for _ in 0..<3 where !signOut.isHittable { app.swipeUp() }
-        tap(signOut)
+        wait(identified("room-account-sessions-open", in: app))
+        // Settings creates offscreen rows lazily, including Sign out at the end of the list.
+        tapListItem(identified("room-sign-out", in: app), in: app)
         tap(app.sheets.buttons["Sign out"].firstMatch)
         let emailField = app.textFields["room-login-email"]
         tap(emailField)
@@ -2689,9 +2737,16 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             wait(unavailable)
             wait(identified("room-matrix-contact-retry", in: app))
             XCTAssertFalse(peer.exists)
-            XCTAssertFalse(server.exists)
+            // The room receipt allows server details. Only a checked acceptance notice reveals the full ID.
+            wait(server)
+            if let peerID = matrix.federatedPeerUserId {
+                let authority = try XCTUnwrap(peerID.split(separator: ":", maxSplits: 1).last)
+                XCTAssertTrue(server.label.contains(String(authority)))
+                XCTAssertFalse(server.label.contains(peerID))
+            }
             tap(identified("room-matrix-contact-details-done", in: app))
             XCTAssertTrue(unavailable.waitForNonExistence(timeout: 8))
+            XCTAssertFalse(server.exists)
             tap(history)
             wait(app.staticTexts["Recovered text from the existing encrypted contact."])
             back(in: app)
@@ -2730,6 +2785,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let verifiedReply: Status = try await read("matrix-peer-verify-native-reply", at: endpoint)
         XCTAssertTrue(verifiedReply.ok)
         XCTAssertTrue(identified("room-matrix-reply-draft", in: app).waitForNonExistence(timeout: 15))
+        let quotedReply = app.staticTexts["Exact iPhone reply."]
+        wait(quotedReply)
+        XCTAssertTrue(quotedReply.isHittable, "The sent reply should be visible above the keyboard.")
 
         let quoteJump = app.buttons["room-matrix-reply-jump-" + replyEvents.replyId]
         tapListItem(quoteJump, in: app)
@@ -2753,6 +2811,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(send)
         let verified: Status = try await read("matrix-peer-verify", at: endpoint)
         XCTAssertTrue(verified.ok)
+        let sent = app.staticTexts["Encrypted message from iPhone."]
+        wait(sent)
+        XCTAssertTrue(sent.isHittable, "Sending from a quote must return to the live edge above the keyboard.")
 
         let images: MatrixImageEvents = try await read("matrix-peer-send-images", at: endpoint)
         let receivedImage = identified("room-matrix-message-" + images.encryptedImageId, in: app)
@@ -2763,13 +2824,38 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertFalse(identified("room-matrix-message-" + images.clearAttachmentId, in: app).exists)
         XCTAssertFalse(identified("room-matrix-message-" + images.plaintextImageId, in: app).exists)
         XCTAssertFalse(app.staticTexts["plaintext-outer.png"].exists)
+        let timeline = identified("room-matrix-timeline", in: app)
+        let latest = app.buttons["room-matrix-latest"]
+        let openImage = app.buttons["room-matrix-preview-" + images.encryptedImageId]
+        XCTAssertTrue(openImage.isHittable)
+        for _ in 0..<3 where !latest.isHittable { timeline.swipeDown() }
+        XCTAssertTrue(latest.isHittable)
+        let anchors = ["Encrypted message from before iPhone login.", "Encrypted message from desktop.",
+                       "A reply from the Matrix peer.", "Exact iPhone reply.", "Encrypted message from iPhone."]
+        let anchor = try XCTUnwrap(anchors.map { app.staticTexts[$0].firstMatch }.first(where: { $0.isHittable }))
+        let anchorY = anchor.frame.midY
+        for action in ["send", "retract", "send"] {
+            let changed: Status = try await read("matrix-peer-\(action)-while-reading", at: endpoint)
+            XCTAssertTrue(changed.ok)
+            let badge = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
+                guard let button = element as? XCUIElement, button.isHittable else { return false }
+                return (button.value as? String ?? "") == (action == "send" ? "1 new message" : "")
+            }, object: latest)
+            XCTAssertEqual(XCTWaiter.wait(for: [badge], timeout: 20), .completed)
+            XCTAssertTrue(anchor.isHittable)
+            XCTAssertEqual(anchor.frame.midY, anchorY, accuracy: 2, "New messages should preserve the reading position.")
+        }
+        tap(latest)
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["A new message while reading."].isHittable)
+        XCTAssertTrue(openImage.isHittable)
         // SwiftUI versions may apply the sheet identifier to the rendered image.
         let preview = app.images.matching(NSPredicate(
             format: "identifier IN %@ AND label == %@",
             argumentArray: [["room-matrix-preview-image", "room-matrix-image-preview"], "Encrypted image"]
         )).firstMatch
         XCTAssertFalse(preview.exists)
-        tap(app.buttons["room-matrix-preview-" + images.encryptedImageId])
+        tap(openImage)
         wait(preview)
         let redaction: Status = try await read("matrix-peer-redact-image", at: endpoint)
         XCTAssertTrue(redaction.ok)
@@ -2920,6 +3006,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
                                         file: StaticString = #filePath, line: UInt = #line) {
         reveal(element, in: app, file: file, line: line)
         tap(element, file: file, line: line)
+    }
+
+    @MainActor private func checkVisitorPrompt(_ fixture: Contract, in app: XCUIApplication) {
+        // A prompt can exceed the length XCTest accepts as an element identifier.
+        let preview = identified("room-approval-preview", in: app)
+        wait(preview)
+        let expected = fixture.inference?.visitor.prompt ?? "May I talk with this Agent?"
+        XCTAssertTrue(preview.label == expected || preview.value as? String == expected,
+                      "The request must show the exact question before approval.")
     }
 
     @MainActor private func enterFixtureText(_ value: String, into field: XCUIElement) {

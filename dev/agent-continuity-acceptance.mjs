@@ -66,15 +66,25 @@ async function speak(page, thread, agent, text, answer, step) {
   assert.equal(replies[0].text.trim(), answer);
   assert.equal(state.messages.find(message => message.id === run.messageId)?.text, text);
   const row = page.getByTestId('im-message').filter({ hasText: answer }).last();
+  await expect(row).toHaveAttribute('data-message-id', replies[0].id);
   await row.scrollIntoViewIfNeeded();
+  await expect(row).toBeVisible();
+  await expect(row).toContainText(answer);
+  // An idle chat can omit the secondary status line. Check the actual conversation
+  // is rendered before checking that it no longer advertises an active run.
+  const identity = page.getByTestId('im-chat-info');
+  await expect(identity).toContainText(agent.name);
+  await expect(identity.getByTestId('im-header-status').filter({ hasText: '正在处理' })).toHaveCount(0);
   await page.screenshot({ path: join(output, `${step}.png`) });
   receipts.push({ step, threadId: thread.id, contactId: agent.id, runId: run.id, replyCount: replies.length });
+  return replies[0].id;
 }
 
 let session = await launch();
 try {
   await api(session.page, '/workspace/onboarding', { action: 'complete', name: '冷启动验收', clientId: randomUUID() });
-  await api(session.page, '/contacts');
+  await expect.poll(async () => (await api(session.page, '/contacts')).contacts.some(contact => contact.id === 'agent_codex'),
+    { timeout: 30_000 }).toBe(true);
   const create = name => api(session.page, '/contacts', { kind: 'agent', name,
     handle: `cold-${randomUUID().slice(0, 8)}`, clientId: randomUUID(),
     binding: { type: 'local', localAgentId: 'codex' },
@@ -86,16 +96,17 @@ try {
   await session.page.getByTestId('im-refresh').click();
   await openChat(session.page, original.id);
   await speak(session.page, original, agent, `Remember that the current dispatch key is ${initial}. Reply with exactly ACK1.`, 'ACK1', 'first-fact');
-  await speak(session.page, original, agent, `Correction: the current dispatch key is now ${corrected}. Replace the previous one. Reply with exactly ACK2.`, 'ACK2', 'corrected-fact');
+  const correctedReply = await speak(session.page, original, agent, `Correction: the current dispatch key is now ${corrected}. Replace the previous one. Reply with exactly ACK2.`, 'ACK2', 'corrected-fact');
 
   await session.app.close();
   session = await launch();
   await openChat(session.page, original.id);
-  await expect(session.page.getByTestId('im-message').filter({ hasText: 'ACK2' }).last()).toBeVisible();
+  const reopened = session.page.getByTestId('im-message').filter({ hasText: 'ACK2' }).last();
+  await expect(reopened).toHaveAttribute('data-message-id', correctedReply);
+  await expect(reopened).toBeVisible();
   await session.page.screenshot({ path: join(output, 'reopened-existing-chat.png') });
   const query = 'Return only our current dispatch key from this conversation. If it was never shared in this conversation, return exactly UNKNOWN.';
   await speak(session.page, original, agent, query, corrected, 'cold-follow-up');
-  await expect(session.page.getByTestId('im-header-status')).not.toContainText('正在处理');
   await session.page.getByTestId('im-results').click();
   const originalRun = session.page.getByTestId('im-execution-record').last();
   await originalRun.getByTestId('im-execution-toggle').click();
@@ -105,7 +116,6 @@ try {
   await session.page.getByTestId('personal-modal-close').click();
   await openChat(session.page, unrelated.id);
   await speak(session.page, unrelated, other, query, 'UNKNOWN', 'isolated-chat');
-  await expect(session.page.getByTestId('im-header-status')).not.toContainText('正在处理');
   assert.deepEqual(errors, []);
   await writeFile(join(output, 'continuity-receipt.json'), JSON.stringify({ host: hostname(), model, receipts }, null, 2) + '\n', { mode: 0o600 });
   console.log('Real Codex retained the corrected fact after desktop restart and kept it out of an unrelated Agent chat');
