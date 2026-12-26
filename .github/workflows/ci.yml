@@ -106,6 +106,7 @@ jobs:
           node dev/material-library-acceptance.mjs
           node dev/artifact-file-actions-acceptance.mjs
           node dev/messenger-retry-progress-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/playrooms-progress" node dev/playrooms-progress-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-refresh" node dev/friends-refresh-progress-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/group-collab-progress" node dev/group-collab-progress-acceptance.mjs
           node dev/group-connection-retry-acceptance.mjs
@@ -189,6 +190,7 @@ jobs:
             ${{ runner.temp }}/web-view-resilience/
             ${{ runner.temp }}/web-session-expiry/
             ${{ runner.temp }}/web-shared-pagination/
+            ${{ runner.temp }}/playrooms-progress/
             ${{ runner.temp }}/feedback-retry/
             ${{ runner.temp }}/focus-ring/run-*/focus-ring-negative.png
             ${{ runner.temp }}/audit-focus-reveal/run-*/run-*/*.png

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, Copy, Link, Loader2, Sparkles } from 'lucide-react';
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -8,6 +8,7 @@ import { Modal } from './ConversationPanels';
 import { compareDirectoryContacts, contactDisplayName } from './contact-directory.mjs';
 import { isSharedAgentHarness } from '../server/local-harness.mjs';
 import { PlayRoomView } from './PlayRoom';
+import { usePendingAction } from './use-pending-action';
 import { acceptPlaySnapshot, playCases, playError, type PlayRoom, type PlayTemplate, type PlayAction } from './play-types';
 import type { Contact, Thread } from './types';
 import './playrooms.css';
@@ -15,6 +16,10 @@ import './playrooms.css';
 type RoomSummary = { id: string; template: PlayTemplate; title: string; closed: boolean; participantCount: number };
 type Network = { state: string; url: string | null; error: string | null };
 type Invitation = { roomId: string; url: string | null; localUrl: string };
+function OpenRoomButton({ id, onOpen, children }: { id: string; onOpen: () => Promise<void>; children: ReactNode }) {
+  const [pending, start] = usePendingAction();
+  return <button type="button" data-testid={`play-open-${id}`} aria-busy={pending || undefined} aria-disabled={pending || undefined} onClick={() => start(onOpen)}>{children}</button>;
+}
 export function Playrooms({ contacts, owner, thread, onClose }: { contacts: Contact[]; owner: string; thread?: Thread | null; onClose: () => void }) {
   useI18n();
   const [template, setTemplate] = useState<PlayTemplate | null>(null), [room, setRoom] = useState<PlayRoom | null>(null), [rooms, setRooms] = useState<RoomSummary[]>([]);
@@ -24,8 +29,9 @@ export function Playrooms({ contacts, owner, thread, onClose }: { contacts: Cont
   const [agentId, setAgentId] = useState(agents.find(c => thread?.memberIds?.includes(c.id))?.id || agents[0]?.id || ''), [network, setNetwork] = useState<Network>({ state: 'off', url: null, error: null });
   const [invitation, setInvitation] = useState<Invitation | null>(null), [copied, setCopied] = useState<'public' | 'local' | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const createId = useRef(key()), creating = useRef(false);
+  const [backPending, startBack] = usePendingAction(), [stoppingNetwork, startStopNetwork] = usePendingAction(), [closingRoom, startCloseRoom] = usePendingAction();
   const roomId = room?.id;
-  const loadList = () => api<{ rooms: RoomSummary[] }>('/playrooms').then(value => setRooms(value.rooms)).catch(e => setError(playError(e, t)));
+  const loadList = () => api<{ rooms: RoomSummary[] }>('/playrooms').then(value => { setRooms(value.rooms); return true; }).catch(e => { setError(playError(e, t)); return false; });
   useEffect(() => { void loadList(); }, []);
   useEffect(() => {
     if (!roomId) return;
@@ -50,6 +56,21 @@ export function Playrooms({ contacts, owner, thread, onClose }: { contacts: Cont
     catch (e) { setError(playError(e, t)); } finally { creating.current = false; setBusy(false); }
   };
   const act = async (body: PlayAction) => { const next = await api<PlayRoom>(`/playrooms/${roomId}/actions`, body); setRoom(previous => acceptPlaySnapshot(previous, next)); return next; };
+  const openRoom = async (id: string) => {
+    setError('');
+    try { const value = await api<PlayRoom>(`/playrooms/${id}`); setInvitation(null); setRoom(value); }
+    catch (e) { setError(playError(e, t)); }
+  };
+  const backToRooms = () => startBack(async () => {
+    setError('');
+    if (!await loadList()) return;
+    setRoom(null); setTemplate(null); setInvitation(null);
+  });
+  const closeRoom = () => startCloseRoom(async () => {
+    setError('');
+    try { await act({ type: 'close', clientId: key() }); }
+    catch (e) { setError(playError(e, t)); }
+  });
   const remove = async (id: string) => {
     await act({ type: 'remove', participantId: id, clientId: key() });
     setCopied(null); setInvitation(await api<Invitation>(`/playrooms/${roomId}/invite`, {}));
@@ -70,11 +91,11 @@ export function Playrooms({ contacts, owner, thread, onClose }: { contacts: Cont
   const stopNetwork = async () => { setError(''); try { setNetwork(await api<Network>('/play-network', { action: 'stop' })); setCopied(null); } catch (e) { setError(playError(e, t)); } };
   return <Modal title={t('playrooms.modal.title')} onClose={onClose} className="play-modal"><div className="play-shell">
     {room ? <>
-      <div className="play-owner-bar"><button type="button" className="play-back" data-testid="play-back" onClick={() => { setRoom(null); setTemplate(null); setInvitation(null); setError(''); void loadList(); }}><ArrowLeft size={16} />{t('playrooms.action.allRooms')}</button><div>{!room.closed && <>{network.state === 'online' ? <button type="button" className="play-primary" data-testid="play-copy-invite" onClick={() => void copy()}>{copied === 'public' ? <Check size={16} /> : <Copy size={16} />}{copied === 'public' ? t('playrooms.action.inviteCopied') : t('playrooms.action.copyInvite')}</button> : <button type="button" className="play-primary" data-testid="play-network-start" disabled={network.state === 'starting'} onClick={() => void startNetwork()}>{network.state === 'starting' ? <Loader2 className="play-spin" size={16} /> : <Link size={16} />}{network.state === 'starting' ? t('playrooms.action.startingNetwork') : t('playrooms.action.startNetwork')}</button>}<button type="button" className="play-quiet" data-testid="play-copy-local" disabled={!invitation || invitation.roomId !== roomId} onClick={() => void copy(true)}>{copied === 'local' ? t('playrooms.action.localCopied') : t('playrooms.action.copyLocal')}</button></>}{network.state === 'online' && <button type="button" className="play-quiet" data-testid="play-network-stop" onClick={() => void stopNetwork()}>{t('playrooms.action.stopNetwork')}</button>}</div></div>
+      <div className="play-owner-bar"><button type="button" className="play-back" data-testid="play-back" aria-busy={backPending || undefined} aria-disabled={backPending || undefined} onClick={backToRooms}><ArrowLeft size={16} />{t('playrooms.action.allRooms')}</button><div>{!room.closed && <>{network.state === 'online' ? <button type="button" className="play-primary" data-testid="play-copy-invite" onClick={() => void copy()}>{copied === 'public' ? <Check size={16} /> : <Copy size={16} />}{copied === 'public' ? t('playrooms.action.inviteCopied') : t('playrooms.action.copyInvite')}</button> : <button type="button" className="play-primary" data-testid="play-network-start" disabled={network.state === 'starting'} onClick={() => void startNetwork()}>{network.state === 'starting' ? <Loader2 className="play-spin" size={16} /> : <Link size={16} />}{network.state === 'starting' ? t('playrooms.action.startingNetwork') : t('playrooms.action.startNetwork')}</button>}<button type="button" className="play-quiet" data-testid="play-copy-local" disabled={!invitation || invitation.roomId !== roomId} onClick={() => void copy(true)}>{copied === 'local' ? t('playrooms.action.localCopied') : t('playrooms.action.copyLocal')}</button></>}{network.state === 'online' && <button type="button" className="play-quiet" data-testid="play-network-stop" aria-busy={stoppingNetwork || undefined} aria-disabled={stoppingNetwork || undefined} onClick={() => startStopNetwork(stopNetwork)}>{t('playrooms.action.stopNetwork')}</button>}</div></div>
       {network.error && <p className="play-error" role="alert">{network.error}</p>}
       {!room.closed && <p className="play-owner-hint">{network.state === 'online' ? t('playrooms.hint.networkOnline') : t('playrooms.hint.networkOffline')}</p>}
       <PlayRoomView key={room.id} room={room} onAction={act} onRemove={remove} />
-      {!room.closed && <footer className="play-owner-footer"><span>{t('playrooms.footer.note')}</span><button type="button" data-testid="play-close-room" onClick={() => void act({ type: 'close', clientId: key() }).catch(e => setError(playError(e, t)))}>{t('playrooms.action.closeRoom')}</button></footer>}
+      {!room.closed && <footer className="play-owner-footer"><span>{t('playrooms.footer.note')}</span><button type="button" data-testid="play-close-room" aria-busy={closingRoom || undefined} aria-disabled={closingRoom || undefined} onClick={closeRoom}>{t('playrooms.action.closeRoom')}</button></footer>}
     </> : template ? <div className={`play-create play-${template}`}>
       <button type="button" className="play-back" data-testid="play-back" onClick={() => { setTemplate(null); setError(''); }}><ArrowLeft size={16} />{t('playrooms.action.otherTemplate')}</button>
       <header><span className="play-create-mark" aria-hidden="true">{playCases[template].mark}</span><div><p>{t(playCases[template].ids.tag)}</p><h2>{t('playrooms.create.heading')}</h2></div></header>
@@ -89,7 +110,7 @@ export function Playrooms({ contacts, owner, thread, onClose }: { contacts: Cont
       </form>
     </div> : <div className="play-gallery" data-testid="play-gallery"><header className="play-gallery-heading"><span className="play-postmark" aria-hidden="true">✳</span><p>{t('playrooms.gallery.tagline')}</p><h1>{t('playrooms.gallery.titleLead')}<br />{t('playrooms.gallery.titleRest')}</h1><span>{t('playrooms.gallery.subtitle')}</span></header>
       <div className="play-case-list">{(Object.entries(playCases) as [PlayTemplate, typeof playCases[PlayTemplate]][]).map(([id, item]) => <button type="button" className={`play-case play-case-${id}`} key={id} data-testid={`play-case-${id}`} onClick={() => choose(id)}><div className="play-case-art" aria-hidden="true"><span>{item.mark}</span>{id === 'travel' ? <div className="play-route-dots"><i /><i /><i /></div> : id === 'project' ? <span className="play-paper-note">{t('playrooms.case.art.project')}</span> : <span className="play-speech">{t('playrooms.case.art.twin')}</span>}</div><div className="play-case-copy"><small>{t(item.ids.tag)}</small><h2>{t(item.ids.title)}</h2><p>{t(item.ids.subtitle)}</p><span>{t('playrooms.case.action')}<Sparkles size={15} /></span></div></button>)}</div>
-      {rooms.length > 0 && <section className="play-existing"><h3>{t('playrooms.existing.title')}</h3>{rooms.map(r => <button type="button" key={r.id} data-testid={`play-open-${r.id}`} onClick={() => { setError(''); void api<PlayRoom>(`/playrooms/${r.id}`).then(value => { setInvitation(null); setRoom(value); }).catch(e => setError(playError(e, t))); }}><span>{playCases[r.template].mark}</span><strong>{r.title}</strong><small>{r.closed ? t('playrooms.existing.closed') : t('playrooms.existing.participants', { count: r.participantCount })}</small></button>)}</section>}
+      {rooms.length > 0 && <section className="play-existing"><h3>{t('playrooms.existing.title')}</h3>{rooms.map(r => <OpenRoomButton key={r.id} id={r.id} onOpen={() => openRoom(r.id)}><span>{playCases[r.template].mark}</span><strong>{r.title}</strong><small>{r.closed ? t('playrooms.existing.closed') : t('playrooms.existing.participants', { count: r.participantCount })}</small></OpenRoomButton>)}</section>}
     </div>}{error && <p className="play-error" role="alert">{error}</p>}
   </div></Modal>;
 }
