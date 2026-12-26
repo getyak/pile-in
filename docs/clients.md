@@ -353,6 +353,8 @@ Every personal conversation uses this Messenger shell, including old `?workspace
 
 Conversation-list message previews render Markdown emphasis, inline code and strikethrough on a single ellipsized line. Headings, lists, tables and code blocks are flattened into inline content with spaces; links show their label and images their alternative text, without adding interactive controls or fetching images inside the conversation button. Approval and running status still take precedence.
 
+When earlier encrypted messages are available in a joined room, use `friends-older-messages` inside `matrix-timeline`. The control shares paging with the history panel. Prepending preserves the visible message and draft. In a short window the first load reveals some of the preceding conversation. Use `matrix-jump-to-latest` to return to the end.
+
 Matrix message content uses `matrix-message-text` within `matrix-message`.
 
 In Matrix direct chats, the avatar aligns with the top of the message content. At desktop widths with a mouse or trackpad, reply and reaction controls appear beside the bubble on hover or keyboard focus. Existing reactions stay below the message.
