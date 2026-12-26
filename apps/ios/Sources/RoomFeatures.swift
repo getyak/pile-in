@@ -7,38 +7,50 @@ import UniformTypeIdentifiers
 struct RoomJumpToLatestButton: View {
     let accessibilityID: String
     var unseenCount = 0
+    var inTitle = false
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var badge: some View {
+        Text(unseenCount > 99 ? "99+" : "\(unseenCount)")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(RoomTheme.onAccent)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(RoomTheme.actionFill, in: .capsule)
+            .accessibilityHidden(true)
+    }
+
     var body: some View {
         Button(action: action) {
-            Label("Jump to latest message", systemImage: "arrow.down")
+            let arrow = Label("Jump to latest message", systemImage: "arrow.down")
                 .labelStyle(.iconOnly)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(RoomTheme.accent)
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
-                .glassEffect(.regular.interactive(), in: .circle)
+            if inTitle {
+                HStack(spacing: 4) {
+                    arrow
+                    if unseenCount > 0 { badge }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+            } else {
+                arrow
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) {
-            if unseenCount > 0 {
-                Text(unseenCount > 99 ? "99+" : "\(unseenCount)")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(RoomTheme.onAccent)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(RoomTheme.actionFill, in: .capsule)
-                    .offset(x: 6, y: -6)
-                    .accessibilityHidden(true)
-            }
+            if !inTitle, unseenCount > 0 { badge.offset(x: 6, y: -6) }
         }
         .transition(reduceMotion ? .identity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: .opacity))
         .accessibilityIdentifier(accessibilityID)
         .accessibilityValue(unseenCount == 1 ? String(localized: "1 new message") :
             unseenCount > 0 ? String(localized: "\(unseenCount) new messages") : "")
-        .padding(.trailing, 17)
-        .padding(.bottom, 8)
+        .padding(.trailing, inTitle ? 8 : 17)
+        .padding(.bottom, inTitle ? 0 : 8)
     }
 }
 
@@ -93,6 +105,7 @@ struct RoomChatView: View {
     @State private var entryRequest: RoomManualUnreadRequest?
     @State private var timelineReadGeneration = 0
     @State private var topVisibleMessageID: String?
+    @State private var portraitReadingID: String?
     @State private var followingInitialTail = false
     @State private var olderHistoryRequest: OlderHistoryRequest?
     @State private var olderHistoryError: OlderHistoryRequest?
@@ -128,6 +141,12 @@ struct RoomChatView: View {
     @State private var excerptReview: RoomAgentExcerptReview?
     @State private var excerptAttempt: ExcerptAttempt?
     @State private var composerFocused = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dismiss) private var dismissChat
+    @State private var landscapeLineLimit: Int?
+    private var compactComposer: Bool {
+        verticalSizeClass == .compact && isActiveChat && composerFocused && landscapeLineLimit != nil
+    }
     @State private var sendFeedback = 0
     @State private var isComposing = false
 
@@ -338,6 +357,7 @@ struct RoomChatView: View {
     /// Timeline above the read-only banner or the composer, with the send-side tasks.
     private func chatColumn(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
         VStack(spacing: 0) {
+            if compactComposer { compactChatControls(scroll, hasTail: tailID != nil) }
             if let access = groupPinAccess, let detail = groupDetail, let pins = detail.messagePins {
                 groupPinsBar(pins, access: access, canManage: detail.canManageMessagePins == true, scroll: scroll)
                     .id(access)
@@ -383,6 +403,10 @@ struct RoomChatView: View {
         let height: CGFloat
         let atEnd: Bool
         let missingBottom: CGFloat
+
+        static func isNearBottom(_ geometry: ScrollGeometry) -> Bool {
+            geometry.contentSize.height - geometry.visibleRect.maxY <= 40
+        }
     }
 
     /// The scrolling timeline with its anchors, dialogs and the jump-to-latest control.
@@ -393,15 +417,56 @@ struct RoomChatView: View {
         return ScrollView {
             timeline(scroll: scroll, tailID: tailID, loadingOlder: loadingOlder, rows: rows)
                 .padding(.horizontal, chat.kind == .friend ? 10 : 14)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, compactComposer ? 0 : 12)
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
         }
         .roomChatTimestampSwipe(reveal: $timestampReveal)
         .scrollPosition(id: followingInitialTail ? .constant(nil) : $topVisibleMessageID,
                         anchor: followingInitialTail ? .bottom : .top)
-        .onScrollPhaseChange { _, phase in
-            if phase == .interacting { followingInitialTail = false }
+        .onScrollPhaseChange { previous, phase, context in
+            if phase == .interacting {
+                followingInitialTail = false
+                portraitReadingID = nil
+            }
+            // The lazy stack can revise its height during deceleration. Reconcile
+            // the end state against the final geometry of the reader's gesture.
+            if phase == .idle, previous == .decelerating || previous == .interacting {
+                nearBottom = TimelineViewport.isNearBottom(context.geometry)
+            }
+        }
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.99) { ids in
+            guard verticalSizeClass != .compact, isActiveChat, composerFocused, !nearBottom, !ids.isEmpty else { return }
+            // The first scroll-position target can be a sliver under the navigation bar.
+            // Retain a complete message before the keyboard and title change heights.
+            let visible = Set(ids)
+            // A taller keyboard viewport can reveal older rows before the size
+            // class changes. Keep the existing full row as long as it still fits.
+            if let portraitReadingID, visible.contains(portraitReadingID) { return }
+            portraitReadingID = rows.first { visible.contains($0.id) }?.id
+        }
+        .onChange(of: compactComposer) { _, compact in
+            guard compact, let id = portraitReadingID else { return }
+            // A partially dismissed keyboard can re-enter compact layout in landscape.
+            // Only the transition from portrait owns this position.
+            portraitReadingID = nil
+            guard !nearBottom, !followingInitialTail,
+                  rows.contains(where: { $0.id == id }) else { return }
+            // Keyboard rotation can briefly collapse the scroll view to zero
+            // height. Let the position binding resolve the row after layout.
+            topVisibleMessageID = id
+        }
+        .onChange(of: isActiveChat && composerFocused) { _, editing in
+            if !editing { portraitReadingID = nil }
+        }
+        .onChange(of: verticalSizeClass == .compact && composerFocused) { _, editing in
+            // Rotation and the keyboard can resize the timeline in separate passes.
+            // Hold the tail only for a reader who was there before the transition.
+            if editing, nearBottom, isActiveChat {
+                followingInitialTail = true
+                topVisibleMessageID = nil
+            }
         }
         .onChange(of: isActiveChat, initial: true) { _, active in
             if active, chat.kind == .agent {
@@ -420,9 +485,12 @@ struct RoomChatView: View {
         // finishes, the old last row may be well outside the visible region.
         .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
             TimelineViewport(height: geometry.containerSize.height,
-                             atEnd: geometry.contentSize.height - geometry.visibleRect.maxY <= 40,
+                             atEnd: TimelineViewport.isNearBottom(geometry),
                              missingBottom: followingInitialTail ? max(0, geometry.contentSize.height - geometry.visibleRect.maxY) : 0)
         } action: { previous, current in
+            // A fast swipe can evict the bottom row of the lazy stack before its
+            // visibility callback fires. Use the same measured end for the jump control.
+            if current.height > 0, nearBottom != current.atEnd { nearBottom = current.atEnd }
             // Lazy row estimates can change after the navigation transition. Follow the
             // measured end until the reader takes control, including on a warm re-entry.
             if followingInitialTail, isActiveChat, !rows.isEmpty, current.height > 0, current.missingBottom > 12, previous.missingBottom != current.missingBottom {
@@ -483,11 +551,7 @@ struct RoomChatView: View {
         }
         .accessibilityIdentifier("room-chat-detail")
         .overlay(alignment: .bottomTrailing) {
-            if !nearBottom, tailID != nil {
-                RoomJumpToLatestButton(accessibilityID: "room-chat-latest", unseenCount: unseenCount) {
-                    withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
-                }
-            }
+            if !compactComposer, !nearBottom, tailID != nil { jumpControl(scroll) }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: nearBottom)
     }
@@ -558,9 +622,20 @@ struct RoomChatView: View {
         ScrollViewReader { scroll in
             chatColumn(scroll: scroll, rows: rows, tailID: tailID, loadingOlder: olderRequest != nil)
         }
+        // Under 260 points the normal title and input can leave less than two
+        // lines of conversation. Observe the bottom edge so hiding the title
+        // doesn't change the measurement, and keep it when using a hardware keyboard.
+        .onGeometryChange(for: Int?.self) { geometry in
+            let height = geometry.frame(in: .global).maxY
+            // Leave room for the 44-point title and a message at XXXL. The native
+            // text view scrolls to the caret without shortening the draft.
+            guard height < 260 else { return nil }
+            return height < 195 ? 1 : 2
+        } action: { landscapeLineLimit = $0 }
         .background(RoomChatBackground())
         .navigationTitle(store.displayTitle(for: chat))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(compactComposer ? .hidden : .automatic, for: .navigationBar)
         .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar {
             if let openContact {
@@ -1067,10 +1142,6 @@ struct RoomChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Color.clear.frame(height: 1)
-                .overlay(alignment: .bottom) {
-                    Color.clear.frame(height: 36)
-                        .onScrollVisibilityChange(threshold: 0.1) { if nearBottom != $0 { nearBottom = $0 } }
-                }
                 .id("timeline-bottom")
                 .accessibilityHidden(true)
         }
@@ -1716,6 +1787,47 @@ struct RoomChatView: View {
             .accessibilityIdentifier("room-account-draft-use-remote")
     }
 
+    private func jumpControl(_ scroll: ScrollViewProxy) -> some View {
+        RoomJumpToLatestButton(accessibilityID: "room-chat-latest", unseenCount: unseenCount, inTitle: compactComposer) {
+            withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+        }
+    }
+
+    // On a short landscape screen the keyboard and navigation bar can leave less
+    // than one line for the conversation. Keep the destination and Back in reach.
+    private func compactChatControls(_ scroll: ScrollViewProxy, hasTail: Bool) -> some View {
+        HStack(spacing: 0) {
+            Button {
+                dismissChat()
+            } label: {
+                Image(systemName: "chevron.backward").font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Back")
+            .accessibilityIdentifier("room-chat-compact-back")
+            Spacer(minLength: 6)
+            Text(store.displayTitle(for: chat))
+                .font(.headline).lineLimit(1).truncationMode(.middle)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("room-chat-compact-recipient")
+            Spacer(minLength: 6)
+            if !nearBottom, hasTail { jumpControl(scroll) }
+            Button {
+                composerFocused = false
+            } label: {
+                Image(systemName: "keyboard.chevron.compact.down").font(.callout)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Hide keyboard")
+            .accessibilityIdentifier("room-chat-compact-hide-keyboard")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .background(.bar)
+    }
+
     private var messageComposer: some View {
         let sessionID = store.accountSessionID
         let excerptSending = excerptAttempt != nil || excerptSubmission != nil
@@ -1743,6 +1855,7 @@ struct RoomChatView: View {
             }
             RoomChatInput(placeholder: photoDraft == nil ? String(localized: "Message") : String(localized: "Caption (optional)"),
                           text: text, focused: $composerFocused, isEditable: editable, isComposing: $isComposing,
+                          compactLineLimit: compactComposer ? landscapeLineLimit : nil,
                           accessibilityID: "room-message-composer", onSend: send)
                 .onAppear { if editable { store.appeared(in: chat.id, input: true) } }
                 .contentShape(.rect)

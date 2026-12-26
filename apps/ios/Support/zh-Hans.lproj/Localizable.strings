@@ -586,6 +586,8 @@
 "No shared items" = "暂无共享内容";
 "Can’t connect securely. Check that Tailscale is connected on both devices, then try again." = "无法建立安全连接。请确认两台设备都已连接 Tailscale 后重试。";
 "Agent or sender" = "Agent 或分享者";
+"Back" = "返回";
+"Hide keyboard" = "收起键盘";
 "Back to latest" = "返回最新";
 "Show earlier requests" = "查看更早的申请";
 "Access until %@" = "授权至 %@";
