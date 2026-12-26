@@ -59,6 +59,7 @@ struct RoomChatView: View {
     @State private var olderHistoryRequest: OlderHistoryRequest?
     @State private var olderHistoryError: OlderHistoryRequest?
     @State private var attemptedLoad = false
+    @State private var historyRetry = 0
     @State private var groupTarget: String?
     @State private var showsGroupRoster = false
     @State private var replyTarget: RoomMessage?
@@ -108,6 +109,7 @@ struct RoomChatView: View {
 
     private var timelineLoad: TimelineLoad {
         TimelineLoad(phase: isActiveChat ? scenePhase : .inactive,
+                     retry: historyRetry,
                      friendsGeneration: chat.kind == .agent && !chat.isService ? nil : store.friendsTimelineGeneration,
                      agentActivity: chat.kind == .agent ? chat.time : nil,
                      historyVersion: store.synchronizedHistoryVersion(chat.id))
@@ -115,6 +117,7 @@ struct RoomChatView: View {
 
     private struct TimelineLoad: Equatable {
         let phase: ScenePhase
+        let retry: Int
         let friendsGeneration: Int?
         let agentActivity: Date?
         let historyVersion: String?
@@ -1276,16 +1279,29 @@ struct RoomChatView: View {
 
     @ViewBuilder
     private var emptyChat: some View {
-        if store.messages[chat.id] == nil && (chat.kind != .agent || attemptedLoad) {
+        if store.messages[chat.id] == nil && (chat.kind != .agent || attemptedLoad || historyRetry > 0) {
             Group {
                 if attemptedLoad {
-                    Text("Messages unavailable. Pull down to try again.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
+                    VStack(spacing: 4) {
+                        Text("Couldn’t load messages.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            guard attemptedLoad, isActiveChat, scenePhase == .active else { return }
+                            // Restart the existing timeline task so a retry follows the current chat and session.
+                            attemptedLoad = false
+                            historyRetry += 1
+                        } label: {
+                            Label("Try again", systemImage: "arrow.clockwise")
+                                .frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("room-chat-retry-messages")
+                    }
                 } else {
                     ProgressView()
                         .accessibilityLabel("Loading messages")
+                        .accessibilityIdentifier("room-chat-loading-messages")
                 }
             }
             .frame(maxWidth: .infinity)

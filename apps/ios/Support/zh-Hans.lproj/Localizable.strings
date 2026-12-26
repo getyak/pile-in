@@ -3,6 +3,8 @@
 "Move later" = "后移";
 "No messages here yet. Start the conversation." = "这里还没有消息，开始聊吧。";
 "No messages here yet. Say hello." = "这里还没有消息，打个招呼吧。";
+"Couldn’t load messages." = "消息加载失败。";
+"Loading messages" = "正在加载消息";
 "Touch and hold to speak, or activate to start and stop." = "按住说话，也可轻点开始或停止听写。";
 "Hold to speak" = "按住说话";
 "Checking microphone access…" = "正在检查麦克风权限…";
