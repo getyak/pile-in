@@ -1086,8 +1086,20 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             XCTAssertTrue(stopped.ok)
             tap(app.buttons["Done"].firstMatch)
         }
-        tap(app.buttons["room-share-agent"])
-        tap(identified("room-agent-invite-access", in: app))
+        func openInvitation() {
+            let share = app.buttons["room-share-agent"]
+            wait(share)
+            // Group sharing sits lower on the same scrollable profile. Its sheet
+            // can dismiss with Share behind the translucent navigation bar.
+            let bar = app.navigationBars.firstMatch
+            for _ in 0..<3 where share.frame.minY < bar.frame.maxY { app.swipeDown() }
+            XCTAssertGreaterThanOrEqual(share.frame.minY, bar.frame.maxY)
+            XCTAssertTrue(share.isHittable)
+            tap(share)
+            wait(identified("room-agent-share-done", in: app))
+            tap(identified("room-agent-invite-access", in: app))
+        }
+        openInvitation()
         let createShare = app.buttons["room-create-agent-share"]
         wait(createShare)
         XCTAssertFalse(createShare.isEnabled)
@@ -1101,8 +1113,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         capture("Agent shared to a specific friend", in: app)
         tap(app.buttons["Done"].firstMatch)
 
-        tap(app.buttons["room-share-agent"])
-        tap(identified("room-agent-invite-access", in: app))
+        openInvitation()
         tap(app.buttons["room-agent-share-audience-email"])
         let shareEmail = app.textFields["room-agent-share-email"]
         tap(shareEmail)
@@ -1137,8 +1148,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertEqual(initialShare.expiresAt, committedShare.expiresAt)
         tap(app.buttons["Done"].firstMatch)
 
-        tap(app.buttons["room-share-agent"])
-        tap(identified("room-agent-invite-access", in: app))
+        openInvitation()
         tap(app.buttons["room-agent-share-audience-public"])
         tap(createShare)
         wait(identified("room-agent-share-link", in: app))
