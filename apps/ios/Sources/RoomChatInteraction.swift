@@ -267,12 +267,17 @@ struct RoomChatInput: View {
     @Binding var focused: Bool
     let isEditable: Bool
     var isComposing: Binding<Bool> = .constant(false)
+    var maximumLines = 6
     let accessibilityID: String
     let onSend: () -> Void
 
     var body: some View {
         RoomChatTextView(placeholder: placeholder, text: $text, focused: $focused, isEditable: isEditable,
-                         isComposing: isComposing, accessibilityID: accessibilityID, onSend: onSend)
+                         isComposing: isComposing, maximumLines: maximumLines,
+                         accessibilityID: accessibilityID, onSend: onSend)
+            // The scrolling text can otherwise peek through the ten-point
+            // text-container insets. Keep the full field as a touch target.
+            .mask { Rectangle().padding(.vertical, maximumLines < 6 ? 9 : 0) }
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
@@ -291,6 +296,7 @@ private struct RoomChatTextView: UIViewRepresentable {
     @Binding var focused: Bool
     let isEditable: Bool
     @Binding var isComposing: Bool
+    let maximumLines: Int
     let accessibilityID: String
     let onSend: () -> Void
 
@@ -331,7 +337,7 @@ private struct RoomChatTextView: UIViewRepresentable {
         let ideal = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let lineHeight = uiView.font?.lineHeight ?? 22
         let insets = uiView.textContainerInset
-        let maximum = ceil(lineHeight * 6 + insets.top + insets.bottom)
+        let maximum = ceil(lineHeight * CGFloat(maximumLines) + insets.top + insets.bottom)
         return CGSize(width: width, height: min(maximum, max(44, ceil(ideal.height))))
     }
 

@@ -958,12 +958,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         checkLayout(landscape: false)
         device.orientation = .landscapeRight
         checkLayout(landscape: true)
-        // Cropping a rotated scene to XCUIApplication's frame can clip the left half of the chat.
-        XCTAssertEqual(app.state, .runningForeground)
-        let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        landscape.name = "Large text landscape draft"
-        landscape.lifetime = .keepAlways
-        add(landscape)
+        captureChatScreen("Large text landscape draft", in: app)
         XCTAssertEqual(recipient.label, "Desktop Tester")
         tap(hideKeyboard)
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
@@ -974,6 +969,11 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         composer.typeText(" Yes")
         draft += " Yes"
         checkLayout(landscape: true)
+        let details = String(repeating: " Bring the folder and the notes from yesterday.", count: 5)
+        composer.typeText(details)
+        draft += details
+        checkLayout(landscape: true)
+        captureChatScreen("Long landscape draft", in: app)
         device.orientation = .portrait
         checkLayout(landscape: false)
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.35))
@@ -999,6 +999,21 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let latest = app.buttons["room-chat-latest"]
         let composer = app.textViews["room-message-composer"]
         let back = app.buttons["room-chat-compact-back"]
+        func visibleHistory(below bar: XCUIElement) throws -> Set<String> {
+            let upper = bar.frame.maxY
+            let lower = composer.frame.minY
+            // Read one accessibility snapshot, so every row comes from the same layout pass.
+            var nodes = [try timeline.snapshot()]
+            var visible = Set<String>()
+            while let node = nodes.popLast() {
+                nodes.append(contentsOf: node.children)
+                if node.identifier.hasPrefix("room-message-"), !node.identifier.hasPrefix("room-message-avatar-"),
+                   !node.frame.isEmpty, node.frame.minY >= upper, node.frame.maxY <= lower {
+                    visible.insert(node.identifier)
+                }
+            }
+            return visible
+        }
         wait(timeline)
         for _ in 0..<3 where !latest.isHittable { timeline.swipeDown() }
         XCTAssertTrue(latest.isHittable)
@@ -1006,20 +1021,27 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         enterFixtureText(text, into: composer)
         wait(app.keyboards.firstMatch)
         XCTAssertTrue(latest.isHittable)
+        let reading = try visibleHistory(below: app.navigationBars.firstMatch)
+        XCTAssertFalse(reading.isEmpty)
+        captureChatScreen("Reading before rotation", in: app)
         device.orientation = .landscapeRight
         wait(back)
         XCTAssertTrue(latest.isHittable)
+        let retained = try reading.intersection(visibleHistory(below: back))
+        XCTAssertFalse(retained.isEmpty, "Rotation lost all fully visible history rows.")
         let sent: Status = try await read("live-friend-message", at: endpoint)
         XCTAssertTrue(sent.ok)
         let badge = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1 new message"), object: latest)
         XCTAssertEqual(XCTWaiter.wait(for: [badge], timeout: 15), .completed)
         XCTAssertTrue(latest.isHittable)
+        XCTAssertFalse(try retained.isDisjoint(with: visibleHistory(below: back)), "Incoming message moved the reader.")
+        captureChatScreen("Reading after arrival", in: app)
         XCTAssertEqual(composer.value as? String, text)
         tap(back)
         let fixture: Contract = try await read("contract", at: endpoint)
-        let contact = identified("room-friend-" + fixture.peerCode, in: app)
-        wait(contact)
-        tapListItem(contact, in: app)
+        // Opening a friend redirects to the Chats stack.
+        let row = identified("room-chat-" + fixture.peerCode, in: app)
+        tapListItem(row, in: app)
         wait(composer)
         XCTAssertEqual(composer.value as? String, text)
     }
@@ -3020,6 +3042,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor private func back(in app: XCUIApplication) { tap(app.navigationBars.buttons.firstMatch) }
+
+    @MainActor private func captureChatScreen(_ name: String, in app: XCUIApplication) {
+        // A rotated application screenshot can clip half of the isolated chat.
+        guard app.state == .runningForeground else { return XCTFail("Chat is not in the foreground.") }
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
 
     @MainActor private func capture(_ name: String, in app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot())

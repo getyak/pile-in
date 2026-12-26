@@ -79,9 +79,9 @@ The verified Friends directory supplies the first previews for direct chats and 
 
 Opening a conversation outside the first eight recent chats still checks local history on demand. If no history is available and the request fails, tap **Try again** above the editor. The draft stays in place and the loading indicator distinguishes a pending read from a confirmed empty conversation.
 
-On short landscape screens, editing a chat can leave too little room to read a message. A compact title row keeps Back, the recipient and Hide keyboard above the conversation. Hide the keyboard to bring back the regular title and its actions. When rotating, a conversation at the end follows the latest message. Reading earlier messages keeps the jump control available.
+On short landscape screens, editing a chat can leave too little room to read a message. A compact title row keeps Back, the recipient and Hide keyboard above the conversation. Longer drafts scroll within one or two lines while editing. Hide the keyboard to bring back the regular title and its actions. When rotating, a conversation at the end follows the latest message. While reading earlier messages, the chat keeps a visible row in view and counts new arrivals.
 
-Use fresh fixtures for `testLargeTextKeepsLatestAndDraftThroughRotationAndBack` and `testLandscapeEditingLeavesOlderMessagesInView`. Run on a small iPhone and a regular iPhone. Check both edges of the last single-line bubble against the title row and composer. Use the full screen attachment to inspect landscape, since a rotated application screenshot can crop a portion of the scene.
+Use fresh fixtures for `testLargeTextKeepsLatestAndDraftThroughRotationAndBack` and `testLandscapeEditingLeavesOlderMessagesInView`. Run on a small iPhone and a regular iPhone. Check both edges of the last single-line bubble against the title row and composer, including when typing a long draft. Check the same older message ID before rotation, after rotation and after an incoming message. Use the full screen attachments to inspect landscape, since a rotated application screenshot can crop a portion of the scene.
 
 For latency analysis, Instruments exposes the `ChatSync` signpost category for local restores, latest conversation requests, and Friends send enqueue. These intervals carry timing only.
 

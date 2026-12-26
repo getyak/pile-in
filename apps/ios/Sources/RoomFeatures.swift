@@ -93,6 +93,7 @@ struct RoomChatView: View {
     @State private var entryRequest: RoomManualUnreadRequest?
     @State private var timelineReadGeneration = 0
     @State private var topVisibleMessageID: String?
+    @State private var portraitReadingID: String?
     @State private var followingInitialTail = false
     @State private var olderHistoryRequest: OlderHistoryRequest?
     @State private var olderHistoryError: OlderHistoryRequest?
@@ -130,9 +131,9 @@ struct RoomChatView: View {
     @State private var composerFocused = false
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dismiss) private var dismissChat
-    @State private var shortViewport = false
+    @State private var landscapeLineLimit: Int?
     private var compactComposer: Bool {
-        verticalSizeClass == .compact && isActiveChat && composerFocused && shortViewport
+        verticalSizeClass == .compact && isActiveChat && composerFocused && landscapeLineLimit != nil
     }
     @State private var sendFeedback = 0
     @State private var isComposing = false
@@ -411,6 +412,21 @@ struct RoomChatView: View {
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { followingInitialTail = false }
         }
+        .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.99) { ids in
+            guard verticalSizeClass != .compact, isActiveChat, composerFocused, !nearBottom else { return }
+            // The first scroll-position target can be a sliver under the navigation bar.
+            // Retain a complete message before the keyboard and title change heights.
+            let visible = Set(ids)
+            portraitReadingID = rows.first { visible.contains($0.id) }?.id
+        }
+        .onChange(of: compactComposer) { _, compact in
+            guard compact, !nearBottom, !followingInitialTail, let id = portraitReadingID,
+                  rows.contains(where: { $0.id == id }) else { return }
+            scroll.scrollTo(id, anchor: .top)
+        }
+        .onChange(of: isActiveChat && composerFocused) { _, editing in
+            if !editing { portraitReadingID = nil }
+        }
         .onChange(of: verticalSizeClass == .compact && composerFocused) { _, editing in
             // Rotation and the keyboard can resize the timeline in separate passes.
             // Hold the tail only for a reader who was there before the transition.
@@ -577,7 +593,13 @@ struct RoomChatView: View {
         // Under 260 points the normal title and input can leave less than two
         // lines of conversation. Observe the bottom edge so hiding the title
         // doesn't change the measurement, and keep it when using a hardware keyboard.
-        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 260 } action: { shortViewport = $0 }
+        .onGeometryChange(for: Int?.self) { geometry in
+            let height = geometry.frame(in: .global).maxY
+            // Leave room for the 44-point title and a message at XXXL. The native
+            // text view scrolls to the caret without shortening the draft.
+            guard height < 260 else { return nil }
+            return height < 195 ? 1 : 2
+        } action: { landscapeLineLimit = $0 }
         .background(RoomChatBackground())
         .navigationTitle(store.displayTitle(for: chat))
         .navigationBarTitleDisplayMode(.inline)
@@ -1798,6 +1820,7 @@ struct RoomChatView: View {
             }
             RoomChatInput(placeholder: photoDraft == nil ? String(localized: "Message") : String(localized: "Caption (optional)"),
                           text: text, focused: $composerFocused, isEditable: editable, isComposing: $isComposing,
+                          maximumLines: compactComposer ? (landscapeLineLimit ?? 6) : 6,
                           accessibilityID: "room-message-composer", onSend: send)
                 .onAppear { if editable { store.appeared(in: chat.id, input: true) } }
                 .contentShape(.rect)
