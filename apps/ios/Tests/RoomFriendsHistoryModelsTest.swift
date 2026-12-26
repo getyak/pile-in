@@ -32,6 +32,10 @@ struct RoomFriendsHistoryModelsTest {
             """#.utf8))
         precondition(room.preview?.summary(at: room.lastMessageAt, newerThan: entry.lastMessageAt) == String(localized: "Photo"))
         precondition(room.preview?.summary(at: nil, newerThan: nil) == nil)
+        precondition(room.preview?.summary(at: room.lastMessageAt, newerThan: nil, inboxTime: room.lastMessageAt) == String(localized: "Photo"))
+        let file = FriendDirectoryPreview(kind: "file", text: "")
+        precondition(file.summary(at: room.lastMessageAt, newerThan: nil, inboxTime: room.lastMessageAt) == String(localized: "File"))
+        precondition(file.summary(at: entry.lastMessageAt, newerThan: nil, inboxTime: room.lastMessageAt) == nil)
         precondition(groupDetail.messagePins == nil && groupDetail.canManageMessagePins == nil)
         let pinned = try decoder.decode(FriendGroupDetail.self, from: Data(#"""
             {"room":{"id":"g","title":"Group","owner":"owner","membership":"joined"},"people":[],"agents":[],"messages":[],
@@ -182,6 +186,12 @@ struct RoomFriendsHistoryModelsTest {
         let delayedSend = access.scope(for: room.id)
         let otherScope = access.scope(for: other.id)
         precondition(access.permits(room.id, scope: delayedSend))
+        var detailFirst = access
+        let oldDirectory = detailFirst.revision
+        let replacement = detailFirst.replaceJoinedScope(room.id)
+        precondition(!detailFirst.permits(room.id, scope: delayedSend))
+        precondition(detailFirst.applyDirectory([room, other], retaining: nil, startedAt: oldDirectory) == nil)
+        precondition(detailFirst.permits(room.id, scope: replacement) && detailFirst.permits(other.id, scope: otherScope))
         let delayedSnapshot = access.revision
 
         // The history request was denied while the earlier send and state responses were in flight.

@@ -1003,6 +1003,15 @@ struct RoomFriendsGroupAccess {
         if scopes[id] == nil { scopes[id] = UUID() }
     }
 
+    /// A group detail can establish a different visibility boundary ahead of the directory.
+    @discardableResult
+    mutating func replaceJoinedScope(_ id: String) -> UUID {
+        revision += 1
+        let scope = UUID()
+        scopes[id] = scope
+        return scope
+    }
+
     mutating func revoke(_ id: String) {
         revision += 1
         scopes.removeValue(forKey: id)
@@ -1418,8 +1427,10 @@ struct FriendDirectoryPreview: Decodable, Sendable, Equatable {
         }
     }
 
-    func summary(at date: Date?, newerThan local: Date?) -> String? {
-        guard let date, local.map({ date > $0 }) ?? true, !summary.isEmpty else { return nil }
+    func summary(at date: Date?, newerThan local: Date?, inboxTime: Date? = nil) -> String? {
+        // Prefer a loaded body on ties, then structured media over the inbox's raw placeholder.
+        guard let date, local.map({ date > $0 }) ?? true, inboxTime.map({ date >= $0 }) ?? true,
+              !summary.isEmpty else { return nil }
         return summary
     }
 }

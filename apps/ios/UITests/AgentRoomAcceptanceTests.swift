@@ -767,6 +767,56 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testNewGroupScopeSurvivesDelayedDirectoryResponse() async throws {
+        struct Seed: Decodable { let groupId, groupLast: String }
+        struct Receipt: Decodable { let messageId: String }
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        defer { app.terminate() }
+        app.launch()
+        try await signIn(fixture, at: endpoint, in: app)
+        let group = identified("room-chat-" + seed.groupId, in: app)
+        let old = identified("room-message-" + seed.groupLast, in: app)
+        tap(group)
+        wait(old)
+        back(in: app)
+        XCTAssertTrue(group.label.contains("Platform three."))
+
+        // Hold the server's actual pre-block response. A later group read must supersede it.
+        let held: Status = try await read("hold-account-state", at: endpoint, queryItems: [
+            .init(name: "authenticated", value: "1"), .init(name: "phase", value: "response")])
+        XCTAssertTrue(held.ok)
+        let _: Receipt = try await read("send-while-closed", at: endpoint)
+        let arrived: Status = try await read("account-state-arrived", at: endpoint)
+        XCTAssertTrue(arrived.ok)
+        let visible: Receipt = try await read("block-peer-from-another-device", at: endpoint, queryItems: [
+            .init(name: "groupId", value: seed.groupId), .init(name: "marker", value: "1")])
+        tap(group)
+        wait(identified("room-message-" + visible.messageId, in: app), timeout: 8)
+        XCTAssertFalse(old.exists)
+        back(in: app)
+        XCTAssertTrue(group.label.contains("See the new timetable."))
+
+        // Keep the corrective refresh pending so it cannot hide a transient rollback.
+        let released: Status = try await read("release-account-state", at: endpoint,
+                                              queryItems: [.init(name: "holdNext", value: "1")])
+        XCTAssertTrue(released.ok)
+        let retry: Status = try await read("account-state-arrived", at: endpoint)
+        XCTAssertTrue(retry.ok)
+        XCTAssertTrue(group.label.contains("See the new timetable."))
+        XCTAssertFalse(group.label.contains("Platform three."))
+        let latest: Status = try await read("release-account-state", at: endpoint)
+        XCTAssertTrue(latest.ok)
+        XCTAssertTrue(identified("room-chat-" + fixture.peerCode, in: app).waitForNonExistence(timeout: 12))
+        XCTAssertTrue(group.label.contains("See the new timetable."))
+    }
+
+    @MainActor
     func testFriendsQuoteLoadsEarlierHistoryInPlace() async throws {
         continueAfterFailure = false
         let (app, _) = try await openIMFixture(preparation: "prepare-im-older-quote")
