@@ -630,7 +630,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         continueAfterFailure = false
         let endpoint = try fixtureEndpoint()
         let fixture: Contract = try await read("contract", at: endpoint)
-        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint)
+        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint,
+                                        queryItems: [.init(name: "crowded", value: "1")])
         let app = XCUIApplication()
         app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
@@ -656,9 +657,16 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             XCTAssertTrue(body.isHittable, "The restored message must be on screen.")
         }
         let direct = row(fixture.peerCode, preview: "How about lunch?")
+        let updated = row(fixture.peerCode, preview: "The cafe opens at noon.")
         let group = row(seed.groupId, preview: "Platform three.")
+        // Fresh install: the account response already contains both summaries.
+        try await check("hold-im", [.init(name: "action", value: "mobile-inbox")])
         app.launch()
         try await signIn(fixture, at: endpoint, in: app)
+        wait(direct, timeout: 6)
+        wait(group, timeout: 6)
+        XCTAssertTrue(direct.isHittable && group.isHittable)
+        try await check("release-im", [.init(name: "action", value: "mobile-inbox")])
         tap(direct)
         wait(bubble(seed.directFirst))
         wait(bubble(seed.directLast))
@@ -683,20 +691,21 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertFalse(identified("room-chat-list", in: app).exists)
         XCTAssertFalse(identified("room-chat-detail", in: app).exists)
         XCTAssertFalse(direct.exists)
+        XCTAssertFalse(updated.exists)
         XCTAssertFalse(group.exists)
         try await check("release-account-state")
 
-        // Both previews and the earlier (non-preview) bubbles must come from this login's cache.
-        wait(direct, timeout: 6)
+        // A newer summary can arrive before the cached timeline catches up.
+        wait(updated, timeout: 6)
         wait(group, timeout: 6)
-        XCTAssertTrue(direct.isHittable && group.isHittable)
+        XCTAssertTrue(updated.isHittable && group.isHittable)
         tap(group)
         expectVisible(seed.groupFirst, "Meet at the station.")
         expectVisible(seed.groupLast, "Platform three.")
         XCTAssertFalse(bubble(seed.directFirst).exists)
         try await check("release-im", [.init(name: "action", value: "group-view")])
         back(in: app)
-        tap(direct)
+        tap(updated)
         expectVisible(seed.directFirst, "Are you free tomorrow?")
         expectVisible(seed.directLast, "How about lunch?")
         XCTAssertFalse(bubble(seed.groupFirst).exists)
@@ -712,8 +721,122 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "room-message-" + id).count, 1)
         }
         back(in: app)
-        wait(row(fixture.peerCode, preview: "The cafe opens at noon."))
+        wait(updated)
         wait(group)
+    }
+
+    @MainActor
+    func testRemoteBlockClearsGroupPreviewBeforeInboxRefresh() async throws {
+        struct Seed: Decodable { let groupId, groupLast: String }
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        defer { app.terminate() }
+        app.launch()
+        try await signIn(fixture, at: endpoint, in: app)
+        let direct = identified("room-chat-" + fixture.peerCode, in: app)
+        let group = identified("room-chat-" + seed.groupId, in: app)
+        wait(direct)
+        tap(group)
+        let oldMessage = identified("room-message-" + seed.groupLast, in: app)
+        wait(oldMessage)
+        back(in: app)
+        XCTAssertTrue(group.label.contains("Platform three."))
+        let held: Status = try await read("hold-im", at: endpoint, queryItems: [.init(name: "action", value: "mobile-inbox")])
+        XCTAssertTrue(held.ok)
+        let blocked: Status = try await read("block-peer-from-another-device", at: endpoint,
+                                              queryItems: [.init(name: "groupId", value: seed.groupId)])
+        XCTAssertTrue(blocked.ok)
+        XCTAssertTrue(direct.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(group.isHittable)
+        XCTAssertFalse(group.label.contains("Platform three."), "The previous inbox still shows a blocked sender.")
+        let detail: Status = try await read("hold-im", at: endpoint, queryItems: [.init(name: "action", value: "group-view")])
+        XCTAssertTrue(detail.ok)
+        tap(group)
+        wait(identified("room-chat-detail", in: app))
+        XCTAssertFalse(oldMessage.exists)
+        for action in ["group-view", "mobile-inbox"] {
+            let released: Status = try await read("release-im", at: endpoint, queryItems: [.init(name: "action", value: action)])
+            XCTAssertTrue(released.ok)
+        }
+        XCTAssertFalse(oldMessage.exists)
+    }
+
+    @MainActor
+    func testNewGroupScopeSurvivesDelayedDirectoryResponse() async throws {
+        try await checkDirectoryAfterGroupScopeChange(expireSession: false)
+    }
+
+    @MainActor
+    func testSignOutWinsOverGroupScopeRetry() async throws {
+        try await checkDirectoryAfterGroupScopeChange(expireSession: true)
+    }
+
+    @MainActor
+    private func checkDirectoryAfterGroupScopeChange(expireSession: Bool) async throws {
+        struct Seed: Decodable { let groupId, groupLast: String }
+        struct Receipt: Decodable { let messageId: String }
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        defer { app.terminate() }
+        app.launch()
+        try await signIn(fixture, at: endpoint, in: app)
+        let group = identified("room-chat-" + seed.groupId, in: app)
+        let old = identified("room-message-" + seed.groupLast, in: app)
+        tap(group)
+        wait(old)
+        back(in: app)
+        XCTAssertTrue(group.label.contains("Platform three."))
+
+        // Hold an old snapshot, or delay the read itself until the login expires.
+        let held: Status = try await read("hold-account-state", at: endpoint, queryItems: [
+            .init(name: "authenticated", value: "1"), .init(name: "phase", value: expireSession ? "request" : "response")])
+        XCTAssertTrue(held.ok)
+        let _: Receipt = try await read("send-while-closed", at: endpoint)
+        let arrived: Status = try await read("account-state-arrived", at: endpoint)
+        XCTAssertTrue(arrived.ok)
+        let visible: Receipt = try await read("block-peer-from-another-device", at: endpoint, queryItems: [
+            .init(name: "groupId", value: seed.groupId), .init(name: "marker", value: "1")])
+        tap(group)
+        wait(identified("room-message-" + visible.messageId, in: app), timeout: 8)
+        XCTAssertFalse(old.exists)
+        back(in: app)
+        XCTAssertTrue(group.label.contains("See the new timetable."))
+
+        // Keep the corrective refresh pending so it cannot hide a transient rollback.
+        if expireSession {
+            let expired: Status = try await read("expire-account-sessions", at: endpoint)
+            XCTAssertTrue(expired.ok)
+        }
+        let released: Status = try await read("release-account-state", at: endpoint,
+                                              queryItems: [.init(name: "holdNext", value: "1")])
+        XCTAssertTrue(released.ok)
+        if expireSession {
+            let notice = app.alerts.firstMatch
+            wait(notice, timeout: 10)
+            tap(notice.buttons.firstMatch)
+            wait(app.buttons["room-login-apple"], timeout: 6)
+            XCTAssertFalse(identified("room-chat-list", in: app).exists)
+            XCTAssertFalse(group.exists)
+            return
+        }
+        let retry: Status = try await read("account-state-arrived", at: endpoint)
+        XCTAssertTrue(retry.ok)
+        XCTAssertTrue(group.label.contains("See the new timetable."))
+        XCTAssertFalse(group.label.contains("Platform three."))
+        let latest: Status = try await read("release-account-state", at: endpoint)
+        XCTAssertTrue(latest.ok)
+        XCTAssertTrue(identified("room-chat-" + fixture.peerCode, in: app).waitForNonExistence(timeout: 12))
+        XCTAssertTrue(group.label.contains("See the new timetable."))
     }
 
     @MainActor

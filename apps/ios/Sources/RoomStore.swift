@@ -404,6 +404,7 @@ final class RoomStore {
     @ObservationIgnored private var historyWrites: Task<Void, Never>?
     @ObservationIgnored private var groupPreviews: [String: FriendInbox.GroupEntry] = [:]
     @ObservationIgnored private var inboxRevision: Int?
+    @ObservationIgnored private var inboxGeneration = 0
     @ObservationIgnored private var cachedWorkspaceAgents: [RoomAgent] = []
     @ObservationIgnored private var loadedDirectory = false
     private(set) var checkingInitialDirectory = true
@@ -1027,11 +1028,13 @@ final class RoomStore {
         friendDecisionRevision += 1
         if blocked {
             denyDirectHistory(code)
-            friendPreviews.removeValue(forKey: code)
             removeLocalTimeline("direct/" + code)
         }
         // A block changes every group history scope, including outstanding reads and cached prefixes.
-        for id in Array(groupSummaries.keys) { discardGroup(id) }
+        for id in Array(groupSummaries.keys) {
+            groupAccess.revoke(id)
+            discardGroup(id)
+        }
         groupPreviews.removeAll()
         inboxRevision = nil
         rebuild()
@@ -1258,20 +1261,22 @@ final class RoomStore {
                 pending?.task.cancel()
                 state = try await service.state(current.token)
             }
+            // Session invalidation outranks directory ordering, even if the next read would fail.
+            guard accountSessionID == sessionID, account?.token == current.token else { return nil }
+            guard state.auth?.signedIn == true, let profile = state.profile, profile.code == current.profile.code else {
+                clearAccount()
+                errorMessage = "Your account session expired. Sign in again to continue."
+                return nil
+            }
             var restoredReads: [String: Int] = [:]
             if let partition {
                 restoredReads = (try? await localHistory.read([String: Int].self, partition: partition, key: "agent-reads")) ?? [:]
             }
             let (saved, photos) = await presentation
             guard !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token else { return nil }
-            // Retry a read that overlaps a decision so other callers still get fresh authority.
-            if decisionRevision != friendDecisionRevision {
+            // A newer detail may already have revoked the scope captured in this response.
+            if decisionRevision != friendDecisionRevision || priorGroupRevision != groupAccess.revision {
                 return retryAfterDecision ? await refreshFriendsState(current, retryAfterDecision: false) : nil
-            }
-            guard state.auth?.signedIn == true, let profile = state.profile, profile.code == current.profile.code else {
-                clearAccount()
-                errorMessage = "Your account session expired. Sign in again to continue."
-                return nil
             }
             // An in-flight poll can complete after a read or a newer inbound message.
             if let revision = state.revision, let applied = contactState?.revision, revision < applied {
@@ -1332,8 +1337,7 @@ final class RoomStore {
                 for room in listed where room.membership == "joined" {
                     if let previous = groupSummaries[room.id], previous.historyScope != room.historyScope {
                         discardGroup(room.id)
-                        groupAccess.revoke(room.id)
-                        groupAccess.verifyJoined(room.id)
+                        groupAccess.replaceJoinedScope(room.id)
                     }
                 }
                 let tracked = Set(groupSummaries.keys).union(groupDetails.keys).union(groupLoads.keys)
@@ -1371,13 +1375,13 @@ final class RoomStore {
             }
             return state
         } catch {
-            guard !Task.isCancelled, accountSessionID == sessionID, account?.token == current.token,
-                  decisionRevision == friendDecisionRevision else { return nil }
+            guard accountSessionID == sessionID, account?.token == current.token else { return nil }
             if (error as? RoomServerError)?.status == 401 {
                 clearAccount()
                 errorMessage = "Your account session expired. Sign in again to continue."
                 return nil
             }
+            guard !Task.isCancelled, decisionRevision == friendDecisionRevision else { return nil }
             devicePresenceStale = true
             if session == nil {
                 // Keep the verified credential for a later retry, with no cached private data.
@@ -1411,12 +1415,14 @@ final class RoomStore {
                 self.friendsMetadataNeedsRefresh = false
                 let revision = self.contactState?.revision
                 let decisionRevision = self.friendDecisionRevision
+                let generation = self.inboxGeneration
                 let numbers = self.contactState?.mobileInboxRevisions == true
                     ? self.inboxRevision.map { ["revision": $0] } ?? [:] : [:]
                 async let previews = service.action(FriendInbox.self, "mobile-inbox", token: current.token, numbers: numbers)
                 async let invitations: Void = self.refreshFriendsInvitations(current, using: service)
                 if let inbox = try? await previews, !Task.isCancelled, self.accountSessionID == sessionID,
-                   self.friendDecisionRevision == decisionRevision, self.contactState?.revision == revision,
+                   self.friendDecisionRevision == decisionRevision, self.inboxGeneration == generation,
+                   self.contactState?.revision == revision,
                    inbox.revision == nil || inbox.revision == revision {
                     if let entries = inbox.entries {
                         self.friendPreviews = Dictionary(entries.map { ($0.code, $0) }, uniquingKeysWith: { newer, _ in newer })
@@ -3213,7 +3219,7 @@ final class RoomStore {
     private func loadGroupMessages(
         _ id: String, account current: AccountCredentials, notification: UUID? = nil, previewOnly: Bool = false
     ) async -> Bool {
-        let scope = groupAccess.scope(for: id)
+        var scope = groupAccess.scope(for: id)
         guard notification != nil || scope != nil else { return false }
         let request = GroupLoad(notification: notification)
         let sessionID = accountSessionID
@@ -3240,9 +3246,11 @@ final class RoomStore {
                 groupAccess.verifyJoined(id)
                 groupSummaries[id] = detail.room
             }
-            if let scope = detail.room.historyScope, groupSummaries[id]?.historyScope != scope {
+            if let historyScope = detail.room.historyScope, groupSummaries[id]?.historyScope != historyScope {
+                scope = groupAccess.replaceJoinedScope(id)
                 discardGroupHistory(id)
                 groupSummaries[id] = detail.room
+                rebuild()
             }
             let page = detail.messages.map { groupMessage($0, agents: detail.agents, account: current) }
             let recovered: [RoomMessage]?
@@ -6332,12 +6340,18 @@ final class RoomStore {
     private func discardGroup(_ id: String) {
         groupLoads.removeValue(forKey: id)
         mediaOutbox.removeValue(forKey: "group/" + id)
-        groupDetails.removeValue(forKey: id)
         discardGroupHistory(id)
-        removeLocalTimeline("group/" + id)
     }
 
     private func discardGroupHistory(_ id: String) {
+        // A different device can revoke a sender while the old inbox is still in flight.
+        groupDetails.removeValue(forKey: id)
+        removeLocalTimeline("group/" + id)
+        groupPreviews.removeValue(forKey: id)
+        groupSummaries[id]?.preview = nil
+        groupSummaries[id]?.lastMessageAt = nil
+        inboxRevision = nil
+        inboxGeneration += 1
         friendsMessageHistory.removeValue(forKey: id)
         messages.removeValue(forKey: id)
         confirmedFriendsRead.removeValue(forKey: id)
@@ -6380,6 +6394,9 @@ final class RoomStore {
     }
 
     private func discardFriendTimeline(_ id: String) {
+        friendPreviews.removeValue(forKey: id)
+        inboxRevision = nil
+        inboxGeneration += 1
         guard messages[id] != nil || friendsMessageHistory[id] != nil || friendLoads[id] != nil else { return }
         removeLocalTimeline("direct/" + id)
         friendLoads.removeValue(forKey: id)
@@ -6902,7 +6919,13 @@ final class RoomStore {
                 unread = false
             }
             let summary: String
-            if let latestPreview, latestPreview.id != last?.id {
+            let entry = directInbox?[friend.id]
+            if deniedDirectHistory[friend.id] != nil {
+                summary = ""
+            } else if let fresh = entry?.preview?.summary(at: entry?.lastMessageAt, newerThan: last?.time,
+                                                          inboxTime: latestPreview?.createdAt) {
+                summary = fresh
+            } else if let latestPreview, latestPreview.id != last?.id {
                 summary = latestPreview.text.isEmpty ? String(localized: "Photo") : latestPreview.text
             } else {
                 summary = last?.chatPreview ?? ""
@@ -6922,8 +6945,13 @@ final class RoomStore {
                 let preview = groupPreviews[group.id].flatMap { entry in
                     entry.id != last?.id && (entry.createdAt ?? .distantPast) >= (last?.time ?? .distantPast) ? entry : nil
                 }
-                rows.append(RoomChat(id: group.id, title: group.title, summary: preview?.text ?? last?.chatPreview ?? "",
-                                     kind: .group, time: preview?.createdAt ?? last?.time, unreadCount: unreadGroups.contains(group.id) ? 1 : 0,
+                let latestTime = preview?.createdAt ?? last?.time
+                let summary = group.preview?.summary(at: group.lastMessageAt, newerThan: last?.time,
+                                                     inboxTime: preview?.createdAt)
+                    ?? preview?.text ?? last?.chatPreview ?? ""
+                let time = [group.lastMessageAt, latestTime].compactMap { $0 }.max()
+                rows.append(RoomChat(id: group.id, title: group.title, summary: summary,
+                                     kind: .group, time: time, unreadCount: unreadGroups.contains(group.id) ? 1 : 0,
                                      avatarMembers: group.avatarMembers ?? groupDetails[group.id]?.people.map(\.code) ?? [],
                                      manualUnread: hasManualReminder("group/" + group.id)))
             case "invited":

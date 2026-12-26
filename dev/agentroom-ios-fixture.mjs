@@ -124,6 +124,15 @@ function releaseAccountState() {
   gate.release.resolve();
 }
 
+function holdAccountState(authenticated, afterResponse = false) {
+  accountStateGate = {
+    authenticated, afterResponse,
+    arrived: Promise.withResolvers(),
+    release: Promise.withResolvers(),
+    timeout: setTimeout(releaseAccountState, 30_000),
+  };
+}
+
 function releaseIM(action) {
   const gate = imGates.get(action);
   if (!gate) return;
@@ -137,11 +146,15 @@ const gateway = createServer(async (request, response) => {
     const body = Buffer.concat(await Array.fromAsync(request));
     let tracksGroupPortrait = false;
     let imGate;
+    let delayedDirectory;
     if (request.method === 'GET' && request.url === '/api/friends') {
       const gate = accountStateGate;
       if (gate && Boolean(request.headers.authorization) === gate.authenticated) {
-        gate.arrived.resolve(true);
-        await gate.release.promise;
+        if (gate.afterResponse) delayedDirectory = gate;
+        else {
+          gate.arrived.resolve(true);
+          await gate.release.promise;
+        }
       }
       if (response.destroyed) return;
       if (advertiseSignInProviders && !request.headers.authorization) {
@@ -177,6 +190,10 @@ const gateway = createServer(async (request, response) => {
     const upstream = forwardHTTP({ hostname: '127.0.0.1', port: friends.port, path: request.url,
       method: request.method, headers: request.headers }, async reply => {
       reply.on('error', error => response.destroy(error));
+      if (delayedDirectory) {
+        delayedDirectory.arrived.resolve(true);
+        await delayedDirectory.release.promise;
+      }
       if (imGate?.afterCommit) {
         imGate.arrived = true;
         await imGate.release.promise;
@@ -469,12 +486,7 @@ control = createServer(async (request, response) => {
     }
     if (command === 'hold-account-state' && !accountStateGate) {
       advertiseSignInProviders = true;
-      accountStateGate = {
-        authenticated: url.searchParams.get('authenticated') === '1',
-        arrived: Promise.withResolvers(),
-        release: Promise.withResolvers(),
-        timeout: setTimeout(releaseAccountState, 30_000),
-      };
+      holdAccountState(url.searchParams.get('authenticated') === '1', url.searchParams.get('phase') === 'response');
       return responseJSON(response, { ok: true });
     }
     if (command === 'account-state-arrived' && accountStateGate) {
@@ -482,6 +494,7 @@ control = createServer(async (request, response) => {
     }
     if (command === 'release-account-state') {
       releaseAccountState();
+      if (url.searchParams.get('holdNext') === '1') holdAccountState(true);
       return responseJSON(response, { ok: true });
     }
     if (command === 'expire-account-sessions') {
@@ -649,6 +662,16 @@ control = createServer(async (request, response) => {
       return responseJSON(response, { groupId });
     }
     if (command === 'prepare-relaunch-chats') {
+      // The newest group must surface even when older DMs fill the first screen.
+      const olderChats = url.searchParams.get('crowded') === '1' ? 8 : 0;
+      for (let index = 0; index < olderChats; index++) {
+        const contact = index === 0 ? cardOwner : await enroll(`relaunch-${index}@example.test`, 'Teammate ' + index);
+        const auth = { bearer: contact.sessionToken };
+        const { relationship } = await friend({ action: 'request', code: phone.profile.code, version: 0 }, auth);
+        await friend({ action: 'respond', code: contact.profile.code, version: relationship.version,
+          decision: 'accept' }, { bearer: phone.sessionToken });
+        await friend({ action: 'send', code: phone.profile.code, text: 'See you at practice.', clientId: randomUUID() }, auth);
+      }
       timeOffset += 60_001;
       const groupId = await createPhoneGroup('Weekend plans');
       const direct = text => friend({ action: 'send', code: phone.profile.code, text, clientId: randomUUID() }, peerAuth);
@@ -659,6 +682,19 @@ control = createServer(async (request, response) => {
       const latest = await group('Platform three.');
       return responseJSON(response, { groupId, directFirst: first.message.id, directLast: last.message.id,
         groupFirst: earlier.message.id, groupLast: latest.message.id });
+    }
+    if (command === 'block-peer-from-another-device') {
+      await friend({ action: 'safety-block', actorCode: phone.profile.code, code: peer.profile.code },
+        { bearer: phone.sessionToken });
+      const { messages } = await friend({ action: 'group-view', groupId: url.searchParams.get('groupId') },
+        { bearer: phone.sessionToken });
+      if (messages.length) return responseJSON(response, { ok: false });
+      if (url.searchParams.get('marker') === '1') {
+        const { message } = await friend({ action: 'group-send', groupId: url.searchParams.get('groupId'),
+          text: 'See the new timetable.', clientId: randomUUID() }, { bearer: phone.sessionToken });
+        return responseJSON(response, { ok: true, messageId: message.id });
+      }
+      return responseJSON(response, { ok: true });
     }
     if (command === 'send-while-closed') {
       const { message } = await friend({ action: 'send', code: phone.profile.code,
