@@ -260,6 +260,9 @@ export function startBrowserFriendsWatch(account: Account, watchRevisions = true
     refreshAuth();
   };
   const unsubscribeBrowserAuth = subscribeBrowserFriendsAuth(event => {
+    // Another tab may replace this session before the next account read.
+    // Drop the old deadline now, including if this document reloads mid-change.
+    if (cooldown.until) setWatchRetry(cooldown, 0);
     if (event.phase === "settled") {
       settleAuth(event.id);
     } else if (!pendingAuth.has(event.id)) {
