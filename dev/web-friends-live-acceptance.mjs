@@ -200,6 +200,97 @@ try {
     assert.equal(legacyWatches, proxyRejectsWatch ? 1 : 0, 'Unsupported watch must fall back to snapshot reads');
     await legacy.close();
   }
+  // A busy subscription must not block account reads or be started again on every reload.
+  const limited = await owner.newPage();
+  limited.on('pageerror', error => errors.push(error.message));
+  const attempts = [];
+  let snapshots = 0;
+  await limited.route('**/api/friends', async route => {
+    if (isSnapshot(route.request())) snapshots++;
+    if (isWatch(route.request())) {
+      attempts.push(Date.now());
+      if (attempts.length === 1) {
+        return route.fulfill({ status: 429, headers: { 'Retry-After': '9' }, contentType: 'text/plain', body: 'Busy' });
+      }
+    }
+    await route.continue();
+  });
+  await limited.goto(service.origin + '/app');
+  await expect(limited.getByTestId('web-workspace')).toBeVisible();
+  await expect.poll(() => attempts.length).toBe(1);
+  await expect.poll(() => snapshots).toBeGreaterThan(1);
+  await limited.reload();
+  await expect(limited.getByTestId('web-workspace')).toBeVisible();
+  const during = 'While live delivery is limited';
+  const { room } = await act(replacement, 'group-create', { title: during, people: [ownerCode], clientId: randomUUID() });
+  const row = limited.getByTestId('web-group-conversation').filter({ hasText: during });
+  await expect(row).toHaveAttribute('data-group-id', room.id, { timeout: 8000 });
+  assert.equal(attempts.length, 1, 'A fallback snapshot should show the invitation before retrying the watch');
+  assert.ok(snapshots <= 6, 'No tight loop of snapshot requests');
+  await expect.poll(() => attempts.length, { timeout: 10_000 }).toBe(2);
+  assert.ok(attempts[1] - attempts[0] >= 9000, 'A reload cannot reset the server retry interval');
+  await expect(row).toHaveCount(1);
+  await limited.close();
+  console.log('PASS a 429 survives reload, account changes arrive during backoff and only one watch resumes');
+  const revoked = await owner.newPage();
+  let rejectedWatches = 0;
+  await revoked.route('**/api/friends', async route => {
+    if (isWatch(route.request())) {
+      rejectedWatches++;
+      return route.fulfill({ status: 429, json: { error: { code: 'friends_busy', retryAfter: 30 } } });
+    }
+    await route.continue();
+  });
+  const confirmed = revoked.waitForResponse(reply => rejectedWatches > 0 && isSnapshot(reply.request()) && reply.ok());
+  await revoked.goto(service.origin + '/app');
+  await expect(revoked.getByTestId('web-workspace')).toBeVisible();
+  assert.equal((await (await confirmed).json()).profile?.code, peerCode);
+  const changed = revoked.waitForResponse(reply => isSnapshot(reply.request()) && reply.ok(), { timeout: 8000 });
+  await act(replacement, 'auth-logout', { actorCode: peerCode });
+  assert.equal((await (await changed).json()).auth.signedIn, false);
+  await expect(revoked.getByTestId('web-workspace')).toHaveCount(0, { timeout: 8000 });
+  await expect(revoked.getByTestId('web-sign-in')).toBeVisible();
+  assert.equal(rejectedWatches, 1, 'Revocation must not have to wait for the throttled watch');
+  await revoked.close();
+  console.log('PASS a remote sign-out hides the private workspace while the watch is rate limited');
+
+  // Change the browser account while the first tab is masked. Reload before
+  // the tab reads the new identity, so in-memory identity comparison cannot help.
+  const switching = await browser.newContext();
+  const firstCode = await signIn(switching, 'watch-first@example.test', 'First reader');
+  const reader = await switching.newPage();
+  let readerWatches = 0;
+  await reader.route('**/api/friends', async route => {
+    if (isWatch(route.request()) && ++readerWatches === 1) {
+      return route.fulfill({ status: 429, json: { error: { code: 'friends_busy', retryAfter: 30 } } });
+    }
+    await route.continue();
+  });
+  const firstRead = reader.waitForResponse(reply => readerWatches > 0 && isSnapshot(reply.request()) && reply.ok());
+  await reader.goto(service.origin + '/app');
+  assert.equal((await (await firstRead).json()).profile?.code, firstCode);
+  await expect(reader.getByTestId('web-workspace')).toBeVisible();
+  const canceled = randomUUID();
+  const notifyAuth = (phase, id) => reader.evaluate(event => {
+    const sender = new BroadcastChannel('agentroom-friends-browser-auth-v2');
+    sender.postMessage(event);
+    sender.close();
+  }, { phase, id });
+  await notifyAuth('changing', canceled);
+  await expect(reader.getByTestId('web-workspace')).toHaveCount(0);
+  await notifyAuth('settled', canceled);
+  await expect(reader.getByTestId('web-account-profile-link')).toContainText('First reader');
+  await reader.reload();
+  await expect(reader.getByTestId('web-account-profile-link')).toContainText('First reader');
+  assert.equal(readerWatches, 1, 'An unsuccessful sign-out must preserve backoff for the current account');
+  await notifyAuth('changing', randomUUID());
+  await expect(reader.getByTestId('web-workspace')).toHaveCount(0);
+  await act(switching, 'auth-logout', { actorCode: firstCode });
+  await signIn(switching, 'watch-next@example.test', 'Next reader');
+  await Promise.all([reader.waitForRequest(isWatch, { timeout: 5000 }), reader.reload()]);
+  await expect(reader.getByTestId('web-account-profile-link')).toContainText('Next reader');
+  await switching.close();
+  console.log('PASS an account change followed by a reload starts the new watch immediately');
   assert.deepEqual(errors, []);
   console.log('PASS Web Friends watch shares one foreground subscription, clears a revoked workspace before readback, rebinds, and supports older services');
 } finally {

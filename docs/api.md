@@ -18,6 +18,8 @@ With `accountIMProtocol: 1`, an authorized publisher can add `accountKind` (scou
 - `POST /api/local-first/conversation` `{origin,actorCode,action,key?,value?}` 提供 `get|save|clear|clear-all`。每账号最多 32 项、每项 400 KB，超限时淘汰最久未更新的项。缓存只用于离线展示，不恢复授权、已读回执或发送。
 - `POST /api/friends/watch` `{revision}` 由个人服务代理到 Friends 的长轮询，最多等待 10 秒；revision 变化、超时或中止时返回 `{revision,serviceId}`。每个账号最多 4 个并发 watch，超出返回 429 `too_many_friend_watches`；旧服务返回 404/405/501 时客户端回退为 10 秒定时刷新。详见[本地优先收件箱](personal/local-first.md)。
 
+托管 Web 通过 `POST /api/friends` 的 `watch` 动作订阅账号变化。订阅收到 429 时，优先读取响应中的 `error.retryAfter` 或 `Retry-After` 秒数，至少等待 5 秒。前台标签页在等待期间按 5 秒间隔读取账号快照，隐藏后停止。标签页只在 `sessionStorage` 保存下次订阅的时间，不写入账号或消息。刷新后沿用等待时间，存储不可用时使用当前页面的内存。
+
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
 ## Agent-callable chat tools (GET-542)

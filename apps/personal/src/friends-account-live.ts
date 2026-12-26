@@ -1,10 +1,11 @@
 import { activeLocale } from "@agentstudio/i18n";
 import { api, RequestError } from "./api";
+import { readFriendsResponse } from "./friends-diagnostics";
 import type { createFriendsAccountState } from "./friends-account-state";
 import { subscribeBrowserFriendsAuth } from "./friends-browser-auth";
 
 type Account = ReturnType<typeof createFriendsAccountState>;
-type WatchResult = number | "expired" | "unsupported" | "retry";
+type WatchResult = number | "expired" | "unsupported" | "retry" | { retryAt: number };
 const fallbackInterval = 5000;
 const browserAuthDeadline = 18_000;
 const isRevision = (revision: unknown): revision is number =>
@@ -18,6 +19,11 @@ async function watchRevision(revision: number, signal: AbortSignal): Promise<Wat
     signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
   });
   if ([204, 404, 405, 501].includes(response.status)) return "unsupported";
+  if (response.status === 429) {
+    const failure = await readFriendsResponse<never>(response).catch(error => error);
+    const delay = failure instanceof RequestError && failure.retryAfter ? failure.retryAfter * 1000 : fallbackInterval;
+    return { retryAt: Date.now() + Math.max(fallbackInterval, delay) };
+  }
   const result: { revision?: unknown; error?: { code?: unknown } } | null = await response.json();
   if (response.status === 401 && result?.error?.code === "friend_login_required") return "expired";
   if (response.status === 400 && result?.error?.code === "invalid_input") return "unsupported";
@@ -37,9 +43,44 @@ function waitForRetry(signal: AbortSignal, delay = fallbackInterval) {
   });
 }
 
-async function follow(account: Account, code: string, signal: AbortSignal) {
+// Retain just the next allowed time in this tab. A page reload should not
+// repeat a rate-limited watch. No account or session identifiers are stored.
+const watchRetryKey = "pile-in.friends.watch-after";
+function readWatchRetry() {
+  try {
+    const deadline = Number(sessionStorage.getItem(watchRetryKey));
+    const now = Date.now();
+    if (Number.isSafeInteger(deadline) && deadline > now && deadline - now <= 86_400_000) return deadline;
+  } catch { /* Storage may be disabled. */ }
+  return 0;
+}
+
+function setWatchRetry(cooldown: { until: number }, deadline: number) {
+  cooldown.until = deadline;
+  persistWatchRetry(deadline);
+}
+
+function persistWatchRetry(deadline: number) {
+  try {
+    if (deadline) sessionStorage.setItem(watchRetryKey, String(deadline));
+    else sessionStorage.removeItem(watchRetryKey);
+  } catch { /* In-memory backoff still applies. */ }
+}
+
+async function follow(account: Account, code: string, signal: AbortSignal, cooldown: { until: number }) {
   let watchSupported = true;
   while (!signal.aborted) {
+    if (cooldown.until) {
+      const remaining = cooldown.until - Date.now();
+      if (remaining > 0) {
+        await waitForRetry(signal, Math.min(fallbackInterval, remaining));
+        // The limit is per watch. Use the same snapshot fallback as an older
+        // server so changes and access revocations can still reach this tab.
+        if (!signal.aborted && Date.now() < cooldown.until) await account.refresh();
+        continue;
+      }
+      setWatchRetry(cooldown, 0);
+    }
     const revision = account.getSnapshot().state?.revision;
     if (!watchSupported || !isRevision(revision)) {
       await waitForRetry(signal);
@@ -48,6 +89,11 @@ async function follow(account: Account, code: string, signal: AbortSignal) {
     }
     const result = await watchRevision(revision, signal).catch(() => "retry" as const);
     if (signal.aborted) return;
+    if (typeof result === "object") {
+      setWatchRetry(cooldown, result.retryAt);
+      await account.refresh({ fresh: true });
+      continue;
+    }
     if (result === "expired") {
       const current = account.getSnapshot().state;
       if (current?.profile?.code !== code || current.auth?.signedIn !== true) return;
@@ -172,9 +218,16 @@ export function startFriendsRevisionWatch(account: Account) {
 
 export function startBrowserFriendsWatch(account: Account, watchRevisions = true) {
   let active: { code: string; controller: AbortController } | undefined;
+  const cooldown = { until: watchRevisions ? readWatchRetry() : 0 };
+  let previousCode: string | undefined;
   const reconcile = () => {
     const state = account.getSnapshot().state;
-    const code = watchRevisions && !document.hidden && state?.auth?.signedIn === true ? state.profile?.code : undefined;
+    const signedIn = state?.auth?.signedIn === true ? state.profile?.code : undefined;
+    if (cooldown.until && (state?.auth?.signedIn === false || (signedIn && previousCode && signedIn !== previousCode))) {
+      setWatchRetry(cooldown, 0);
+    }
+    if (signedIn) previousCode = signedIn;
+    const code = watchRevisions && !document.hidden ? signedIn : undefined;
     if (active?.code === code) return;
     active?.controller.abort();
     if (!code) {
@@ -183,7 +236,8 @@ export function startBrowserFriendsWatch(account: Account, watchRevisions = true
     }
     const controller = new AbortController();
     active = { code, controller };
-    void follow(account, code, controller.signal);
+    if (cooldown.until > Date.now()) persistWatchRetry(cooldown.until);
+    void follow(account, code, controller.signal, cooldown);
   };
   const onVisibility = () => {
     reconcile();
@@ -211,6 +265,10 @@ export function startBrowserFriendsWatch(account: Account, watchRevisions = true
     refreshAuth();
   };
   const unsubscribeBrowserAuth = subscribeBrowserFriendsAuth(event => {
+    // Another tab may replace this session before the next account read.
+    // A reload mid-change must not inherit another account's deadline. Keep it
+    // in memory until we know whether the original account is still signed in.
+    if (cooldown.until) persistWatchRetry(0);
     if (event.phase === "settled") {
       settleAuth(event.id);
     } else if (!pendingAuth.has(event.id)) {
