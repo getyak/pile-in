@@ -553,7 +553,8 @@ private struct RoomShareAgentView: View {
     private var target: RoomShareTarget? {
         switch audience {
         case .friend: selectedFriend.map(RoomShareTarget.friend)
-        case .email: RoomShareTarget.normalizedEmail(email).map(RoomShareTarget.email)
+        case .email:
+            store.supportsEmailShare(for: agent) ? RoomShareTarget.normalizedEmail(email).map(RoomShareTarget.email) : nil
         case .publicLink: .publicLink
         }
     }
@@ -611,6 +612,7 @@ private struct RoomShareAgentView: View {
     private var audienceSection: some View {
         Section("Who can open the card") {
             ForEach(RoomShareAudience.allCases, id: \.self) { option in
+                let supported = option != .email || store.supportsEmailShare(for: agent)
                 Button {
                     audience = option
                     problem = nil
@@ -622,7 +624,8 @@ private struct RoomShareAgentView: View {
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(option.title).font(.headline)
-                            Text(option.accessDescription).font(.footnote).foregroundStyle(.secondary)
+                            Text(supported ? option.accessDescription : "Update the source Mac to share with a verified email.")
+                                .font(.footnote).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
                         Image(systemName: audience == option ? "checkmark.circle.fill" : "circle")
@@ -635,6 +638,7 @@ private struct RoomShareAgentView: View {
                     .accessibilityElement(children: .combine)
                 }
                 .buttonStyle(.plain)
+                .disabled(!supported)
                 .accessibilityAddTraits(audience == option ? .isSelected : [])
                 .accessibilityIdentifier("room-agent-share-audience-\(option.rawValue)")
             }
@@ -647,7 +651,7 @@ private struct RoomShareAgentView: View {
         switch audience {
         case .friend:
             Section("Recipient") {
-                if store.acceptedFriends.isEmpty {
+                if store.acceptedFriends.isEmpty && store.supportsEmailShare(for: agent) {
                     Text("You can share with a verified email before you add friends.")
                         .foregroundStyle(.secondary)
                         .listRowBackground(RoomTheme.surface)
@@ -675,7 +679,7 @@ private struct RoomShareAgentView: View {
                     .listRowBackground(RoomTheme.surface)
                     .accessibilityIdentifier("room-agent-share-email")
             }
-            .disabled(generating)
+            .disabled(generating || !store.supportsEmailShare(for: agent))
         case .publicLink:
             EmptyView()
         }

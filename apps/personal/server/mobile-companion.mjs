@@ -307,7 +307,8 @@ export function createMobileCompanion({
       }
     }
     authorize(current);
-    return { ...source(), agents, threads, approvals };
+    return { ...source(), agents, threads, approvals,
+      ...(config.allowSharing && sharing && { shareAudiences: ['friend', 'email', 'public'] }) };
   }
 
   async function openAgent(request, id, current) {

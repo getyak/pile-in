@@ -656,6 +656,11 @@ final class RoomStore {
         agents.first { $0.id == agent.id }?.canShare == true
     }
 
+    func supportsEmailShare(for agent: RoomAgent) -> Bool {
+        guard let route = agentRoutes[agent.id] else { return false }
+        return sourceStates[route.sourceId]?.shareAudiences?.contains(RoomShareAudience.email.rawValue) == true
+    }
+
     func canManageShares(_ agent: RoomAgent) -> Bool {
         // A binding change can prevent new links while existing links remain revocable.
         agents.contains { $0.id == agent.id } && agentRoutes[agent.id] != nil
@@ -683,12 +688,15 @@ final class RoomStore {
             if case .email(let email) = target, RoomShareTarget.normalizedEmail(email) != email {
                 throw RoomServerError(status: 400, message: String(localized: "Enter a valid email address."))
             }
+            guard var body = target.sourceRequestFields(supportedAudiences: self.sourceStates[route.sourceId]?.shareAudiences) else {
+                throw RoomServerError(status: 409, message: String(localized: "Update the source Mac to share with a verified email."))
+            }
             let material = legacyMatch ? legacyMaterial : String(
                 decoding: try JSONEncoder().encode([audience.rawValue, recipient ?? "", name, description]), as: UTF8.self
             )
-            var body = ["audience": audience.rawValue, "name": name, "description": description,
-                        "clientId": try self.receipt(key, material: material)]
-            body["recipient"] = recipient
+            body["name"] = name
+            body["description"] = description
+            body["clientId"] = try self.receipt(key, material: material)
             let response = try await transport.call(AgentShareReply.self, "agents/\(route.value)/share", body: body)
             guard self.account?.token == transport.account.token else { return nil }
             guard Self.serviceLink(response.url, origin: transport.account.origin, field: "card") != nil else {

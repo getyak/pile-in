@@ -105,6 +105,16 @@ enum RoomShareTarget {
         }
     }
 
+    func sourceRequestFields(supportedAudiences: [String]?) -> [String: String]? {
+        switch self {
+        case .friend(let friend): ["recipient": friend.id]
+        case .publicLink: [:]
+        case .email(let email):
+            supportedAudiences?.contains(RoomShareAudience.email.rawValue) == true
+                ? ["audience": RoomShareAudience.email.rawValue, "recipient": email] : nil
+        }
+    }
+
     static func normalizedEmail(_ input: String) -> String? {
         let email = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let pattern = /^[a-z0-9!#$%&'*+\/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/
@@ -297,6 +307,7 @@ struct SourceState: Decodable, Sendable {
     let agents: [Agent]
     let threads: [Thread]
     let approvals: [Approval]
+    let shareAudiences: [String]?
 }
 
 struct AccountSourceDirectory: Decodable, Sendable {

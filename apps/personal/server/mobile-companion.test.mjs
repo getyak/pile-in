@@ -188,6 +188,7 @@ test('mobile Agent sharing requires a valid explicit audience and matching recip
   const attempt = fields => f.api(path, { clientId: randomUUID(), ...fields });
   assert.equal((await attempt({ audience: 'email', recipient: 'reader@example.test' })).status, 401);
   await f.pair();
+  assert.deepEqual((await f.api('/state')).value.shareAudiences, ['friend', 'email', 'public']);
   for (const fields of [
     { audience: null },
     { audience: 'group', recipient: friendCode },
@@ -208,12 +209,17 @@ test('mobile Agent sharing requires a valid explicit audience and matching recip
   assert.equal((await attempt({ audience: 'public' })).status, 200);
   assert.equal(f.cardCalls[2].audience, 'public');
   assert.equal(Object.hasOwn(f.cardCalls[2], 'recipient'), false);
+  assert.equal((await attempt({ recipient: friendCode })).status, 200);
+  assert.equal(f.cardCalls[3].audience, 'friend');
+  assert.equal((await attempt({})).status, 200);
+  assert.equal(f.cardCalls[4].audience, 'public');
 });
 
 test('approval and sharing require explicit source permission', async t => {
   const f = await fixture(t, { allowApprovals: false, allowSharing: false });
   await f.pair();
   assert.deepEqual((await f.api('/state')).value.approvals, []);
+  assert.equal((await f.api('/state')).value.shareAudiences, undefined);
   assert.equal((await f.api('/decisions/dec_a', { choice: 'reject', version: 1, clientId: randomUUID() })).status, 403);
   assert.equal((await f.api('/agents/agent_a/share', { clientId: randomUUID() })).status, 403);
 });

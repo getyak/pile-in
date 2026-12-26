@@ -71,6 +71,7 @@
 "Anyone with the link" = "持链接的任何人";
 "Only the selected friend can start a chat after signing in." = "只有选中的好友登录后才能开始聊天。";
 "Only someone signed in with the matching verified email can start a chat." = "只有使用该邮箱验证并登录的收件人才能开始聊天。";
+"Update the source Mac to share with a verified email." = "更新来源 Mac 上的 AgentRoom 后，即可通过已验证的邮箱分享。";
 "Guests can open the card without signing in. You approve each guest’s first message." = "访客无需登录即可打开名片。每位访客的第一条消息都需要你审批。";
 "Recipient" = "收件人";
 "Choose a friend" = "选择一位好友";
