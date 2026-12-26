@@ -403,6 +403,10 @@ struct RoomChatView: View {
         let height: CGFloat
         let atEnd: Bool
         let missingBottom: CGFloat
+
+        static func isNearBottom(_ geometry: ScrollGeometry) -> Bool {
+            geometry.contentSize.height - geometry.visibleRect.maxY <= 40
+        }
     }
 
     /// The scrolling timeline with its anchors, dialogs and the jump-to-latest control.
@@ -421,14 +425,25 @@ struct RoomChatView: View {
         .roomChatTimestampSwipe(reveal: $timestampReveal)
         .scrollPosition(id: followingInitialTail ? .constant(nil) : $topVisibleMessageID,
                         anchor: followingInitialTail ? .bottom : .top)
-        .onScrollPhaseChange { _, phase in
-            if phase == .interacting { followingInitialTail = false }
+        .onScrollPhaseChange { previous, phase, context in
+            if phase == .interacting {
+                followingInitialTail = false
+                portraitReadingID = nil
+            }
+            // The lazy stack can revise its height during deceleration. Reconcile
+            // the end state against the final geometry of the reader's gesture.
+            if phase == .idle, previous == .decelerating || previous == .interacting {
+                nearBottom = TimelineViewport.isNearBottom(context.geometry)
+            }
         }
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.99) { ids in
-            guard verticalSizeClass != .compact, isActiveChat, composerFocused, !nearBottom else { return }
+            guard verticalSizeClass != .compact, isActiveChat, composerFocused, !nearBottom, !ids.isEmpty else { return }
             // The first scroll-position target can be a sliver under the navigation bar.
             // Retain a complete message before the keyboard and title change heights.
             let visible = Set(ids)
+            // A taller keyboard viewport can reveal older rows before the size
+            // class changes. Keep the existing full row as long as it still fits.
+            if let portraitReadingID, visible.contains(portraitReadingID) { return }
             portraitReadingID = rows.first { visible.contains($0.id) }?.id
         }
         .onChange(of: compactComposer) { _, compact in
@@ -470,7 +485,7 @@ struct RoomChatView: View {
         // finishes, the old last row may be well outside the visible region.
         .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
             TimelineViewport(height: geometry.containerSize.height,
-                             atEnd: geometry.contentSize.height - geometry.visibleRect.maxY <= 40,
+                             atEnd: TimelineViewport.isNearBottom(geometry),
                              missingBottom: followingInitialTail ? max(0, geometry.contentSize.height - geometry.visibleRect.maxY) : 0)
         } action: { previous, current in
             // A fast swipe can evict the bottom row of the lazy stack before its
