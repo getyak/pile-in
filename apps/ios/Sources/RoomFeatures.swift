@@ -424,7 +424,7 @@ struct RoomChatView: View {
         }
         .roomChatTimestampSwipe(reveal: $timestampReveal)
         .scrollPosition(id: followingInitialTail ? .constant(nil) : $topVisibleMessageID,
-                        anchor: followingInitialTail ? .bottom : .top)
+                        anchor: followingInitialTail ? .bottom : (compactComposer ? .center : .top))
         .onScrollPhaseChange { previous, phase, context in
             if phase == .interacting {
                 followingInitialTail = false
@@ -441,21 +441,20 @@ struct RoomChatView: View {
             // The first scroll-position target can be a sliver under the navigation bar.
             // Retain a complete message before the keyboard and title change heights.
             let visible = Set(ids)
-            // A taller keyboard viewport can reveal older rows before the size
-            // class changes. Keep the existing full row as long as it still fits.
-            if let portraitReadingID, visible.contains(portraitReadingID) { return }
-            portraitReadingID = rows.first { visible.contains($0.id) }?.id
+            let fullRows = rows.compactMap { visible.contains($0.id) ? $0.id : nil }
+            portraitReadingID = fullRows.isEmpty ? nil : fullRows[fullRows.count / 2]
         }
-        .onChange(of: compactComposer) { _, compact in
-            guard compact, let id = portraitReadingID else { return }
-            // A partially dismissed keyboard can re-enter compact layout in landscape.
-            // Only the transition from portrait owns this position.
-            portraitReadingID = nil
-            guard !nearBottom, !followingInitialTail,
-                  rows.contains(where: { $0.id == id }) else { return }
-            // Keyboard rotation can briefly collapse the scroll view to zero
-            // height. Let the position binding resolve the row after layout.
-            topVisibleMessageID = id
+        .background {
+            RoomChatRotationObserver(readingID: portraitReadingID) { id in
+                guard compactComposer, portraitReadingID != nil else { return }
+                portraitReadingID = nil
+                guard !nearBottom, !followingInitialTail, rows.contains(where: { $0.id == id }) else { return }
+                // A one-off proxy scroll can be undone by a stale bound position
+                // on the next update (for example when a message arrives).
+                topVisibleMessageID = id
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         .onChange(of: isActiveChat && composerFocused) { _, editing in
             if !editing { portraitReadingID = nil }

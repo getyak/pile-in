@@ -910,7 +910,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let original = device.orientation
         defer {
             app.terminate()
-            if original.isValidInterfaceOrientation { device.orientation = original }
+            device.orientation = original.isValidInterfaceOrientation ? original : .portrait
         }
         device.orientation = .portrait
         app.launch()
@@ -990,7 +990,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         continueAfterFailure = false
         let device = XCUIDevice.shared
         let original = device.orientation
-        defer { if original.isValidInterfaceOrientation { device.orientation = original } }
+        defer { device.orientation = original.isValidInterfaceOrientation ? original : .portrait }
         device.orientation = .portrait
         let (app, endpoint) = try await openIMFixture(preparation: "prepare-im-older-quote")
         defer { app.terminate() }
@@ -1964,9 +1964,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     @MainActor
     func testGuestApprovalPresentation() async throws {
         continueAfterFailure = false
-        let raw = try XCTUnwrap(Bundle(for: Self.self).object(forInfoDictionaryKey: "AgentRoomFixtureURL") as? String)
-        let endpoint = try XCTUnwrap(URL(string: raw))
-        XCTAssertEqual(endpoint.host, "127.0.0.1")
+        let endpoint = try fixtureEndpoint()
         let fixture: Contract = try await read("contract", at: endpoint)
 
         let app = XCUIApplication()
@@ -2077,9 +2075,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     @MainActor
     func testOwnedAgentMarkdownBlocks() async throws {
         continueAfterFailure = false
-        let raw = try XCTUnwrap(Bundle(for: Self.self).object(forInfoDictionaryKey: "AgentRoomFixtureURL") as? String)
-        let endpoint = try XCTUnwrap(URL(string: raw))
-        XCTAssertEqual(endpoint.host, "127.0.0.1")
+        let endpoint = try fixtureEndpoint()
         let fixture: Contract = try await read("contract", at: endpoint)
         guard let inference = fixture.inference else {
             throw XCTSkip("Set AGENTROOM_IOS_REAL_MODEL and use a fresh fixture for this journey.")
@@ -2294,9 +2290,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     @MainActor
     func testOwnedChatVisuals() async throws {
         continueAfterFailure = false
-        let raw = try XCTUnwrap(Bundle(for: Self.self).object(forInfoDictionaryKey: "AgentRoomFixtureURL") as? String)
-        let endpoint = try XCTUnwrap(URL(string: raw))
-        XCTAssertEqual(endpoint.host, "127.0.0.1")
+        let endpoint = try fixtureEndpoint()
         let fixture: Contract = try await read("contract", at: endpoint)
         guard let inference = fixture.inference else {
             throw XCTSkip("Set AGENTROOM_IOS_REAL_MODEL for this journey.")
@@ -2486,9 +2480,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     private func fixtureEndpoint() throws -> URL {
-        let raw = try XCTUnwrap(Bundle(for: Self.self).object(forInfoDictionaryKey: "AgentRoomFixtureURL") as? String)
+        // An incremental reinstall can briefly start a previous runner. Prefer
+        // the per-invocation endpoint to metadata embedded in its test bundle.
+        let environment = ProcessInfo.processInfo.environment
+        let bundled = Bundle(for: Self.self).object(forInfoDictionaryKey: "AgentRoomFixtureURL") as? String
+        let raw = try XCTUnwrap(environment["AGENTROOM_UI_FIXTURE_URL"] ?? bundled)
         let endpoint = try XCTUnwrap(URL(string: raw))
-        XCTAssertEqual(endpoint.host, "127.0.0.1")
+        guard endpoint.scheme == "http", endpoint.host == "127.0.0.1", endpoint.port != nil else {
+            throw URLError(.badURL)
+        }
         return endpoint
     }
 
@@ -2797,7 +2797,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             XCTAssertNotEqual(phoneAuthority, peerAuthority)
         }
         tapTabAction("room-account", in: app)
-        tap(identified("room-matrix-account", in: app))
+        tapListItem(identified("room-matrix-account", in: app), in: app)
         let home = app.textFields["room-matrix-homeserver"]
         tap(home)
         home.typeText(matrix.homeserver)
@@ -3051,7 +3051,10 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         element.tap()
     }
 
-    @MainActor private func back(in app: XCUIApplication) { tap(app.navigationBars.buttons.firstMatch) }
+    @MainActor private func back(in app: XCUIApplication) {
+        let compact = app.buttons["room-chat-compact-back"]
+        tap(compact.exists ? compact : app.navigationBars.buttons.firstMatch)
+    }
 
     @MainActor private func captureChatScreen(_ name: String, in app: XCUIApplication) {
         // A rotated application screenshot can clip half of the isolated chat.

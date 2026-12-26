@@ -1,5 +1,35 @@
 import SwiftUI
 
+/// The keyboard and the navigation bar can temporarily reduce the timeline's
+/// height to zero. Restore a reading position only after UIKit finishes rotating.
+struct RoomChatRotationObserver: UIViewControllerRepresentable {
+    let readingID: String?
+    let restore: (String) -> Void
+
+    final class Observer: UIViewController {
+        var configuration: RoomChatRotationObserver?
+
+        override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+            super.viewWillTransition(to: size, with: coordinator)
+            guard let id = configuration?.readingID else { return }
+            coordinator.animate(alongsideTransition: nil) { [weak self] context in
+                guard !context.isCancelled else { return }
+                self?.configuration?.restore(id)
+            }
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Observer {
+        let observer = Observer()
+        observer.view.backgroundColor = .clear
+        return observer
+    }
+
+    func updateUIViewController(_ observer: Observer, context: Context) {
+        observer.configuration = self
+    }
+}
+
 struct RoomPinnedMessageEntry: Identifiable {
     let id: String
     let title: String
