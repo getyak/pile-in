@@ -50,6 +50,7 @@ Native acceptance uses SwiftUI accessibility identifiers and the actual target s
 | Settings and notifications | `room-account`, `room-notification-enable`, `room-notification-settings`, `room-notification-preview`, `room-live-activity-settings` |
 | Settings → My account → Full email discovery | `room-email-discovery`, `room-email-discovery-retry` |
 | Account sign-in devices | `room-account-sessions-open`, `room-account-sessions`, `room-account-session-current`, `room-account-session-other`, `room-account-sessions-refresh`, `room-account-sessions-empty`, `room-account-sessions-unsupported`, `room-account-sessions-error`, `room-account-session-revoke`, `room-account-session-revoke-confirm`, `room-account-session-change-status` |
+| Compact landscape editing | `room-chat-compact-back`, `room-chat-compact-recipient`, `room-chat-compact-hide-keyboard` |
 | Chats | `room-chat-list`, `room-chat-<id>`, `room-chat-detail`, `room-chat-latest`, `room-message-composer`, `room-message-send` |
 | Restored Friends history | Match the preview on `room-chat-<id>` and each confirmed bubble by `room-message-<messageId>`. A preview alone does not establish that the conversation body is readable. See [IM journeys](personal/im-journeys.md). |
 | iPhone service rows and guide | `room-chat-service/guide`, `room-chat-service/community`, `room-feedback-contact`, `room-guide`, `room-guide-connect`, `room-guide-community`, `room-guide-agents`, `room-guide-friend`, `room-guide-feedback` |

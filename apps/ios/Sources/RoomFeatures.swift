@@ -128,6 +128,12 @@ struct RoomChatView: View {
     @State private var excerptReview: RoomAgentExcerptReview?
     @State private var excerptAttempt: ExcerptAttempt?
     @State private var composerFocused = false
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.dismiss) private var dismissChat
+    @State private var shortViewport = false
+    private var compactComposer: Bool {
+        verticalSizeClass == .compact && isActiveChat && composerFocused && shortViewport
+    }
     @State private var sendFeedback = 0
     @State private var isComposing = false
 
@@ -338,6 +344,7 @@ struct RoomChatView: View {
     /// Timeline above the read-only banner or the composer, with the send-side tasks.
     private func chatColumn(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
         VStack(spacing: 0) {
+            if compactComposer { compactChatControls }
             if let access = groupPinAccess, let detail = groupDetail, let pins = detail.messagePins {
                 groupPinsBar(pins, access: access, canManage: detail.canManageMessagePins == true, scroll: scroll)
                     .id(access)
@@ -393,7 +400,8 @@ struct RoomChatView: View {
         return ScrollView {
             timeline(scroll: scroll, tailID: tailID, loadingOlder: loadingOlder, rows: rows)
                 .padding(.horizontal, chat.kind == .friend ? 10 : 14)
-                .padding(.vertical, 12)
+                .padding(.top, 12)
+                .padding(.bottom, compactComposer ? 0 : 12)
                 .frame(maxWidth: 820)
                 .frame(maxWidth: .infinity)
         }
@@ -402,6 +410,14 @@ struct RoomChatView: View {
                         anchor: followingInitialTail ? .bottom : .top)
         .onScrollPhaseChange { _, phase in
             if phase == .interacting { followingInitialTail = false }
+        }
+        .onChange(of: verticalSizeClass == .compact && composerFocused) { _, editing in
+            // Rotation and the keyboard can resize the timeline in separate passes.
+            // Hold the tail only for a reader who was there before the transition.
+            if editing, nearBottom, isActiveChat {
+                followingInitialTail = true
+                topVisibleMessageID = nil
+            }
         }
         .onChange(of: isActiveChat, initial: true) { _, active in
             if active, chat.kind == .agent {
@@ -558,9 +574,14 @@ struct RoomChatView: View {
         ScrollViewReader { scroll in
             chatColumn(scroll: scroll, rows: rows, tailID: tailID, loadingOlder: olderRequest != nil)
         }
+        // Under 260 points the normal title and input can leave less than two
+        // lines of conversation. Observe the bottom edge so hiding the title
+        // doesn't change the measurement, and keep it when using a hardware keyboard.
+        .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < 260 } action: { shortViewport = $0 }
         .background(RoomChatBackground())
         .navigationTitle(store.displayTitle(for: chat))
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(compactComposer ? .hidden : .automatic, for: .navigationBar)
         .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar {
             if let openContact {
@@ -1714,6 +1735,40 @@ struct RoomChatView: View {
             .accessibilityIdentifier("room-account-draft-keep-local")
         Button(action: draftActions.useRemote) { Text("Use the other draft").frame(minHeight: 44) }
             .accessibilityIdentifier("room-account-draft-use-remote")
+    }
+
+    // On a short landscape screen the keyboard and navigation bar can leave less
+    // than one line for the conversation. Keep the destination and Back in reach.
+    private var compactChatControls: some View {
+        HStack(spacing: 0) {
+            Button {
+                dismissChat()
+            } label: {
+                Image(systemName: "chevron.backward").font(.body.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Back")
+            .accessibilityIdentifier("room-chat-compact-back")
+            Spacer(minLength: 6)
+            Text(store.displayTitle(for: chat))
+                .font(.headline).lineLimit(1).truncationMode(.middle)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("room-chat-compact-recipient")
+            Spacer(minLength: 6)
+            Button {
+                composerFocused = false
+            } label: {
+                Image(systemName: "keyboard.chevron.compact.down").font(.callout)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel("Hide keyboard")
+            .accessibilityIdentifier("room-chat-compact-hide-keyboard")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .background(.bar)
     }
 
     private var messageComposer: some View {

@@ -79,6 +79,10 @@ The verified Friends directory supplies the first previews for direct chats and 
 
 Opening a conversation outside the first eight recent chats still checks local history on demand. If no history is available and the request fails, tap **Try again** above the editor. The draft stays in place and the loading indicator distinguishes a pending read from a confirmed empty conversation.
 
+On short landscape screens, editing a chat can leave too little room to read a message. A compact title row keeps Back, the recipient and Hide keyboard above the conversation. Hide the keyboard to bring back the regular title and its actions. When rotating, a conversation at the end follows the latest message. Reading earlier messages keeps the jump control available.
+
+Use fresh fixtures for `testLargeTextKeepsLatestAndDraftThroughRotationAndBack` and `testLandscapeEditingLeavesOlderMessagesInView`. Run on a small iPhone and a regular iPhone. Check both edges of the last single-line bubble against the title row and composer. Use the full screen attachment to inspect landscape, since a rotated application screenshot can crop a portion of the scene.
+
 For latency analysis, Instruments exposes the `ChatSync` signpost category for local restores, latest conversation requests, and Friends send enqueue. These intervals carry timing only.
 
 Run `testCachedDirectAndGroupSwitchesWithoutHistoryNetwork` with a fresh isolated fixture. The test seeds two conversations, relaunches with both history routes unavailable, then alternates direct and group opens 20 times each. On the second launch it opts in to `PILE_IN_MEASURE_OPEN=1`. Export diagnostics from the test result with `xcrun xcresulttool export diagnostics --path "$RESULT" --output-path "$PRIVATE_DIAGNOSTICS"`. Keep the diagnostics private and extract only lines matching `^PILE_OPEN (input|message) [0-9]+$` from the app's standard output. Pair each `input` and `message` sample by open order. The elapsed milliseconds run from in-app navigation to editable composer appearance or visible nonempty message. They exclude the initial app launch and test driver overhead. Missing or duplicate samples invalidate the run.

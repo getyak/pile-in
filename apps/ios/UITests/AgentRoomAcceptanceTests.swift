@@ -920,7 +920,11 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let composer = app.textViews["room-message-composer"]
         let send = app.buttons["room-message-send"]
         let keyboard = app.keyboards.firstMatch
-        let draft = "At noon?"
+        let navigation = app.navigationBars.firstMatch
+        let recipient = app.staticTexts["room-chat-compact-recipient"]
+        let hideKeyboard = app.buttons["room-chat-compact-hide-keyboard"]
+        let compactBack = app.buttons["room-chat-compact-back"]
+        var draft = "At noon?"
         func checkLayout(landscape: Bool) {
             let usable = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
                 guard let bubble = element as? XCUIElement else { return false }
@@ -928,6 +932,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
                 return (frame.width > frame.height) == landscape && keyboard.exists &&
                     keyboard.frame.intersects(frame) && composer.frame.maxY <= keyboard.frame.minY + 1 &&
                     send.frame.maxY <= keyboard.frame.minY + 1 && bubble.isHittable &&
+                    (landscape ? recipient.isHittable && compactBack.isHittable && hideKeyboard.isHittable &&
+                        bubble.frame.minY >= compactBack.frame.maxY :
+                        navigation.exists && bubble.frame.minY >= navigation.frame.maxY) &&
                     bubble.frame.maxY <= composer.frame.minY && composer.isHittable && send.isHittable
             }, object: latest)
             XCTAssertEqual(XCTWaiter.wait(for: [usable], timeout: 6), .completed)
@@ -951,7 +958,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         checkLayout(landscape: false)
         device.orientation = .landscapeRight
         checkLayout(landscape: true)
-        capture("Large text landscape draft", in: app)
+        // Cropping a rotated scene to XCUIApplication's frame can clip the left half of the chat.
+        XCTAssertEqual(app.state, .runningForeground)
+        let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        landscape.name = "Large text landscape draft"
+        landscape.lifetime = .keepAlways
+        add(landscape)
+        XCTAssertEqual(recipient.label, "Desktop Tester")
+        tap(hideKeyboard)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        wait(navigation)
+        XCTAssertEqual(composer.value as? String, draft)
+        // Ask for insertion after the short draft, not the text view's default activation point.
+        composer.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
+        composer.typeText(" Yes")
+        draft += " Yes"
+        checkLayout(landscape: true)
         device.orientation = .portrait
         checkLayout(landscape: false)
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.35))
@@ -961,6 +983,45 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(latest)
         XCTAssertEqual(composer.value as? String, draft)
         XCTAssertTrue(latest.isHittable && send.isHittable)
+    }
+
+    @MainActor
+    func testLandscapeEditingLeavesOlderMessagesInView() async throws {
+        continueAfterFailure = false
+        let (app, endpoint) = try await openIMFixture(preparation: "prepare-im-older-quote")
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer {
+            app.terminate()
+            if original.isValidInterfaceOrientation { device.orientation = original }
+        }
+        let timeline = app.scrollViews["room-chat-detail"]
+        let latest = app.buttons["room-chat-latest"]
+        let composer = app.textViews["room-message-composer"]
+        let back = app.buttons["room-chat-compact-back"]
+        wait(timeline)
+        for _ in 0..<3 where !latest.isHittable { timeline.swipeDown() }
+        XCTAssertTrue(latest.isHittable)
+        let text = "Looking back"
+        enterFixtureText(text, into: composer)
+        wait(app.keyboards.firstMatch)
+        XCTAssertTrue(latest.isHittable)
+        device.orientation = .landscapeRight
+        wait(back)
+        XCTAssertTrue(latest.isHittable)
+        let sent: Status = try await read("live-friend-message", at: endpoint)
+        XCTAssertTrue(sent.ok)
+        let badge = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1 new message"), object: latest)
+        XCTAssertEqual(XCTWaiter.wait(for: [badge], timeout: 15), .completed)
+        XCTAssertTrue(latest.isHittable)
+        XCTAssertEqual(composer.value as? String, text)
+        tap(back)
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let contact = identified("room-friend-" + fixture.peerCode, in: app)
+        wait(contact)
+        tapListItem(contact, in: app)
+        wait(composer)
+        XCTAssertEqual(composer.value as? String, text)
     }
 
     @MainActor
