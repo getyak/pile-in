@@ -726,6 +726,180 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testNinthChatRecoversWithoutCachedHistoryThenReopensOffline() async throws {
+        struct Seed: Decodable {
+            struct Peer: Decodable { let code, messageId: String }
+            let ninth: Peer
+            let directLast: String
+        }
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint,
+                                        queryItems: [.init(name: "crowded", value: "1")])
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        app.launchEnvironment["PILE_IN_MEASURE_OPEN"] = "1"
+        defer { app.terminate() }
+
+        func control(_ operation: String, unavailable: Bool = false) async throws {
+            var query = [URLQueryItem(name: "action", value: "messages"), URLQueryItem(name: "peer", value: seed.ninth.code)]
+            if unavailable { query.append(.init(name: "phase", value: "unavailable")) }
+            let status: Status = try await read(operation, at: endpoint, queryItems: query)
+            XCTAssertTrue(status.ok, operation)
+        }
+        let row = identified("room-chat-" + seed.ninth.code, in: app)
+        let bubble = identified("room-message-" + seed.ninth.messageId, in: app)
+        let retry = app.buttons["room-chat-retry-messages"]
+        let empty = identified("room-chat-empty", in: app)
+        let composer = identified("room-message-composer", in: app)
+        app.launch()
+        try await signIn(fixture, at: endpoint, in: app)
+        wait(identified("room-chat-list", in: app))
+        try await control("hold-im", unavailable: true)
+        tapListItem(row, in: app)
+        wait(retry, timeout: 8)
+        XCTAssertTrue(retry.isHittable)
+        XCTAssertFalse(empty.exists)
+        XCTAssertFalse(bubble.exists)
+        let text = "Meet me outside"
+        enterFixtureText(text, into: composer)
+        try await control("release-im")
+        try await control("hold-im")
+        tap(retry)
+        wait(identified("room-chat-loading-messages", in: app), timeout: 5)
+        XCTAssertFalse(retry.exists)
+        XCTAssertFalse(empty.exists)
+        XCTAssertEqual(composer.value as? String, text)
+        try await control("release-im")
+        wait(bubble)
+        XCTAssertTrue(bubble.isHittable)
+        XCTAssertEqual(composer.value as? String, text)
+        back(in: app)
+        wait(identified("room-chat-list", in: app))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.terminate()
+
+        try await control("hold-im")
+        app.launch()
+        wait(identified("room-chat-list", in: app))
+        tapListItem(row, in: app)
+        wait(bubble, timeout: 6)
+        XCTAssertTrue(bubble.isHittable)
+        XCTAssertTrue(bubble.label.contains("See you at practice."))
+        XCTAssertFalse(identified("room-message-" + seed.directLast, in: app).exists)
+        XCTAssertFalse(empty.exists)
+        XCTAssertFalse(retry.exists)
+        XCTAssertEqual(composer.value as? String, text)
+        try await control("release-im")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "room-message-" + seed.ninth.messageId).count, 1)
+    }
+
+    @MainActor
+    func testCachedDirectAndGroupSwitchesWithoutHistoryNetwork() async throws {
+        struct Seed: Decodable { let groupId, directFirst, groupFirst: String }
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        defer { app.terminate() }
+
+        func visit(_ id: String, first: String, other: String) {
+            tap(identified("room-chat-" + id, in: app))
+            let body = identified("room-message-" + first, in: app)
+            wait(body, timeout: 6)
+            XCTAssertTrue(body.isHittable)
+            XCTAssertFalse(identified("room-message-" + other, in: app).exists)
+            XCTAssertTrue(identified("room-message-composer", in: app).isHittable)
+            back(in: app)
+        }
+        func visitBoth() {
+            visit(fixture.peerCode, first: seed.directFirst, other: seed.groupFirst)
+            visit(seed.groupId, first: seed.groupFirst, other: seed.directFirst)
+        }
+        func network(_ command: String) async throws {
+            for action in ["messages", "group-view"] {
+                let status: Status = try await read(command, at: endpoint, queryItems: [
+                    .init(name: "action", value: action), .init(name: "phase", value: "unavailable")
+                ])
+                XCTAssertTrue(status.ok, command + " " + action)
+            }
+        }
+        app.launch()
+        try await signIn(fixture, at: endpoint, in: app)
+        visitBoth()
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.terminate()
+        try await network("hold-im")
+        app.launchEnvironment["PILE_IN_MEASURE_OPEN"] = "1"
+        app.launch()
+        wait(identified("room-chat-list", in: app))
+        for _ in 0..<20 { visitBoth() }
+        try await network("release-im")
+    }
+
+    @MainActor
+    func testLargeTextKeepsLatestAndDraftThroughRotationAndBack() async throws {
+        struct Seed: Decodable { let directLast: String }
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer {
+            app.terminate()
+            if original.isValidInterfaceOrientation { device.orientation = original }
+        }
+        device.orientation = .portrait
+        app.launch()
+        try await signIn(fixture, at: endpoint, in: app)
+        let row = identified("room-chat-" + fixture.peerCode, in: app)
+        let latest = identified("room-message-" + seed.directLast, in: app)
+        let composer = app.textViews["room-message-composer"]
+        let send = app.buttons["room-message-send"]
+        let draft = "At noon?"
+        func checkLayout(landscape: Bool) {
+            let usable = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
+                guard let bubble = element as? XCUIElement else { return false }
+                let frame = app.frame
+                return (frame.width > frame.height) == landscape && bubble.isHittable &&
+                    bubble.frame.maxY <= composer.frame.minY && composer.isHittable && send.isHittable
+            }, object: latest)
+            XCTAssertEqual(XCTWaiter.wait(for: [usable], timeout: 6), .completed)
+            XCTAssertEqual(composer.value as? String, draft)
+            XCTAssertFalse(send.label.isEmpty)
+        }
+        tapListItem(row, in: app)
+        wait(latest)
+        enterFixtureText(draft, into: composer)
+        wait(app.keyboards.firstMatch)
+        checkLayout(landscape: false)
+        device.orientation = .landscapeRight
+        checkLayout(landscape: true)
+        capture("Large text landscape draft", in: app)
+        device.orientation = .portrait
+        checkLayout(landscape: false)
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.35))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.35)))
+        wait(row, timeout: 6)
+        tapListItem(row, in: app)
+        wait(latest)
+        XCTAssertEqual(composer.value as? String, draft)
+        XCTAssertTrue(latest.isHittable && send.isHittable)
+    }
+
+    @MainActor
     func testRemoteBlockClearsGroupPreviewBeforeInboxRefresh() async throws {
         struct Seed: Decodable { let groupId, groupLast: String }
         continueAfterFailure = false

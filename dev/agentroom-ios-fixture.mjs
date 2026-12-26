@@ -171,8 +171,12 @@ const gateway = createServer(async (request, response) => {
         return responseJSON(response, { error: { code: 'friends_unreachable', message: 'Acceptance connection interrupted' } }, 503);
       }
       imGate = imGates.get(input.action);
+      if (imGate?.peer && imGate.peer !== input.code) imGate = undefined;
       if (imGate && !imGate.afterCommit) {
         imGate.arrived = true;
+        if (imGate.unavailable) {
+          return responseJSON(response, { error: { code: 'friends_unreachable', message: 'History is offline' } }, 503);
+        }
         await imGate.release.promise;
       }
       const gate = sharedValidationGate;
@@ -664,13 +668,17 @@ control = createServer(async (request, response) => {
     if (command === 'prepare-relaunch-chats') {
       // The newest group must surface even when older DMs fill the first screen.
       const olderChats = url.searchParams.get('crowded') === '1' ? 8 : 0;
+      let ninth;
       for (let index = 0; index < olderChats; index++) {
         const contact = index === 0 ? cardOwner : await enroll(`relaunch-${index}@example.test`, 'Teammate ' + index);
         const auth = { bearer: contact.sessionToken };
         const { relationship } = await friend({ action: 'request', code: phone.profile.code, version: 0 }, auth);
         await friend({ action: 'respond', code: contact.profile.code, version: relationship.version,
           decision: 'accept' }, { bearer: phone.sessionToken });
-        await friend({ action: 'send', code: phone.profile.code, text: 'See you at practice.', clientId: randomUUID() }, auth);
+        timeOffset += 1000;
+        const { message } = await friend({ action: 'send', code: phone.profile.code, text: 'See you at practice.', clientId: randomUUID() }, auth);
+        // One newer direct chat and one newer group put the second oldest chat outside the eager eight.
+        if (index === 1) ninth = { code: contact.profile.code, messageId: message.id };
       }
       timeOffset += 60_001;
       const groupId = await createPhoneGroup('Weekend plans');
@@ -681,7 +689,7 @@ control = createServer(async (request, response) => {
       const earlier = await group('Meet at the station.');
       const latest = await group('Platform three.');
       return responseJSON(response, { groupId, directFirst: first.message.id, directLast: last.message.id,
-        groupFirst: earlier.message.id, groupLast: latest.message.id });
+        groupFirst: earlier.message.id, groupLast: latest.message.id, ninth });
     }
     if (command === 'block-peer-from-another-device') {
       await friend({ action: 'safety-block', actorCode: phone.profile.code, code: peer.profile.code },
@@ -736,8 +744,11 @@ control = createServer(async (request, response) => {
       const action = url.searchParams.get('action');
       if (!['send', 'messages', 'group-view', 'mobile-inbox', 'mobile-source-list'].includes(action)) return responseJSON(response, {}, 400);
       if (command === 'hold-im' && !imGates.has(action)) {
+        const unavailable = url.searchParams.get('phase') === 'unavailable';
         imGates.set(action, { arrived: false, afterCommit: url.searchParams.get('phase') === 'response',
-          release: Promise.withResolvers(), timer: setTimeout(() => releaseIM(action), 30_000) });
+          peer: url.searchParams.get('peer'), unavailable,
+          // Immediate 503s can span 40 navigations on a slow simulator. Held responses stay bounded.
+          release: Promise.withResolvers(), timer: setTimeout(() => releaseIM(action), unavailable ? 480_000 : 30_000) });
       } else if (command === 'release-im') {
         const arrived = imGates.get(action)?.arrived === true;
         releaseIM(action);
