@@ -57,6 +57,10 @@ function readWatchRetry() {
 
 function setWatchRetry(cooldown: { until: number }, deadline: number) {
   cooldown.until = deadline;
+  persistWatchRetry(deadline);
+}
+
+function persistWatchRetry(deadline: number) {
   try {
     if (deadline) sessionStorage.setItem(watchRetryKey, String(deadline));
     else sessionStorage.removeItem(watchRetryKey);
@@ -232,6 +236,7 @@ export function startBrowserFriendsWatch(account: Account, watchRevisions = true
     }
     const controller = new AbortController();
     active = { code, controller };
+    if (cooldown.until > Date.now()) persistWatchRetry(cooldown.until);
     void follow(account, code, controller.signal, cooldown);
   };
   const onVisibility = () => {
@@ -261,8 +266,9 @@ export function startBrowserFriendsWatch(account: Account, watchRevisions = true
   };
   const unsubscribeBrowserAuth = subscribeBrowserFriendsAuth(event => {
     // Another tab may replace this session before the next account read.
-    // Drop the old deadline now, including if this document reloads mid-change.
-    if (cooldown.until) setWatchRetry(cooldown, 0);
+    // A reload mid-change must not inherit another account's deadline. Keep it
+    // in memory until we know whether the original account is still signed in.
+    if (cooldown.until) persistWatchRetry(0);
     if (event.phase === "settled") {
       settleAuth(event.id);
     } else if (!pendingAuth.has(event.id)) {

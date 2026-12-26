@@ -259,23 +259,31 @@ try {
   const switching = await browser.newContext();
   const firstCode = await signIn(switching, 'watch-first@example.test', 'First reader');
   const reader = await switching.newPage();
-  let busy = false;
+  let readerWatches = 0;
   await reader.route('**/api/friends', async route => {
-    if (!busy && isWatch(route.request())) {
-      busy = true;
+    if (isWatch(route.request()) && ++readerWatches === 1) {
       return route.fulfill({ status: 429, json: { error: { code: 'friends_busy', retryAfter: 30 } } });
     }
     await route.continue();
   });
-  const firstRead = reader.waitForResponse(reply => busy && isSnapshot(reply.request()) && reply.ok());
+  const firstRead = reader.waitForResponse(reply => readerWatches > 0 && isSnapshot(reply.request()) && reply.ok());
   await reader.goto(service.origin + '/app');
   assert.equal((await (await firstRead).json()).profile?.code, firstCode);
   await expect(reader.getByTestId('web-workspace')).toBeVisible();
-  await reader.evaluate(() => {
+  const canceled = randomUUID();
+  const notifyAuth = (phase, id) => reader.evaluate(event => {
     const sender = new BroadcastChannel('agentroom-friends-browser-auth-v2');
-    sender.postMessage({ phase: 'changing', id: crypto.randomUUID() });
+    sender.postMessage(event);
     sender.close();
-  });
+  }, { phase, id });
+  await notifyAuth('changing', canceled);
+  await expect(reader.getByTestId('web-workspace')).toHaveCount(0);
+  await notifyAuth('settled', canceled);
+  await expect(reader.getByTestId('web-account-profile-link')).toContainText('First reader');
+  await reader.reload();
+  await expect(reader.getByTestId('web-account-profile-link')).toContainText('First reader');
+  assert.equal(readerWatches, 1, 'An unsuccessful sign-out must preserve backoff for the current account');
+  await notifyAuth('changing', randomUUID());
   await expect(reader.getByTestId('web-workspace')).toHaveCount(0);
   await act(switching, 'auth-logout', { actorCode: firstCode });
   await signIn(switching, 'watch-next@example.test', 'Next reader');
