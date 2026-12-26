@@ -784,6 +784,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         try await control("hold-im")
         tap(retry)
         wait(identified("room-chat-loading-messages", in: app), timeout: 5)
+        try await control("wait-im")
         XCTAssertFalse(retry.exists)
         XCTAssertFalse(empty.exists)
         XCTAssertEqual(composer.value as? String, text)
@@ -804,12 +805,21 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(bubble, timeout: 6)
         XCTAssertTrue(bubble.isHittable)
         XCTAssertTrue(bubble.label.contains("See you at practice."))
+        try await control("wait-im")
         XCTAssertFalse(identified("room-message-" + seed.directLast, in: app).exists)
         XCTAssertFalse(empty.exists)
         XCTAssertFalse(retry.exists)
         XCTAssertEqual(composer.value as? String, text)
+        struct Update: Decodable { let id: String }
+        let sent: Update = try await read("follow-up-ninth", at: endpoint)
+        let update = identified("room-message-" + sent.id, in: app)
+        XCTAssertFalse(update.exists)
         try await control("release-im")
+        wait(update)
+        XCTAssertTrue(update.label.contains("Bring a jacket."))
+        XCTAssertEqual(composer.value as? String, text)
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "room-message-" + seed.ninth.messageId).count, 1)
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "room-message-" + sent.id).count, 1)
     }
 
     @MainActor
@@ -868,7 +878,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint)
         let app = XCUIApplication()
         app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"]
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
         app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
         let device = XCUIDevice.shared
         let original = device.orientation
@@ -883,12 +893,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let latest = identified("room-message-" + seed.directLast, in: app)
         let composer = app.textViews["room-message-composer"]
         let send = app.buttons["room-message-send"]
+        let keyboard = app.keyboards.firstMatch
         let draft = "At noon?"
         func checkLayout(landscape: Bool) {
             let usable = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
                 guard let bubble = element as? XCUIElement else { return false }
                 let frame = app.frame
-                return (frame.width > frame.height) == landscape && bubble.isHittable &&
+                return (frame.width > frame.height) == landscape && keyboard.exists &&
+                    keyboard.frame.intersects(frame) && composer.frame.maxY <= keyboard.frame.minY + 1 &&
+                    send.frame.maxY <= keyboard.frame.minY + 1 && bubble.isHittable &&
                     bubble.frame.maxY <= composer.frame.minY && composer.isHittable && send.isHittable
             }, object: latest)
             XCTAssertEqual(XCTWaiter.wait(for: [usable], timeout: 6), .completed)
@@ -897,8 +910,18 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         }
         tapListItem(row, in: app)
         wait(latest)
+        let standardHeight = latest.frame.height
+        XCTAssertGreaterThan(standardHeight, 0)
+        back(in: app)
+        wait(row)
+        app.terminate()
+        app.launchArguments = Array(app.launchArguments.dropLast()) + ["UICTContentSizeCategoryXXXL"]
+        app.launch()
+        tapListItem(row, in: app)
+        wait(latest)
+        XCTAssertGreaterThan(latest.frame.height, standardHeight + 3, "The same message must render larger at XXXL.")
         enterFixtureText(draft, into: composer)
-        wait(app.keyboards.firstMatch)
+        wait(keyboard)
         checkLayout(landscape: false)
         device.orientation = .landscapeRight
         checkLayout(landscape: true)
