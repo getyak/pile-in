@@ -148,6 +148,8 @@
 .web-inline-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--web-danger); }
 
 .web-entry { min-height: 100dvh; display: grid; place-items: center; padding: clamp(16px, 6vw, 64px); }
+.web-opening { display: grid; justify-items: center; gap: 12px; text-align: center; }
+.web-opening > :last-child { color: var(--web-muted); font-size: 14px; }
 .web-entry-grid {
   display: grid;
   grid-template-columns: 1.14fr 1fr;
