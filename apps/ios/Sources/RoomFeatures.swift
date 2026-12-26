@@ -420,7 +420,11 @@ struct RoomChatView: View {
             portraitReadingID = rows.first { visible.contains($0.id) }?.id
         }
         .onChange(of: compactComposer) { _, compact in
-            guard compact, !nearBottom, !followingInitialTail, let id = portraitReadingID,
+            guard compact, let id = portraitReadingID else { return }
+            // A partially dismissed keyboard can re-enter compact layout in landscape.
+            // Only the transition from portrait owns this position.
+            portraitReadingID = nil
+            guard !nearBottom, !followingInitialTail,
                   rows.contains(where: { $0.id == id }) else { return }
             scroll.scrollTo(id, anchor: .top)
         }
@@ -1820,7 +1824,7 @@ struct RoomChatView: View {
             }
             RoomChatInput(placeholder: photoDraft == nil ? String(localized: "Message") : String(localized: "Caption (optional)"),
                           text: text, focused: $composerFocused, isEditable: editable, isComposing: $isComposing,
-                          maximumLines: compactComposer ? (landscapeLineLimit ?? 6) : 6,
+                          compactLineLimit: compactComposer ? landscapeLineLimit : nil,
                           accessibilityID: "room-message-composer", onSend: send)
                 .onAppear { if editable { store.appeared(in: chat.id, input: true) } }
                 .contentShape(.rect)

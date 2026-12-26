@@ -988,13 +988,12 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     @MainActor
     func testLandscapeEditingLeavesOlderMessagesInView() async throws {
         continueAfterFailure = false
-        let (app, endpoint) = try await openIMFixture(preparation: "prepare-im-older-quote")
         let device = XCUIDevice.shared
         let original = device.orientation
-        defer {
-            app.terminate()
-            if original.isValidInterfaceOrientation { device.orientation = original }
-        }
+        defer { if original.isValidInterfaceOrientation { device.orientation = original } }
+        device.orientation = .portrait
+        let (app, endpoint) = try await openIMFixture(preparation: "prepare-im-older-quote")
+        defer { app.terminate() }
         let timeline = app.scrollViews["room-chat-detail"]
         let latest = app.buttons["room-chat-latest"]
         let composer = app.textViews["room-message-composer"]
@@ -1021,6 +1020,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         enterFixtureText(text, into: composer)
         wait(app.keyboards.firstMatch)
         XCTAssertTrue(latest.isHittable)
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
         let reading = try visibleHistory(below: app.navigationBars.firstMatch)
         XCTAssertFalse(reading.isEmpty)
         captureChatScreen("Reading before rotation", in: app)

@@ -267,17 +267,18 @@ struct RoomChatInput: View {
     @Binding var focused: Bool
     let isEditable: Bool
     var isComposing: Binding<Bool> = .constant(false)
-    var maximumLines = 6
+    var compactLineLimit: Int?
     let accessibilityID: String
     let onSend: () -> Void
 
     var body: some View {
         RoomChatTextView(placeholder: placeholder, text: $text, focused: $focused, isEditable: isEditable,
-                         isComposing: isComposing, maximumLines: maximumLines,
+                         isComposing: isComposing, compactLineLimit: compactLineLimit,
                          accessibilityID: accessibilityID, onSend: onSend)
-            // The scrolling text can otherwise peek through the ten-point
-            // text-container insets. Keep the full field as a touch target.
-            .mask { Rectangle().padding(.vertical, maximumLines < 6 ? 9 : 0) }
+            // Keep padding outside the scrollable area on a short screen, so the
+            // previous line doesn't peek through when the caret moves to the end.
+            .padding(.vertical, compactLineLimit == nil ? 0 : 10)
+            .frame(minHeight: 44)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
@@ -296,7 +297,7 @@ private struct RoomChatTextView: UIViewRepresentable {
     @Binding var focused: Bool
     let isEditable: Bool
     @Binding var isComposing: Bool
-    let maximumLines: Int
+    let compactLineLimit: Int?
     let accessibilityID: String
     let onSend: () -> Void
 
@@ -320,6 +321,11 @@ private struct RoomChatTextView: UIViewRepresentable {
         context.coordinator.parent = self
         view.accessibilityLabel = placeholder
         view.isEditable = isEditable
+        let inset: CGFloat = compactLineLimit == nil ? 10 : 0
+        if view.textContainerInset.top != inset {
+            view.textContainerInset = UIEdgeInsets(top: inset, left: 0, bottom: inset, right: 0)
+            view.invalidateIntrinsicContentSize()
+        }
         if view.markedTextRange == nil && view.text != text {
             view.text = text
             view.invalidateIntrinsicContentSize()
@@ -337,8 +343,9 @@ private struct RoomChatTextView: UIViewRepresentable {
         let ideal = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let lineHeight = uiView.font?.lineHeight ?? 22
         let insets = uiView.textContainerInset
-        let maximum = ceil(lineHeight * CGFloat(maximumLines) + insets.top + insets.bottom)
-        return CGSize(width: width, height: min(maximum, max(44, ceil(ideal.height))))
+        let maximum = ceil(lineHeight * CGFloat(compactLineLimit ?? 6) + insets.top + insets.bottom)
+        let minimum: CGFloat = compactLineLimit == nil ? 44 : ceil(lineHeight)
+        return CGSize(width: width, height: min(maximum, max(minimum, ceil(ideal.height))))
     }
 
     final class Input: UITextView {
