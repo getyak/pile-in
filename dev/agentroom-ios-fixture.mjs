@@ -648,6 +648,28 @@ control = createServer(async (request, response) => {
       const groupId = await createPhoneGroup('Unread acceptance group');
       return responseJSON(response, { groupId });
     }
+    if (command === 'prepare-relaunch-chats') {
+      timeOffset += 60_001;
+      const groupId = await createPhoneGroup('Weekend plans');
+      const direct = text => friend({ action: 'send', code: phone.profile.code, text, clientId: randomUUID() }, peerAuth);
+      const group = text => friend({ action: 'group-send', groupId, text, clientId: randomUUID() }, peerAuth);
+      const first = await direct('Are you free tomorrow?');
+      const last = await direct('How about lunch?');
+      const earlier = await group('Meet at the station.');
+      const latest = await group('Platform three.');
+      return responseJSON(response, { groupId, directFirst: first.message.id, directLast: last.message.id,
+        groupFirst: earlier.message.id, groupLast: latest.message.id });
+    }
+    if (command === 'send-while-closed') {
+      const { message } = await friend({ action: 'send', code: phone.profile.code,
+        text: 'The cafe opens at noon.', clientId: randomUUID() }, peerAuth);
+      return responseJSON(response, { messageId: message.id });
+    }
+    if (command === 'direct-read-position') {
+      const { messageId } = await friend({ action: 'read-position', actorCode: phone.profile.code,
+        code: peer.profile.code }, { bearer: phone.sessionToken });
+      return responseJSON(response, { messageId });
+    }
     if (command === 'mark-conversation-unread-while-open' || command === 'wait-conversation-unread') {
       const actorCode = phone.profile.code, auth = { bearer: phone.sessionToken };
       const directKey = 'direct/' + peer.profile.code;
@@ -676,7 +698,7 @@ control = createServer(async (request, response) => {
     }
     if (['hold-im', 'release-im'].includes(command)) {
       const action = url.searchParams.get('action');
-      if (!['send', 'messages', 'mobile-inbox', 'mobile-source-list'].includes(action)) return responseJSON(response, {}, 400);
+      if (!['send', 'messages', 'group-view', 'mobile-inbox', 'mobile-source-list'].includes(action)) return responseJSON(response, {}, 400);
       if (command === 'hold-im' && !imGates.has(action)) {
         imGates.set(action, { arrived: false, afterCommit: url.searchParams.get('phase') === 'response',
           release: Promise.withResolvers(), timer: setTimeout(() => releaseIM(action), 30_000) });

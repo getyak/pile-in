@@ -622,6 +622,101 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testChatsRestoreDirectAndGroupWhileInboxAndHistoryWait() async throws {
+        struct Seed: Decodable {
+            let groupId, directFirst, directLast, groupFirst, groupLast: String
+        }
+        struct Receipt: Decodable { let messageId: String }
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let seed: Seed = try await read("prepare-relaunch-chats", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        defer { app.terminate() }
+
+        func check(_ command: String, _ query: [URLQueryItem] = []) async throws {
+            let status: Status = try await read(command, at: endpoint, queryItems: query)
+            XCTAssertTrue(status.ok, command + " " + (query.first?.value ?? ""))
+        }
+        func waitForRead(_ id: String) async throws {
+            try await check("wait-conversation-unread", [.init(name: "key", value: "direct/" + fixture.peerCode),
+                                                         .init(name: "messageId", value: id)])
+        }
+        func row(_ id: String, preview: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@", "room-chat-" + id, preview)).firstMatch
+        }
+        func bubble(_ id: String) -> XCUIElement { identified("room-message-" + id, in: app) }
+        func expectVisible(_ id: String, _ text: String) {
+            let body = bubble(id)
+            wait(body, timeout: 6)
+            XCTAssertTrue(body.label.contains(text))
+            XCTAssertTrue(body.isHittable, "The restored message must be on screen.")
+        }
+        let direct = row(fixture.peerCode, preview: "How about lunch?")
+        let group = row(seed.groupId, preview: "Platform three.")
+        app.launch()
+        try await signIn(fixture, at: endpoint, in: app)
+        tap(direct)
+        wait(bubble(seed.directFirst))
+        wait(bubble(seed.directLast))
+        try await waitForRead(seed.directLast)
+        back(in: app)
+        tap(group)
+        wait(bubble(seed.groupFirst))
+        wait(bubble(seed.groupLast))
+        back(in: app)
+        wait(direct)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.terminate()
+
+        let incoming: Receipt = try await read("send-while-closed", at: endpoint)
+        try await check("hold-account-state", [.init(name: "authenticated", value: "1")])
+        for action in ["mobile-inbox", "group-view", "messages"] {
+            try await check("hold-im", [.init(name: "action", value: action)])
+        }
+        app.launch()
+        try await check("account-state-arrived")
+        XCTAssertFalse(identified("room-chat-list", in: app).exists)
+        XCTAssertFalse(identified("room-chat-detail", in: app).exists)
+        XCTAssertFalse(direct.exists)
+        XCTAssertFalse(group.exists)
+        try await check("release-account-state")
+
+        // Both previews and the earlier (non-preview) bubbles must come from this login's cache.
+        wait(direct, timeout: 6)
+        wait(group, timeout: 6)
+        XCTAssertTrue(direct.isHittable && group.isHittable)
+        tap(group)
+        expectVisible(seed.groupFirst, "Meet at the station.")
+        expectVisible(seed.groupLast, "Platform three.")
+        XCTAssertFalse(bubble(seed.directFirst).exists)
+        try await check("release-im", [.init(name: "action", value: "group-view")])
+        back(in: app)
+        tap(direct)
+        expectVisible(seed.directFirst, "Are you free tomorrow?")
+        expectVisible(seed.directLast, "How about lunch?")
+        XCTAssertFalse(bubble(seed.groupFirst).exists)
+        XCTAssertFalse(bubble(incoming.messageId).exists)
+        let previous: Receipt = try await read("direct-read-position", at: endpoint)
+        XCTAssertEqual(previous.messageId, seed.directLast)
+
+        try await check("release-im", [.init(name: "action", value: "messages")])
+        expectVisible(incoming.messageId, "The cafe opens at noon.")
+        try await waitForRead(incoming.messageId)
+        try await check("release-im", [.init(name: "action", value: "mobile-inbox")])
+        for id in [seed.directFirst, seed.directLast, incoming.messageId] {
+            XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "room-message-" + id).count, 1)
+        }
+        back(in: app)
+        wait(row(fixture.peerCode, preview: "The cafe opens at noon."))
+        wait(group)
+    }
+
+    @MainActor
     func testFriendsQuoteLoadsEarlierHistoryInPlace() async throws {
         continueAfterFailure = false
         let (app, _) = try await openIMFixture(preparation: "prepare-im-older-quote")
