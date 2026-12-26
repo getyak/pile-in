@@ -10,6 +10,15 @@ import { useI18n } from "./use-i18n";
 
 const WebSignedWorkspace = lazy(() => import("./WebSignedWorkspace").then(module => ({ default: module.WebSignedWorkspace })));
 
+function WebOpening({ message }: { message: string }) {
+  return <main className="web-entry">
+    <div className="web-opening" data-testid="web-opening" role="status">
+      <Brand />
+      <span>{message}</span>
+    </div>
+  </main>;
+}
+
 export function WebWorkspace() {
   useI18n();
   const { state, error, failure, browserAuthEpoch, browserAuthPending, setState, refresh } = useFriendsAccount();
@@ -21,11 +30,14 @@ export function WebWorkspace() {
     void refreshAccount();
   }, [refreshAccount, setState]);
   const profile = state?.auth?.signedIn === true ? state.profile : null;
-  if (profile && state) return <Suspense fallback={<main className="web-entry"><p role="status">{t("chatmedia.workspace.status.opening")}</p></main>}>
+  if (profile && state) return <Suspense fallback={<WebOpening message={t("chatmedia.workspace.status.opening")} />}>
     <WebSignedWorkspace key={JSON.stringify([state.origin, profile.code, browserAuthEpoch])}
       state={state} profile={profile} onSessionChanged={sessionChanged} />
   </Suspense>;
 
+  if (!state && !error) {
+    return <WebOpening message={browserAuthPending ? t("chatmedia.workspace.account.checking") : t("chatmedia.workspace.account.connecting")} />;
+  }
   const disabled = state?.enabled === false;
   const failureMessage = error || (disabled ? friendsUnconfigured().message : "");
   return <main className="web-entry" data-testid="web-sign-in">
@@ -40,7 +52,6 @@ export function WebWorkspace() {
       <section className="friends-panel web-entry-account" aria-label={t("profile.home.accountTitle")}>
         {failureMessage && <FriendsFailure message={failureMessage} error={failure ?? friendsUnconfigured()}
           step={t("friends.step.readAccount")} origin={location.origin} retry={refreshAccount} testId={error ? "friends-error" : "friends-unconfigured"} />}
-        {!state && !error && <p role="status">{browserAuthPending ? t("chatmedia.workspace.account.checking") : t("chatmedia.workspace.account.connecting")}</p>}
         {state?.enabled && <>
           {state.sessionExpired && <p role="status" data-testid="web-session-expired">{t("chatmedia.workspace.account.expired")}</p>}
           <FriendsSignIn<FriendsState> available={state.enabled && state.auth?.available === true} providers={state.auth?.providers} onSignedIn={setState} />

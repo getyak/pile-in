@@ -930,6 +930,8 @@ Mac 在支持的服务上通过 `im-agent-share-duration` 选择分享链接期�
 
 ## 浏览器工作区
 
+打开工作区时，首次账号核验与已登录界面加载共用 `web-opening` 状态。核验期间只显示品牌和进度文字，收起登录介绍与私人内容。保留原会话链接，确认登录后直接打开目标。核验失败时保留 `friends-retry`，已确认会话失效时仍显示失效提示。
+
 好友服务同源的 `/` 和 `/app` 打开独立浏览器工作区。邮箱验证码表单沿用 `friends-account-*`。登录前显示 `web-sign-in`，验证后按原 URL 打开相应页面或会话。会话 URL 的 `agent`、`person`、`group` 或 `runner` 参数恢复对应会话。`/friends` 继续接收已有分享链接。
 
 在 `web-conversation-search` 中用方向键移动到会话行，按 Enter 打开。Esc 从行回到搜索框，再按一次清空搜索词。`web-chat-clear-unread` 只关闭未读筛选。`web-inbox-empty` 中的 `web-chat-reset-filters` 清空搜索、取消未读和归档筛选，并将焦点还给搜索框。

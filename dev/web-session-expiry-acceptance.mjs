@@ -52,6 +52,10 @@ try {
 
   const page = await owner.context.newPage();
   const errors = [];
+  let deviceStoreRequests = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.startsWith('/api/local-first/')) deviceStoreRequests++;
+  });
   page.on('pageerror', error => errors.push(error.name));
   let watching = 0;
   const isWatch = request => {
@@ -62,14 +66,66 @@ try {
   page.on('requestfinished', request => { if (isWatch(request)) watching -= 1; });
   page.on('requestfailed', request => { if (isWatch(request)) watching -= 1; });
 
-  await page.goto(service.origin + '/app?person=' + peer.code);
+  // Keep the account read pending across a resize. Returning readers must not be
+  // shown the public introduction, a login form or the private thread in between.
+  const accountURL = service.origin + '/api/friends';
+  const release = Promise.withResolvers();
+  let waiting = 0;
+  const hold = async route => {
+    if (route.request().method() === 'GET') { waiting++; await release.promise; }
+    await route.continue();
+  };
+  await page.route(accountURL, hold);
+  const opening = page.getByTestId('web-opening');
+  try {
+    await page.goto(service.origin + '/app?person=' + peer.code);
+    await expect.poll(() => waiting).toBeGreaterThan(0);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(opening).toBeVisible();
+      await expect(opening).toHaveAttribute('role', 'status');
+      await expect(opening).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('web-sign-in')).toHaveCount(0);
+      await expect(page.getByTestId('friends-account-email')).toHaveCount(0);
+      await expect(page.getByTestId('web-workspace')).toHaveCount(0);
+      await expect(page.getByTestId('web-peer-bubble')).toHaveCount(0);
+      await page.screenshot({ path: join(evidence, `opening-${width}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 860 });
+  } finally {
+    release.resolve();
+    await page.unrouteAll({ behavior: 'wait' });
+  }
   await expect(page.getByTestId('friends-message-input')).toBeVisible();
+  await expect(opening).toHaveCount(0);
+  await expect(page).toHaveURL(service.origin + '/app?person=' + peer.code);
+  assert.equal(deviceStoreRequests, 0, 'A returning web reader must not wait for a desktop store probe');
+  console.log('PASS a pending account read shows only the opening status and preserves the conversation link');
   // The inbox row now previews the same text, so scope the thread assertion to the message bubble.
   await expect(page.getByTestId('web-peer-bubble').getByText(peerMessage)).toBeVisible();
   const draft = 'An unsent draft that must survive the revoked session';
   await page.getByTestId('friends-message-input').fill(draft);
   const draftOf = async () => (await act(second.context, 'conversation-draft', { actorCode: owner.code, key: 'direct/' + peer.code })).draft.text;
   await expect.poll(draftOf).toBe(draft);
+
+  // A failed account read on a cold tab must stay recoverable, never revealing the
+  // known account or its saved draft until the browser can verify this session.
+  const unavailable = route => route.request().method() === 'GET'
+    ? route.fulfill({ status: 503, json: { error: { code: 'friends_unreachable', message: 'Temporarily offline' } } })
+    : route.continue();
+  await page.route(accountURL, unavailable);
+  await page.reload();
+  await expect(page.getByTestId('friends-retry')).toBeVisible();
+  await expect(page.getByTestId('web-workspace')).toHaveCount(0);
+  await expect(page.getByTestId('friends-message-input')).toHaveCount(0);
+  await expect(page.getByTestId('friends-account-email')).toHaveCount(0);
+  await expect(page.getByTestId('web-session-expired')).toHaveCount(0);
+  await page.unroute(accountURL, unavailable);
+  await page.getByTestId('friends-retry').click();
+  await expect(page.getByTestId('friends-message-input')).toHaveValue(draft);
+  await expect(page.getByTestId('web-peer-bubble').getByText(peerMessage)).toBeVisible();
+  await expect(page).toHaveURL(service.origin + '/app?person=' + peer.code);
+  console.log('PASS account failure hides private history and retry restores the requested thread and draft');
 
   // Revoke while this browser holds a long poll, so only waking that poll can end the session promptly.
   await expect.poll(() => watching > 0, { timeout: 20_000 }).toBe(true);
@@ -109,6 +165,7 @@ try {
   await expect(page.getByTestId('web-workspace')).toBeVisible();
   await expect(expired).toHaveCount(0);
   await expect(page.getByTestId('friends-message-input')).toHaveValue(draft);
+  assert.equal(deviceStoreRequests, 0, 'Renewing a web session must not probe the desktop store');
   // The inbox row now previews the same text, so scope the thread assertion to the message bubble.
   await expect(page.getByTestId('web-peer-bubble').getByText(peerMessage)).toBeVisible();
   console.log('PASS signing in again reopens the same conversation with the unsent draft and no leftover expiry notice');

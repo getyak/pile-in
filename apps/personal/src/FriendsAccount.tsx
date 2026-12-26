@@ -33,8 +33,8 @@ type LocalState = {
 const emptyLocal: LocalState = { ready: false, available: false, intents: [], drafts: {}, ui: null, deviceUi: null, cache: {} };
 const ownerKey = (identity?: { origin: string; actorCode: string }) => identity ? JSON.stringify([identity.origin, identity.actorCode]) : undefined;
 
-export function FriendsAccountProvider({ children, keepFresh = false, liveBrowser = false, watchBrowserAuth = false }: {
-  children: ReactNode; keepFresh?: boolean; liveBrowser?: boolean; watchBrowserAuth?: boolean;
+export function FriendsAccountProvider({ children, keepFresh = false, liveBrowser = false, watchBrowserAuth = false, localFirst = true }: {
+  children: ReactNode; keepFresh?: boolean; liveBrowser?: boolean; watchBrowserAuth?: boolean; localFirst?: boolean;
 }) {
   const { t } = useI18n();
   const [writeWarning, setWriteWarning] = useState("");
@@ -72,7 +72,9 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
   useEffect(() => {
     let alive = true;
     const start = async () => {
-      const stored = await loadLocalFirstState();
+      // The hosted web entry has only the Friends API. Do not hold account
+      // verification behind a probe for the personal workspace's device store.
+      const stored = localFirst ? await loadLocalFirstState() : null;
       if (!alive) return;
       if (stored) {
         supportedRef.current = true;
@@ -106,12 +108,12 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
     };
-  }, [account, keepFresh, liveBrowser, watchBrowserAuth]);
+  }, [account, keepFresh, liveBrowser, watchBrowserAuth, localFirst]);
 
   // When the live identity changes (sign-in, account switch, sign-out), load that
   // identity's own local queue and drafts instead of reusing the previous owner's.
   useEffect(() => {
-    if (!local.ready || !state) return;
+    if (!localFirst || !local.ready || !state) return;
     const currentKey = identityKey;
     if ((currentKey ?? undefined) === (local.owner ?? undefined)) return;
     let alive = true;
@@ -144,7 +146,7 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
       }
     })();
     return () => { alive = false; };
-  }, [identityKey, local.ready, local.owner, state]);
+  }, [identityKey, local.ready, local.owner, state, localFirst]);
 
   const setIntents = useCallback((intents: LocalIntent[]) => setLocal(previous => ({ ...previous, intents })), []);
 

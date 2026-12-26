@@ -10,7 +10,9 @@ import "./web-workspace.css";
 function Root() {
   const { t } = useI18n();
   return <StrictMode><ErrorBoundary className="web-entry" testId="web-load-error"
-    message={t("webworkspace.error.root")}><FriendsAccountProvider liveBrowser><WebWorkspace /></FriendsAccountProvider></ErrorBoundary></StrictMode>;
+    message={t("webworkspace.error.root")}>
+    <FriendsAccountProvider liveBrowser localFirst={false}><WebWorkspace /></FriendsAccountProvider>
+  </ErrorBoundary></StrictMode>;
 }
 
 createRoot(document.getElementById("root")!).render(<Root />);
