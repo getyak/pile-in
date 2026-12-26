@@ -165,14 +165,37 @@ async function checkHistory(total) {
   assert.ok(offsets.length >= (total > 200 ? 2 : 1), 'Earlier pages were not exercised');
   await expect(rows).toHaveCount(ids.length);
   const previousRead = ids.at(-1);
+  // Observe the visible bubble at dispatch, before clicking "latest" can hide a premature read.
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    window.readObservations = [];
+    window.fetch = (url, options) => {
+      if (typeof options?.body === 'string' && new URL(url, location.href).pathname === '/api/friends') {
+        const { action, messageId } = JSON.parse(options.body);
+        if (action === 'read-position' && messageId) {
+          const row = [...document.querySelectorAll('[data-testid="friends-message"]')]
+            .find(item => item.dataset.friendMessageId === messageId);
+          const bubble = row?.querySelector('[data-testid="web-peer-bubble"]');
+          const box = bubble?.getBoundingClientRect();
+          const visible = !!box && box.height > 0 && bubble.contains(
+            document.elementFromPoint(box.left + box.width / 2, box.bottom - Math.min(4, box.height / 2)));
+          window.readObservations.push({ messageId, visible });
+        }
+      }
+      return original(url, options);
+    };
+  });
   await append();
   await expect(rows).toHaveCount(ids.length);
   await expect(anchor).toBeInViewport();
   await expect(body(ids.length)).not.toBeInViewport();
+  const reads = () => page.evaluate(id => window.readObservations.filter(row => row.messageId === id), ids.at(-1));
+  assert.deepEqual(await reads(), []);
   assert.equal(await read(), previousRead, 'A new message was read while looking at history');
   await latest.click();
   await expect(body(ids.length)).toBeInViewport();
   await expect.poll(read).toBe(ids.at(-1));
+  assert.deepEqual(await reads(), [{ messageId: ids.at(-1), visible: true }]);
   assert.deepEqual(await rows.evaluateAll(nodes => nodes.map(el => el.getAttribute('data-friend-message-id'))), ids);
   await page.close();
   console.log('PASS ordered messages', ids.length, 'history page offsets in px', offsets);
