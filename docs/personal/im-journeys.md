@@ -56,6 +56,7 @@
 | --- | --- |
 | [iOS 测试环境](../../apps/ios/README.md) · 每次用新的隔离服务 | `testChatsRestoreDirectAndGroupWhileInboxAndHistoryWait` 覆盖 01；`testFriendsHistorySurvivesRelaunchBeforeConversationNetworkReply` 覆盖 02 的私聊；`testSignInStartsOnlyAfterAccountStateIsKnown` 覆盖 03 的延迟和失效 |
 | [本地优先测试](testing.md#本地优先收件箱与离线恢复) | 浏览器驱动本地工作区，检查离线重开、逐帧闪烁、置顶、草稿、待发去重与切账号 |
+| [Web 会话回归](../../dev/web-chat-journeys-acceptance.mjs) | 06、08、09、18 的部分场景。第九行、十轮切换、50 个会话、入群前和退群后权限、102 条消息的顺序和已读。加 `--long` 验证 304 条和连续补页，补页后原气泡偏移不超过 2 CSS 像素 |
 | [Web 首屏](../../dev/web-first-screen-acceptance.mjs) · [聊天详情](../../dev/web-friend-thread-acceptance.mjs) | 首次访问与回访、宽窄布局、深链接、引用跳转和返回 |
 | [Web 实时更新](../../dev/web-friends-live-acceptance.mjs) · [登录失效](../../dev/web-session-expiry-acceptance.mjs) | 订阅、后台恢复、退出与撤销、重新登录、旧服务回退 |
 | [Mac 与 Web](../../dev/conversation-unread-desktop-web-acceptance.mjs) | 两端分别操作和读回未读、发送回执与附件 |
