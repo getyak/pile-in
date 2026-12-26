@@ -1014,7 +1014,10 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             return visible
         }
         wait(timeline)
-        for _ in 0..<3 where !latest.isHittable { timeline.swipeDown() }
+        // Leave the lazy stack's bottom row well outside the viewport.
+        timeline.swipeDown()
+        timeline.swipeDown()
+        wait(latest, timeout: 6)
         XCTAssertTrue(latest.isHittable)
         let text = "Looking back"
         enterFixtureText(text, into: composer)
@@ -1037,6 +1040,11 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertFalse(try retained.isDisjoint(with: visibleHistory(below: back)), "Incoming message moved the reader.")
         captureChatScreen("Reading after arrival", in: app)
         XCTAssertEqual(composer.value as? String, text)
+        tap(latest)
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 6))
+        let arrival = message("Desktop followed up while the chat was open.", in: app)
+        wait(arrival, timeout: 6)
+        XCTAssertTrue(arrival.isHittable)
         tap(back)
         let fixture: Contract = try await read("contract", at: endpoint)
         // Opening a friend redirects to the Chats stack.

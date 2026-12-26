@@ -459,6 +459,9 @@ struct RoomChatView: View {
                              atEnd: geometry.contentSize.height - geometry.visibleRect.maxY <= 40,
                              missingBottom: followingInitialTail ? max(0, geometry.contentSize.height - geometry.visibleRect.maxY) : 0)
         } action: { previous, current in
+            // A fast swipe can evict the bottom row of the lazy stack before its
+            // visibility callback fires. Use the same measured end for the jump control.
+            if current.height > 0, nearBottom != current.atEnd { nearBottom = current.atEnd }
             // Lazy row estimates can change after the navigation transition. Follow the
             // measured end until the reader takes control, including on a warm re-entry.
             if followingInitialTail, isActiveChat, !rows.isEmpty, current.height > 0, current.missingBottom > 12, previous.missingBottom != current.missingBottom {
@@ -1114,10 +1117,6 @@ struct RoomChatView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Color.clear.frame(height: 1)
-                .overlay(alignment: .bottom) {
-                    Color.clear.frame(height: 36)
-                        .onScrollVisibilityChange(threshold: 0.1) { if nearBottom != $0 { nearBottom = $0 } }
-                }
                 .id("timeline-bottom")
                 .accessibilityHidden(true)
         }
