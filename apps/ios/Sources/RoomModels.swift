@@ -1335,21 +1335,13 @@ struct FriendState: Decodable, Sendable {
     }
     var currentDevice: DeviceIdentity? = nil
     struct DevicePeer: Decodable, Sendable, Equatable {
-        struct Preview: Decodable, Sendable, Equatable {
-            let kind: String
-            let text: String
-            var summary: String {
-                if !text.isEmpty { return text }
-                return kind == "image" ? String(localized: "Photo") : String(localized: "File")
-            }
-        }
         let online: Bool?
         let alias: String?
         let baseName: String?
         let signedInAt: Date?
         var preferenceKey: String? = nil
         let lastMessageAt: Date?
-        let preview: Preview?
+        let preview: FriendDirectoryPreview?
         let unreadCount: Int?
         var identity: DeviceIdentity { .init(code: code, kind: kind, name: name, alias: alias ?? "", baseName: baseName) }
         let code: String
@@ -1411,11 +1403,33 @@ struct RoomDirectNoticeRequest: Sendable {
     }
 }
 
+/// The verified directory can describe a message without granting a read receipt
+/// or supplying its body. Never replace a newer local message with that summary.
+struct FriendDirectoryPreview: Decodable, Sendable, Equatable {
+    let kind: String
+    let text: String
+
+    var summary: String {
+        if !text.isEmpty { return text }
+        switch kind {
+        case "image": return String(localized: "Photo")
+        case "file": return String(localized: "File")
+        default: return ""
+        }
+    }
+
+    func summary(at date: Date?, newerThan local: Date?) -> String? {
+        guard let date, local.map({ date > $0 }) ?? true, !summary.isEmpty else { return nil }
+        return summary
+    }
+}
+
 struct FriendUnreadInbox: Decodable, Sendable {
     struct Direct: Decodable, Sendable {
         let code: String
         let lastMessageAt: Date
         let unread: Bool
+        var preview: FriendDirectoryPreview? = nil
     }
 
     let direct: [Direct]
@@ -1429,6 +1443,8 @@ struct FriendGroupSummary: Decodable, Sendable {
     let membership: String
     var avatarMembers: [String]? = nil
     var historyScope: String? = nil
+    var lastMessageAt: Date? = nil
+    var preview: FriendDirectoryPreview? = nil
 }
 
 struct FriendGroupDetail: Decodable, Sendable {

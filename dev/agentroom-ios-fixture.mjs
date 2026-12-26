@@ -649,6 +649,16 @@ control = createServer(async (request, response) => {
       return responseJSON(response, { groupId });
     }
     if (command === 'prepare-relaunch-chats') {
+      // The newest group must surface even when older DMs fill the first screen.
+      const olderChats = url.searchParams.get('crowded') === '1' ? 8 : 0;
+      for (let index = 0; index < olderChats; index++) {
+        const contact = index === 0 ? cardOwner : await enroll(`relaunch-${index}@example.test`, 'Teammate ' + index);
+        const auth = { bearer: contact.sessionToken };
+        const { relationship } = await friend({ action: 'request', code: phone.profile.code, version: 0 }, auth);
+        await friend({ action: 'respond', code: contact.profile.code, version: relationship.version,
+          decision: 'accept' }, { bearer: phone.sessionToken });
+        await friend({ action: 'send', code: phone.profile.code, text: 'See you at practice.', clientId: randomUUID() }, auth);
+      }
       timeOffset += 60_001;
       const groupId = await createPhoneGroup('Weekend plans');
       const direct = text => friend({ action: 'send', code: phone.profile.code, text, clientId: randomUUID() }, peerAuth);
@@ -659,6 +669,13 @@ control = createServer(async (request, response) => {
       const latest = await group('Platform three.');
       return responseJSON(response, { groupId, directFirst: first.message.id, directLast: last.message.id,
         groupFirst: earlier.message.id, groupLast: latest.message.id });
+    }
+    if (command === 'block-peer-from-another-device') {
+      await friend({ action: 'safety-block', actorCode: phone.profile.code, code: peer.profile.code },
+        { bearer: phone.sessionToken });
+      const { messages } = await friend({ action: 'group-view', groupId: url.searchParams.get('groupId') },
+        { bearer: phone.sessionToken });
+      return responseJSON(response, { ok: messages.length === 0 });
     }
     if (command === 'send-while-closed') {
       const { message } = await friend({ action: 'send', code: phone.profile.code,

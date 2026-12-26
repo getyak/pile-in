@@ -16,6 +16,22 @@ struct RoomFriendsHistoryModelsTest {
             {"room":{"id":"g","title":"Group","owner":"owner","membership":"joined"},"people":[],"agents":[],"messages":[]}
             """#.utf8))
         precondition(groupDetail.historyCursor == nil)
+        precondition(groupDetail.room.preview == nil && groupDetail.room.lastMessageAt == nil)
+        let inbox = try decoder.decode(FriendUnreadInbox.self, from: Data(#"""
+            {"direct":[{"code":"new","lastMessageAt":5,"unread":true,"preview":{"kind":"text","text":"Lunch?"}},
+                       {"code":"legacy","lastMessageAt":3,"unread":false}],"groupUnread":[]}
+            """#.utf8))
+        let entry = inbox.direct[0]
+        precondition(entry.preview?.summary(at: entry.lastMessageAt, newerThan: nil) == "Lunch?")
+        precondition(entry.preview?.summary(at: entry.lastMessageAt, newerThan: entry.lastMessageAt) == nil)
+        precondition(entry.preview?.summary(at: entry.lastMessageAt, newerThan: entry.lastMessageAt.addingTimeInterval(1)) == nil)
+        precondition(inbox.direct[1].preview == nil)
+        let room = try decoder.decode(FriendGroupSummary.self, from: Data(#"""
+            {"id":"g","title":"Group","owner":"owner","membership":"joined","lastMessageAt":6,
+             "preview":{"kind":"image","text":"","mine":false,"name":"A"}}
+            """#.utf8))
+        precondition(room.preview?.summary(at: room.lastMessageAt, newerThan: entry.lastMessageAt) == String(localized: "Photo"))
+        precondition(room.preview?.summary(at: nil, newerThan: nil) == nil)
         precondition(groupDetail.messagePins == nil && groupDetail.canManageMessagePins == nil)
         let pinned = try decoder.decode(FriendGroupDetail.self, from: Data(#"""
             {"room":{"id":"g","title":"Group","owner":"owner","membership":"joined"},"people":[],"agents":[],"messages":[],

@@ -404,6 +404,7 @@ final class RoomStore {
     @ObservationIgnored private var historyWrites: Task<Void, Never>?
     @ObservationIgnored private var groupPreviews: [String: FriendInbox.GroupEntry] = [:]
     @ObservationIgnored private var inboxRevision: Int?
+    @ObservationIgnored private var inboxGeneration = 0
     @ObservationIgnored private var cachedWorkspaceAgents: [RoomAgent] = []
     @ObservationIgnored private var loadedDirectory = false
     private(set) var checkingInitialDirectory = true
@@ -1027,11 +1028,13 @@ final class RoomStore {
         friendDecisionRevision += 1
         if blocked {
             denyDirectHistory(code)
-            friendPreviews.removeValue(forKey: code)
             removeLocalTimeline("direct/" + code)
         }
         // A block changes every group history scope, including outstanding reads and cached prefixes.
-        for id in Array(groupSummaries.keys) { discardGroup(id) }
+        for id in Array(groupSummaries.keys) {
+            groupAccess.revoke(id)
+            discardGroup(id)
+        }
         groupPreviews.removeAll()
         inboxRevision = nil
         rebuild()
@@ -1411,12 +1414,14 @@ final class RoomStore {
                 self.friendsMetadataNeedsRefresh = false
                 let revision = self.contactState?.revision
                 let decisionRevision = self.friendDecisionRevision
+                let generation = self.inboxGeneration
                 let numbers = self.contactState?.mobileInboxRevisions == true
                     ? self.inboxRevision.map { ["revision": $0] } ?? [:] : [:]
                 async let previews = service.action(FriendInbox.self, "mobile-inbox", token: current.token, numbers: numbers)
                 async let invitations: Void = self.refreshFriendsInvitations(current, using: service)
                 if let inbox = try? await previews, !Task.isCancelled, self.accountSessionID == sessionID,
-                   self.friendDecisionRevision == decisionRevision, self.contactState?.revision == revision,
+                   self.friendDecisionRevision == decisionRevision, self.inboxGeneration == generation,
+                   self.contactState?.revision == revision,
                    inbox.revision == nil || inbox.revision == revision {
                     if let entries = inbox.entries {
                         self.friendPreviews = Dictionary(entries.map { ($0.code, $0) }, uniquingKeysWith: { newer, _ in newer })
@@ -6338,6 +6343,12 @@ final class RoomStore {
     }
 
     private func discardGroupHistory(_ id: String) {
+        // A different device can revoke a sender while the old inbox is still in flight.
+        groupPreviews.removeValue(forKey: id)
+        groupSummaries[id]?.preview = nil
+        groupSummaries[id]?.lastMessageAt = nil
+        inboxRevision = nil
+        inboxGeneration += 1
         friendsMessageHistory.removeValue(forKey: id)
         messages.removeValue(forKey: id)
         confirmedFriendsRead.removeValue(forKey: id)
@@ -6380,6 +6391,9 @@ final class RoomStore {
     }
 
     private func discardFriendTimeline(_ id: String) {
+        friendPreviews.removeValue(forKey: id)
+        inboxRevision = nil
+        inboxGeneration += 1
         guard messages[id] != nil || friendsMessageHistory[id] != nil || friendLoads[id] != nil else { return }
         removeLocalTimeline("direct/" + id)
         friendLoads.removeValue(forKey: id)
@@ -6902,7 +6916,13 @@ final class RoomStore {
                 unread = false
             }
             let summary: String
-            if let latestPreview, latestPreview.id != last?.id {
+            let entry = directInbox?[friend.id]
+            let latestTime = latestPreview?.createdAt ?? last?.time
+            if deniedDirectHistory[friend.id] != nil {
+                summary = ""
+            } else if let fresh = entry?.preview?.summary(at: entry?.lastMessageAt, newerThan: latestTime) {
+                summary = fresh
+            } else if let latestPreview, latestPreview.id != last?.id {
                 summary = latestPreview.text.isEmpty ? String(localized: "Photo") : latestPreview.text
             } else {
                 summary = last?.chatPreview ?? ""
@@ -6922,8 +6942,12 @@ final class RoomStore {
                 let preview = groupPreviews[group.id].flatMap { entry in
                     entry.id != last?.id && (entry.createdAt ?? .distantPast) >= (last?.time ?? .distantPast) ? entry : nil
                 }
-                rows.append(RoomChat(id: group.id, title: group.title, summary: preview?.text ?? last?.chatPreview ?? "",
-                                     kind: .group, time: preview?.createdAt ?? last?.time, unreadCount: unreadGroups.contains(group.id) ? 1 : 0,
+                let latestTime = preview?.createdAt ?? last?.time
+                let summary = group.preview?.summary(at: group.lastMessageAt, newerThan: latestTime)
+                    ?? preview?.text ?? last?.chatPreview ?? ""
+                let time = [group.lastMessageAt, latestTime].compactMap { $0 }.max()
+                rows.append(RoomChat(id: group.id, title: group.title, summary: summary,
+                                     kind: .group, time: time, unreadCount: unreadGroups.contains(group.id) ? 1 : 0,
                                      avatarMembers: group.avatarMembers ?? groupDetails[group.id]?.people.map(\.code) ?? [],
                                      manualUnread: hasManualReminder("group/" + group.id)))
             case "invited":
