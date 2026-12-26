@@ -4,24 +4,29 @@ import Foundation
 struct RoomBubbleRunTest {
     static func main() {
         var position = RoomChatReadingPosition()
-        position.visibleID = "first"
+        position.updateVisible(["first"])
         let beforeDrag = position.anchor!
         position.setMoving(true)
-        position.visibleID = "during-drag"
+        position.updateVisible(["during-drag"])
         precondition(position.anchor == nil)
         position.setMoving(true) // Deceleration continues the same gesture.
-        position.visibleID = "settled"
+        position.updateVisible(["above", "settled", "below"])
         precondition(position.take(beforeDrag) == nil)
         position.setMoving(false)
         precondition(position.take(beforeDrag) == nil)
         let rotated = position.anchor!
-        position.visibleID = "transient-layout"
+        position.updateVisible(["transient-layout"])
         precondition(position.take(rotated) == "settled")
         precondition(position.take(rotated) == nil)
-        position.visibleID = "editing"
+        position.setMoving(true)
+        position.updateVisible(["short"])
+        position.updateVisible([]) // A tall message now fills the entire viewport.
+        position.setMoving(false)
+        precondition(position.anchor == nil)
+        position.updateVisible(["editing"])
         let beforeDismiss = position.anchor!
         position.clear()
-        position.visibleID = "reopened"
+        position.updateVisible(["reopened"])
         precondition(position.take(beforeDismiss) == nil)
 
         let first = RoomTextRow(id: "one", text: "First")

@@ -778,13 +778,17 @@ struct RoomChatReadingPosition {
         fileprivate let revision: Int
     }
 
-    var visibleID: String?
+    private var visibleID: String?
     private var revision = 0
     private var moving = false
 
     var anchor: Anchor? {
         guard !moving, let visibleID else { return nil }
         return Anchor(id: visibleID, revision: revision)
+    }
+
+    mutating func updateVisible(_ fullRows: [String]) {
+        visibleID = fullRows.isEmpty ? nil : fullRows[fullRows.count / 2]
     }
 
     mutating func setMoving(_ value: Bool) {

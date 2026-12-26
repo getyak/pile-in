@@ -435,12 +435,13 @@ struct RoomChatView: View {
             }
         }
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.99) { ids in
-            guard verticalSizeClass != .compact, isActiveChat, composerFocused, !nearBottom, !ids.isEmpty else { return }
+            guard verticalSizeClass != .compact, isActiveChat, composerFocused, !nearBottom else { return }
             // The first scroll-position target can be a sliver under the navigation bar.
-            // Retain a complete message before the keyboard and title change heights.
+            // A message taller than the viewport can leave no complete targets.
+            // Clear the previous candidate in that case.
             let visible = Set(ids)
             let fullRows = rows.compactMap { visible.contains($0.id) ? $0.id : nil }
-            readingPosition.visibleID = fullRows.isEmpty ? nil : fullRows[fullRows.count / 2]
+            readingPosition.updateVisible(fullRows)
         }
         .background {
             RoomChatRotationObserver(anchor: readingPosition.anchor) { anchor in
