@@ -7,38 +7,50 @@ import UniformTypeIdentifiers
 struct RoomJumpToLatestButton: View {
     let accessibilityID: String
     var unseenCount = 0
+    var inTitle = false
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var badge: some View {
+        Text(unseenCount > 99 ? "99+" : "\(unseenCount)")
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(RoomTheme.onAccent)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(RoomTheme.actionFill, in: .capsule)
+            .accessibilityHidden(true)
+    }
+
     var body: some View {
         Button(action: action) {
-            Label("Jump to latest message", systemImage: "arrow.down")
+            let arrow = Label("Jump to latest message", systemImage: "arrow.down")
                 .labelStyle(.iconOnly)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(RoomTheme.accent)
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
-                .glassEffect(.regular.interactive(), in: .circle)
+            if inTitle {
+                HStack(spacing: 4) {
+                    arrow
+                    if unseenCount > 0 { badge }
+                }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+            } else {
+                arrow
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) {
-            if unseenCount > 0 {
-                Text(unseenCount > 99 ? "99+" : "\(unseenCount)")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(RoomTheme.onAccent)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(RoomTheme.actionFill, in: .capsule)
-                    .offset(x: 6, y: -6)
-                    .accessibilityHidden(true)
-            }
+            if !inTitle, unseenCount > 0 { badge.offset(x: 6, y: -6) }
         }
         .transition(reduceMotion ? .identity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: .opacity))
         .accessibilityIdentifier(accessibilityID)
         .accessibilityValue(unseenCount == 1 ? String(localized: "1 new message") :
             unseenCount > 0 ? String(localized: "\(unseenCount) new messages") : "")
-        .padding(.trailing, 17)
-        .padding(.bottom, 8)
+        .padding(.trailing, inTitle ? 8 : 17)
+        .padding(.bottom, inTitle ? 0 : 8)
     }
 }
 
@@ -345,7 +357,7 @@ struct RoomChatView: View {
     /// Timeline above the read-only banner or the composer, with the send-side tasks.
     private func chatColumn(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
         VStack(spacing: 0) {
-            if compactComposer { compactChatControls }
+            if compactComposer { compactChatControls(scroll, hasTail: tailID != nil) }
             if let access = groupPinAccess, let detail = groupDetail, let pins = detail.messagePins {
                 groupPinsBar(pins, access: access, canManage: detail.canManageMessagePins == true, scroll: scroll)
                     .id(access)
@@ -522,11 +534,7 @@ struct RoomChatView: View {
         }
         .accessibilityIdentifier("room-chat-detail")
         .overlay(alignment: .bottomTrailing) {
-            if !nearBottom, tailID != nil {
-                RoomJumpToLatestButton(accessibilityID: "room-chat-latest", unseenCount: unseenCount) {
-                    withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
-                }
-            }
+            if !compactComposer, !nearBottom, tailID != nil { jumpControl(scroll) }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.22), value: nearBottom)
     }
@@ -1762,9 +1770,15 @@ struct RoomChatView: View {
             .accessibilityIdentifier("room-account-draft-use-remote")
     }
 
+    private func jumpControl(_ scroll: ScrollViewProxy) -> some View {
+        RoomJumpToLatestButton(accessibilityID: "room-chat-latest", unseenCount: unseenCount, inTitle: compactComposer) {
+            withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+        }
+    }
+
     // On a short landscape screen the keyboard and navigation bar can leave less
     // than one line for the conversation. Keep the destination and Back in reach.
-    private var compactChatControls: some View {
+    private func compactChatControls(_ scroll: ScrollViewProxy, hasTail: Bool) -> some View {
         HStack(spacing: 0) {
             Button {
                 dismissChat()
@@ -1781,6 +1795,7 @@ struct RoomChatView: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("room-chat-compact-recipient")
             Spacer(minLength: 6)
+            if !nearBottom, hasTail { jumpControl(scroll) }
             Button {
                 composerFocused = false
             } label: {

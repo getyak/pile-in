@@ -1000,14 +1000,15 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let back = app.buttons["room-chat-compact-back"]
         func visibleHistory(below bar: XCUIElement) throws -> Set<String> {
             let upper = bar.frame.maxY
-            let lower = composer.frame.minY
+            let lower = min(composer.frame.minY, app.buttons["room-message-send"].frame.minY)
+            let jump = latest.frame
             // Read one accessibility snapshot, so every row comes from the same layout pass.
             var nodes = [try timeline.snapshot()]
             var visible = Set<String>()
             while let node = nodes.popLast() {
                 nodes.append(contentsOf: node.children)
                 if node.identifier.hasPrefix("room-message-"), !node.identifier.hasPrefix("room-message-avatar-"),
-                   !node.frame.isEmpty, node.frame.minY >= upper, node.frame.maxY <= lower {
+                   !node.frame.isEmpty, !node.frame.intersects(jump), node.frame.minY >= upper, node.frame.maxY <= lower {
                     visible.insert(node.identifier)
                 }
             }
@@ -1030,6 +1031,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         device.orientation = .landscapeRight
         wait(back)
         XCTAssertTrue(latest.isHittable)
+        XCTAssertLessThanOrEqual(latest.frame.maxY, back.frame.maxY + 1)
         let retained = try reading.intersection(visibleHistory(below: back))
         XCTAssertFalse(retained.isEmpty, "Rotation lost all fully visible history rows.")
         let sent: Status = try await read("live-friend-message", at: endpoint)
