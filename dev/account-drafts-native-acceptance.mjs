@@ -71,13 +71,17 @@ try {
   const macStart = await desktop('/friends', { action: 'auth-start', email });
   const mac = await desktop('/friends', { action: 'auth-verify', challengeId: macStart.challengeId, code: codes.get(email) });
   assert.equal(mac.profile.code, account.code);
+  // Registration sends a real probe. Use the same selection for the probe and the draft.
+  const candidate = (await desktop('/contacts')).contacts.find(contact => contact.id === 'agent_codex');
+  assert.ok(candidate, 'The companion has not discovered Codex');
+  const configured = await desktop('/contacts/' + candidate.id, { version: candidate.version, clientId: randomUUID(),
+    configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } });
+  assert.equal(configured.execution?.model, model);
   const registration = { agentIds: ['codex'], clientId: randomUUID() };
   let receipt;
   do { receipt = await desktop('/contacts/local', registration); } while (receipt.pending);
   const [agent] = receipt.contacts;
-  const configured = await desktop('/contacts/' + agent.id, { version: agent.version, clientId: randomUUID(),
-    configuration: { modelMode: 'fixed', provider: 'openai', model, thinking: 'low' } });
-  assert.equal(configured.execution?.model, model);
+  assert.equal(agent.execution?.model, model);
   const second = await desktop('/contacts', { kind: 'agent', name: 'Second workspace Agent', handle: 'second_draft',
     binding: { type: 'local', localAgentId: 'codex' }, clientId: randomUUID() });
   const createChat = contact => desktop('/chats', { kind: 'direct', memberIds: [contact.id], clientId: randomUUID() });

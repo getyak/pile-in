@@ -171,13 +171,32 @@ async function matrixAccount(page, expectedMxid, credentials) {
   await page.getByTestId('friends-matrix-invite-open').waitFor({ timeout: 25_000 });
   const status = await page.evaluate(() => window.agentStudioPersonal.matrix({ action: 'status' }));
   assert.equal(status.account?.mxid, expectedMxid, 'Unexpected Matrix account in the isolated desktop profile');
-  if (testFriendOnboarding) await page.waitForFunction(async () =>
+  if (testFriendOnboarding) await waitForDesktopState(page, async () =>
     (await window.agentStudioPersonal.matrix({ action: 'status' })).account?.identityReady === true,
   undefined, { timeout: 30_000 });
 }
 
 async function assertMessage(page, text) {
   await page.getByTestId('matrix-message-text').filter({ hasText: text }).waitFor({ timeout: 30_000 });
+}
+
+// waitForFunction treats the Promise itself as truthy and can resolve to false on the first IPC read.
+// Evaluate each asynchronous observation to completion before deciding whether to retry.
+async function waitForDesktopState(page, predicate, input, { timeout = 30_000 } = {}) {
+  const deadline = performance.now() + timeout;
+  do {
+    if (await page.evaluate(predicate, input)) return;
+    await delay(200);
+  } while (performance.now() < deadline);
+  throw new Error('The expected desktop state was not observed before the deadline');
+}
+
+async function waitForLocalContacts(page, ids) {
+  // A new desktop discovers each local engine independently of Matrix sign-in.
+  await waitForDesktopState(page, async expected => {
+    const reply = await window.agentStudioPersonal.request({ method: 'GET', path: '/api/contacts' });
+    return reply.status === 200 && expected.every(id => reply.body.contacts.some(item => item.id === id));
+  }, ids);
 }
 
 async function requestMatrixFriend(page, address, peer) {
@@ -276,14 +295,14 @@ async function verifyFriendshipParity(a, b) {
     const pin = card.getByTestId('matrix-contact-pin');
     const archive = card.getByTestId('matrix-contact-archive');
     await pin.click();
-    await page.waitForFunction(async peer => (await window.agentStudioPersonal.matrix({ action: 'status' }))
+    await waitForDesktopState(page, async peer => (await window.agentStudioPersonal.matrix({ action: 'status' }))
       .rooms.find(room => room.peerMxid === peer)?.contactPreferences?.pinned === true, b.mxid);
     await archive.click();
-    await page.waitForFunction(async peer => (await window.agentStudioPersonal.matrix({ action: 'status' }))
+    await waitForDesktopState(page, async peer => (await window.agentStudioPersonal.matrix({ action: 'status' }))
       .rooms.find(room => room.peerMxid === peer)?.contactPreferences?.archived === true, b.mxid);
     await readSyncedContactManagement(a, b.mxid, { alias, note, labels: [label], pinned: true, archived: true });
     await archive.click();
-    await page.waitForFunction(async peer => (await window.agentStudioPersonal.matrix({ action: 'status' }))
+    await waitForDesktopState(page, async peer => (await window.agentStudioPersonal.matrix({ action: 'status' }))
       .rooms.find(room => room.peerMxid === peer)?.contactPreferences?.archived === false, b.mxid);
     await card.getByTestId('matrix-contact-account-toggle').click();
     await page.getByTestId('personal-modal-close').click();
@@ -351,7 +370,7 @@ async function verifyFriendPresence(a, b, {
       const setting = page.getByTestId('matrix-share-presence');
       assert.equal(await setting.isChecked(), false);
       await setting.click();
-      await page.waitForFunction(async () => (await window.agentStudioPersonal.matrix({ action: 'status' })).account?.sharePresence === true);
+      await waitForDesktopState(page, async () => (await window.agentStudioPersonal.matrix({ action: 'status' })).account?.sharePresence === true);
       const deadline = Date.now() + 55_000;
       let published;
       while (Date.now() < deadline && published !== 'online') {
@@ -362,7 +381,7 @@ async function verifyFriendPresence(a, b, {
       }
       assert.equal(published, 'online');
       await setting.click();
-      await page.waitForFunction(async () => (await window.agentStudioPersonal.matrix({ action: 'status' })).account?.sharePresence === false);
+      await waitForDesktopState(page, async () => (await window.agentStudioPersonal.matrix({ action: 'status' })).account?.sharePresence === false);
       console.log('PASS friend presence in chat, avatar, contact directory and contact card');
     }, evaluationId);
   } finally {
@@ -409,6 +428,7 @@ async function assertRestoredFocus(locator) {
 }
 
 async function checkInvitationSelection(page, invitation) {
+  await waitForLocalContacts(page, ['agent_codex', 'agent_pi']);
   const registered = await page.evaluate(async () => {
     const bridge = window.agentStudioPersonal;
     if (!bridge) throw new Error('Personal desktop bridge unavailable');
@@ -506,6 +526,16 @@ async function openFriendsPanel(page) {
 
 async function reactionMessage(page) {
   const row = page.getByTestId('matrix-message').filter({ has: page.getByTestId('matrix-message-text').filter({ hasText: reactionSeed }) });
+  // Combined draft, quote and reaction runs can push the target out of the initial sync window.
+  if (!await row.count()) {
+    await page.getByTestId('chat-history-open').click();
+    await page.getByTestId('chat-history-query').fill(reactionSeed);
+    const hit = page.getByTestId('chat-history-result').filter({ hasText: reactionSeed });
+    const older = page.getByTestId('chat-history-older');
+    await hit.or(older).first().waitFor();
+    if (!await hit.count()) await older.click();
+    await hit.click();
+  }
   await row.waitFor({ timeout: 30_000 });
   const id = await row.getAttribute('data-message-id');
   assert(id?.startsWith('$'));
@@ -742,12 +772,15 @@ async function verifyDraftRecovery(page, otherChat, peerChat, account) {
   ]);
   await peerChat.click();
   const retry = page.getByTestId('matrix-retry-send');
-  await page.getByTestId('matrix-send-recovery').waitFor({ timeout: 10000 });
-  assert.equal(await input.inputValue(), draftOriginal);
-  const originalTx = await page.evaluate(mxid => {
+  const recovery = page.getByTestId('matrix-send-recovery');
+  await recovery.waitFor({ timeout: 10000 });
+  assert.equal(await input.inputValue(), '', 'An unconfirmed send leaves the editor free for the next draft');
+  assert.ok((await recovery.textContent()).includes(draftOriginal), 'Recovery must identify the original message');
+  const originalTx = await page.evaluate(({ mxid, text, replyTo }) => {
     const key = Object.keys(localStorage).find(key => key.startsWith(`agentstudio.messenger.matrix-draft.["${mxid}",`));
-    return key ? JSON.parse(localStorage.getItem(key)).attempt?.transactionId : null;
-  }, account);
+    const attempt = key && JSON.parse(localStorage.getItem(key)).attempt;
+    return attempt?.text === text && attempt.replyTo === replyTo ? attempt.transactionId : null;
+  }, { mxid: account, text: draftOriginal, replyTo });
   assert(originalTx, 'A durable retry must keep the original transaction ID');
   draftEventId = await waitForCommittedDraft(originalTx);
   await input.fill(draftNewer);
@@ -829,9 +862,9 @@ async function exercise(stage, { a, b, evaluationId }) {
   if (stage === 'alice-register') await desktop(label, async page => {
     await matrixAccount(page, a.mxid, a);
     if (testFriendOnboarding) {
+      await waitForLocalContacts(page, ['agent_codex', 'agent_claude']);
       const agents = await page.evaluate(async ({ friendAgentName, passiveAgentName, model }) => {
         const bridge = window.agentStudioPersonal;
-        await bridge.request({ method: 'GET', path: '/api/contacts' });
         const create = (name, handle, localAgentId, configuration) => bridge.request({ method: 'POST', path: '/api/contacts', body: {
           clientId: crypto.randomUUID(), kind: 'agent', name, handle, binding: { type: 'local', localAgentId }, configuration,
         } });
@@ -894,9 +927,9 @@ async function exercise(stage, { a, b, evaluationId }) {
   }, evaluationId);
   else if (stage === 'alice-restart') await desktop(label, async page => {
     await matrixAccount(page, a.mxid);
+    if (testAgentCardMention || testOwnAgent) await waitForLocalContacts(page, ['agent_codex']);
     if (testAgentCardMention) await page.evaluate(async name => {
       const bridge = window.agentStudioPersonal;
-      await bridge.request({ method: 'GET', path: '/api/contacts' });
       const created = await bridge.request({ method: 'POST', path: '/api/contacts', body: {
         clientId: crypto.randomUUID(), kind: 'agent', name, handle: 'travel-researcher', description: 'Helps plan trips',
         binding: { type: 'local', localAgentId: 'codex' },
@@ -1164,7 +1197,9 @@ async function exercise(stage, { a, b, evaluationId }) {
         assert.equal(await page.getByTestId('matrix-composer').inputValue(), '留在原群的草稿');
       }
     }
+    const friendRow = page.getByTestId('im-list-scroll').getByTestId('matrix-room-row').filter({ hasText: 'alice' });
     if (testReactions) {
+      if (testGroupComposer) await friendRow.click();
       const message = await reactionMessage(page);
       await message.chip('❤️').waitFor();
       assert.equal(await message.chip('👍').getAttribute('aria-pressed'), 'true');
@@ -1173,7 +1208,6 @@ async function exercise(stage, { a, b, evaluationId }) {
       assert.equal(await message.chip('❤️').getAttribute('aria-pressed'), 'false');
       await page.screenshot({ path: join(artifact, 'reaction-withdrawn.png') });
     }
-    const friendRow = page.getByTestId('im-list-scroll').getByTestId('matrix-room-row').filter({ hasText: 'alice' });
     await page.getByTestId('im-filter-toggle').click();
     await page.getByTestId('im-filter-agent').click();
     await friendRow.waitFor({ state: 'hidden' });
@@ -1213,8 +1247,9 @@ async function verifyAgentRequest(a, b) {
       await bob.getByTestId('personal-modal').getByTestId('matrix-room-row').filter({ hasText: 'alice' }).click({ timeout: 30_000 });
       await bob.getByTestId('matrix-chat-contact').click();
       const profile = bob.getByTestId('matrix-contact-card');
-      const passive = profile.getByTestId('federated-agent-card').filter({ hasText: passiveAgentName });
-      await passive.getByText('仅展示', { exact: true }).waitFor({ timeout: 45_000 });
+      const received = profile.getByTestId('matrix-contact-agents-received');
+      const passive = received.getByTestId('federated-agent-card').filter({ hasText: passiveAgentName });
+      await passive.waitFor({ timeout: 45_000 });
       assert.equal(await passive.getByTestId('federated-agent-status').count(), 0);
       assert.equal(await passive.getByTestId('federated-agent-call-open').count(), 0);
       const remoteProfile = profile.getByTestId('federated-agent-card').filter({ hasText: friendAgentName });
@@ -1225,11 +1260,15 @@ async function verifyAgentRequest(a, b) {
       await bob.getByTestId('personal-modal-close').click();
       await bob.getByTestId('matrix-contact-agents-open').click();
       await alice.getByTestId('matrix-contact-agents-open').click();
+      const expanded = bob.getByTestId('federated-agent-cards').getByTestId('federated-agent-card')
+        .filter({ hasText: passiveAgentName });
+      await expanded.waitFor();
+      assert.equal(await expanded.getByTestId('federated-agent-call-open').count(), 0);
 
       const defaultAgentName = 'First-light Researcher';
+      await waitForLocalContacts(bob, ['agent_codex']);
       const defaultAgentId = await bob.evaluate(async ({name, model}) => {
         const bridge = window.agentStudioPersonal;
-        await bridge.request({ method: 'GET', path: '/api/contacts' });
         const created = await bridge.request({ method: 'POST', path: '/api/contacts', body: {
           clientId: crypto.randomUUID(), kind: 'agent', name, handle: 'eval-first-light', binding: { type: 'local', localAgentId: 'codex' },
           ...(model ? { configuration: { modelMode: 'fixed', model, provider: 'openai', thinking: 'low' } } : {}),
@@ -1442,6 +1481,7 @@ const groupAgentFixture = {
 
 async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
   const { title, secondName, question, proactive, firstAnswer, secondAnswer, proactiveAnswer } = groupAgentFixture;
+  await waitForLocalContacts(peer, ['agent_codex']);
   const created = await peer.evaluate(async name => {
     const bridge = window.agentStudioPersonal;
     const response = await bridge.request({ method: 'POST', path: '/api/contacts', body: {
@@ -1482,7 +1522,7 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
   assert.equal(await ownProactive.isChecked(), false, 'Agent participation must default to manual');
   await source.keyboard.press('Escape');
   await peer.keyboard.press('Escape');
-  await peer.waitForFunction(async roomId =>
+  await waitForDesktopState(peer, async roomId =>
     (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation?.agents.length === 2, roomId, wait);
   const composer = peer.getByTestId('matrix-composer');
   // Start with the proactive turn so it is eligible before the Agent's answer cooldown.
@@ -1493,7 +1533,7 @@ async function verifyGroupAgentsInRoom(source, peer, owner, caller, wait) {
   await ownProactive.click(wait);
   await source.waitForFunction(() => document.querySelector('[data-testid="matrix-group-agent-proactive"]:checked'), undefined, wait);
   await source.keyboard.press('Escape');
-  await peer.waitForFunction(async ({ roomId, mxid }) => {
+  await waitForDesktopState(peer, async ({ roomId, mxid }) => {
     const settings = (await window.agentStudioPersonal.matrix({ action: 'timeline', roomId })).groupParticipation;
     return settings?.proactive && settings.agents.some(agent => agent.ownerMxid === mxid && agent.proactive);
   }, { roomId, mxid: owner.mxid }, wait);
@@ -1587,14 +1627,14 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
     OPENAI_API_KEY: '', OPENAI_BASE_URL: '', OPENAI_ORG_ID: '', OPENAI_PROJECT_ID: '', CODEX_API_KEY: '', CODEX_ACCESS_TOKEN: '' };
   const register = (label, account, bootstrap) => desktop(label, async page => {
     await matrixAccount(page, account.mxid, account);
-    await page.waitForFunction(async () => (await window.agentStudioPersonal.matrix({ action: 'status' })).account?.identityReady === true,
+    await waitForDesktopState(page, async () => (await window.agentStudioPersonal.matrix({ action: 'status' })).account?.identityReady === true,
       undefined, { timeout: 40_000 });
     await bootstrap(page);
   }, evaluationId, env);
   await register('room-agent-owner', owner, async page => {
+    await waitForLocalContacts(page, ['agent_codex']);
     const created = await page.evaluate(async name => {
       const bridge = window.agentStudioPersonal;
-      await bridge.request({ method: 'GET', path: '/api/contacts' });
       const response = await bridge.request({ method: 'POST', path: '/api/contacts', body: {
         clientId: crypto.randomUUID(), kind: 'agent', name, handle: 'native-room-agent-fixture',
         binding: { type: 'local', localAgentId: 'codex' },
@@ -1641,7 +1681,7 @@ async function verifyFriendAgentInRoom(owner, caller, withGroupAgents) {
       assert.equal(await openRoom(peer, caller, owner), roomId);
       // This fixture needs an explicitly published Agent after both devices are online.
       // Friendship parity exercises automatic directory publication independently.
-      await source.waitForFunction(async ({ roomId, name }) => {
+      await waitForDesktopState(source, async ({ roomId, name }) => {
         const { agents } = await window.agentStudioPersonal.matrix({ action: 'agent-view', roomId });
         return agents?.ready && agents.candidates.some(candidate => candidate.name === name && candidate.availability === 'ready');
       }, { roomId, name: friendAgentName }, wait);

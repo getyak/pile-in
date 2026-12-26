@@ -4,6 +4,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { join, isAbsolute, resolve } from 'node:path';
 import { PersonalStore } from '../apps/personal/server/store.mjs';
+import { ConversationOrder } from '../apps/personal/server/conversation-order.mjs';
 import { UnreadMessages } from '../apps/personal/server/unread.mjs';
 import { cleanDesktopTestEnv, launchDesktopTest } from './desktop-test-env.mjs';
 const parent = process.env.AGENTROOM_UNREAD_EVIDENCE_DIR;
@@ -28,9 +29,15 @@ const target = process.env.AGENTSTUDIO_PACKAGED_APP;
 const launch = () => launchDesktopTest(_electron, { executablePath: target ? join(target, 'Contents/MacOS/AgentRoom') : require('electron'), args: target ? [] : [resolve('apps/desktop')], env });
 const append = id => {
  const db = new DatabaseSync(join(directory, 'personal.sqlite'));
- try { const thread = JSON.parse(db.prepare("SELECT body FROM documents WHERE kind='thread' AND id=?").get(id).body);
+ try {
+  db.exec('PRAGMA busy_timeout=3000; BEGIN IMMEDIATE');
+  const thread = JSON.parse(db.prepare("SELECT body FROM documents WHERE kind='thread' AND id=?").get(id).body);
+  const previous = { ...thread, messages: [...thread.messages] };
   thread.messages.push({ id: `${id}_late_${thread.messages.length}`, role: 'assistant', text: '这是刚收到的新回复。', createdAt: new Date().toISOString(), contactId: thread.memberIds[1] }); thread.updatedAt = new Date().toISOString();
+  // Match PersonalStore.put: an unstamped row is legacy history and sorts before every stamped message.
+  new ConversationOrder(db).record('thread', thread, previous);
   db.prepare("UPDATE documents SET body=? WHERE kind='thread' AND id=?").run(JSON.stringify(thread), id);
+  db.exec('COMMIT');
  } finally { db.close(); }
 };
 let app;
@@ -45,7 +52,9 @@ try {
  const refresh = () => page.getByTestId('im-refresh').click(), readCount = async id => (await api('/threads/' + id)).unreadCount;
  await expect(page.getByTestId('im-unread-thr_history')).toHaveText('2');
  await expect(page.getByTestId('im-unread-thr_many')).toHaveText('99+'); await expect(page.getByTestId('im-unread-thr_many')).toHaveAttribute('aria-label', '104 条未读消息');
- await expect(page.getByTestId('im-unread-total')).toHaveAttribute('aria-label', '108 条未读消息');
+ const guide = (await api('/bootstrap')).workspace.guideThreadId;
+ expect(await readCount(guide)).toBe(1);
+ await expect(page.getByTestId('im-unread-total')).toHaveAttribute('aria-label', '109 条未读消息');
  await page.getByTestId('im-pin-thr_history').click(); await expect(page.getByTestId('im-pinned').getByTestId('im-unread-thr_history')).toHaveText('2');
  await page.screenshot({ path: join(output, '01-unread-badges.png') }); pass('group, pinned row and navigation badges; 99+ overflow with exact accessible count');
  await page.getByTestId('im-filter-toggle').click(); await page.getByTestId('im-filter-unread').click(); await page.getByTestId('im-search').fill('产品讨论群');
@@ -58,14 +67,20 @@ try {
  await page.getByTestId('im-filter-toggle').click(); await page.getByTestId('im-filter-all').click();
  await page.getByTestId('im-timeline').evaluate(node => { node.scrollTop = 0; node.dispatchEvent(new Event('scroll')); }); append('thr_history'); await refresh();
  await expect(page.getByTestId('im-unread-thr_history')).toHaveText('1'); expect(await readCount('thr_history')).toBe(1); await page.screenshot({ path: join(output, '02-reading-history.png') });
+ const incoming = page.getByTestId('im-message').filter({ hasText: '这是刚收到的新回复。' });
+ await expect(incoming).toHaveCount(1);
+ await expect(incoming).not.toBeInViewport();
+ await expect(page.getByTestId('im-message').last()).toHaveAttribute('data-message-id', 'thr_history_late_20');
+ await expect(page.getByTestId('im-new-results')).toBeVisible();
+ expect(await readCount('thr_history')).toBe(1);
  await page.getByTestId('im-new-results').click();
- await expect(page.getByTestId('im-notification-notice')).toContainText('已定位到这条回复');
- await expect(page.getByTestId('im-message').filter({ hasText: '这是刚收到的新回复。' }).last()).toHaveAttribute('data-notification-focus', '');
+ await expect(incoming).toBeInViewport();
+ await expect(page.getByTestId('im-new-results')).toHaveCount(0);
  await expect.poll(() => readCount('thr_history')).toBe(0);
  await expect(page.getByTestId('im-unread-thr_history')).toHaveCount(0);
  await page.screenshot({ path: join(output, '03-new-message-read.png') });
  pass('history scrolling preserves unread until the reader jumps to the anchored latest reply');
- await page.getByTestId('im-nav-contacts').click(); append('thr_history'); await refresh(); await expect(page.getByTestId('im-unread-total')).toHaveAttribute('aria-label', '107 条未读消息'); expect(await readCount('thr_history')).toBe(1); pass('other screens preserve unread');
+ await page.getByTestId('im-nav-contacts').click(); append('thr_history'); await refresh(); await expect(page.getByTestId('im-unread-total')).toHaveAttribute('aria-label', '108 条未读消息'); expect(await readCount('thr_history')).toBe(1); pass('other screens preserve unread');
  await page.getByTestId('im-nav-chats').click(); await expect.poll(() => readCount('thr_history')).toBe(0);
  await page.getByTestId('im-settings').click(); append('thr_history'); await page.evaluate(() => window.dispatchEvent(new Event('online'))); await expect(page.getByTestId('im-unread-thr_history')).toHaveText('1'); expect(await readCount('thr_history')).toBe(1);
  await page.keyboard.press('Escape'); await expect.poll(() => readCount('thr_history')).toBe(0); pass('a covering dialog preserves unread until closed');

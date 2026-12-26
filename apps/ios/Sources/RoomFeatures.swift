@@ -4,6 +4,43 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+struct RoomJumpToLatestButton: View {
+    let accessibilityID: String
+    var unseenCount = 0
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Button(action: action) {
+            Label("Jump to latest message", systemImage: "arrow.down")
+                .labelStyle(.iconOnly)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(RoomTheme.accent)
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+                .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            if unseenCount > 0 {
+                Text(unseenCount > 99 ? "99+" : "\(unseenCount)")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(RoomTheme.onAccent)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(RoomTheme.actionFill, in: .capsule)
+                    .offset(x: 6, y: -6)
+                    .accessibilityHidden(true)
+            }
+        }
+        .transition(reduceMotion ? .identity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: .opacity))
+        .accessibilityIdentifier(accessibilityID)
+        .accessibilityValue(unseenCount > 0 ? String(localized: "\(unseenCount) new messages") : "")
+        .padding(.trailing, 17)
+        .padding(.bottom, 8)
+    }
+}
+
 struct RoomChatView: View {
     let store: RoomStore
     let chat: RoomChat
@@ -256,37 +293,6 @@ struct RoomChatView: View {
         store.messages[chat.id] ?? []
     }
 
-    /// Floating control that returns to the newest message and counts what arrived meanwhile.
-    private func jumpToLatestButton(action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label("Jump to latest message", systemImage: "arrow.down")
-                .labelStyle(.iconOnly)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(RoomTheme.accent)
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
-                .glassEffect(.regular.interactive(), in: .circle)
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .topTrailing) {
-            if unseenCount > 0 {
-                Text(unseenCount > 99 ? "99+" : "\(unseenCount)")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(RoomTheme.onAccent)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(RoomTheme.actionFill, in: .capsule)
-                    .offset(x: 6, y: -6)
-                    .accessibilityHidden(true)
-            }
-        }
-        .transition(reduceMotion ? .identity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: .opacity))
-        .accessibilityIdentifier("room-chat-latest")
-        .accessibilityValue(unseenCount > 0 ? String(localized: "\(unseenCount) new messages") : "")
-        .padding(.trailing, 17)
-        .padding(.bottom, 8)
-    }
-
     /// The other side is still working: its portrait with an animated typing bubble. Only a run
     /// that is actually producing output gets typing dots. Every other live phase says what it
     /// is doing instead, so a run that is blocked on the owner's decision never looks like it is
@@ -474,7 +480,7 @@ struct RoomChatView: View {
         .accessibilityIdentifier("room-chat-detail")
         .overlay(alignment: .bottomTrailing) {
             if !nearBottom, tailID != nil {
-                jumpToLatestButton {
+                RoomJumpToLatestButton(accessibilityID: "room-chat-latest", unseenCount: unseenCount) {
                     withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
                 }
             }

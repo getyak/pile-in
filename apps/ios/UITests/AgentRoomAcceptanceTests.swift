@@ -318,6 +318,32 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testSentRequestsShortcutOpensFromInbox() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        app.launch()
+        defer { app.terminate() }
+
+        try await signIn(fixture, at: endpoint, in: app)
+        let received: ReceivedAgents = try await read("publish-received", at: endpoint)
+        XCTAssertFalse(received.ownerCode.isEmpty)
+        tap(tab("Inbox", in: app))
+        let sent = app.buttons["room-sent-agent-requests"]
+        wait(sent)
+        XCTAssertTrue(sent.isHittable)
+        tap(sent)
+        wait(identified("room-sent-agent-list", in: app), timeout: 8)
+        wait(identified("room-sent-agent-status-filter", in: app))
+        back(in: app)
+        wait(sent)
+        XCTAssertTrue(sent.isHittable)
+    }
+
+    @MainActor
     func testInboxSkipsLegacyInternalApprovals() async throws {
         let endpoint = try fixtureEndpoint()
         let fixture: Contract = try await read("contract", at: endpoint)
@@ -930,7 +956,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let received: ReceivedAgents = try await read("publish-received", at: endpoint)
         let sharedConversationId = try await runReceivedAgentsJourney(received, inference: fixture.inference?.shared,
                                                                       at: endpoint, in: app)
-        try await verifyRemoteCardRevocation(received, at: endpoint, in: app)
+        try await verifyRemoteCardRevocation(received, inference: fixture.inference?.shared, at: endpoint, in: app)
 
         tap(tab("Friends", in: app))
         tapTabAction("room-my-qr", in: app)
@@ -2333,7 +2359,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    private func verifyRemoteCardRevocation(_ received: ReceivedAgents, at endpoint: URL, in app: XCUIApplication) async throws {
+    private func verifyRemoteCardRevocation(_ received: ReceivedAgents, inference: InferenceContract.Turn?,
+                                            at endpoint: URL, in app: XCUIApplication) async throws {
         tap(tab("Agents", in: app))
         tap(identified("room-agent-invitations", in: app))
         tap(identified("room-agent-owner-" + received.ownerCode, in: app))
@@ -2368,7 +2395,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(retainedChat)
         XCTAssertFalse(revokedChat.exists)
         tap(retainedChat)
-        wait(message("Continue this shared conversation.", in: app))
+        wait(message(inference?.prompt ?? "Continue this shared conversation.", in: app))
+        wait(message(inference?.reply ?? "Reply from the shared Agent.", in: app))
+        XCTAssertFalse(message("This preview belongs to the revoked conversation.", in: app).exists)
         back(in: app)
     }
 
@@ -2477,9 +2506,16 @@ final class AgentRoomAcceptanceTests: XCTestCase {
             wait(unavailable)
             wait(identified("room-matrix-contact-retry", in: app))
             XCTAssertFalse(peer.exists)
-            XCTAssertFalse(server.exists)
+            // The room receipt allows server details. Only a checked acceptance notice reveals the full ID.
+            wait(server)
+            if let peerID = matrix.federatedPeerUserId {
+                let authority = try XCTUnwrap(peerID.split(separator: ":", maxSplits: 1).last)
+                XCTAssertTrue(server.label.contains(String(authority)))
+                XCTAssertFalse(server.label.contains(peerID))
+            }
             tap(identified("room-matrix-contact-details-done", in: app))
             XCTAssertTrue(unavailable.waitForNonExistence(timeout: 8))
+            XCTAssertFalse(server.exists)
             tap(history)
             wait(app.staticTexts["Recovered text from the existing encrypted contact."])
             back(in: app)
@@ -2541,6 +2577,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         tap(send)
         let verified: Status = try await read("matrix-peer-verify", at: endpoint)
         XCTAssertTrue(verified.ok)
+        let sent = app.staticTexts["Encrypted message from iPhone."]
+        wait(sent)
+        XCTAssertTrue(sent.isHittable, "Sending from a quote must return to the live edge above the keyboard.")
 
         let images: MatrixImageEvents = try await read("matrix-peer-send-images", at: endpoint)
         let receivedImage = identified("room-matrix-message-" + images.encryptedImageId, in: app)
@@ -2551,13 +2590,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertFalse(identified("room-matrix-message-" + images.clearAttachmentId, in: app).exists)
         XCTAssertFalse(identified("room-matrix-message-" + images.plaintextImageId, in: app).exists)
         XCTAssertFalse(app.staticTexts["plaintext-outer.png"].exists)
+        let timeline = identified("room-matrix-timeline", in: app)
+        let latest = app.buttons["room-matrix-latest"]
+        let openImage = app.buttons["room-matrix-preview-" + images.encryptedImageId]
+        XCTAssertTrue(openImage.isHittable)
+        for _ in 0..<3 where !latest.isHittable { timeline.swipeDown() }
+        XCTAssertTrue(latest.isHittable)
+        tap(latest)
+        XCTAssertTrue(latest.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(openImage.isHittable)
         // SwiftUI versions may apply the sheet identifier to the rendered image.
         let preview = app.images.matching(NSPredicate(
             format: "identifier IN %@ AND label == %@",
             argumentArray: [["room-matrix-preview-image", "room-matrix-image-preview"], "Encrypted image"]
         )).firstMatch
         XCTAssertFalse(preview.exists)
-        tap(app.buttons["room-matrix-preview-" + images.encryptedImageId])
+        tap(openImage)
         wait(preview)
         let redaction: Status = try await read("matrix-peer-redact-image", at: endpoint)
         XCTAssertTrue(redaction.ok)
