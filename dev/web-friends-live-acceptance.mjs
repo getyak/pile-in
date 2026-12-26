@@ -200,6 +200,58 @@ try {
     assert.equal(legacyWatches, proxyRejectsWatch ? 1 : 0, 'Unsupported watch must fall back to snapshot reads');
     await legacy.close();
   }
+  // A busy subscription must not block account reads or be started again on every reload.
+  const limited = await owner.newPage();
+  limited.on('pageerror', error => errors.push(error.message));
+  const attempts = [];
+  let snapshots = 0;
+  await limited.route('**/api/friends', async route => {
+    if (isSnapshot(route.request())) snapshots++;
+    if (isWatch(route.request())) {
+      attempts.push(Date.now());
+      if (attempts.length === 1) {
+        return route.fulfill({ status: 429, headers: { 'Retry-After': '9' }, contentType: 'text/plain', body: 'Busy' });
+      }
+    }
+    await route.continue();
+  });
+  await limited.goto(service.origin + '/app');
+  await expect(limited.getByTestId('web-workspace')).toBeVisible();
+  await expect.poll(() => attempts.length).toBe(1);
+  await expect.poll(() => snapshots).toBeGreaterThan(1);
+  await limited.reload();
+  await expect(limited.getByTestId('web-workspace')).toBeVisible();
+  const during = 'While live delivery is limited';
+  const { room } = await act(replacement, 'group-create', { title: during, people: [ownerCode], clientId: randomUUID() });
+  const row = limited.getByTestId('web-group-conversation').filter({ hasText: during });
+  await expect(row).toHaveAttribute('data-group-id', room.id, { timeout: 8000 });
+  assert.equal(attempts.length, 1, 'A fallback snapshot should show the invitation before retrying the watch');
+  assert.ok(snapshots <= 6, 'No tight loop of snapshot requests');
+  await expect.poll(() => attempts.length, { timeout: 10_000 }).toBe(2);
+  assert.ok(attempts[1] - attempts[0] >= 9000, 'A reload cannot reset the server retry interval');
+  await expect(row).toHaveCount(1);
+  await limited.close();
+  console.log('PASS a 429 survives reload, account changes arrive during backoff and only one watch resumes');
+  const revoked = await owner.newPage();
+  let rejectedWatches = 0;
+  let readsAfterLimit = 0;
+  await revoked.route('**/api/friends', async route => {
+    if (isWatch(route.request())) {
+      rejectedWatches++;
+      return route.fulfill({ status: 429, json: { error: { code: 'friends_busy', retryAfter: 30 } } });
+    }
+    if (rejectedWatches && isSnapshot(route.request())) readsAfterLimit++;
+    await route.continue();
+  });
+  await revoked.goto(service.origin + '/app');
+  await expect(revoked.getByTestId('web-workspace')).toBeVisible();
+  await expect.poll(() => readsAfterLimit).toBeGreaterThan(0);
+  await act(replacement, 'auth-logout', { actorCode: peerCode });
+  await expect(revoked.getByTestId('web-workspace')).toHaveCount(0, { timeout: 8000 });
+  await expect(revoked.getByTestId('web-sign-in')).toBeVisible();
+  assert.equal(rejectedWatches, 1, 'Revocation must not have to wait for the throttled watch');
+  await revoked.close();
+  console.log('PASS a remote sign-out hides the private workspace while the watch is rate limited');
   assert.deepEqual(errors, []);
   console.log('PASS Web Friends watch shares one foreground subscription, clears a revoked workspace before readback, rebinds, and supports older services');
 } finally {
