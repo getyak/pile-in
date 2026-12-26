@@ -604,9 +604,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(sent.ok)
         let cached = "Desktop followed up while the chat was open."
         wait(message(cached, in: app))
+        let composer = app.textViews["room-message-composer"]
+        let draft = "I can make it"
+        enterFixtureText(draft, into: composer)
         XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        let resume = ContinuousClock.now.advanced(by: .seconds(5))
+        let incoming: Status = try await read("background-friend-message", at: endpoint)
+        XCTAssertTrue(incoming.ok)
+        // A five-second background interval is part of this journey, independent of delivery latency.
+        try await Task.sleep(until: resume, clock: .continuous)
         app.activate()
         wait(message(cached, in: app))
+        XCTAssertEqual(composer.value as? String, draft)
+        let newText = "The meeting moved to noon."
+        wait(message(newText, in: app))
+        XCTAssertEqual(composer.value as? String, draft)
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
         app.terminate()
@@ -617,6 +630,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         app.launch()
         wait(identified("room-chat-detail", in: app))
         wait(message(cached, in: app), timeout: 6)
+        wait(message(newText, in: app), timeout: 6)
+        XCTAssertEqual(composer.value as? String, draft)
         let released: Status = try await read("release-im", at: endpoint, queryItems: fields)
         XCTAssertTrue(released.ok, "The chat should already be readable while its latest network request is held.")
     }

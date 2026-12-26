@@ -779,9 +779,11 @@ control = createServer(async (request, response) => {
       return responseJSON(response, { ok: Boolean(directReplyTarget) && messages.some(message =>
         message.from === phone.profile.code && message.replyTo === directReplyTarget && message.text === 'Reply from the iPhone.') });
     }
-    if (command === 'live-friend-message') {
-      if (!(await waitForFriendWatch())) return responseJSON(response, { ok: false }, 409);
-      await friend({ action: 'send', code: phone.profile.code, text: 'Desktop followed up while the chat was open.',
+    if (command === 'live-friend-message' || command === 'background-friend-message') {
+      const live = command === 'live-friend-message';
+      if (live && !(await waitForFriendWatch())) return responseJSON(response, { ok: false }, 409);
+      await friend({ action: 'send', code: phone.profile.code,
+        text: live ? 'Desktop followed up while the chat was open.' : 'The meeting moved to noon.',
         clientId: randomUUID() }, peerAuth);
       return responseJSON(response, { ok: true });
     }
