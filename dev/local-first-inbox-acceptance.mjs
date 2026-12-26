@@ -17,6 +17,67 @@ const codes = new Map();
 let clock = Date.now();
 let service, personal, browser;
 const metrics = { watchRequests: [], friendsReads: [], restores: [], errors: [] };
+
+async function measureRestores(page, targets, requests) {
+  const samples = [];
+  const start = requests.length;
+  await page.evaluate(() => sessionStorage.setItem('measureRestores', '1'));
+  await page.addInitScript(({ peer, second, message }) => {
+    if (window.top !== window || sessionStorage.getItem('measureRestores') !== '1') return;
+    const visible = node => {
+      if (!node?.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 &&
+        node.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    };
+    const data = window.restoreTimings = { interrupted: false };
+    function sample() {
+      const now = Math.round(performance.now());
+      const pin = document.querySelector('[data-testid="im-pinned"]');
+      const target = pin?.querySelector('[data-testid="friends-social-chat-' + peer + '"]');
+      const other = pin?.querySelector('[data-testid="friends-social-chat-' + second + '"]');
+      const ready = visible(target) && visible(other);
+      if (ready) data.list ??= now;
+      else if (data.list != null) data.interrupted = true;
+      const body = document.querySelector('[data-testid="friends-message"]');
+      const readable = visible(body) && body.textContent.includes(message);
+      if (readable) data.body ??= now;
+      else if (data.body != null) data.interrupted = true;
+      const draft = document.querySelector('[data-testid="friends-message-input"]');
+      const editable = visible(draft) && !draft.readOnly && !draft.disabled && draft.value === 'offline draft stays on this Mac';
+      if (editable) data.draft ??= now;
+      else if (data.draft != null) data.interrupted = true;
+      data.ready = ready && readable && editable;
+      if (!window.__lfStopFrames) requestAnimationFrame(sample);
+    }
+    requestAnimationFrame(sample);
+  }, targets);
+  for (let i = 0; i < 20; i++) {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.restoreTimings?.ready, null, { timeout: 10000 });
+    await expect(page.getByTestId('im-pinned').getByTestId('im-manual-unread')).toHaveCount(2);
+    await expect(page.getByTestId('friends-message-input')).toBeEditable();
+    samples.push(await page.evaluate(() => {
+      window.__lfStopFrames = true;
+      return window.restoreTimings;
+    }));
+  }
+  await page.evaluate(() => sessionStorage.removeItem('measureRestores'));
+  const summary = {
+    count: samples.length,
+    readRequests: requests.slice(start).filter(item => ['read-position', 'conversation-read'].includes(item.action)).length,
+    interruptedRestores: samples.filter(sample => sample.interrupted || !sample.ready).length,
+  };
+  for (const name of ['list', 'body', 'draft']) {
+    const times = samples.map(sample => sample[name]).sort((a, b) => a - b);
+    const percentile = p => times[Math.ceil(p * times.length) - 1];
+    summary[name] = { p50: percentile(0.5), p95: percentile(0.95), max: times.at(-1) };
+  }
+  await writeFile(join(evidence, 'local-timing.json'), JSON.stringify({ summary, samples }, null, 2));
+  assert.equal(summary.readRequests, 0);
+  assert.equal(summary.interruptedRestores, 0);
+  console.log('PASS offline restore timing in ms', JSON.stringify(summary));
+}
 const watchLifecycle = { started: 0 };
 
 try {
@@ -37,6 +98,12 @@ try {
   const requests = [];
   page.on('request', request => {
     const url = new URL(request.url());
+    if (url.pathname === '/api/local-first/intent' && request.method() === 'POST') {
+      const kind = request.postDataJSON()?.kind;
+      if (kind === 'read-position' || kind === 'read') {
+        requests.push({ at: Date.now(), action: kind === 'read' ? 'conversation-read' : 'read-position', local: true });
+      }
+    }
     if (url.pathname === '/api/friends/watch') { watchLifecycle.started += 1; let revision; try { revision = request.postDataJSON()?.revision; } catch { /* Ignore body parse errors. */ }
       metrics.watchRequests.push({ at: Date.now(), method: request.method(), revision }); }
     if (url.pathname === '/api/friends' && request.method() === 'GET') metrics.friendsReads.push({ at: Date.now() });
@@ -182,6 +249,14 @@ try {
   await page.route('**/api/friends', blockFriends);
   await page.route('**/api/friends/watch', blockFriends);
   const readStart = requests.length;
+  if (process.argv.includes('--measure-restores')) {
+    try {
+      await measureRestores(page, { peer: peer.code, second: second.code, message: firstMessage }, requests);
+    } catch (error) {
+      bootstrapHold.resolve();
+      throw error;
+    }
+  }
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(peerRow).toBeVisible({ timeout: 10000 });
   // The cached screen is usable while bootstrap is still blocked.
