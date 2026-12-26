@@ -438,7 +438,9 @@ struct RoomChatView: View {
             portraitReadingID = nil
             guard !nearBottom, !followingInitialTail,
                   rows.contains(where: { $0.id == id }) else { return }
-            scroll.scrollTo(id, anchor: .top)
+            // Keyboard rotation can briefly collapse the scroll view to zero
+            // height. Let the position binding resolve the row after layout.
+            topVisibleMessageID = id
         }
         .onChange(of: isActiveChat && composerFocused) { _, editing in
             if !editing { portraitReadingID = nil }
