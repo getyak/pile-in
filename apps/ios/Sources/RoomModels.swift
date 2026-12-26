@@ -770,6 +770,41 @@ extension RoomMessage {
     var separatesDirectRun: Bool { standaloneEmoji || friendImage != nil || friendMedia != nil }
 }
 
+/// A rotation can finish after another drag has already changed the reading
+/// position. Only a settled viewport can offer an anchor for that transition.
+struct RoomChatReadingPosition {
+    struct Anchor {
+        fileprivate let id: String
+        fileprivate let revision: Int
+    }
+
+    var visibleID: String?
+    private var revision = 0
+    private var moving = false
+
+    var anchor: Anchor? {
+        guard !moving, let visibleID else { return nil }
+        return Anchor(id: visibleID, revision: revision)
+    }
+
+    mutating func setMoving(_ value: Bool) {
+        guard value != moving else { return }
+        moving = value
+        if moving { clear() }
+    }
+
+    mutating func clear() {
+        visibleID = nil
+        revision &+= 1
+    }
+
+    mutating func take(_ anchor: Anchor) -> String? {
+        guard !moving, anchor.revision == revision else { return nil }
+        clear()
+        return anchor.id
+    }
+}
+
 enum RoomChatTimeGrouping {
     static let gap: TimeInterval = 15 * 60
 

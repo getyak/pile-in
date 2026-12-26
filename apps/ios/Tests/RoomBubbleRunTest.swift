@@ -3,6 +3,27 @@ import Foundation
 @main
 struct RoomBubbleRunTest {
     static func main() {
+        var position = RoomChatReadingPosition()
+        position.visibleID = "first"
+        let beforeDrag = position.anchor!
+        position.setMoving(true)
+        position.visibleID = "during-drag"
+        precondition(position.anchor == nil)
+        position.setMoving(true) // Deceleration continues the same gesture.
+        position.visibleID = "settled"
+        precondition(position.take(beforeDrag) == nil)
+        position.setMoving(false)
+        precondition(position.take(beforeDrag) == nil)
+        let rotated = position.anchor!
+        position.visibleID = "transient-layout"
+        precondition(position.take(rotated) == "settled")
+        precondition(position.take(rotated) == nil)
+        position.visibleID = "editing"
+        let beforeDismiss = position.anchor!
+        position.clear()
+        position.visibleID = "reopened"
+        precondition(position.take(beforeDismiss) == nil)
+
         let first = RoomTextRow(id: "one", text: "First")
         let second = RoomTextRow(id: "two", text: "Second")
         let rows = [first, second]

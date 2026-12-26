@@ -105,7 +105,7 @@ struct RoomChatView: View {
     @State private var entryRequest: RoomManualUnreadRequest?
     @State private var timelineReadGeneration = 0
     @State private var topVisibleMessageID: String?
-    @State private var portraitReadingID: String?
+    @State private var readingPosition = RoomChatReadingPosition()
     @State private var followingInitialTail = false
     @State private var olderHistoryRequest: OlderHistoryRequest?
     @State private var olderHistoryError: OlderHistoryRequest?
@@ -426,10 +426,8 @@ struct RoomChatView: View {
         .scrollPosition(id: followingInitialTail ? .constant(nil) : $topVisibleMessageID,
                         anchor: followingInitialTail ? .bottom : (compactComposer ? .center : .top))
         .onScrollPhaseChange { previous, phase, context in
-            if phase == .interacting {
-                followingInitialTail = false
-                portraitReadingID = nil
-            }
+            if phase == .interacting { followingInitialTail = false }
+            readingPosition.setMoving(phase == .interacting || phase == .decelerating)
             // The lazy stack can revise its height during deceleration. Reconcile
             // the end state against the final geometry of the reader's gesture.
             if phase == .idle, previous == .decelerating || previous == .interacting {
@@ -442,12 +440,11 @@ struct RoomChatView: View {
             // Retain a complete message before the keyboard and title change heights.
             let visible = Set(ids)
             let fullRows = rows.compactMap { visible.contains($0.id) ? $0.id : nil }
-            portraitReadingID = fullRows.isEmpty ? nil : fullRows[fullRows.count / 2]
+            readingPosition.visibleID = fullRows.isEmpty ? nil : fullRows[fullRows.count / 2]
         }
         .background {
-            RoomChatRotationObserver(readingID: portraitReadingID) { id in
-                guard compactComposer, portraitReadingID != nil else { return }
-                portraitReadingID = nil
+            RoomChatRotationObserver(anchor: readingPosition.anchor) { anchor in
+                guard compactComposer, let id = readingPosition.take(anchor) else { return }
                 guard !nearBottom, !followingInitialTail, rows.contains(where: { $0.id == id }) else { return }
                 // A one-off proxy scroll can be undone by a stale bound position
                 // on the next update (for example when a message arrives).
@@ -457,7 +454,7 @@ struct RoomChatView: View {
             .accessibilityHidden(true)
         }
         .onChange(of: isActiveChat && composerFocused) { _, editing in
-            if !editing { portraitReadingID = nil }
+            if !editing { readingPosition.clear() }
         }
         .onChange(of: verticalSizeClass == .compact && composerFocused) { _, editing in
             // Rotation and the keyboard can resize the timeline in separate passes.
