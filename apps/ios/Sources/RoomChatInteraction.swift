@@ -1,5 +1,35 @@
 import SwiftUI
 
+/// The keyboard and the navigation bar can temporarily reduce the timeline's
+/// height to zero. Restore a reading position only after UIKit finishes rotating.
+struct RoomChatRotationObserver: UIViewControllerRepresentable {
+    let anchor: RoomChatReadingPosition.Anchor?
+    let restore: (RoomChatReadingPosition.Anchor) -> Void
+
+    final class Observer: UIViewController {
+        var configuration: RoomChatRotationObserver?
+
+        override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+            super.viewWillTransition(to: size, with: coordinator)
+            guard let anchor = configuration?.anchor else { return }
+            coordinator.animate(alongsideTransition: nil) { [weak self] context in
+                guard !context.isCancelled else { return }
+                self?.configuration?.restore(anchor)
+            }
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Observer {
+        let observer = Observer()
+        observer.view.backgroundColor = .clear
+        return observer
+    }
+
+    func updateUIViewController(_ observer: Observer, context: Context) {
+        observer.configuration = self
+    }
+}
+
 struct RoomPinnedMessageEntry: Identifiable {
     let id: String
     let title: String
@@ -267,12 +297,18 @@ struct RoomChatInput: View {
     @Binding var focused: Bool
     let isEditable: Bool
     var isComposing: Binding<Bool> = .constant(false)
+    var compactLineLimit: Int?
     let accessibilityID: String
     let onSend: () -> Void
 
     var body: some View {
         RoomChatTextView(placeholder: placeholder, text: $text, focused: $focused, isEditable: isEditable,
-                         isComposing: isComposing, accessibilityID: accessibilityID, onSend: onSend)
+                         isComposing: isComposing, compactLineLimit: compactLineLimit,
+                         accessibilityID: accessibilityID, onSend: onSend)
+            // Keep padding outside the scrollable area on a short screen, so the
+            // previous line doesn't peek through when the caret moves to the end.
+            .padding(.vertical, compactLineLimit == nil ? 0 : 10)
+            .frame(minHeight: 44)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text(placeholder)
@@ -291,6 +327,7 @@ private struct RoomChatTextView: UIViewRepresentable {
     @Binding var focused: Bool
     let isEditable: Bool
     @Binding var isComposing: Bool
+    let compactLineLimit: Int?
     let accessibilityID: String
     let onSend: () -> Void
 
@@ -314,6 +351,11 @@ private struct RoomChatTextView: UIViewRepresentable {
         context.coordinator.parent = self
         view.accessibilityLabel = placeholder
         view.isEditable = isEditable
+        let inset: CGFloat = compactLineLimit == nil ? 10 : 0
+        if view.textContainerInset.top != inset {
+            view.textContainerInset = UIEdgeInsets(top: inset, left: 0, bottom: inset, right: 0)
+            view.invalidateIntrinsicContentSize()
+        }
         if view.markedTextRange == nil && view.text != text {
             view.text = text
             view.invalidateIntrinsicContentSize()
@@ -331,8 +373,9 @@ private struct RoomChatTextView: UIViewRepresentable {
         let ideal = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let lineHeight = uiView.font?.lineHeight ?? 22
         let insets = uiView.textContainerInset
-        let maximum = ceil(lineHeight * 6 + insets.top + insets.bottom)
-        return CGSize(width: width, height: min(maximum, max(44, ceil(ideal.height))))
+        let maximum = ceil(lineHeight * CGFloat(compactLineLimit ?? 6) + insets.top + insets.bottom)
+        let minimum: CGFloat = compactLineLimit == nil ? 44 : ceil(lineHeight)
+        return CGSize(width: width, height: min(maximum, max(minimum, ceil(ideal.height))))
     }
 
     final class Input: UITextView {
