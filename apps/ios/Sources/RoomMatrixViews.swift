@@ -907,13 +907,13 @@ struct RoomMatrixChatView: View {
             nearBottom = current
             if current { unseenMessages.removeAll() }
         }
-        .onChange(of: rows.last?.displayID) { previous, latest in
+        .onChange(of: rows.map(\.displayID)) { previous, current in
             // An arriving row changes the content height before the new offset settles.
             // Only user navigation should interrupt following a live conversation.
-            if followingLatest, latest != nil {
+            if followingLatest, current.last != nil, current.last != previous.last {
                 scroll.scrollTo("matrix-timeline-bottom", anchor: .bottom)
-            } else if !nearBottom, let previous, let index = rows.lastIndex(where: { $0.displayID == previous }) {
-                unseenMessages.formUnion(rows.dropFirst(index + 1).lazy.filter { !$0.isMine && $0.joinedMember == nil }.map(\.id))
+            } else if !followingLatest, !nearBottom {
+                unseenMessages = RoomMatrixMessage.unseenAfterUpdate(unseenMessages, previous: previous, rows: rows)
             }
         }
         .onChange(of: sendFeedback) {
