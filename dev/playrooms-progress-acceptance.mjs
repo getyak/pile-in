@@ -102,11 +102,13 @@ try {
         await expect(button).toHaveAttribute('aria-busy', 'true');
         await expect(button).toHaveAttribute('aria-disabled', 'true');
         const during = held.hits;
+        const dialogsWhilePending = dialogs;
         await button.click({ force: true });
         await button.focus();
         await page.keyboard.press('Enter');
         await page.keyboard.press('Space');
         expect(held.hits).toBe(during);
+        expect(dialogs).toBe(dialogsWhilePending);
         await expect(button).toHaveAttribute('aria-busy', 'true');
       }
       held.release();
@@ -149,7 +151,7 @@ try {
   await verifyControl({ name: 'play-close-room', testId: 'play-close-room', failureMessage: '验收失败 关闭房间', match: ({ method, path, body }) => method === 'POST' && path === '/api/playrooms/pr_room/actions' && body?.type === 'close' });
   const dialogsBeforeReconcile = dialogs;
   await verifyControl({ name: 'play-reconcile-job_unknown', testId: 'play-reconcile-job_unknown', failureMessage: '验收失败 核销任务', match: ({ method, path, body }) => method === 'POST' && path === '/api/playrooms/pr_room/actions' && body?.type === 'acknowledge' && body?.jobId === 'job_unknown' });
-  expect(dialogs).toBeGreaterThanOrEqual(dialogsBeforeReconcile + 3);
+  expect(dialogs).toBe(dialogsBeforeReconcile + 3);
   await verifyControl({ name: 'play-remove-p_guest', testId: 'play-remove-p_guest', failureMessage: '验收失败 移除成员', match: ({ method, path, body }) => method === 'POST' && path === '/api/playrooms/pr_room/actions' && body?.type === 'remove' && body?.participantId === 'p_guest' });
   await verifyControl({ name: 'play-back', testId: 'play-back', failureMessage: '验收失败 返回列表', match: ({ method, path }) => method === 'GET' && path === '/api/playrooms' });
   await page.getByTestId('play-back').click();
