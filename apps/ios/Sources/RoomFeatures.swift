@@ -35,7 +35,8 @@ struct RoomJumpToLatestButton: View {
         }
         .transition(reduceMotion ? .identity : .scale(scale: 0.86, anchor: .bottomTrailing).combined(with: .opacity))
         .accessibilityIdentifier(accessibilityID)
-        .accessibilityValue(unseenCount > 0 ? String(localized: "\(unseenCount) new messages") : "")
+        .accessibilityValue(unseenCount == 1 ? String(localized: "1 new message") :
+            unseenCount > 0 ? String(localized: "\(unseenCount) new messages") : "")
         .padding(.trailing, 17)
         .padding(.bottom, 8)
     }

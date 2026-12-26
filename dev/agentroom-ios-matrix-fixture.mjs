@@ -620,13 +620,13 @@ export async function openMatrixFixture(directory, python, allocatePort, {
         const signature = keys.device_keys?.[phone.userId]?.[deviceId]?.signatures?.[phone.userId]?.[selfSigning[0]];
         return selfSigning.length === 1 && typeof signature === 'string' && signature.length > 0;
       },
-      async send(expectedDeviceId) {
+      async send(expectedDeviceId, text = 'Encrypted message from desktop.') {
         await until(async () => {
           const { device_keys: keys } = await peer.downloadKeysForUsers([phone.userId]);
           return Object.keys(keys?.[phone.userId] || {}).some(id => expectedDeviceId ? id === expectedDeviceId : id.startsWith('AGENTROOMIOS'));
         }, 'The fixture device did not upload its Matrix encryption keys.');
         await peer.getCrypto().forceDiscardSession(roomId);
-        const { event_id: eventId } = await peer.sendTextMessage(roomId, 'Encrypted message from desktop.');
+        const { event_id: eventId } = await peer.sendTextMessage(roomId, text);
         await assertOnBothHomeservers(eventId);
         return true;
       },

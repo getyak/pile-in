@@ -1152,6 +1152,9 @@ control = createServer(async (request, response) => {
       return;
     }
     if (command === 'matrix-peer-send' && matrix) return responseJSON(response, { ok: await matrix.send() });
+    if (command === 'matrix-peer-send-while-reading' && matrix) {
+      return responseJSON(response, { ok: await matrix.send(undefined, 'A new message while reading.') });
+    }
     if (command === 'matrix-peer-prepare-native-reply' && matrix) {
       const targets = await matrix.sendReply('Original for iPhone reply.', 'A reply from the Matrix peer.', 'Fixture quote');
       matrixNativeReplyOriginalId = targets.originalId;

@@ -2564,6 +2564,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let verifiedReply: Status = try await read("matrix-peer-verify-native-reply", at: endpoint)
         XCTAssertTrue(verifiedReply.ok)
         XCTAssertTrue(identified("room-matrix-reply-draft", in: app).waitForNonExistence(timeout: 15))
+        let quotedReply = app.staticTexts["Exact iPhone reply."]
+        wait(quotedReply)
+        XCTAssertTrue(quotedReply.isHittable, "The sent reply should be visible above the keyboard.")
 
         let quoteJump = app.buttons["room-matrix-reply-jump-" + replyEvents.replyId]
         tapListItem(quoteJump, in: app)
@@ -2606,8 +2609,19 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(openImage.isHittable)
         for _ in 0..<3 where !latest.isHittable { timeline.swipeDown() }
         XCTAssertTrue(latest.isHittable)
+        let anchors = ["Encrypted message from before iPhone login.", "Encrypted message from desktop.",
+                       "A reply from the Matrix peer.", "Exact iPhone reply.", "Encrypted message from iPhone."]
+        let anchor = try XCTUnwrap(anchors.map { app.staticTexts[$0].firstMatch }.first(where: { $0.isHittable }))
+        let anchorY = anchor.frame.midY
+        let arrived: Status = try await read("matrix-peer-send-while-reading", at: endpoint)
+        XCTAssertTrue(arrived.ok)
+        let badge = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", "1 "), object: latest)
+        XCTAssertEqual(XCTWaiter.wait(for: [badge], timeout: 20), .completed)
+        XCTAssertTrue(anchor.isHittable)
+        XCTAssertEqual(anchor.frame.midY, anchorY, accuracy: 2, "New messages should preserve the reading position.")
         tap(latest)
         XCTAssertTrue(latest.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["A new message while reading."].isHittable)
         XCTAssertTrue(openImage.isHittable)
         // SwiftUI versions may apply the sheet identifier to the rendered image.
         let preview = app.images.matching(NSPredicate(

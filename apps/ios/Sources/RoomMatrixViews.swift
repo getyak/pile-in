@@ -499,6 +499,7 @@ struct RoomMatrixChatView: View {
     @State private var isDictating = false
     @State private var nearBottom = true
     @State private var followingLatest = true
+    @State private var unseenCount = 0
     @State private var sendFeedback = 0
     @State private var timestampReveal: CGFloat = 0
     @Environment(\.calendar) private var calendar
@@ -823,8 +824,18 @@ struct RoomMatrixChatView: View {
             LazyVStack(spacing: 10) {
                 if !rows.isEmpty && !matrix.historyStartReached {
                     Button("Load earlier messages") {
+                        let first = rows.first?.displayID
+                        let wasFollowing = followingLatest
                         followingLatest = false
-                        Task { await matrix.loadEarlier(roomId: room.id, owner: owner) }
+                        Task {
+                            _ = await matrix.loadEarlier(roomId: room.id, owner: owner)
+                            // Empty and failed pages may never trigger a scroll phase change.
+                            if wasFollowing, nearBottom, first == messages.first?.displayID,
+                               let timelineID, timelineID == matrix.openTimelineID(roomID: room.id, owner: owner),
+                               pendingQuoteFocus == nil, quoteFocus == nil {
+                                followingLatest = true
+                            }
+                        }
                     }
                     .font(.footnote)
                     .disabled(matrix.isLoadingEarlier || quoteHistoryRequest != nil)
@@ -894,11 +905,16 @@ struct RoomMatrixChatView: View {
             geometry.contentSize.height - geometry.visibleRect.maxY <= 36
         } action: { _, current in
             nearBottom = current
+            if current { unseenCount = 0 }
         }
-        .onChange(of: rows.last?.displayID) { _, latest in
+        .onChange(of: rows.last?.displayID) { previous, latest in
             // An arriving row changes the content height before the new offset settles.
             // Only user navigation should interrupt following a live conversation.
-            if followingLatest, latest != nil { scroll.scrollTo("matrix-timeline-bottom", anchor: .bottom) }
+            if followingLatest, latest != nil {
+                scroll.scrollTo("matrix-timeline-bottom", anchor: .bottom)
+            } else if !nearBottom, let previous, let index = rows.lastIndex(where: { $0.displayID == previous }) {
+                unseenCount += rows.dropFirst(index + 1).count { !$0.isMine && $0.joinedMember == nil }
+            }
         }
         .onChange(of: sendFeedback) {
             // The pending bubble can be replaced by a server echo during this layout pass.
@@ -907,13 +923,17 @@ struct RoomMatrixChatView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if !nearBottom, timelineID != nil, !rows.isEmpty {
-                RoomJumpToLatestButton(accessibilityID: "room-matrix-latest") { jumpToLatest(scroll) }
+                RoomJumpToLatestButton(accessibilityID: "room-matrix-latest", unseenCount: unseenCount) {
+                    jumpToLatest(scroll)
+                }
             }
         }
         .onChange(of: pendingIsCurrent) { _, current in
             if current == false, pendingQuoteFocus == pending { pendingQuoteFocus = nil }
         }
         .onChange(of: timelineID) { _, current in
+            unseenCount = 0
+            followingLatest = true
             if pendingQuoteFocus?.timelineID != current { pendingQuoteFocus = nil }
             if quoteHistoryRequest?.timelineID != current { quoteHistoryRequest = nil }
             quoteFocus = nil
