@@ -69,6 +69,23 @@ try {
   // Keep the account read pending across a resize. Returning readers must not be
   // shown the public introduction, a login form or the private thread in between.
   const accountURL = service.origin + '/api/friends';
+  await page.addInitScript(() => {
+    const frames = window.__openingFrames = { entry: 0, status: 0, complete: false };
+    const visible = id => {
+      const node = document.querySelector(`[data-testid="${id}"]`);
+      return Boolean(node?.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
+    };
+    function observe() {
+      if (visible('web-sign-in') || visible('friends-account-email')) frames.entry++;
+      if (visible('web-opening')) frames.status++;
+      if (frames.entry || visible('web-workspace') || visible('friends-error')) {
+        frames.complete = true;
+        return;
+      }
+      requestAnimationFrame(observe);
+    }
+    requestAnimationFrame(observe);
+  });
   const release = Promise.withResolvers();
   let waiting = 0;
   const hold = async route => {
@@ -97,6 +114,10 @@ try {
     await page.unrouteAll({ behavior: 'wait' });
   }
   await expect(page.getByTestId('friends-message-input')).toBeVisible();
+  await page.waitForFunction(() => window.__openingFrames.complete);
+  const frames = await page.evaluate(() => window.__openingFrames);
+  assert.ok(frames.status > 0, 'The status should be painted while the session is unknown');
+  assert.equal(frames.entry, 0, 'The public introduction or login form flashed before the requested conversation');
   await expect(opening).toHaveCount(0);
   await expect(page).toHaveURL(service.origin + '/app?person=' + peer.code);
   assert.equal(deviceStoreRequests, 0, 'A returning web reader must not wait for a desktop store probe');

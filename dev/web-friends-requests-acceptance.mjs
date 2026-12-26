@@ -266,7 +266,9 @@ try {
     });
     assert.equal(rejected.status(), 409);
     assert.equal((await rejected.json()).error.code, 'friend_login_changed');
-    await expect(page.getByTestId('web-sign-in')).toBeVisible();
+    await expect(page.getByTestId('web-opening')).toBeVisible();
+    await expect(page.getByTestId('web-sign-in')).toHaveCount(0);
+    await expect(page.getByTestId('web-workspace')).toHaveCount(0);
     await expect(friendRow(acceptPeer)).toHaveCount(0);
     assert.equal(roomState(await snapshot(other.context), joinGroup), 'invited');
   } finally {
@@ -567,7 +569,8 @@ try {
     await logout.click();
     await expect.poll(() => logoutHeld).toBe(true);
     for (const reader of authReaders) {
-      await expect(reader.getByTestId('web-sign-in')).toBeVisible();
+      await expect(reader.getByTestId('web-opening')).toBeVisible();
+      await expect(reader.getByTestId('web-sign-in')).toHaveCount(0);
       await expect(reader.getByTestId('web-workspace')).toHaveCount(0);
     }
     assert.equal((await snapshot(afterExpiry.context)).profile.code, afterExpiry.code);
