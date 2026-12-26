@@ -2083,8 +2083,39 @@ enum RoomTheme {
     static let outgoing = adaptive(light: 0xE2E4FF, dark: 0x32375D)
     static let outgoingOutline = adaptive(light: 0xCFD2F0, dark: 0x4C527B)
     static let incomingOutline = adaptive(light: 0xE1E4EE, dark: 0x34384A)
+    static let incomingBubble = adaptive(light: 0xFFFFFF, dark: 0x24283A)
+    static let chatBackground = adaptive(light: 0xF4F5FB, dark: 0x0D0F18)
+    static let attention = adaptive(light: 0xA26000, dark: 0xF5C36B)
+    /// De-emphasised text in the chat timeline. The system secondary colour lands near 3.3:1 on
+    /// the light chat background; this pair clears 4.5:1 on the background, the bubble and the
+    /// time pill while staying clearly quieter than body text.
+    static let secondaryText = adaptive(light: 0x636775, dark: 0x9A9EB2)
+    static let danger = adaptive(light: 0xC2374B, dark: 0xFF8A93)
     static let profileTint = adaptive(light: 0xDFE4FF, dark: 0x272A4F)
     static let online = adaptive(light: 0x147858, dark: 0x73DDB6)
+
+    // Code block syntax colours, checked against `secondarySurface` (the code block background):
+    // 5.71/6.84, 5.55/8.28, 5.77/7.69, 4.78/5.12, 5.17/7.95 and 5.85/7.45.
+    static let codeKeyword = adaptive(light: 0x7A3BB5, dark: 0xCFA6FF)
+    static let codeString = adaptive(light: 0x1B6B3A, dark: 0x7FDDA4)
+    static let codeNumber = adaptive(light: 0x8A4B00, dark: 0xF2B872)
+    static let codeComment = adaptive(light: 0x636775, dark: 0x9A9EB2)
+    static let codeType = adaptive(light: 0x0B6A8B, dark: 0x6FD3F2)
+    static let codeCall = adaptive(light: 0x2B4FC7, dark: 0xA9BEFF)
+
+    /// Stable name colour for a group member, so one person reads the same way in every
+    /// message. Both palettes keep contrast against the chat background.
+    static func sender(_ name: String) -> Color {
+        let palette: [(light: UInt32, dark: UInt32)] = [
+            (0xB3261E, 0xFF9E94), (0x8A4B00, 0xF2B872), (0x1B6B3A, 0x7FDDA4),
+            (0x0F6A7A, 0x79D8E6), (0x1F4FBF, 0x9DB8FF), (0x7A3BB5, 0xCFA6FF),
+            (0xA3246B, 0xFF9CCB)
+        ]
+        var hash: UInt64 = 5381
+        for byte in name.utf8 { hash = hash &* 33 &+ UInt64(byte) }
+        let pair = palette[Int(hash % UInt64(palette.count))]
+        return adaptive(light: pair.light, dark: pair.dark)
+    }
 
     private static func adaptive(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { traits in

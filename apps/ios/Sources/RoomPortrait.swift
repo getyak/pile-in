@@ -64,7 +64,17 @@ struct RoomAvatar: View {
     var store: RoomStore? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var loaded: (request: RoomPortraitRequest, image: UIImage)?
+    @State private var loadFailed = false
+    @State private var reloadToken = 0
+
+    /// Request plus a manual retry, so a portrait that gave up while offline gets another
+    /// chance when the app comes back to the foreground.
+    private struct LoadKey: Hashable {
+        let request: RoomPortraitRequest?
+        let token: Int
+    }
 
     private static let people = ["PersonCoral", "PersonSky", "PersonAmber", "PersonViolet", "PersonSilver"]
 
@@ -76,9 +86,10 @@ struct RoomAvatar: View {
                 if let id = content.personID, !id.isEmpty {
                     person(id)
                 } else {
+                    initialsFill
                     Text(initials)
-                        .font(.system(size: size * 0.35, weight: .semibold, design: .rounded))
-                        .foregroundStyle(RoomTheme.accent)
+                        .font(.system(size: size * 0.36, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Self.initialsInk)
                 }
             case .agent:
                 if let profile = content.profile {
@@ -93,13 +104,7 @@ struct RoomAvatar: View {
                 } else if members.count == 1, let id = members.first {
                     person(id)
                 } else {
-                    let columns = [GridItem(.flexible(), spacing: 1), GridItem(.flexible(), spacing: 1)]
-                    LazyVGrid(columns: columns, spacing: 1) {
-                        ForEach(Array(members), id: \.self) { member in
-                            person(member).frame(width: (size - 1) / 2, height: members.count == 2 ? size : (size - 1) / 2)
-                                .clipped()
-                        }
-                    }
+                    groupCollage(Array(members))
                 }
             case .inbox:
                 symbol("tray").foregroundStyle(.secondary)
@@ -107,21 +112,98 @@ struct RoomAvatar: View {
         }
         .frame(width: size, height: size)
         .clipShape(.circle)
+        .overlay {
+            if kind == .agent {
+                Circle().strokeBorder(RoomTheme.accent.opacity(0.35), lineWidth: max(1, size * 0.035))
+                    .accessibilityHidden(true)
+            }
+        }
         .accessibilityHidden(true)
-        .task(id: content.request) {
-            guard let request = content.request, let store else { loaded = nil; return }
+        .task(id: LoadKey(request: content.request, token: reloadToken)) {
+            guard let request = content.request, let store else { loaded = nil; loadFailed = false; return }
             if let image = await RoomPortraitImage.retry(while: { store.canLoadPortrait(request) },
                                                          load: { await store.loadPortrait(request) }) {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.22)) {
                     loaded = (request, image)
                 }
+                loadFailed = false
+            } else if !Task.isCancelled {
+                loadFailed = true
             }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, loadFailed { reloadToken += 1 }
         }
     }
 
     private func person(_ id: String) -> some View {
         let hash = id.unicodeScalars.reduce(UInt32(2_166_136_261)) { ($0 ^ $1.value) &* 16_777_619 }
         return Image(Self.people[Int(hash) % Self.people.count]).resizable().scaledToFill()
+    }
+
+    /// Stable colour pair for a name, so an identity without a portrait still reads as the same person.
+    /// Every pair clears 4.5:1 against `initialsInk` (worst case 5.48:1). A hue sweep with white text
+    /// could not: yellow and green topped out near 1.3:1 and 3:1.
+    private var initialsFill: some View {
+        let hash = name.unicodeScalars.reduce(UInt32(2_166_136_261)) { ($0 ^ $1.value) &* 16_777_619 }
+        let pair = Self.initialsGradients[Int(hash) % Self.initialsGradients.count]
+        return LinearGradient(colors: [Self.hex(pair.0), Self.hex(pair.1)],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    private static let initialsGradients: [(UInt32, UInt32)] = [
+        (0x6EC6F0, 0x4AA8DE), (0x9DB4F7, 0x7B95EA), (0xF09A9A, 0xE27474), (0xF7BE82, 0xEE9C55),
+        (0x9BE0AA, 0x6CC985), (0xC9A8F5, 0xA880E8), (0x86D8E4, 0x5CBBCC), (0xF5A8BE, 0xE8809E)
+    ]
+
+    private static let initialsInk = hex(0x1B1D2E)
+
+    private static func hex(_ rgb: UInt32) -> Color {
+        Color(.sRGB, red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
+              blue: Double(rgb & 0xFF) / 255, opacity: 1)
+    }
+
+    /// Compact collage for 2–4 members: two halves, one large plus two stacked, or a 2×2 grid.
+    @ViewBuilder
+    private func groupCollage(_ members: [String]) -> some View {
+        if members.isEmpty {
+            symbol("person.2").foregroundStyle(.secondary)
+        } else {
+            GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            switch members.count {
+            case 2:
+                HStack(spacing: 1) {
+                    tile(members[0], width: (width - 1) / 2, height: height)
+                    tile(members[1], width: (width - 1) / 2, height: height)
+                }
+            case 3:
+                HStack(spacing: 1) {
+                    tile(members[0], width: (width - 1) / 2, height: height)
+                    VStack(spacing: 1) {
+                        tile(members[1], width: (width - 1) / 2, height: (height - 1) / 2)
+                        tile(members[2], width: (width - 1) / 2, height: (height - 1) / 2)
+                    }
+                }
+            default:
+                VStack(spacing: 1) {
+                    HStack(spacing: 1) {
+                        tile(members[0], width: (width - 1) / 2, height: (height - 1) / 2)
+                        tile(members[1], width: (width - 1) / 2, height: (height - 1) / 2)
+                    }
+                    HStack(spacing: 1) {
+                        tile(members[2], width: (width - 1) / 2, height: (height - 1) / 2)
+                        tile(members[3], width: (width - 1) / 2, height: (height - 1) / 2)
+                    }
+                }
+            }
+            }
+        }
+    }
+
+    private func tile(_ id: String, width: CGFloat, height: CGFloat) -> some View {
+        person(id).frame(width: width, height: height).clipped()
     }
 
     private func symbol(_ name: String) -> some View {

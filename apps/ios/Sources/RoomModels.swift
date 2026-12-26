@@ -478,6 +478,16 @@ enum RoomChatTimeGrouping {
         guard let previous else { return true }
         return !calendar.isDate(previous, inSameDayAs: date) || date.timeIntervalSince(previous) >= gap
     }
+
+    /// Two neighbouring rows stay in one bubble run when the same sender wrote both, neither
+    /// quotes another message, and no divider separates them. The Friends and Matrix timelines
+    /// both use this, so a run looks the same in either conversation.
+    static func continuesRun(sameAuthor: Bool, laterQuotes: Bool, earlierQuotes: Bool,
+                             later: Date?, earlier: Date?, calendar: Calendar) -> Bool {
+        guard sameAuthor, !laterQuotes, !earlierQuotes else { return false }
+        guard let later, let earlier else { return true }
+        return !startsGroup(at: later, after: earlier, calendar: calendar)
+    }
 }
 
 enum RoomFriendReactionEmoji: String, CaseIterable, Codable, Sendable {

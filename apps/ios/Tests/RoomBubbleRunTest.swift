@@ -1,0 +1,29 @@
+import Foundation
+
+@main
+struct RoomBubbleRunTest {
+    static func main() {
+        let calendar = Calendar(identifier: .gregorian)
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        func run(_ sameAuthor: Bool, _ laterQuotes: Bool = false, _ earlierQuotes: Bool = false,
+                 later: Date? = base, earlier: Date? = base) -> Bool {
+            RoomChatTimeGrouping.continuesRun(sameAuthor: sameAuthor, laterQuotes: laterQuotes,
+                                              earlierQuotes: earlierQuotes, later: later,
+                                              earlier: earlier, calendar: calendar)
+        }
+
+        precondition(run(true), "Same sender, no quote, no divider keeps one run.")
+        precondition(!run(false), "A new sender starts a run.")
+        precondition(!run(true, true), "A reply starts a run.")
+        precondition(!run(true, false, true), "A run does not continue into a reply.")
+        precondition(!run(true, later: base.addingTimeInterval(900), earlier: base),
+                     "A divider gap starts a run.")
+        precondition(run(true, later: base.addingTimeInterval(899), earlier: base),
+                     "A gap shorter than the divider keeps one run.")
+        precondition(!run(true, later: base.addingTimeInterval(86_400), earlier: base),
+                     "A new day starts a run.")
+        precondition(run(true, later: nil, earlier: base), "A missing time keeps one run.")
+        precondition(run(true, later: base, earlier: nil), "A missing time keeps one run.")
+        print("Bubble runs break on a new sender, a reply, a divider gap and a new day.")
+    }
+}

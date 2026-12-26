@@ -102,10 +102,14 @@ struct AgentRunLiveActivity: Widget {
                 tint = Color(red: 0.72, green: 0.74, blue: 0.84)
             } else {
                 tint = switch state {
-                case .running, .verifying: Color(red: 0.74, green: 0.72, blue: 1)
-                case .waitingForInput, .blocked: Color(red: 1, green: 0.81, blue: 0.49)
+                case .running: Color(red: 0.74, green: 0.72, blue: 1)
+                case .verifying: Color(red: 0.62, green: 0.78, blue: 1)
+                case .waitingForInput: Color(red: 1, green: 0.81, blue: 0.49)
+                case .blocked: Color(red: 1, green: 0.59, blue: 0.64)
                 case .failed: Color(red: 1, green: 0.59, blue: 0.64)
                 case .completed: Color(red: 0.62, green: 0.91, blue: 0.77)
+                case .queued: Color(red: 0.78, green: 0.8, blue: 0.9)
+                case .stopping, .cancelled: Color(red: 0.66, green: 0.68, blue: 0.78)
                 default: Color(red: 0.72, green: 0.74, blue: 0.84)
                 }
             }
