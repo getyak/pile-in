@@ -2443,10 +2443,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     @MainActor
     private func verifyAccountSwitch(_ email: String, received: ReceivedAgents, previousChat: String, at endpoint: URL, in app: XCUIApplication) async throws {
         tapTabAction("room-account", in: app)
-        let signOut = identified("room-sign-out", in: app)
-        wait(signOut)
-        for _ in 0..<3 where !signOut.isHittable { app.swipeUp() }
-        tap(signOut)
+        wait(identified("room-account-sessions-open", in: app))
+        // Settings creates offscreen rows lazily, including Sign out at the end of the list.
+        tapListItem(identified("room-sign-out", in: app), in: app)
         tap(app.sheets.buttons["Sign out"].firstMatch)
         let emailField = app.textFields["room-login-email"]
         tap(emailField)
