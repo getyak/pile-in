@@ -101,10 +101,10 @@ try {
   await page.getByTestId('web-friend-conversation').click();
   await expect(page.getByTestId('friends-message-input')).toBeVisible();
   const text = 'One delivery through the shared watch';
-  await Promise.all([watch(), (async () => {
-    await act(peer, 'send', { code: ownerCode, text, clientId: randomUUID() });
-    await expect(page.getByTestId('friends-message').filter({ hasText: text })).toBeVisible({ timeout: 3500 });
-  })()]);
+  const [, { message }] = await Promise.all([
+    watch(), act(peer, 'send', { code: ownerCode, text, clientId: randomUUID() }),
+  ]);
+  await expect(page.getByTestId('friends-message').filter({ hasText: text })).toBeVisible({ timeout: 3500 });
   await page.getByTestId('web-nav-chats').click();
   assert.equal(maxPending, 1, 'The embedded Friends panel must share the account watch');
 
@@ -118,12 +118,11 @@ try {
   assert.equal(maxPending, 1);
 
   await page.getByTestId('web-nav-settings').click();
-  await Promise.all([
-    page.waitForEvent('requestfailed', { predicate: isWatch, timeout: 3500 }),
-    page.getByTestId('friends-account-logout').click(),
-  ]);
+  // Logout wakes the server's watch. A 401 may finish before the browser cancels it.
+  await expect.poll(() => pendingWatches.size, { timeout: 3500 }).toBe(1);
+  await page.getByTestId('friends-account-logout').click();
   await expect(page.getByTestId('web-sign-in')).toBeVisible();
-  assert.equal(pendingWatches.size, 0);
+  await expect.poll(() => pendingWatches.size, { timeout: 3500 }).toBe(0);
   await owner.addCookies(await peer.cookies());
   await Promise.all([watch(), page.evaluate(() => window.dispatchEvent(new Event('focus')))]);
   await expect(page.getByTestId('friends-account-signed-in')).toContainText('Peer');
@@ -135,6 +134,15 @@ try {
   const replacement = await browser.newContext();
   clock += 61_000;
   assert.equal(await signIn(replacement, peerEmail, 'Peer'), peerCode);
+  // Opening the chat and adding a device can both advance the revision. Let
+  // their snapshot reads finish before holding the post-revocation read.
+  await expect.poll(async () => (await act(replacement, 'read-position', {
+    actorCode: peerCode, code: ownerCode,
+  })).messageId, { timeout: 3500 }).toBe(message.id);
+  const { revision } = await (await replacement.request.get(service.origin + '/api/friends')).json();
+  assert.ok(Number.isSafeInteger(revision));
+  await expect.poll(() => [...pendingWatches].map(request => request.postDataJSON().revision),
+    { timeout: 3500 }).toEqual([revision]);
   let releaseRecovery;
   const recoveryHeld = new Promise(resolve => { releaseRecovery = resolve; });
   await page.route('**/api/friends', async route => {

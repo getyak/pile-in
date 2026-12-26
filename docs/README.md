@@ -37,6 +37,8 @@
 
 ## 契约与证据
 
+从用户操作出发，按[三端 IM 体验用例](personal/im-journeys.md)验收冷启动、换端续聊、弱网和权限变化。每条用例写明操作和可观察结果。
+
 接口字段和权限以 [API](api.md)、[client test IDs](clients.md)和 [AGENTS](../AGENTS.md)为准，宿主/打包见 [desktop README](../apps/desktop/README.md)，安全问题按 [SECURITY](../SECURITY.md)私下报告。
 
 验收要同时注明提交、对象和方式。CI、浏览器合成数据、真实 CLI、私人账号、实际包与物理设备分别说明。主要记录包括 [macOS](personal/macos-acceptance.md)、[连接](personal/connection-acceptance.md)、[共创](personal/artifact-coauthoring-acceptance-2026-11-11.md)和每次 [Release](https://github.com/getyak/pile-in/releases)。历史通过不自动证明当前版本全部通过。
