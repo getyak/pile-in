@@ -28,9 +28,12 @@
 .chat-history-tabs button, .chat-history-calendar { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: var(--pile-control-size, 44px); min-height: var(--pile-control-size, 44px); padding: 0 5px; box-sizing: border-box; border-bottom: 2px solid transparent; }
 .chat-history-tabs button[aria-pressed=true] { color: var(--find-accent); border-bottom-color: currentColor; font-weight: 600; }
 .chat-history-date { margin-inline-start: auto; display: flex; align-items: center; }
-.chat-history-calendar { position: relative; cursor: pointer; }
+.chat-history-calendar { position: relative; cursor: pointer; min-width: 10em; justify-content: flex-end; }
 .chat-history-calendar:focus-within { border-radius: 8px; outline: 2px solid var(--find-accent); outline-offset: -2px; }
 .chat-history-calendar input { position: absolute; inset: 0; width: 100%; min-width: 0; height: 100%; opacity: 0; cursor: pointer; }
+/* Reserve the native editor's width even on blur, so a result stays under the pointer. */
+.chat-history-calendar:has(input:focus-visible) { color: transparent; }
+.chat-history-calendar input:focus-visible { opacity: 1; box-sizing: border-box; padding-inline: 6px; font: inherit; color: var(--find-ink); background: transparent; outline: none; border: 0; }
 .chat-history-results { overflow: auto; flex: 1; overscroll-behavior: contain; padding: 6px; }
 .chat-history-results > p, .chat-history-results .chat-history-more { display: block; margin: 20px auto; text-align: center; font-size: 13px; color: var(--find-muted); }
 .chat-history-results .chat-history-more { min-height: var(--pile-control-size, 44px); padding: 8px 14px; color: var(--find-accent); }

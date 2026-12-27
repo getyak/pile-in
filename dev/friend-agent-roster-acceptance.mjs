@@ -479,6 +479,11 @@ try {
   await expect(hits.first()).toHaveCSS('color', historyInk);
   const transitions = await hits.first().evaluate(node => getComputedStyle(node).transitionProperty.split(', '));
   assert(!transitions.includes('color') && !transitions.includes('all'), 'History text switches with the dialog surface');
+  await page.getByTestId('chat-history-audio').press('Tab');
+  await expect(dateFilter).toBeFocused();
+  await dateFilter.press('ArrowUp');
+  await expect(dateFilter).toHaveCSS('opacity', '1');
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'group-search-keyboard-date.png') });
   for (const [width, height] of [[320, 640], [740, 360], [1180, 820]]) {
     await page.setViewportSize({ width, height });
     if (width === 320) await page.getByTestId('chat-history-links').click();
