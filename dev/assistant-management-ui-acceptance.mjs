@@ -1,7 +1,8 @@
 // Isolated UI contracts. All install/version endpoints are synthetic; no packages or models run.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
@@ -40,7 +41,10 @@ const catalog = { remote, checkedAt: now, source: { status: 'fresh', checkedAt: 
   entry('acp_unsupported', '需要其他运行环境的伙伴', { kind: 'acp', installSupported: false, reason: '当前系统暂不支持这种安装方式。' }),
 ], operations: [{ id: 'historical-result', agentId: 'acp_fixture', action: 'install', version: '2.0.0', state: 'succeeded', progress: '旧版本安装记录', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }] };
 const remoteReads = [];
-const host = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir: join(output, `data-${Date.now()}`), port: 0,
+// The browser evidence directory is uploaded by CI. Keep the disposable
+// workspace (including local credential storage) out of the report.
+const dataDir = await mkdtemp(join(tmpdir(), 'pile-assistant-discovery-'));
+const host = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir, port: 0,
   staticDir: resolve(process.env.AGENTROOM_PERSONAL_UI_DIST || 'apps/personal/dist'), autoGroupNetwork: false, discoverLocalAgents: async () => inventory,
   integrationFetch: async (href, init) => {
     if (href !== remoteCard) throw new Error('Unexpected fixture route');
@@ -329,4 +333,14 @@ try {
   check('a directory A2A Agent is previewed, confirmed, opened in chat and managed alongside installed ACP assistants');
   assert.deepEqual(errors, []); status = 'passed';
 } catch (error) { await page?.screenshot({ path: join(output, 'failure.png') }).catch(() => {}); throw error; }
-finally { await writeFile(join(output, 'receipt.json'), JSON.stringify({ status, checks, errors, installRequests: bodies.length, synthetic: true }, null, 2)); await browser?.close(); await host.close(); }
+finally {
+  try {
+    await writeFile(join(output, 'receipt.json'), JSON.stringify({ status, checks, errors, installRequests: bodies.length, synthetic: true }, null, 2));
+  } finally {
+    try { await browser?.close(); }
+    finally {
+      await host.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  }
+}
