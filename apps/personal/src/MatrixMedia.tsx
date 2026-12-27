@@ -14,6 +14,7 @@ export function createMatrixMediaDrafts() {
   const drafts = new Map<string, DraftMedia>();
   const listeners = new Set<() => void>();
   return {
+    hasPending: () => drafts.size > 0,
     read: (roomId: string) => drafts.get(roomId),
     subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     write(roomId: string, draft?: DraftMedia) {

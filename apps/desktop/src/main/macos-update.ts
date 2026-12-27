@@ -73,12 +73,12 @@ export async function fetchMacUpdate(release: UpdateRelease, tempDir: string, si
   }
 }
 
-export async function saveMacUpdate(release: UpdateRelease, downloads: string, signal: AbortSignal) {
+export async function saveMacUpdate(release: UpdateRelease, downloads: string, signal: AbortSignal, progress?: (percent: number) => void) {
   await mkdir(downloads, { recursive: true });
   const directory = await mkdtemp(join(downloads, ".agentroom-update-"));
   const path = join(directory, "update.zip");
   try {
-    await downloadUpdate(release.archive, path, signal);
+    await downloadUpdate(release.archive, path, signal, progress);
     // Mark the ZIP as an Internet download so extraction retains Gatekeeper checks.
     const timestamp = Math.floor(Date.now() / 1000).toString(16);
     await exec("/usr/bin/xattr", ["-w", "com.apple.quarantine", `0083;${timestamp};Pile In;`, path], { ...plistOptions, signal });

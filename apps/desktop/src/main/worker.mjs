@@ -177,7 +177,7 @@ process.parentPort.on('message', async ({ data }) => {
   }
   if (data?.type === 'cancel-switch') { application?.cancelWorkspaceSwitch(); return; }
   if (data?.type === 'prepare-switch' && application && !closing) {
-    try { send({ type: 'switch-ready', requestId: data.requestId, ...await application.prepareWorkspaceSwitch() }); }
+    try { send({ type: 'switch-ready', requestId: data.requestId, ...await application.prepareWorkspaceSwitch({ sameProfileUpdate: data.reason === 'update' }) }); }
     catch { send({ type: 'switch-ready', requestId: data.requestId, error: true }); }
     return;
   }

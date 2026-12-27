@@ -615,7 +615,7 @@ export class PersonalHost {
     if (!await this.tryPrepareWorkspaceSwitch()) throw new Error(t("desktopstatus.workspace.pendingResults"));
   }
 
-  async tryPrepareWorkspaceSwitch(): Promise<boolean> {
+  async tryPrepareWorkspaceSwitch(reason: "switch" | "update" = "switch"): Promise<boolean> {
     if (this.state !== "ready" || !this.child) throw new Error(t("desktopstatus.workspace.switchHostNotReady"));
     const child = this.child, requestId = randomUUID();
     return new Promise<boolean>((resolveReady, reject) => {
@@ -632,7 +632,7 @@ export class PersonalHost {
       };
       const timer = setTimeout(() => { cleanup(); this.cancelWorkspaceSwitch(); reject(new Error(t("desktopstatus.workspace.switchIdleUnconfirmed"))); }, 10_000);
       child.on("message", received); child.once("exit", exited);
-      try { child.postMessage({ type: "prepare-switch", requestId }); } catch { cleanup(); reject(new Error(t("desktopstatus.workspace.switchStatusUnknown"))); }
+      try { child.postMessage({ type: "prepare-switch", requestId, reason }); } catch { cleanup(); reject(new Error(t("desktopstatus.workspace.switchStatusUnknown"))); }
     });
   }
 

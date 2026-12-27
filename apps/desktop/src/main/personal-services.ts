@@ -89,6 +89,13 @@ export class PersonalServices {
     return PERSONAL_SERVICES.map((service) => ({ ...service, notice: t("desktopstatus.services.notice") }));
   }
   hasUnresolvedTasks() { return this.storageFault || this.manifest.tasks.some(task => unresolved(task)) || Boolean(this.manifest.approvals?.some(card => card.state === "pending")); }
+  // An update reopens this exact store. Historical unknown receipts and pending
+  // cards survive it and must still prevent a profile switch or a duplicate send.
+  hasUpdateBlockers() {
+    return this.storageFault || Boolean(this.initializing) ||
+      this.manifest.tasks.some(task => unresolved(task) && (task.state !== "unknown" || this.sends.has(task.id))) ||
+      Boolean(this.manifest.responses?.some(receipt => receipt.state === "sending"));
+  }
   hasPendingLogin() {
     for (const flowId of this.loginFlows) {
       const state = this.manager?.progress(flowId).state;

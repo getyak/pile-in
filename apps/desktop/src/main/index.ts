@@ -918,13 +918,32 @@ function rememberUpdateConversation(version: string, target: string) {
   catch { /* Conversation drafts already live in the same persistent browser profile. */ }
 }
 
+// Downloads and busy retries may take minutes. Ask the current trusted frame
+// just before stopping the host, even if the initial click saved the drafts.
+function prepareUpdateRenderer(contents: Electron.WebContents, token: string) {
+  return new Promise<boolean>(resolve => {
+    const finish = (ready: boolean) => {
+      clearTimeout(timeout);
+      ipcMain.off(PERSONAL_IPC.updateReady, receive);
+      resolve(ready);
+    };
+    const receive = (event: IpcMainEvent, reply: unknown, ready: unknown) => {
+      if (reply === token && event.sender === contents && fromPersonal(event)) finish(ready === true);
+    };
+    const timeout = setTimeout(() => finish(false), 3000);
+    ipcMain.on(PERSONAL_IPC.updateReady, receive);
+    try { contents.send(PERSONAL_IPC.prepareUpdate, token); }
+    catch { finish(false); }
+  });
+}
+
 function configureUpdates() {
   const enabled = process.platform === "darwin" && app.isPackaged && !workspaceProfile.testMode && !automation.enabled && !userDataDir &&
     !process.env.AGENTSTUDIO_PERSONAL_DATA_DIR && !process.env.AGENTROOM_PERSONAL_DATA_DIR;
   const version = app.isPackaged ? app.getVersion() : __APP_VERSION__;
   const bundle = resolve(process.execPath, "../../..");
   function nativeBusy() {
-    return nativeOperations > 0 || Boolean(localLogin?.hasPendingLogin() || personalServices?.hasPendingLogin() || personalServices?.hasUnresolvedTasks());
+    return nativeOperations > 0 || Boolean(localLogin?.hasPendingLogin() || personalServices?.hasPendingLogin() || personalServices?.hasUpdateBlockers());
   }
 
   // Compatibility and Core must never silently switch profiles. Local builds can
@@ -942,7 +961,7 @@ function configureUpdates() {
       return findUpdate(version, process.arch, await supportsMacUpdate(bundle), nativeConnectorsEnabled ? "compatibility" : "core");
     },
     download: (release, signal, progress) => fetchMacUpdate(release, app.getPath("temp"), signal, progress),
-    saveDownload: (release, signal) => saveMacUpdate(release, app.getPath("downloads"), signal),
+    saveDownload: (release, signal, progress) => saveMacUpdate(release, app.getPath("downloads"), signal, progress),
     changed: state => {
       const contents = mainWindow?.webContents;
       if (rendererReady && contents && !contents.isDestroyed() && isOwnUrl(contents.getURL())) contents.send(PERSONAL_IPC.updateChanged, state);
@@ -952,17 +971,19 @@ function configureUpdates() {
       const host = personalHost;
       if (!host || personalStartupFailed || quitting) throw new Error(t("desktopstatus.host.notReady"));
       if (signal.aborted || switchingWorkspace || nativeBusy()) return "busy";
-      const status = await host.request({ path: "/api/workspace/status", method: "GET" });
-      const blockingRuns = (status.body as { blockingRuns?: number } | null)?.blockingRuns;
-      if (status.status !== 200 || !Number.isSafeInteger(blockingRuns) || blockingRuns! < 0) throw new Error(t("desktopstatus.workspace.taskStatusUnknown"));
       await checkWritableBundle(bundle);
-      if (blockingRuns || signal.aborted || switchingWorkspace || nativeBusy()) return "busy";
+      if (signal.aborted || switchingWorkspace || nativeBusy()) return "busy";
+      const contents = mainWindow?.webContents;
+      if (!rendererReady || !contents || contents.isDestroyed() || !isOwnUrl(contents.getURL())) return "busy";
+      const token = randomUUID();
       switchingWorkspace = updatePreparing = true;
       let stopped = false;
       try {
-        if (!await host.tryPrepareWorkspaceSwitch() || signal.aborted || nativeBusy()) return "busy";
+        if (!await host.tryPrepareWorkspaceSwitch("update") || signal.aborted || nativeBusy()) return "busy";
+        if (!await prepareUpdateRenderer(contents, token) || signal.aborted || nativeBusy() || !rendererReady ||
+            contents.isDestroyed() || mainWindow?.webContents !== contents) return "busy";
         preparing();
-        mainWindow?.webContents.session.flushStorageData();
+        contents.session.flushStorageData();
         await host.stop(true, "graceful");
         stopped = true;
         await stageMacUpdate(release, file.path);
@@ -982,6 +1003,7 @@ function configureUpdates() {
         if (!quitting) {
           host.cancelWorkspaceSwitch();
           if (stopped) await host.restart().catch(() => {});
+          if (!contents.isDestroyed()) contents.send(PERSONAL_IPC.cancelPrepareUpdate, token);
         }
         switchingWorkspace = updatePreparing = false;
         if (quitRequestedDuringUpdate && !quitting) app.quit();

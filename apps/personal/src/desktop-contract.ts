@@ -69,6 +69,7 @@ export interface PersonalDesktopBridge extends Partial<MatrixBridge> {
   readonly version: string;
   readonly testMode?: boolean;
   update?(command: DesktopUpdateCommand): Promise<DesktopUpdate>;
+  onBeforeUpdate?(listener: () => boolean): () => void;
   onUpdate?(listener: (state: DesktopUpdate) => void): () => void;
   chooseProject?(): Promise<{ cancelled: boolean }>;
   chooseExecutionProject?(): Promise<{ cancelled: boolean; projectId?: string }>;

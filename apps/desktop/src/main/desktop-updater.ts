@@ -11,7 +11,7 @@ type UpdaterOptions = {
   enabled: boolean;
   find(): Promise<UpdateRelease | undefined>;
   download(release: UpdateRelease, signal: AbortSignal, progress: (percent: number) => void): Promise<CandidateFile>;
-  saveDownload(release: UpdateRelease, signal: AbortSignal): Promise<void>;
+  saveDownload(release: UpdateRelease, signal: AbortSignal, progress: (percent: number) => void): Promise<void>;
   install(release: UpdateRelease, file: CandidateFile, signal: AbortSignal, preparing: () => void): Promise<"busy" | "installing">;
   changed(state: DesktopUpdate): void;
   waitMs?: number;
@@ -51,9 +51,9 @@ export class DesktopUpdater {
 
   check(manual = false): Promise<void> {
     if (this.checkJob) {
-      if (manual && !this.updateJob && !this.candidate && !this.closed) {
+      if (manual && !this.updateJob && !this.closed) {
         this.manualCheck = true;
-        this.publish("checking");
+        if (!this.candidate) this.publish("checking");
       }
       return this.checkJob;
     }
@@ -121,17 +121,18 @@ export class DesktopUpdater {
 
   private async update(candidate: UpdateRelease, signal: AbortSignal) {
     try {
+      const progress = (percent: number) => {
+        if (!signal.aborted && this.state.phase === "downloading") this.publish("downloading", undefined, percent);
+      };
       if (candidate.manual) {
         this.publish("downloading");
-        await this.options.saveDownload(candidate, signal);
+        await this.options.saveDownload(candidate, signal, progress);
         if (!signal.aborted) this.publish("downloaded");
         return;
       }
       if (!this.file) {
         this.publish("downloading");
-        const file = await this.options.download(candidate, signal, percent => {
-          if (!signal.aborted && this.state.phase === "downloading") this.publish("downloading", undefined, percent);
-        });
+        const file = await this.options.download(candidate, signal, progress);
         if (signal.aborted) { file.discard(); return; }
         this.file = file;
       }

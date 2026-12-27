@@ -1,16 +1,18 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { ArrowUp, CircleCheck, Clock3, Loader2, RotateCw } from "lucide-react";
 import { useI18n } from "./use-i18n";
 import type { DesktopUpdate, PersonalDesktopBridge } from "./desktop-contract";
 
-export function DesktopUpdateControl({ desktop, canApply }: { desktop: PersonalDesktopBridge; canApply: () => boolean }) {
+export function DesktopUpdateControl({ desktop, canApply, hasPendingMedia }: { desktop: PersonalDesktopBridge; canApply: () => boolean; hasPendingMedia: () => boolean }) {
   useI18n();
   const [state, setState] = useState<DesktopUpdate>();
   const [dismissed, setDismissed] = useState(false);
   const [checkVisible, setCheckVisible] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const description = useId();
+
+  useLayoutEffect(() => desktop.onBeforeUpdate?.(() => !hasPendingMedia() && canApply()), [desktop, hasPendingMedia, canApply]);
 
   useEffect(() => {
     let current = true;

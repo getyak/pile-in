@@ -88,7 +88,7 @@ function fixture() {
       preparing();
       return "installing";
     }),
-    saveDownload: vi.fn(async () => {}),
+    saveDownload: vi.fn<ConstructorParameters<typeof DesktopUpdater>[0]["saveDownload"]>(async (_release, _signal, progress) => progress(36)),
     changed: vi.fn<(state: DesktopUpdate) => void>(),
   };
   const updater = new DesktopUpdater(options);
@@ -237,10 +237,14 @@ describe("one-click update", () => {
     expect(updater.snapshot()).toMatchObject({ phase: "downloaded", targetVersion: manual.version });
     updater.action(manual.version);
     expect(options.saveDownload).toHaveBeenCalledTimes(2);
-    expect(options.saveDownload).toHaveBeenLastCalledWith(manual, expect.any(AbortSignal));
+    expect(options.saveDownload).toHaveBeenLastCalledWith(manual, expect.any(AbortSignal), expect.any(Function));
+    expect(options.changed.mock.calls.some(([state]) => state.percent === 36)).toBe(true);
     expect(options.download).not.toHaveBeenCalled();
     expect(options.install).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
+    const automatic = updater.check();
     await updater.check(true);
+    await automatic;
     expect(updater.snapshot().phase).toBe("available");
     updater.close();
   });
