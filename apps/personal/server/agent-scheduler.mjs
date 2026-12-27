@@ -104,7 +104,7 @@ export class AgentScheduler {
       isBuiltInAgentId(contact.binding.localAgentId));
     const supported = contact.kind === 'agent' && (autonomousSupported || connection?.type === 'a2a');
     return { contact, supported, autonomousSupported,
-      unsupportedReason: supported ? '' : contact.kind === 'human' ? '人类联系人没有 Agent 调度器' : '工具连接需要明确的聊天后端，暂不支持自动调度' };
+      unsupportedReason: supported ? '' : contact.kind === 'human' ? t('serverrun.scheduler.humanUnsupported') : t('serverrun.scheduler.toolConnectionUnsupported') };
   }
   record(contactId, planId = 'default') {
     const key = planKey(contactId, planId);

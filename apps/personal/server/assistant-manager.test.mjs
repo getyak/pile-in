@@ -1,4 +1,5 @@
 import nodeTest from 'node:test';
+import { withRequestLocale } from './i18n.mjs';
 // Every fixture here installs POSIX shell executables, tar links and signalable process groups, none of which exist on Windows.
 const test = process.platform === 'win32'
   ? (name, fn) => nodeTest(name, { skip: 'installer fixtures need POSIX executables, links and process groups' }, fn)
@@ -304,6 +305,10 @@ test('ACP uvx entries expose setup when uv is missing and accept an isolated ins
     let snapshot = await f.manager.snapshot({ refresh: true });
     assert.equal(snapshot.entries.find(x => x.id === 'acp_minion-code').installSupported, false);
     assert.equal(snapshot.entries.find(x => x.id === 'acp_minion-code').runtimeRequired, 'uv');
+    const english = await withRequestLocale({ 'accept-language': 'en' }, () => f.manager.snapshot({ background: false }));
+    assert.equal(english.entries.find(x => x.id === 'acp_minion-code').reason, 'uv is needed. Install it and check again to continue.');
+    assert.equal(english.entries.find(x => x.id === 'codex').description, 'Reads repositories, changes code and runs the checks');
+    assert.equal(snapshot.entries.find(x => x.id === 'codex').description, '阅读仓库、修改代码并运行验证。');
     const uv = await f.executable('uv');
     await writeFile(uv, [
       '#!/bin/sh',

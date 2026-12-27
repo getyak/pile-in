@@ -126,7 +126,7 @@ export class GroupSharing extends Playrooms {
   }
   project(room, actorId) {
     const thread = this.store.require('thread', room.threadId), roster = this.roster(thread, actorId !== 'self');
-    const messages = this.publicMessages(thread, room), runs = thread.runs.filter(r => r.sharedGroup?.id === room.id && (r.sharedPublishedAt || this.canPublishRun(thread, r))).map(r => ({ id: r.id, contactId: r.contactId, contactSnapshot: roster.find(p => p.id === r.contactId), mode: 'codex', messageId: r.messageId, status: r.status, createdAt: r.createdAt, deliveryState: r.deliveryState, ...(['blocked', 'failed', 'unknown'].includes(r.status) ? { error: '这次回复需要主人核查，可以继续整理群作品。' } : {}) }));
+    const messages = this.publicMessages(thread, room), runs = thread.runs.filter(r => r.sharedGroup?.id === room.id && (r.sharedPublishedAt || this.canPublishRun(thread, r))).map(r => ({ id: r.id, contactId: r.contactId, contactSnapshot: roster.find(p => p.id === r.contactId), mode: 'codex', messageId: r.messageId, status: r.status, createdAt: r.createdAt, deliveryState: r.deliveryState, ...(['blocked', 'failed', 'unknown'].includes(r.status) ? { error: t('serverchat.groupshare.replyNeedsReview') } : {}) }));
     return { id: room.id, threadId: thread.id, title: thread.title, template: room.template, brief: room.brief, hostName: room.hostName, agentName: room.agentName,
       expiresAt: room.expiresAt, closed: Boolean(room.closedAt) || Date.parse(room.expiresAt) <= this.clock(), version: room.version,
       share: { id: room.id, state: room.state, version: room.version, maxGuests: room.maxGuests, maxTurns: room.maxTurns, agents: room.agents?.map(({ contactId, persona }) => ({ contactId, persona })),

@@ -1,7 +1,7 @@
 import { GUIDE_NAME } from './guide-name.mjs';
 import { runFailure } from './execution-failure.mjs';
 import { accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
-import { t } from './i18n.mjs';
+import { t, withRequestLocale } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -62,13 +62,7 @@ const sourceKey = 'mobile-companion-source';
 const webEpochKey = 'owned-workspace-relay-epoch';
 const textFileLimit = 8 * 1024;
 const textFilesLimit = 16 * 1024;
-const defaultChoices = [
-  { key: 'once', label: '允许本次对话' },
-  { key: '1d', label: '允许 1 天' },
-  { key: '7d', label: '允许 7 天' },
-  { key: '30d', label: '允许 30 天' },
-  { key: 'deny', label: '不允许' },
-];
+const visitorChoices = ['once', '1d', '7d', '30d', 'deny'];
 
 const invalid = () => new APIError(400, 'mobile_invalid_input', t('servererrors.mobileInvalidInput'));
 const forbidden = () => new APIError(403, 'mobile_access_denied', t('servererrors.mobileAccessDenied'));
@@ -255,9 +249,10 @@ function projectDecision(decision, thread) {
 }
 
 function projectCardRequest(request) {
-  return { id: 'card_' + request.requestId, threadId: '', title: '访客请求与 ' + request.agentName + ' 对话',
+  return { id: 'card_' + request.requestId, threadId: '', title: t('serverfriends.companion.cardRequestTitle', { name: request.agentName }),
     cardAgentName: request.agentName, summary: request.nickname, preview: request.text, version: 1, state: request.status,
-    originalAppOnly: false, choices: request.status === 'pending' ? defaultChoices : [] };
+    originalAppOnly: false, choices: request.status === 'pending'
+      ? visitorChoices.map(key => ({ key, label: t('sharing.visitor.choice.' + key) })) : [] };
 }
 
 export function createMobileCompanion({
@@ -807,7 +802,7 @@ export function createMobileCompanion({
     const record = requests.find(item => item.requestId === requestId && availableAgent(item.localAgentId));
     if (!record) throw missing();
     if (command.version !== 1) throw new APIError(409, 'version_conflict', t('servererrors.versionConflict'));
-    if (!defaultChoices.some(choice => choice.key === command.choice)) throw invalid();
+    if (!visitorChoices.includes(command.choice)) throw invalid();
     const cardScope = await revalidate();
     await sharing.decide({ conversationId: record.id, requestId, decision: command.choice, expectedStatus: 'pending' }, cardScope);
     requireWriteReceipt(current);
@@ -1080,7 +1075,7 @@ export function createMobileCompanion({
     throw missing();
   }
 
-  const server = createServer(async (request, response) => {
+  const server = createServer((request, response) => withRequestLocale(request.headers, async () => {
     const finish = request.method === 'GET' ? null : beginMutation();
     try {
       // The browser callback accepts only a registered HTTPS redirect and
@@ -1130,7 +1125,7 @@ export function createMobileCompanion({
     } finally {
       finish?.();
     }
-  });
+  }));
   server.requestTimeout = 15_000;
   server.headersTimeout = 5000;
   server.maxHeadersCount = 40;

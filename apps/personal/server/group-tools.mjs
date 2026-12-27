@@ -75,7 +75,7 @@ export class GroupTools {
       if (previous.state !== 'completed') fail(409, 'operation_unknown', t('serveractions.verifyGroup'));
       if (previous.error) fail(previous.error.status, previous.error.code, previous.error.message);
       if (args.threadId) this.target(context, args.threadId);
-      if (name === 'group_invite') { const original = this.store.get('play_room', previous.result.shareId), active = original && !original.closedAt && Date.parse(original.expiresAt) > this.sharing.clock(); const state = active ? original.state : 'closed'; return { ...previous.result, state, requiresOwnerReview: state === 'draft', next: state === 'closed' ? '原邀请已经结束，未替换成其他邀请。' : state === 'draft' ? '原邀请等待主人确认。' : '原公开范围已确认，请查看实际网页状态。', replayed: true }; }
+      if (name === 'group_invite') { const original = this.store.get('play_room', previous.result.shareId), active = original && !original.closedAt && Date.parse(original.expiresAt) > this.sharing.clock(); const state = active ? original.state : 'closed'; return { ...previous.result, state, requiresOwnerReview: state === 'draft', next: state === 'closed' ? t('serverchat.grouptool.replayClosed') : state === 'draft' ? t('serverchat.grouptool.replayDraft') : t('serverchat.grouptool.replayPublished'), replayed: true }; }
       return previous.result;
     }
     this.validate(context, name, args); const rules = this.rules();
@@ -101,7 +101,7 @@ export class GroupTools {
         if (rules.externalInvites === 'disabled') fail(403, 'rule_denied', t('serveractions.invitesDisabled'));
         const thread = this.target(context, args.threadId);
         const prepared = this.sharing.prepare(thread.id, { clientId: operationId, brief: args.brief, agents: args.agents });
-        result = { threadId: thread.id, shareId: prepared.id, state: prepared.share.state, requiresOwnerReview: true, next: '公开范围已准备，主人在群内确认后即可复制分享链接。' };
+        result = { threadId: thread.id, shareId: prepared.id, state: prepared.share.state, requiresOwnerReview: true, next: t('serverchat.grouptool.invitePrepared') };
         this.card(context, thread, result.state);
       }
       if (!result) fail(403, 'tool_unavailable', t('serveractions.unknownTool'));

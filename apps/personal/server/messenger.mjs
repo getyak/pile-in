@@ -291,7 +291,7 @@ export class Messenger {
     let avatar = previous?.avatar || null;
     if (body.avatar !== undefined) {
       if (kind !== 'agent' && body.avatar !== null) fail(t('serverchat.contacts.robotAvatarOnly'));
-      try { avatar = body.avatar === null ? null : normalizeAgentAvatar(body.avatar); } catch (error) { fail(error.message); }
+      try { avatar = body.avatar === null ? null : normalizeAgentAvatar(body.avatar); } catch { fail(t('serverrun.avatar.unsupportedAppearance')); }
     } else if (!previous && kind === 'agent') avatar = defaultAgentAvatar({ id: savedId, name, color });
     const contact = this.store.put('contact', { ...previous, id: savedId, kind, name, handle, nameSource: body.name !== undefined || !previous ? 'custom' : previous.nameSource,
       description: text(body.description ?? previous?.description, 300), instructions: kind === 'agent' ? text(body.instructions ?? previous?.instructions, 3000) : '',
