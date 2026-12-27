@@ -47,6 +47,7 @@ const dataDir = await mkdtemp(join(tmpdir(), 'pile-assistant-discovery-'));
 let browser, page, host;
 const bodies = [], errors = [], checks = [];
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
+let pollFailure = false;
 let status = 'failed', concealFirstReceipt = true, lostJob, refreshFailure = false, versionConflict = true, catalogReads = 0;
 try {
   host = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir, port: 0,
@@ -66,7 +67,11 @@ try {
   page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
   page.on('pageerror', error => errors.push(error.message));
   const fulfill = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  await page.route('**/api/assistants', route => { catalogReads++; return fulfill(route, catalogReads === 1 ? { ...catalog, source: { ...catalog.source, refreshing: true }, entries: catalog.entries.slice(0, 1) } : catalog); });
+  await page.route('**/api/assistants', route => {
+    catalogReads++;
+    if (pollFailure) return fulfill(route, { error: { code: 'fixture_offline', message: '合成轮询失败' } }, 503);
+    return fulfill(route, catalogReads === 1 ? { ...catalog, source: { ...catalog.source, refreshing: true }, entries: catalog.entries.slice(0, 1) } : catalog);
+  });
   await page.route('**/api/assistants/icons/acp_fixture', route => fulfill(route, {
     icon: 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="blue"/></svg>').toString('base64')
   }));
@@ -225,7 +230,21 @@ try {
   await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成网络');
   check('failed refresh preserves cached matches, source recovery and clearing alongside the error');
   refreshFailure = false;
+  pollFailure = true;
+  catalog.source = { ...freshSource, refreshing: true };
+  await page.getByTestId('im-assistant-catalog-refresh').click();
+  await page.getByTestId('im-directory-filter-remote').click();
   await searchField.fill('Gemini CLI');
+  await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成轮询失败');
+  await expect(changeSource).toContainText('本机');
+  await changeSource.click();
+  await expect(searchField).toBeFocused();
+  pollFailure = false;
+  catalog.source = freshSource;
+  await page.getByTestId('im-assistant-catalog-refresh').click();
+  await expect(page.getByTestId('im-assistant-catalog-error')).toHaveCount(0);
+  await expect(searchField).toHaveValue('Gemini CLI');
+  check('a failed background poll releases cached search and a manual retry clears the error');
   await page.getByTestId('im-assistant-install-action-gemini').click();
   await expect(page.getByTestId('im-assistant-error-gemini')).toContainText('版本已变化');
   await expect(page.getByTestId('im-assistant-install-action-gemini')).toContainText('2.0.1');

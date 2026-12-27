@@ -86,7 +86,11 @@ export function useAssistantManagement(onInstalled: () => Promise<void>) {
     return () => { alive.current = false; sequence.current++; };
   }, [reload]);
 
-  const needsPolling = Boolean(catalog?.operations.some(active) || uncertain.length || ((catalog?.source.refreshing || catalog?.remote?.source.refreshing) && !error));
+  // A cached snapshot can still say "refreshing" after a failed poll. Its
+  // stale flags must not block search recovery or the manual retry button.
+  const checkingSources = Boolean((catalog?.source.refreshing || catalog?.remote?.source.refreshing) && !error);
+  const fetching = refreshing || checkingSources;
+  const needsPolling = Boolean(catalog?.operations.some(active) || uncertain.length || checkingSources);
   useEffect(() => {
     if (!needsPolling || loading || refreshing) return;
     let disposed = false;
@@ -137,19 +141,18 @@ export function useAssistantManagement(onInstalled: () => Promise<void>) {
 
   const operationFor = (id: string) => catalog?.operations.filter(operation => operation.agentId === id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
   const busyFor = (id: string) => submitting.includes(id) || Boolean(catalog?.operations.some(operation => operation.agentId === id && active(operation)));
-  return { catalog, loading, refreshing, error, actionErrors, uncertain, reload, request, operationFor, busyFor };
+  return { catalog, loading, fetching, error, actionErrors, uncertain, reload, request, operationFor, busyFor };
 }
 
 export type AssistantManagementState = ReturnType<typeof useAssistantManagement>;
 
 export function AssistantCatalogStatus({ management }: { management: AssistantManagementState }) {
   useI18n();
-  const { catalog, error, loading, refreshing, reload } = management;
+  const { catalog, error, loading, fetching, reload } = management;
   const checked = catalog?.source.checkedAt;
   // The unavailable state already has a localized explanation. Keep specific
   // refresh failures and partial-update details separate from that fallback.
   const detail = error || (catalog?.source.status !== "unavailable" && catalog?.source.error);
-  const fetching = refreshing || Boolean((catalog?.source.refreshing || catalog?.remote?.source.refreshing) && !error);
   const date = checked ? new Date(checked) : null;
   const when = date && Number.isFinite(date.getTime()) ? dateTimeFormat(activeLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(date) : "";
   return <div className="im-assistant-catalog-status" data-testid="im-assistant-catalog-status">
@@ -225,7 +228,7 @@ export function AssistantManagement({ management, localChoices, query, onRecover
   onOpen?: (localAgentId: string) => void; onOpenRemote: (id: string, current: () => boolean) => Promise<void>; blocked?: boolean;
 }) {
   useI18n();
-  const { catalog, loading, error } = management;
+  const { catalog, loading, fetching, error } = management;
   const [filter, setFilter] = useState<DirectoryFilter>("all");
   const [connect, setConnect] = useState<RemoteAgentEntry | "manual" | null>(null);
   const search = query.trim().toLocaleLowerCase();
@@ -285,7 +288,7 @@ export function AssistantManagement({ management, localChoices, query, onRecover
     : recommended.slice(0, 4);
   const rest = entries.filter(item => !highlights.includes(item) && (search || !item.collapsed));
   const other = entries.filter(item => !search && item.collapsed && !highlights.includes(item));
-  const showSetup = !loading && !catalog?.source.refreshing && filter !== "remote" &&
+  const showSetup = !loading && !fetching && !error && filter !== "remote" &&
     ["antigravity", "agy", "反重力"].includes(search) && !local.some(item => item.id === antigravityId);
   const cards = (items: DirectoryCard[]) => <div className="im-assistant-catalog-list">{items.map(item => <Fragment key={item.id}>{item.render()}</Fragment>)}</div>;
 
@@ -299,7 +302,7 @@ export function AssistantManagement({ management, localChoices, query, onRecover
     </div>
     {connect && <RemoteAgentSetup key={connect === "manual" ? "manual" : connect.id} entry={connect === "manual" ? undefined : connect} onClose={() => setConnect(null)} onOpen={onOpenRemote} />}
     <AssistantCatalogStatus management={management} />
-    {!loading && !catalog?.source.refreshing && !catalog?.remote?.source.refreshing && (!error || Boolean(catalog)) && !showSetup && entries.length === 0 &&
+    {!loading && !fetching && (!error || Boolean(catalog)) && !showSetup && entries.length === 0 &&
       <div className="im-assistant-empty" data-testid="im-assistant-catalog-empty">
         <strong role="status">{otherSource ? t("assistants.empty.filtered") : search ? t("assistants.empty.noMatch")
           : filter === "remote" ? t("assistants.empty.noRemote") : t("assistants.empty.noInstallable")}</strong>
