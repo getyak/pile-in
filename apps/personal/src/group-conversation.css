@@ -63,7 +63,7 @@ header[data-group-header]:has(details[open]) { position: relative; z-index: 6; }
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
-  min-height: var(--group-size);
+  min-height: 44px;
   margin: 0;
   padding: 7px 10px;
   border: 0;

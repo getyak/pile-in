@@ -13,23 +13,37 @@
 .matrix-avatar-spacer { flex: 0 0 31px; }
 .matrix-chat-sender { color: var(--im-muted); line-height: 1.35; }
 .matrix-chat-sender { font-size: 12px; font-weight: 550; overflow-wrap: anywhere; }
-.matrix-group-sender { min-width: 0; }
-.matrix-group-sender > summary {
-  display: flex; align-items: center; gap: 4px; width: fit-content; max-width: 100%;
-  padding: 2px; border-radius: 4px; cursor: pointer; color: var(--im-muted); list-style: none;
+.matrix-group-message > .im-peer-message-contact {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-block-start: -6px;
+  margin-inline: calc((var(--group-avatar) - 44px) / 2);
 }
-.matrix-group-sender > summary::-webkit-details-marker { display: none; }
-.matrix-group-sender > summary > svg { flex: none; }
-.matrix-group-sender[open] > summary > svg { transform: rotate(90deg); }
-.matrix-group-sender-contact { padding: 0; border: 0; background: none; cursor: pointer; text-align: start; }
-.matrix-group-sender-contact:hover { text-decoration: underline; }
-.matrix-group-sender-contact:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 2px; border-radius: 3px; }
+.matrix-group-sender {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 4px;
+  margin-block: -6px -4px;
+  min-width: 0;
+}
+.matrix-group-message.mine .matrix-group-sender { justify-content: flex-end; }
+.matrix-group-sender > button {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 44px; min-height: 44px; max-width: 100%;
+  padding: 2px; border: 0; border-radius: 6px; cursor: pointer; color: var(--im-muted); background: transparent; text-align: start;
+}
+.matrix-group-sender > button:hover { color: var(--im-blue); background: var(--im-hover); }
+.matrix-group-sender-contact { justify-content: center; }
+.matrix-group-sender > button:focus-visible { outline: 2px solid var(--im-blue); outline-offset: -2px; }
+.matrix-group-account > svg { flex: none; }
+.matrix-group-account[aria-expanded="true"] > svg { transform: rotate(90deg); }
 .matrix-group-sender > p {
-  margin: 2px 0; padding: 4px 7px; border-radius: 5px;
+  flex-basis: 100%; min-width: 0; margin: 2px 0; padding: 4px 7px; border-radius: 5px;
   color: var(--im-muted); background: var(--im-well); font-size: 11px;
   overflow-wrap: anywhere; user-select: text;
 }
-.matrix-group-message.mine .matrix-group-sender > summary { margin-inline-start: auto; }
 
 @media (hover: none) {
   .matrix-group-message .im-peer-message-time { display: none; }
@@ -151,7 +165,7 @@
 .matrix-agent-card-access-copy p { margin: 4px 0 0; color: var(--im-muted); font-size: 12px; line-height: 1.5; }
 .matrix-agent-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .matrix-agent-card-actions:empty { display: none; }
-.matrix-agent-card-actions button { justify-content: center; min-height: 38px; }
+.matrix-agent-card-actions button { justify-content: center; min-height: 44px; }
 .matrix-card-dialog :is(button, summary):focus-visible { outline: 2px solid var(--im-blue); outline-offset: 2px; }
 @media (max-width: 600px) {
   .im-app .im-dialog.matrix-card-dialog.modal { inset: auto 0 0; width: 100%; border-radius: 18px 18px 0 0; }
@@ -198,7 +212,8 @@
 .matrix-edit-name { align-self: flex-start; }
 .matrix-name-editor { max-width: 27rem; padding-block: 10px; }
 .matrix-name-editor small { color: var(--im-muted); }
-.matrix-chat-agents-trigger { display: inline-flex; gap: 5px; align-items: center; color: var(--im-blue); white-space: nowrap; }
+.matrix-chat-agents-trigger { display: inline-flex; gap: 5px; align-items: center; min-height: 44px; min-width: 44px; color: var(--im-blue); white-space: nowrap; }
+.matrix-chat-context-option .im-text-button { min-height: 44px; min-width: 44px; }
 .matrix-agent-start { display: grid; gap: 10px; justify-items: start; }
 .matrix-agent-start > small { color: var(--im-muted); }
 .matrix-agent-preview {
@@ -322,6 +337,14 @@
 .matrix-mention-pill:hover { border-color: currentColor; }
 .matrix-mention-pill:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .matrix-composer-mentions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 4px; }
+.matrix-composer-mentions .matrix-mention-pill {
+  min-height: 44px;
+  min-width: 44px;
+  border-block: 7px solid transparent;
+  border-radius: 11px;
+  background-clip: padding-box;
+}
+.matrix-composer-mentions .matrix-mention-pill:hover { text-decoration: underline; }
 .matrix-mention-profile { width: min(360px, calc(100vw - 32px)); }
 .matrix-mention-profile .matrix-agent-card { display: block; margin: 10px 16px 16px; }
 .matrix-agent-card[data-profile-kind="agent"] .matrix-agent-card-name small {

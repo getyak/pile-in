@@ -15,8 +15,12 @@
 .group-person small, .matrix-group-identity small { color: var(--im-muted, var(--web-muted)); font-size: 12px; overflow-wrap: anywhere; }
 .matrix-group-info-body nav { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--im-line); }
 .matrix-group-info-body nav button {
-  font-size: 13px; padding: 9px 0; color: var(--im-muted); border-bottom: 2px solid transparent;
+  font-size: 13px; min-width: 44px; min-height: 44px; padding: 8px 3px; color: var(--im-muted); border-bottom: 2px solid transparent;
 }
+.matrix-group-info-body :is(.im-text-button, .group-account summary) { min-width: 44px; min-height: 44px; }
+.matrix-group-info-body .group-people > label { min-height: 44px; }
+.matrix-group-info-body .group-server .group-person { gap: 8px; padding: 3px 4px; }
+.matrix-group-info-body .group-person > .im-avatar { margin-inline: 6.5px; }
 .im-app .matrix-group-info-body nav button[aria-pressed=true] { color: var(--im-blue); border-color: currentColor; }
 .matrix-group-info-body .group-people { height: clamp(190px, 42dvh, 365px); grid-template-rows: auto minmax(0, 1fr); padding: 2px; }
 .matrix-group-info-body .group-people > label { margin-inline: 2px; }
@@ -40,7 +44,7 @@
 .group-person-contact > span:not(.im-avatar) { min-width: 0; flex: 1; display: grid; gap: 3px; }
 .group-person-contact:hover strong { text-decoration: underline; }
 .group-person-contact:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 2px; }
-.group-member-avatar-button { display: inline-flex; flex: none; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.group-member-avatar-button { display: inline-grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .group-member-avatar-button:hover { background: var(--im-hover, var(--web-hover, rgb(0 0 0 / 5%))); }
 .group-member-avatar-button:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 2px; }
 .group-sender-server { font-size: 11px; overflow-wrap: anywhere; }

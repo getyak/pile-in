@@ -25,7 +25,8 @@
   text-align: start;
 }
 .group-join-person > .im-avatar { width: 22px; height: 22px; flex: none; }
-button.group-join-person { cursor: pointer; }
+button.group-join-person { min-height: 44px; min-width: 44px; cursor: pointer; }
+.group-join:has(button.group-join-person) { padding-block: 1px; }
 button.group-join-person:hover { background: var(--im-well, var(--web-well, rgb(0 0 0 / 5%))); }
 button.group-join-person:hover bdi { text-decoration: underline; }
 button.group-join-person:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent, #35627b)); outline-offset: 1px; }

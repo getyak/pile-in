@@ -34,18 +34,19 @@
 }
 .im-app .im-dialog.matrix-contact-popover .modal-header {
   position: absolute;
-  inset-block-start: 10px;
-  inset-inline-end: 10px;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
   z-index: 1;
   padding: 0;
   background: transparent;
   border: 0;
 }
 .matrix-contact-popover .modal-header h2 { display: none; }
-.matrix-contact-popover .modal-header .icon-button {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+.im-app .matrix-contact-popover .modal-header > .icon-button {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  border-radius: 50%;
 }
 .matrix-contact-popover .modal-header .icon-button svg { width: 16px; height: 16px; }
 
@@ -138,10 +139,10 @@
 }
 .matrix-member-card .matrix-member-more {
   position: absolute;
-  inset-block-start: 10px;
-  inset-inline-start: 10px;
-  width: 30px;
-  height: 30px;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  width: 44px;
+  height: 44px;
   padding: 0;
 }
 .matrix-member-card .im-contact-summary {
@@ -154,7 +155,7 @@
 .matrix-member-card .im-contact-summary p { margin-top: 8px; user-select: text; }
 .matrix-member-confirm { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
 .matrix-member-confirm p { grid-column: 1 / -1; margin: 0; color: var(--danger); font-size: 13px; overflow-wrap: anywhere; }
-.matrix-member-card :is(.im-primary, .im-secondary) { padding-inline: 14px; font-size: 13px; }
+.matrix-member-card :is(.im-primary, .im-secondary) { min-height: 44px; padding-inline: 14px; font-size: 13px; }
 .matrix-member-confirm .im-secondary { background: var(--im-well); color: var(--im-ink); }
 .matrix-member-status { margin: 0; color: var(--im-muted); font-size: 13px; }
 .matrix-contact-settings .matrix-name-editor {
@@ -202,8 +203,8 @@
 .matrix-contact-pane .matrix-profile-hero .im-contact-summary h2 { font-size: clamp(20px, 3vw, 26px); }
 .matrix-person-profile.profile-card-header { padding: 3px 0; border: 0; background: transparent; }
 .matrix-person-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
-.matrix-person-actions > .im-primary { white-space: nowrap; }
-.matrix-person-actions > .im-icon { flex: none; }
+.matrix-person-actions > .im-primary { min-height: 44px; white-space: nowrap; }
+.matrix-person-actions > .im-icon { flex: none; width: 44px; height: 44px; }
 .contact-agent-directory-compact { padding-block-start: 12px; border-top: 1px solid var(--im-line); }
 .contact-agent-directory-compact .friends-directory-facts:empty { display: none; }
 .contact-agent-directory.contact-agent-outgoing { margin-block-start: 14px; }
@@ -254,10 +255,11 @@
 .contact-agent-directory > .contact-agent-empty { margin: 0; color: var(--im-muted); font-size: 12px; }
 .contact-agent-empty { padding: 7px 0 10px; }
 .contact-agent-settings { margin-top: 16px; color: var(--im-muted); }
-.contact-agent-settings > summary { padding: 7px 0; cursor: pointer; font-size: 12px; }
+.contact-agent-settings > summary { min-height: 44px; padding: 12px 0; cursor: pointer; font-size: 13px; }
+.contact-agent-settings .friends-actions .friends-button { min-height: 44px; }
 .contact-agent-settings[open] > summary { margin-bottom: 6px; }
 .contact-agent-settings > .friends-card { margin-top: 8px; }
-.contact-agent-visibility-option { display: flex; align-items: flex-start; gap: 7px; color: var(--im-ink); }
+.contact-agent-visibility-option { display: flex; align-items: flex-start; gap: 7px; min-height: 44px; color: var(--im-ink); cursor: pointer; }
 .matrix-agent-panel .contact-agent-visibility-option > input { flex: none; width: auto; margin-block-start: 3px; }
 .contact-agent-visibility-option > span { min-width: 0; }
 .contact-agent-approval { gap: 10px; padding: 14px; }
