@@ -32,16 +32,22 @@
 3. 构建 `@agentstudio/matrix-web`，按该应用的文档提供 `AGENTROOM_MATRIX_WEB_ORIGIN`、`AGENTROOM_MATRIX_WEB_FRIENDS_ORIGIN` 和 `AGENTROOM_MATRIX_WEB_HOMESERVERS`，另设置 `AGENTROOM_MATRIX_WEB_WELCOME_FRAME=1`。加密站点按生成的 `_headers` 返回实际 HTTP 头。只允许给定的 Friends 源站嵌入。加密空间独立验证账号与设备，给父页面的消息只有加入状态。
 4. 可选。将实际可执行的 A2A Agent 配到私有的 `AGENTROOM_WEB_AGENTS_FILE`。对全体已验证账号提供的条目设置 `audience: "registered"`。指定邮箱授权的条目继续用 `emails`。Pile In Bot 使用同一私有目录配置，尚未获得访问权限的账号访问使用指南。
 
-### Pile In Bot 灰度配置
+### Pile In Bot 云端对话
 
-将目录条目加入服务用户所有、权限为 `0600` 的 `AGENTROOM_WEB_AGENTS_FILE` 数组。先使用验证过的邮箱白名单。日预算与月预算以微美元计，所有账号共享。每个账号另有每日轮数上限，实际可用次数受剩余预算影响。
+将目录条目加入服务用户所有、权限为 `0600` 的 `AGENTROOM_WEB_AGENTS_FILE` 数组。官方部署使用 DeepSeek 处理所有已验证账号主动发到云端 Bot 的文字。将下面的占位值替换为私有配置中的服务凭据。首次发送前确认输入框标出了处理方。部署方可以用 `emails` 代替 `audience` 限定试点范围。日预算与月预算以微美元计，所有账号共享。每个账号另有每日轮数上限，实际可用次数受剩余预算影响。
 
 ```json
 {
   "id": "pile-in-ai",
   "name": "Pile In Bot",
-  "emails": ["pilot@example.test"],
-  "openai": {
+  "audience": "registered",
+  "url": "https://api.deepseek.com/chat/completions",
+  "token": "<server-only>",
+  "deepseek": {
+    "model": "deepseek-flash",
+    "providerLabel": "DeepSeek",
+    "inputMicrosPerMillion": 300000,
+    "outputMicrosPerMillion": 1200000,
     "dailyTurns": 5,
     "dailyBudgetMicros": 20000,
     "monthlyBudgetMicros": 100000
@@ -49,7 +55,9 @@
 }
 ```
 
-官方 Web 对话、群助手和产品反馈共用服务侧的 `PILE_IN_FEEDBACK_OPENAI_KEY`、可选本地代理 `PILE_IN_FEEDBACK_PROXY` 和模型 `gpt-6.2-sol`。轮换时更新共用的私有环境配置，重启使用它的进程。反馈开关和 GitHub 授权仍然独立。Web 目录的 `openai` 条目不接受自定义地址、令牌或第二个提供商。服务固定访问 OpenAI Responses API，关闭响应存储。按[标准价格](https://developers.openai.com/api/docs/models/gpt-6.2-sol)估算用量，不预先扣减赠送额度。切换提供商后保留历史，旧消息不会自动发送给新提供商。
+上述价格字段是预算估算参数，部署时按服务合同核对。设置 `deepseek.paused` 可暂停派发并保留历史。不要把服务凭据放入客户端或输出到日志。
+
+如需选择 OpenAI，移除 `url`、`token` 和 `deepseek`，在 `openai` 对象中保留三个额度字段。此时云端对话、群助手和产品反馈共用服务侧的 `PILE_IN_FEEDBACK_OPENAI_KEY`、可选本地代理 `PILE_IN_FEEDBACK_PROXY` 和模型 `gpt-6.2-sol`。轮换时更新共用的私有环境配置，重启使用它的进程。反馈开关和 GitHub 授权仍然独立。Web 目录的 `openai` 条目不接受自定义地址、令牌或第二个提供商。服务固定访问 OpenAI Responses API，关闭响应存储。按[标准价格](https://developers.openai.com/api/docs/models/gpt-6.2-sol)估算用量，不预先扣减赠送额度。切换提供商后保留历史，旧消息不会自动发送给新提供商。
 
 设置 `openai.paused` 为 `true` 可停发并保留历史。原有 `deepseek` 条目仍使用原 Chat Completions 配置，支持 `deepseek.paused`，不会在 OpenAI 失败时自动切换。若同一部署已用 `pile-in-ai` 保存普通 A2A 会话，继续使用原配置，服务会拒绝将已有历史切换为另一种助手身份。上线验收使用全新已验证账号，在零设备、零模型配置条件下收到真实首答并正确追问。核对重复提交只派发一次、额度和预算检查、停发后的历史读取及旧 Scout 链接。DeepSeek 网关须支持相同的纯文本请求、输出上限与用量回执。 [DeepSeek API](https://api-docs.deepseek.com/) · [DeepSeek 开放平台隐私政策](https://cdn.deepseek.com/policies/zh-CN/deepseek-open-platform-privacy-policy.html)
 

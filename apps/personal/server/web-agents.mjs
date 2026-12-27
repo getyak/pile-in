@@ -268,6 +268,29 @@ export class WebAgentService {
     return account && (!entry.audiences || entry.audiences.has(account.email_key)) ? entry : null;
   }
 
+  summary(owner, entry) {
+    const { id } = entry.view;
+    const unreadCount = this.unread(owner, id);
+    const lastTurn = this.lastTurn(owner, id);
+    return { ...entry.view, ...(entry.hosted && { hosted: this.pileInAi.view(owner, entry.hosted) }),
+      ...(lastTurn && { lastTurn }),
+      ...(unreadCount && { unreadCount, readSequence: this.latestReadSequence(owner, id) }) };
+  }
+
+  cloudBot(owner) {
+    const entry = this.agentFor(owner, pileInAiId);
+    return entry?.hosted ? this.summary(owner, entry) : undefined;
+  }
+
+  // Native sessions can use the official cloud conversation only. Never proxy
+  // the Web directory, a same-named A2A agent or a caller-supplied identity.
+  actCloudBot(owner, request) {
+    if (!request || typeof request !== 'object' || Array.isArray(request) ||
+        request.action === 'list' || request.agentId !== pileInAiId || Object.hasOwn(request, 'actorCode')) throw invalid();
+    if (!this.agentFor(owner, pileInAiId)?.hosted) throw unavailable();
+    return this.act(owner, { ...request, actorCode: owner });
+  }
+
   act(owner, input) {
     if (!input || typeof input !== 'object' || Array.isArray(input) || typeof input.action !== 'string' || !Object.hasOwn(fields, input.action) ||
         Object.keys(input).some(key => !['action', 'actorCode', ...fields[input.action]].includes(key))) throw invalid();
@@ -275,11 +298,7 @@ export class WebAgentService {
       const agents = [...this.catalog.keys()].flatMap(id => {
         const entry = this.agentFor(owner, id);
         if (!entry) return [];
-        const unreadCount = this.unread(owner, id);
-        const lastTurn = this.lastTurn(owner, id);
-        return [{ ...entry.view, ...(entry.hosted && { hosted: this.pileInAi.view(owner, entry.hosted) }),
-          ...(lastTurn && { lastTurn }),
-          ...(unreadCount && { unreadCount, readSequence: this.latestReadSequence(owner, id) }) }];
+        return [this.summary(owner, entry)];
       });
       return { agents };
     }
@@ -481,7 +500,10 @@ export class WebAgentService {
       if (this.db.prepare("SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND status IN ('queued','running') LIMIT 1").get(owner, agent)) throw busy();
       throw conflict();
     }
-    if (hosted) this.pileInAi.reserve(id, owner, hosted, now);
+    if (hosted) {
+      this.pileInAi.reserve(id, owner, hosted, now);
+      this.directory.bump?.(owner);
+    }
     queueMicrotask(() => this.tick());
     return { jobId: id };
   }
@@ -497,6 +519,7 @@ export class WebAgentService {
       const next = Math.max(this.clock(), previous + 1);
       const result = this.db.prepare(`UPDATE web_agent_turns SET cleared_at=?,question_reaction=NULL,reply_reaction=NULL,question='',reply=NULL,partial=NULL,error=NULL,task_id=NULL,files_json=NULL,reply_truncated=0
          WHERE owner=? AND agent=? AND cleared_at IS NULL`).run(next, owner, agent);
+      if (result.changes && agent === pileInAiId) this.directory.bump?.(owner);
       return { epoch: result.changes ? next : previous };
     }, true);
   }
@@ -596,8 +619,10 @@ export class WebAgentService {
   }
 
   save(row, status, { reply = null, partial = null, error = null, taskId = row.task_id, truncated = false } = {}) {
-    return this.db.prepare(`UPDATE web_agent_turns SET status=?,reply=?,partial=?,error=?,task_id=?,retry_at=?,lease_id=NULL,lease_until=NULL,reply_truncated=?
+    const result = this.db.prepare(`UPDATE web_agent_turns SET status=?,reply=?,partial=?,error=?,task_id=?,retry_at=?,lease_id=NULL,lease_until=NULL,reply_truncated=?
       WHERE id=? AND status='running' AND lease_id=?`).run(status, reply, partial, error, taskId, this.clock() + 1200, truncated ? 1 : 0, row.id, row.lease_id);
+    if (result.changes && row.agent === pileInAiId) this.directory.bump?.(row.owner);
+    return result;
   }
 
   async run(row, signal) {

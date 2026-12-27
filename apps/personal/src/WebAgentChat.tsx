@@ -174,7 +174,8 @@ function hostedStatus(hosted: HostedWebAgent) {
   }
 }
 
-export function WebAgentChat({ onFeedback, agent, actorCode, onClose, onSessionChanged, onRead, onConversationReady, onOpenGuide }: {
+export function WebAgentChat({ toolbar, onFeedback, agent, actorCode, onClose, onSessionChanged, onRead, onConversationReady, onOpenGuide }: {
+  toolbar?: import("react").ReactNode;
   agent: WebAgent; actorCode: string; onClose: () => void; onSessionChanged: () => void; onRead: () => void;
   onConversationReady?: (key: string) => void;
   onOpenGuide?: () => void;
@@ -891,7 +892,7 @@ export function WebAgentChat({ onFeedback, agent, actorCode, onClose, onSessionC
     </div>}
   </div>;
 
-  return <MessageActions scope={draftKey} rows={turnRows(turns)}><AgentConversation name={agent.name} onClose={onClose}
+  return <MessageActions scope={draftKey} rows={turnRows(turns)}><AgentConversation toolbar={toolbar} name={agent.name} onClose={onClose}
     portrait={hosted ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" /> : <Bot size={21} aria-hidden="true" />}
     status={hosted ? t("webchat.hosted.label") : t("webchat.chat.remote")}
     searchInput={searchInput} search={search} setSearch={setSearch} query={query} setQuery={setQuery} actions={<>

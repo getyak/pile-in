@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -372,4 +372,91 @@ test('web follow-ups are scoped to the displayed turn and normal text stays queu
   assert.equal(service.unread('owner', 'agent'), 1, 'only the cancelled turn has a new status');
   assert.deepEqual(service.history({ owner: 'owner', agent: 'agent', binding: 'binding', created: Date.now() }), []);
   assert.equal(db.prepare('SELECT status FROM web_agent_turns WHERE id=?').get(jobId).status, 'cancelled');
+});
+
+test('a new account shares one hosted Bot across Web and two native sessions without a workspace', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'cloud-bot-'));
+  let calls = 0, pin, now = Date.now();
+  const upstream = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    const { messages } = JSON.parse(Buffer.concat(chunks));
+    calls++;
+    const content = messages.some(message => message.content === 'remember the maple') ? 'maple' : 'missing';
+    response.end(JSON.stringify({ choices: [{ message: { content } }], usage: { prompt_tokens: 80, completion_tokens: 3 } }));
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const agentId = 'pile-in-ai';
+  const service = await openFriendsService({
+    dataDir: root, clock: () => now, sendCode: async (_, code) => { pin = code; },
+    webAgents: [{ id: agentId, name: 'Pile In Bot', audience: 'registered',
+      url: 'http://127.0.0.1:' + upstream.address().port + '/chat/completions', token: 'fixture',
+      deepseek: { model: 'deepseek-flash', providerLabel: 'DeepSeek', dailyTurns: 2, dailyBudgetMicros: 50_000,
+        monthlyBudgetMicros: 100_000, inputMicrosPerMillion: 300_000, outputMicrosPerMillion: 1_200_000 } }],
+  });
+  t.after(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+  async function post(body, headers, path = '/api/friends') {
+    const res = await fetch(service.origin + path, { method: 'POST',
+      headers: { Origin: service.origin, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    return { status: res.status, data: await res.json(), Cookie: res.headers.getSetCookie()[0]?.split(';')[0] };
+  }
+  async function login(email, browser = false) {
+    now += 61_000;
+    const headers = browser ? {} : { Authorization: 'Bearer ' + randomBytes(32).toString('base64url') };
+    const start = await post({ action: 'auth-start', email }, headers);
+    const result = await post({ action: 'auth-verify', challengeId: start.data.challengeId, code: pin, name: 'Tester' },
+      browser ? { Cookie: start.Cookie } : headers);
+    assert.equal(result.status, 200);
+    return { actorCode: result.data.profile.code,
+      headers: browser ? { Cookie: result.Cookie } : { Authorization: 'Bearer ' + result.data.sessionToken } };
+  }
+  const owner = 'new@example.test';
+  const web = await login(owner, true), phone = await login(owner), mac = await login(owner), other = await login('second@example.test');
+  const native = (device, action, fields = {}) => post({ actorCode: device.actorCode, action: 'cloud-bot',
+    request: { action, agentId, ...fields } }, device.headers);
+  const browser = (action, fields = {}) => post({ actorCode: web.actorCode, agentId, action, ...fields }, web.headers, '/api/web-agents');
+  const snapshot = async device => (await fetch(service.origin + '/api/friends', { headers: device.headers })).json();
+  assert.equal(web.actorCode, phone.actorCode);
+  assert.equal(mac.actorCode, phone.actorCode);
+  const { cloudBot } = await snapshot(mac);
+  assert.equal(cloudBot.hosted.firstVisit, true);
+  const processorVersion = cloudBot.hosted.version;
+  assert.equal((await native(other, 'chat')).data.hosted.firstVisit, true);
+  assert.equal((await native(web, 'chat')).status, 403);
+  assert.equal((await native({ ...phone, headers: other.headers }, 'chat')).status, 409);
+  assert.equal((await native(phone, 'chat', { actorCode: other.actorCode })).status, 400);
+  assert.equal((await native(phone, 'chat', { agentId: 'other' })).status, 400);
+  assert.equal((await native(phone, 'list')).status, 400);
+  assert.equal(calls, 0);
+  const completed = async (device, count) => {
+    for (let attempt = 0; attempt < 150; attempt++) {
+      const { data } = await native(device, 'chat');
+      if (data.turns?.length === count && data.turns.at(-1).status === 'completed') return data;
+      await delay(40);
+    }
+    assert.fail('cloud reply not committed');
+  };
+  assert.equal((await browser('send', { processorVersion, text: 'remember the maple', clientId: randomUUID() })).status, 200);
+  const first = await completed(phone, 1);
+  assert.equal(first.turns[0].reply, 'maple');
+  const request = { processorVersion, clientId: randomUUID(), text: 'which tree?' };
+  const sent = await native(phone, 'send', request);
+  assert.equal(sent.status, 200);
+  assert.equal((await native(mac, 'send', request)).data.jobId, sent.data.jobId);
+  const second = await completed(mac, 2);
+  assert.equal(second.turns[1].reply, 'maple');
+  assert.equal((await browser('chat')).data.turns.at(-1).id, second.turns[1].id);
+  assert.equal(second.hosted.remaining, 0);
+  assert.equal((await native(mac, 'send', { ...request, clientId: randomUUID() })).status, 429);
+  assert.equal(calls, 2);
+  assert.equal((await snapshot(phone)).cloudBot.unreadCount, 2);
+  const read = { epoch: second.epoch, receipts: second.turns.map(({ id, readVersion: version }) => ({ id, version })) };
+  assert.equal((await native(phone, 'read', read)).data.unreadCount, 0);
+  assert.equal((await snapshot(mac)).cloudBot.unreadCount, undefined);
+  assert.equal((await native(other, 'chat')).data.turns.length, 0);
+  assert.equal((await snapshot(other)).cloudBot.hosted.remaining, 2);
+  assert.equal((await browser('clear-history')).status, 200);
+  assert.equal((await native(phone, 'chat')).data.turns.length, 0);
 });

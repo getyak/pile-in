@@ -8,6 +8,10 @@ Open `AgentRoom.xcodeproj` and choose the AgentRoom scheme. After adding or remo
 
 GitHub Actions compiles the unsigned Simulator target when a pull request changes the native project. The signed Simulator UI tests and a configured iPhone verify system notification delivery separately.
 
+## Pile In Bot
+
+Open **Pile In Bot · Cloud** in Chats. The composer shows the provider and remaining turns. Your private cloud conversation follows your verified account across Web, iPhone and Mac. The official service uses DeepSeek and works while your computers are offline. Device conversations, local documents and tool permissions stay separate. When cloud chat is unavailable on a deployment, the guide remains available for accounts without a connected assistant.
+
 ## Returning to a conversation
 
 A quick switch to another app keeps the current chat and its polling schedule. Changed Friends revisions and Agent activity still trigger a refresh. When leaving a chat for another app, Pile In stores a device-only Keychain digest bound to the login and conversation. After a process restart, account verification and the current chat directory must match before reopening it. Explicit navigation takes priority. Sign-out clears the digest. The marker contains no titles, messages, drafts or scroll positions.

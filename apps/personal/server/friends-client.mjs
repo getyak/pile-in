@@ -183,6 +183,9 @@ export class FriendsClient {
     const assertSameSession = () => {
       if (this.session?.credentialRef !== sessionRef) throw loginChanged();
     };
+    if (input?.action === 'cloud-bot' && typeof input.request?.text === 'string') {
+      input = { ...input, request: { ...input.request, text: this.store.vault.redactString(input.request.text) } };
+    }
     if (input?.action === 'feedback-send' && typeof input.text === 'string') {
       input = { ...input, text: this.store.vault.redactString(input.text) };
     }

@@ -259,6 +259,9 @@ async function ownedWorkspaceRequest(actorCode: string, sourceId: string,
 }
 
 export function webAgentAction<T>(actorCode: string, action: string, fields: Record<string, unknown> = {}, signal?: AbortSignal) {
+  if (desktopBridge()) {
+    return api<T>("/friends", { action: "cloud-bot", actorCode, request: { ...fields, action } }, "POST", signal);
+  }
   return api<T>("/web-agents", { ...fields, action, actorCode }, "POST", signal);
 }
 
