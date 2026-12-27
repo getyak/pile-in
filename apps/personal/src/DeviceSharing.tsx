@@ -63,13 +63,22 @@ export function DeviceSharing({ onRefresh }: { onRefresh: () => Promise<void> })
     // A saved grant can belong to a different device than the unsaved form.
     setInvite({ ...invitation, recipientAddress: target.recipientAddress });
   };
-  const edit = (grant: Grant) => {
-    setRecipient(grant.recipientAddress); setSelected(grant.contactIds.filter(id => contacts.some(contact => contact.id === id)));
-    clearPreview();
+  const focusRecipient = () => {
     const input = recipientInput.current;
     input?.focus({ preventScroll: true });
     // Keep the field name above the input clear of the sticky section links.
     input?.labels?.[0]?.scrollIntoView({ block: "center" });
+  };
+  const edit = (grant: Grant) => {
+    setRecipient(grant.recipientAddress); setSelected(grant.contactIds.filter(id => contacts.some(contact => contact.id === id)));
+    clearPreview();
+    focusRecipient();
+  };
+  const hideInvite = () => {
+    clearPreview();
+    const trigger = inviteTrigger.current;
+    if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+    else focusRecipient();
   };
   return <section className="integration-section device-sharing" data-testid="device-sharing" aria-labelledby="device-sharing-title">
     <div className="integration-section-heading"><h3 id="device-sharing-title"><Monitor size={17} />{t("devices.sharing.title")}</h3><span className={`device-state ${data?.state === "online" ? "online" : ""}`} data-testid="device-sharing-state">{data?.state === "online" ? t("devices.sharing.state.online") : data?.enabled ? t("devices.sharing.state.waiting") : t("devices.sharing.state.off")}</span></div>
@@ -96,10 +105,7 @@ export function DeviceSharing({ onRefresh }: { onRefresh: () => Promise<void> })
     {invite && <div className="device-sharing-invite" data-testid="device-sharing-invite">
       <h4 ref={audience} tabIndex={-1} data-testid="device-sharing-audience">{t("devices.sharing.field.recipientAddress")} <bdi>{invite.recipientAddress}</bdi></h4>
       <p>{t("devices.sharing.invite.help")}</p><div className="connection-form"><label>{t("nodes.url")}<input readOnly value={invite.url} data-testid="device-sharing-url" onFocus={e => e.target.select()} /></label><label>{t("nodes.connect.token")}<input readOnly type="password" autoComplete="off" value={invite.token} data-testid="device-sharing-token" onFocus={e => e.target.select()} /></label>
-      <div className="form-actions"><button type="button" className="integration-button" disabled={busy} data-testid="device-sharing-copy" onClick={() => void perform(async () => { const bridge = desktopBridge(); if (bridge?.copyDeviceInvitation) await bridge.copyDeviceInvitation(invite.grantId); else await navigator.clipboard.writeText(JSON.stringify({ url: invite.url, token: invite.token })); setNotice(t("devices.sharing.invite.copied", { label: t("nodes.paste") })); })}><Copy size={14} />{t("devices.sharing.action.copyInvite")}</button><button type="button" className="text-button" data-testid="device-sharing-hide-invite" disabled={busy} onClick={() => {
-        clearPreview();
-        (inviteTrigger.current ?? recipientInput.current)?.focus();
-      }}>{t("devices.sharing.action.hideInvite")}</button></div></div></div>}
+      <div className="form-actions"><button type="button" className="integration-button" disabled={busy} data-testid="device-sharing-copy" onClick={() => void perform(async () => { const bridge = desktopBridge(); if (bridge?.copyDeviceInvitation) await bridge.copyDeviceInvitation(invite.grantId); else await navigator.clipboard.writeText(JSON.stringify({ url: invite.url, token: invite.token })); setNotice(t("devices.sharing.invite.copied", { label: t("nodes.paste") })); })}><Copy size={14} />{t("devices.sharing.action.copyInvite")}</button><button type="button" className="text-button" data-testid="device-sharing-hide-invite" disabled={busy} onClick={hideInvite}>{t("devices.sharing.action.hideInvite")}</button></div></div></div>}
     {grants.length > 0 && <div className="device-sharing-requests"><h4>{t("devices.sharing.grants.title")}</h4>{grants.map(grant => <div className="integration-instance" key={grant.id}><span>{grant.recipientAddress}<small>{grant.contactIds.map(id => contacts.find(contact => contact.id === id)?.name).filter(Boolean).join(t("creation.listSeparator")) || t("devices.sharing.grants.agentUnavailable")}</small></span>
       <div className="form-actions"><button type="button" className="text-button" disabled={busy} data-testid="device-sharing-edit-grant" onClick={() => edit(grant)}>{t("devices.sharing.action.editAgents")}</button><button type="button" className="text-button" disabled={busy || data?.state !== "online"} data-testid="device-sharing-reveal" onClick={event => {
         inviteTrigger.current = event.currentTarget;

@@ -63,6 +63,25 @@ try {
   await source.getByTestId('device-sharing-hide-invite').click();
   await expect(reveal).toBeFocused();
   checks.push('editing hides the previous invite and reopening identifies the saved recipient independently of the draft');
+  // The listener can go offline on the readback after opening a saved invite.
+  await source.route('**/api/sharing', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), state: 'waiting' } });
+  }, { times: 1 });
+  await source.setViewportSize({ width: 390, height: 680 });
+  await reveal.click();
+  await expect(audience).toBeFocused();
+  await expect(audience).toBeInViewport({ ratio: 0.99 });
+  await expect(source.getByTestId('device-sharing-state')).not.toHaveText('共享中');
+  await expect(reveal).toBeDisabled();
+  await source.getByTestId('device-sharing-hide-invite').click();
+  await expect(source.getByTestId('device-sharing-recipient')).toBeFocused();
+  await expect(source.getByTestId('device-sharing-recipient')).toHaveValue('127.0.0.2');
+  checks.push('hiding an invite returns to the draft if the original action is unavailable');
+  await source.getByTestId('personal-modal-close').click();
+  await source.setViewportSize({ width: 1280, height: 900 });
+  await settings(source);
+  await expect(reveal).toBeEnabled();
   await source.getByTestId('device-sharing').screenshot({ path: join(output, 'sharing-desktop.png') });
   checks.push('sharing is opt-in and selected contacts have an explicit private invitation');
   await target.goto(`http://127.0.0.1:${peer.address().port}`); await settings(target);
