@@ -15,7 +15,9 @@ const quotaReason = (reason: string) => { const id = quotaReasonIds[reason]; ret
 const windowLabel = (minutes: number | null, index: number) => minutes ? minutes % 1440 === 0 ? t("agentprofile.card.windowDays", { count: minutes / 1440 }) : minutes % 60 === 0 ? t("agentprofile.card.windowHours", { count: minutes / 60 }) : t("agentprofile.card.windowMinutes", { count: minutes }) : t("agentprofile.card.windowIndex", { index: index + 1 });
 
 /** Dated adapter facts, presented as a compact calling card. */
-export function AgentCard({ contact }: { contact: Contact }) {
+const readAgentInfo = (id: string) => api<Contact>(`/contacts/${id}/info`, {});
+
+export function AgentCard({ contact, readInfo = readAgentInfo }: { contact: Contact; readInfo?: (id: string) => Promise<Contact> }) {
   useI18n();
   const [fresh, setFresh] = useState<Contact | null>(null), [reading, setReading] = useState(false), [error, setError] = useState("");
   const sequence = useRef(0);
@@ -45,7 +47,7 @@ export function AgentCard({ contact }: { contact: Contact }) {
     if (reading) return;
     const current = ++sequence.current, accepted = signature; setReading(true); setError("");
     const active = () => current === sequence.current && accepted === currentSignature.current;
-    try { const result = await api<Contact>(`/contacts/${contact.id}/info`, {}); if (active()) setFresh(result); }
+    try { const result = await readInfo(contact.id); if (active()) setFresh(result); }
     catch (error) { if (active()) setError(error instanceof Error ? error.message : t("agentprofile.card.errorRead")); }
     finally { if (active()) setReading(false); }
   };
