@@ -6,7 +6,7 @@
 .web-setting-row { display: grid; grid-template-columns: 1fr minmax(160px, 46%); align-items: center; gap: 8px; }
 .web-setting-row span, .web-setting-actions span { display: flex; align-items: center; gap: 8px; font-weight: 550; }
 .web-setting-row svg { color: var(--im-muted); }
-.web-settings :is(select, input) { width: 100%; min-width: 0; min-height: 36px; padding: 7px 10px; border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-paper); color: inherit; font: inherit; }
+.web-settings :is(select, input) { width: 100%; min-width: 0; min-height: var(--pile-control-size, 44px); padding: 7px 10px; border: 1px solid var(--im-line); border-radius: 8px; background: var(--im-paper); color: inherit; font: inherit; }
 .web-credential { display: grid; gap: 10px; padding: 14px; margin-top: 14px; background: var(--im-hover); border-radius: 10px; }
 .web-credential p { margin: 0; }
 .web-setting-actions { margin-top: 18px; display: flex; align-items: center; gap: 12px; }

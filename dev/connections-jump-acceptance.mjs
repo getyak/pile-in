@@ -32,6 +32,10 @@ try {
   const tools = page.getByTestId('personal-connections-section-tools');
   await expect(agents).toHaveAttribute('aria-labelledby', 'connections-add-agent-title');
   await expect(tools).toHaveAttribute('aria-labelledby', 'connections-tools-title');
+  for (const id of ['personal-node-add', 'personal-add-a2a', 'personal-own-service']) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(44);
+  }
   const highlighted = /\bintegration-jump-target\b/;
   // The first target is already in view: the click must still be visible.
   await page.getByTestId('personal-jump-agents').click();

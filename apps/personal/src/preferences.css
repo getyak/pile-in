@@ -94,3 +94,26 @@
 .nango-receipt-warning { padding: 10px 12px; border-radius: 8px; background: var(--attention-soft); color: var(--attention); font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
 
 .im-notification-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+
+
+/* Leave the native checkbox small. The entire named row toggles it. */
+.preferences-layout .connections :is(.text-button, .integration-button, .icon-button, summary),
+.preferences-layout .connections .connection-form :is(input:not([type="checkbox"], [type="radio"]), select),
+.preferences-layout .device-sharing-contact {
+  min-height: var(--pile-control-size, 44px);
+}
+.preferences-layout .connections :is(.text-button, .icon-button) { min-width: var(--pile-control-size, 44px); }
+.preferences-layout .connections :is(.integration-details, .device-sharing-requests) > summary { padding-block: 11px; line-height: 22px; }
+.preferences-layout .connections .form-actions { flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px; }
+.preferences-layout .device-sharing-contacts { gap: 2px; }
+.preferences-layout .device-sharing-contact { margin: 0; font-size: 13px; overflow-wrap: anywhere; cursor: pointer; }
+.preferences-layout .device-sharing-contact input { margin: 0; }
+.device-sharing-contact:focus-within { outline: 2px solid var(--im-blue); outline-offset: 1px; border-radius: 6px; }
+.device-sharing-contact:has(input:disabled) { cursor: default; }
+.device-sharing-invite h4 { margin: 0; font-size: 13px; line-height: 1.6; }
+.device-sharing-invite h4 bdi { display: inline-block; font-variant-numeric: tabular-nums; }
+.device-sharing-requests .integration-instance { margin-inline-start: 0; flex-wrap: wrap; }
+.device-sharing-requests .integration-instance > span { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.device-sharing-requests .integration-instance small { font-weight: 400; }
+.device-sharing-requests .integration-instance .form-actions { margin: 0; justify-content: flex-start; }
+.device-sharing-requests .integration-instance .form-actions .device-sharing-revoke { color: var(--danger); }
