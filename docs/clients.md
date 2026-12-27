@@ -1147,6 +1147,8 @@ The directory action `im-contact-fork` and profile action `agent-fork-open` open
 
 ### Agent plan controls
 
+The Agent profile scrolls below its header. Opening a plan from the plan center or a message keeps the full `im-agent-runs-open` toggle within reach, including on narrow screens.
+
 Open `im-agent-runs-open` in the Agent profile or `im-plan-review` in the originating private reply. Select `im-plan-<planId>` or use `im-plan-add` to add another goal. The schedule mode includes `once` with local datetime `im-plan-at` and `weekdays` with time and IANA zone. `im-plan-tools` opts this plan into scoped Web and MCP requests. `im-plan-enable` approves a draft or resumes a paused goal. `im-plan-decline` closes a draft without running it. Run history and pause apply only to the selected plan.
 
 ### Plan review and navigation
