@@ -815,3 +815,40 @@ test('a historical ID is absent from room reads and reappearance expires a pendi
   assert.throws(() => f.approve(pending), error => error.code === 'chat_scope_changed');
   assert.equal(f.store.require('thread', target.id).messages.length, 0);
 });
+
+test('retained membership without a contact does not stop a new run using room tools', t => {
+  const f = fixture(t);
+  const target = f.messenger.createChat({ kind: 'group', title: '保留群成员历史', memberIds: ['planner', 'writer'] });
+  const run = structuredClone(f.thread.runs[0]);
+  run.participantMemberships = structuredClone(target.members);
+  run.participantSnapshot = target.memberIds.map(id => ({ id }));
+  target.runs.push(run);
+  target.memberIds.push('former-agent');
+  target.members.push({ contactId: 'former-agent', membershipId: 'previous' });
+  f.store.put('thread', target);
+  const context = { threadId: target.id, runId: run.id };
+  assert.deepEqual(f.tools.context(context).audienceIds, ['self', 'planner', 'writer']);
+  f.store.put('contact', { id: 'former-agent', kind: 'human', name: '回到群里', version: 1 });
+  assert.throws(() => f.tools.context(context), { code: 'chat_scope_changed' });
+});
+
+test('identical artifact audience at proposal, approval and delivery despite an absent historical member', t => {
+  const f = fixture(t);
+  const target = f.messenger.createChat({ kind: 'group', title: '查看作品', memberIds: ['planner', 'writer'] });
+  target.memberIds.push('former-agent');
+  target.members.push({ contactId: 'former-agent', membershipId: 'previous' });
+  f.store.put('thread', target);
+  const checked = [];
+  f.tools.options.creation = { readDependenciesAllowed: (_thread, _reads, audience) => {
+    if (audience.includes('writer')) checked.push(audience);
+    return !audience.includes('former-agent');
+  } };
+  f.store.updateThread(f.thread.id, thread => {
+    thread.runs[0].artifactReads = [{ artifactId: 'sample', revisionId: 'rev-1', paths: ['notes.md'] }];
+  });
+  const pending = f.call('send_message', { roomId: target.id, text: '作品要点' });
+  f.approve(pending);
+  const sent = f.store.require('thread', target.id).messages.at(-1);
+  assert.deepEqual(sent.recipientIds, ['self', 'planner', 'writer']);
+  assert.deepEqual(checked, [sent.recipientIds, sent.recipientIds]);
+});

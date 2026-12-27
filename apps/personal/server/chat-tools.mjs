@@ -105,7 +105,9 @@ export class ChatTools {
       const { id: _id, ...identity } = accepted || {};
       if (binding?.type !== 'connection' || binding.connectionId !== run.connectionId || connection?.type !== 'a2a' || !accepted || !same(identity, connectionIdentity(connection))) fail('chat_scope_changed', t('serverchat.chattools.remoteIdentityChanged'));
     } else fail('inactive_chat_tool', t('serverchat.chattools.channelUnsupported'));
-    if (!run.participantMemberships || !same(membership(thread), membership({ members: run.participantMemberships }))) fail('chat_scope_changed', t('serverchat.chattools.participantIdentityChanged'));
+    const present = new Set(this.messenger.rosterContacts(thread).map(member => member.id));
+    const activeMemberships = membership(thread).filter(member => present.has(member.contactId));
+    if (!run.participantMemberships || !same(activeMemberships, membership({ members: run.participantMemberships }))) fail('chat_scope_changed', t('serverchat.chattools.participantIdentityChanged'));
     this.assertReads(run.chatToolReads);
     const audienceIds = run.participantMemberships.map(m => m.contactId);
     if (!this.canReadMessage({ chatToolReads: run.chatToolReads }, audienceIds)) fail('chat_scope_changed', t('serverchat.chattools.readAudienceChanged'));
@@ -503,8 +505,9 @@ export class ChatTools {
           this.assertLocalTarget(target);
           this.assertReviewableFiles(action.input.text, [...(action.fileSources || []), ...(action.generatedFiles || [])]);
         }
+        const recipientIds = this.messenger.rosterContacts(target).map(contact => contact.id);
         if ((action.input.text || action.generatedFiles?.length) && deliveryReads.length &&
-            !this.options.creation?.readDependenciesAllowed(thread.id, deliveryReads, target.memberIds)) {
+            !this.options.creation?.readDependenciesAllowed(thread.id, deliveryReads, recipientIds)) {
           fail('artifact_not_shared', t('serverchat.chattools.artifactShareBeforeMembers'));
         }
         const copied = (action.fileSources || []).map(source =>
@@ -518,7 +521,7 @@ export class ChatTools {
         const attachments = [...copied, ...generated].map(file => ({ ...file, id: id('att') }));
         const text = action.input.text ?? '';
         target.messages.push({ id: messageId, role: 'assistant', text, attachments, contactId: action.actorId,
-          contactSnapshot: this.messenger.senderPortrait(action.actorId, action.actorName), recipientIds: this.messenger.rosterContacts(target).map(contact => contact.id), createdAt: now(), deliveryState: 'saved',
+          contactSnapshot: this.messenger.senderPortrait(action.actorId, action.actorName), recipientIds, createdAt: now(), deliveryState: 'saved',
           chatActionId: decision.id, originRunId: action.sourceRunId, chatToolReads: action.reads.map(dep => ({ ...dep, shareActionId: action.id })), artifactReads: deliveryReads });
         target.updatedAt = now(); target.summary = (text || attachments.map(file => file.name).join('、')).slice(0, 120); wroteTargetSummary = true; this.store.put('thread', target);
       }
