@@ -115,9 +115,9 @@
   .web-workspace-page ::selection { background-color: Highlight; color: HighlightText; }
 }
 
-/* Controls answer a press the way the Mac app does, without idle motion. */
+/* Keep foregrounds and surfaces in the same theme, including during a press. */
 .web-workspace-page :is(.web-button, .web-icon-button, .web-inbox-tool, .web-nav a, .web-home, .web-account-link, .web-roo-action, .web-agent-catalog li a) {
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 .web-workspace-page :is(.web-button, .web-icon-button, .web-inbox-tool, .web-nav a, .web-home, .web-account-link):active:not(:disabled) { transform: scale(.96); }
 @media (prefers-reduced-motion: reduce) {
@@ -782,7 +782,16 @@
 .web-attempt-hint { color: var(--web-muted); }
 .web-hosted-details { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 6px; font-size: 12px; color: var(--web-muted); }
 .web-hosted-details > p { margin: 0; overflow-wrap: anywhere; }
-.web-hosted-details a { color: var(--web-accent); }
+.web-hosted-details > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--web-accent);
+}
 .web-hosted-details > .web-button { min-height: 32px; margin-inline-start: auto; padding-block: 4px; font-size: inherit; }
 
 @media (max-width: 760px) {

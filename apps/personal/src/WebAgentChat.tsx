@@ -994,9 +994,8 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     {!atBottom && !searchActive && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> {t("webchat.jump.latest")}</button>}
     <form className="web-composer" onSubmit={send}>
       {hosted && <div className="web-hosted-details">
-        <p data-testid="web-pile-in-ai-provider">{t("webchat.hosted.provider", { provider: hosted.providerLabel })}{" "}
-          <a href={desktopOrigin ? new URL("/privacy#pile-in-ai", desktopOrigin).href : "/privacy#pile-in-ai"} target="_blank" rel="noopener noreferrer" data-testid="web-pile-in-ai-privacy">{t("webchat.hosted.privacy")}</a>
-        </p>
+        <p data-testid="web-pile-in-ai-provider">{t("webchat.hosted.provider", { provider: hosted.providerLabel })}</p>
+        <a href={desktopOrigin ? new URL("/privacy#pile-in-ai", desktopOrigin).href : "/privacy#pile-in-ai"} target="_blank" rel="noopener noreferrer" data-testid="web-pile-in-ai-privacy">{t("webchat.hosted.privacy")}</a>
         <p data-testid="web-pile-in-ai-status" role="status">
           {checkingHosted || !historyHosted ? null : hostedStatus(hosted)}
         </p>

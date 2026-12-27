@@ -14,7 +14,8 @@
   border: 1px solid var(--composer-line);
   border-radius: 16px;
   background: color-mix(in srgb, var(--composer-ink) 3%, var(--composer-paper));
-  transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+  /* Switch the surface and the editor text together on theme changes. */
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .chat-composer:focus-within {
