@@ -618,12 +618,12 @@ export class PersonalWorker {
       : this.callRPC(connection, method, params, signal, requestId);
   }
   kick() {
-    if (this.closed) return;
+    if (this.closed || this.suspended) return;
     this.wake?.();
     if (this.promise) return;
     this.promise = Promise.resolve().then(() => this.drain()).finally(() => {
       this.promise = null;
-      if (!this.closed && this.next()) this.kick();
+      if (!this.closed && !this.suspended && this.next()) this.kick();
     });
   }
 
@@ -844,10 +844,10 @@ export class PersonalWorker {
   }
 
   async drain() {
-    while (!this.closed) {
+    while (!this.closed && !this.suspended) {
       if (this.recheckDirectoryProcesses) await this.reconcileDirectoryProcesses();
       for (const job of this.active.values()) job.checkOperation?.();
-      while ([...this.active.values()].filter(job => !job.waitingFor).length < this.limit && !this.closed) {
+      while ([...this.active.values()].filter(job => !job.waitingFor).length < this.limit && !this.closed && !this.suspended) {
         const candidate = this.next();
         if (!candidate) break;
         const { thread, run } = candidate;

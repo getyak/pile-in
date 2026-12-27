@@ -36,7 +36,34 @@ const deliverNotification = () => {
 };
 ipcRenderer.on(PERSONAL_IPC.notificationClicked, deliverNotification);
 
+// Always answer, including during React startup or when a draft cannot be saved.
+// Freeze user input in the same turn as the final successful check.
+declare const document: { body: { inert: boolean } };
+let canRestart: (() => boolean) | undefined;
+let frozenFor: string | undefined;
+ipcRenderer.on(PERSONAL_IPC.prepareUpdate, (_event, token: string) => {
+  let ready = false;
+  try {
+    if (document.body && !document.body.inert && canRestart?.() === true) {
+      document.body.inert = true;
+      frozenFor = token;
+      ready = true;
+    }
+  } catch { /* Treat unavailable draft storage as busy. */ }
+  ipcRenderer.send(PERSONAL_IPC.updateReady, token, ready);
+});
+ipcRenderer.on(PERSONAL_IPC.cancelPrepareUpdate, (_event, token: string) => {
+  if (frozenFor === token) {
+    frozenFor = undefined;
+    document.body.inert = false;
+  }
+});
+
 const api: AgentStudioPersonal = {
+  onBeforeUpdate: callback => {
+    canRestart = callback;
+    return () => { if (canRestart === callback) canRestart = undefined; };
+  },
   platform: info.platform,
   version: info.version,
   testMode: info.testMode,

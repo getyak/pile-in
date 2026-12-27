@@ -111,7 +111,7 @@ import { agentWorkCounts, agentWorkRows, lookupAgentWorkRow, type AgentWorkRow }
 import { approvalInboxItems, approvalOperationKey, filterApprovalInbox, isWorkspaceApproval, unresolvedApproval, type ApprovalMode, type ApprovalScreenMode } from "./approval-inbox";
 import { useI18n } from "./use-i18n";
 import { relationshipApprovals, RelationshipApprovalDetail, type CollaborationApprovals } from "./RelationshipApprovals";
-import { VoiceRecording } from "./VoiceRecording";
+import { VoiceRecording, isRecordingVoice } from "./VoiceRecording";
 import { MessageMedia } from "./MessageMedia";
 import { attachmentData, attachmentPath, ChatAttachmentContent, readChatMedia } from "./ChatAttachmentContent";
 import { matrixMediaLimit, readMatrixContactCard } from "./matrix-contract";
@@ -2523,7 +2523,9 @@ function Messenger() {
         localThreads.some(item => !localAccountThreads.has(item.id) && !conversationReading.available(item.conversationPreferenceKey) && localReading.marks.has(item.id)) ||
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
       onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)}
-      onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop} canApply={() => {
+      onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop}
+      hasPendingMedia={() => isRecordingVoice() || matrixMediaDrafts.hasPending() || attachmentUploads.current.size > 0 || sendingRef.current || appendInFlight}
+      canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
       setDraftWarning(true);

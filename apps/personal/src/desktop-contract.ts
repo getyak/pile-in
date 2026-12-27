@@ -47,6 +47,7 @@ export type DesktopUpdate = {
   phase: "unsupported" | "idle" | "checked" | "checking" | "check-error" | "available" | "downloading" | "downloaded" | "waiting" | "preparing" | "installing" | "error";
   currentVersion: string;
   targetVersion?: string;
+  percent?: number;
   manual?: boolean;
   detail?: string;
 };
@@ -68,6 +69,7 @@ export interface PersonalDesktopBridge extends Partial<MatrixBridge> {
   readonly version: string;
   readonly testMode?: boolean;
   update?(command: DesktopUpdateCommand): Promise<DesktopUpdate>;
+  onBeforeUpdate?(listener: () => boolean): () => void;
   onUpdate?(listener: (state: DesktopUpdate) => void): () => void;
   chooseProject?(): Promise<{ cancelled: boolean }>;
   chooseExecutionProject?(): Promise<{ cancelled: boolean; projectId?: string }>;

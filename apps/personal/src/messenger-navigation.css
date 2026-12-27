@@ -112,7 +112,20 @@
 .im-update-control { position: relative; }
 .im-update-control .im-update-button { position: relative; color: var(--im-blue); background: var(--im-blue-soft); }
 .im-update-control .im-update-button.is-busy { color: var(--im-muted); background: transparent; }
-.im-update-dot { position: absolute; top: 6px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.im-update-control .im-update-button:is([data-phase="available"], [data-phase="error"]) {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: white;
+  background: var(--im-blue);
+}
+.im-update-control .im-update-button[aria-disabled="false"]:hover { filter: brightness(.9); }
+.im-update-control .im-update-button[aria-disabled="true"] { cursor: default; }
+.im-update-caption { font-size: 10px; line-height: 12px; font-weight: 600; letter-spacing: -.15px; }
+.im-update-percent { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 12px; color: var(--im-blue); }
 .im-update-tooltip, .im-update-check {
   position: absolute;
   bottom: 0;

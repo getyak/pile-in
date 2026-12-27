@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { access, link, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { access, link, mkdir, mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { autoUpdater } from "electron";
-import { downloadUpdate, type UpdateRelease } from "./update-release";
+import { downloadUpdate, writeVerifiedArchive, type UpdateRelease } from "./update-release";
 
 const exec = promisify(execFile);
 const bundleId = "com.cubxxw.agentstudio";
@@ -19,25 +20,37 @@ export async function checkWritableBundle(bundle: string) {
   await Promise.all([access(path, constants.W_OK), access(dirname(path), constants.W_OK)]);
 }
 
-export async function supportsMacUpdate(bundle: string) {
+export async function supportsMacUpdate(bundle: string, local = false) {
   try {
     await checkWritableBundle(bundle);
     const { stderr } = await exec("/usr/bin/codesign", ["-dvv", bundle], plistOptions);
-    return /^Authority=Developer ID Application: /m.test(stderr) && /^TeamIdentifier=[A-Z0-9]{10}$/m.test(stderr);
+    const authority = local ? /^Authority=Apple Development: /m : /^Authority=Developer ID Application: /m;
+    return authority.test(stderr) && /^TeamIdentifier=[A-Z0-9]{10}$/m.test(stderr);
   } catch { return false; }
 }
 
-export async function fetchMacUpdate(release: UpdateRelease, tempDir: string, signal: AbortSignal) {
+export async function fetchMacUpdate(release: UpdateRelease, tempDir: string, signal: AbortSignal, progress?: (percent: number) => void) {
   const directory = await mkdtemp(join(tempDir, "agentroom-update-"));
   const path = join(directory, "AgentRoom.zip");
   const discard = () => { void rm(directory, { recursive: true, force: true }).catch(() => {}); };
   try {
-    await downloadUpdate(release.archive, path, signal);
+    if (release.local) {
+      const file = fileURLToPath(release.archive.url);
+      const source = (await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)).createReadStream();
+      await writeVerifiedArchive(source, release.archive, path, signal, progress);
+    } else {
+      await downloadUpdate(release.archive, path, signal, progress);
+    }
     const options = { ...plistOptions, signal };
     const { stdout: entries } = await exec("/usr/bin/unzip", ["-Z1", path, ...bundleInfoEntries], options);
     const paths = entries.trimEnd().split("\n");
     const entry = paths[0];
     if (paths.length !== 1 || !entry || !bundleInfoEntries.includes(entry)) throw new Error("Incompatible update bundle layout");
+    if (release.local) {
+      const receipt = entry.replace("Info.plist", "Resources/app/out/main/build-info.json");
+      const { stdout } = await exec("/usr/bin/unzip", ["-p", path, receipt], options);
+      if (JSON.parse(stdout).connectorProfile !== "compatibility") throw new Error("Unexpected connector profile");
+    }
     const { stdout: xml } = await exec("/usr/bin/unzip", ["-p", path, entry], options);
     const info = await new Promise<Record<string, unknown>>((resolve, reject) => {
       const plist = execFile("/usr/bin/plutil", ["-convert", "json", "-o", "-", "--", "-"], { ...plistOptions, signal }, (error, json) => {
@@ -60,12 +73,12 @@ export async function fetchMacUpdate(release: UpdateRelease, tempDir: string, si
   }
 }
 
-export async function saveMacUpdate(release: UpdateRelease, downloads: string, signal: AbortSignal) {
+export async function saveMacUpdate(release: UpdateRelease, downloads: string, signal: AbortSignal, progress?: (percent: number) => void) {
   await mkdir(downloads, { recursive: true });
   const directory = await mkdtemp(join(downloads, ".agentroom-update-"));
   const path = join(directory, "update.zip");
   try {
-    await downloadUpdate(release.archive, path, signal);
+    await downloadUpdate(release.archive, path, signal, progress);
     // Mark the ZIP as an Internet download so extraction retains Gatekeeper checks.
     const timestamp = Math.floor(Date.now() / 1000).toString(16);
     await exec("/usr/bin/xattr", ["-w", "com.apple.quarantine", `0083;${timestamp};Pile In;`, path], { ...plistOptions, signal });

@@ -41,7 +41,7 @@ export class ProviderApprovals {
   }
   start() { this.timer = setInterval(() => void this.tick(), this.options.pollMs ?? 1500); this.timer.unref(); }
   tick() {
-    if (this.closed) return Promise.resolve();
+    if (this.closed || this.suspended) return Promise.resolve();
     if (this.pending) return this.pending;
     this.pending = this.sync().finally(() => { this.pending = null; }); return this.pending;
   }

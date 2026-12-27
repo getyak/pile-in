@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopUpdate } from "@agentstudio/personal/desktop-contract";
+import { localMacUpdate } from "../src/main/local-mac-update";
 import { DesktopUpdater } from "../src/main/desktop-updater";
 import { fetchMacUpdate, saveMacUpdate } from "../src/main/macos-update";
 import { downloadUpdate, findUpdate, legacyReleasesPage, releasesAPI, releasesPage, selectUpdate } from "../src/main/update-release";
@@ -87,7 +88,7 @@ function fixture() {
       preparing();
       return "installing";
     }),
-    saveDownload: vi.fn(async () => {}),
+    saveDownload: vi.fn<ConstructorParameters<typeof DesktopUpdater>[0]["saveDownload"]>(async (_release, _signal, progress) => progress(36)),
     changed: vi.fn<(state: DesktopUpdate) => void>(),
   };
   const updater = new DesktopUpdater(options);
@@ -97,6 +98,59 @@ function fixture() {
 describe("one-click update", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it("recovers a missed background check and reports manual checks even while automatic discovery is in flight", async () => {
+    const { updater, options } = fixture();
+    options.find.mockRejectedValueOnce(new Error("offline"));
+    updater.start();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(updater.snapshot().phase).toBe("idle");
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(updater.snapshot().targetVersion).toBe(candidate.version);
+    expect(options.download).not.toHaveBeenCalled();
+    updater.close();
+
+    const unavailable = fixture();
+    unavailable.options.find.mockRejectedValueOnce(new Error("offline"));
+    const quiet = unavailable.updater.check();
+    await unavailable.updater.check(true);
+    await quiet;
+    expect(unavailable.updater.snapshot().phase).toBe("check-error");
+    unavailable.updater.close();
+  });
+
+  it("finds a privately staged release without restarting or waking the Mac", async () => {
+    const { options } = fixture();
+    const find = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue(candidate);
+    const updater = new DesktopUpdater({ ...options, local: true, find });
+    updater.start();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(updater.snapshot().phase).toBe("idle");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(updater.snapshot().phase).toBe("available");
+    expect(options.download).not.toHaveBeenCalled();
+    updater.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows transfer progress and keeps the retry action after a failed download", async () => {
+    const { options } = fixture();
+    const updater = new DesktopUpdater({ ...options, download: async (_release, _signal, progress) => {
+      progress(22);
+      progress(22);
+      throw new Error("network disconnected");
+    } });
+    await updater.check();
+    updater.action(candidate.version);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(options.changed.mock.calls.filter(([state]) => state.percent === 22)).toHaveLength(1);
+    expect(updater.snapshot().percent).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
+    await updater.check();
+    expect(updater.snapshot().phase).toBe("error");
+    updater.close();
+  });
 
   it("checks quietly and downloads only after a click, then installs once without a waiting state", async () => {
     const { updater, options } = fixture();
@@ -183,13 +237,42 @@ describe("one-click update", () => {
     expect(updater.snapshot()).toMatchObject({ phase: "downloaded", targetVersion: manual.version });
     updater.action(manual.version);
     expect(options.saveDownload).toHaveBeenCalledTimes(2);
-    expect(options.saveDownload).toHaveBeenLastCalledWith(manual, expect.any(AbortSignal));
+    expect(options.saveDownload).toHaveBeenLastCalledWith(manual, expect.any(AbortSignal), expect.any(Function));
+    expect(options.changed.mock.calls.some(([state]) => state.percent === 36)).toBe(true);
     expect(options.download).not.toHaveBeenCalled();
     expect(options.install).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(31 * 60_000);
+    const automatic = updater.check();
     await updater.check(true);
+    await automatic;
     expect(updater.snapshot().phase).toBe("available");
     updater.close();
   });
+});
+
+it("selects only a newer, complete compatibility ZIP from the private inbox", async () => {
+  const inbox = await mkdtemp(join(tmpdir(), "pile-in-inbox-"));
+  const content = Buffer.from("local candidate");
+  const sha256 = createHash("sha256").update(content).digest("hex");
+  const index = { version: "0.2.0-alpha.32", arch: "arm64", connectorProfile: "compatibility", sha256, size: content.length };
+  const find = () => localMacUpdate(inbox, "0.2.0-alpha.31", "arm64");
+  try {
+    const publish = (fields = {}) => writeFile(join(inbox, "current.json"), JSON.stringify({ ...index, ...fields }));
+    await publish();
+    await expect(find()).rejects.toThrow();
+    const archive = join(inbox, sha256 + ".zip");
+    await writeFile(archive, content);
+    const selected = await find();
+    expect(selected).toMatchObject({ local: true, manual: false, version: index.version, archive: { sha256 } });
+    await expect(localMacUpdate(inbox, "0.2.0", "arm64")).resolves.toBeUndefined();
+    await expect(localMacUpdate(inbox, index.version, "arm64")).resolves.toBeUndefined();
+    for (const invalid of [{ connectorProfile: "core" }, { arch: "x64" }, { sha256: "../other" }, { size: 999 }]) {
+      await publish(invalid);
+      await expect(find()).rejects.toThrow();
+    }
+    await writeFile(archive, Buffer.alloc(content.length));
+    await expect(fetchMacUpdate(selected!, inbox, new AbortController().signal)).rejects.toThrow("verification failed");
+  } finally { await rm(inbox, { recursive: true, force: true }); }
 });
 
 it.runIf(process.platform === "darwin")("publishes only verified ZIPs to Downloads and preserves any existing ZIP", async () => {

@@ -298,6 +298,8 @@ describe("durable local A2A dispatch", () => {
     const result = (await restored.get(first.result.id)).result;
     expect(result).toMatchObject({ id: first.result.id, status: { state: "unknown" }, metadata: { uncertain: true, replayAllowed: false } });
     expect((await restored.send()).result.id).toBe(first.result.id);
+    expect(restored.services.hasUnresolvedTasks()).toBe(true);
+    expect(restored.services.hasUpdateBlockers()).toBe(false);
     expect((await restored.send("new_message")).error).toBeDefined(); expect(restored.manager().sends).toHaveLength(0);
     await expect(restored.services.remove("fake_grok")).rejects.toThrow("待核查");
   });
@@ -646,6 +648,7 @@ describe("workspace switch readiness", () => {
     const f = await fixture();
     expect(f.services.hasUnresolvedTasks()).toBe(false);
     await f.send(); expect(f.services.hasUnresolvedTasks()).toBe(true);
+    expect(f.services.hasUpdateBlockers()).toBe(true);
     await finish(f); expect(f.services.hasUnresolvedTasks()).toBe(false);
   });
 });

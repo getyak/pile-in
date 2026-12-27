@@ -70,3 +70,25 @@ test('preparing a profile switch freezes new writes and resumes when active work
  assert.deepEqual(await app.prepareWorkspaceSwitch(),{blockingRuns:1});
  assert.equal((await request('/workspace/onboarding',{action:'complete',name:'restored',clientId:'resumed-request'})).status,200);
 });
+test('an in-place update preserves parked messages and approvals while a profile change stays blocked',async t=>{
+ const {app,request}=await setup(t);
+ const thread={id:'thr_update',runs:[{id:'prior',status:'unknown',requiresReconciliation:true},{id:'later',status:'queued',mode:'connection',deliveryState:'not_sent'}],
+  decisions:[{kind:'provider_approval',state:'pending'}]};
+ app.store.put('thread',thread);
+ assert.equal((await app.prepareWorkspaceSwitch()).blockingRuns,3);
+ const update=()=>app.prepareWorkspaceSwitch({sameProfileUpdate:true});
+ assert.deepEqual(await app.prepareWorkspaceSwitch({sameProfileUpdate:true,checkOnly:true}),{blockingRuns:0});
+ assert.equal((await request('/workspace/onboarding',{action:'complete',name:'still writable',clientId:'preflight'})).status,200);
+ assert.deepEqual(await update(),{blockingRuns:0});
+ assert.equal((await request('/workspace/onboarding',{action:'complete',name:'blocked',clientId:'blocked-update'})).status,409);
+ assert.deepEqual(app.store.get('thread',thread.id),thread);
+ app.cancelWorkspaceSwitch();
+ assert.equal((await request('/workspace/status')).body.blockingRuns,3);
+ for(const run of [{status:'running'},{status:'verifying'},{status:'completed',stopUnconfirmed:true},{status:'cancelled',cancelPending:true}]){
+  app.store.put('thread',{...thread,runs:[run]});
+  assert.ok((await update()).blockingRuns>0);
+ }
+ app.store.put('thread',{...thread,runs:[]});
+ app.store.put('provider_answer',{id:'answer',state:'sending'});
+ assert.ok((await update()).blockingRuns>0);
+});

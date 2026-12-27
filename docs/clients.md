@@ -247,7 +247,7 @@ On packaged personal desktop builds, a compatible newer release adds an update c
 
 | Element | `data-testid` |
 | --- | --- |
-| Update action / version tooltip | `im-update` / `im-update-tooltip` |
+| One-click update, progress and retry / version tooltip | `im-update` / `im-update-tooltip` |
 | Postpone the queued restart | `im-update-postpone` |
 | Manual check feedback | `im-update-status` |
 

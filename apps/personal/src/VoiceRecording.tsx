@@ -4,6 +4,9 @@ import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { matrixVoiceMaxMs } from "./matrix-contract";
 
+const activeCaptures = new Set<Capture>();
+export const isRecordingVoice = () => activeCaptures.size > 0;
+
 type Capture = { cancel(): void; stop?(): void };
 
 export function VoiceRecording({ testId, disabled, onFile, onError, onActivity }: {
@@ -20,10 +23,11 @@ export function VoiceRecording({ testId, disabled, onFile, onError, onActivity }
     if (capture.current || disabled) return;
     let stream: MediaStream | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const release = () => { clearTimeout(timer); stream?.getTracks().forEach(track => track.stop()); };
+    const release = () => { activeCaptures.delete(current); clearTimeout(timer); stream?.getTracks().forEach(track => track.stop()); };
     const current: Capture = {
       cancel() { capture.current = null; release(); },
     };
+    activeCaptures.add(current);
     capture.current = current;
     setState("starting");
     onError("");

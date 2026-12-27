@@ -1,16 +1,18 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
-import { CircleArrowUp, CircleCheck, Loader2 } from "lucide-react";
+import { ArrowUp, CircleCheck, Clock3, Loader2, RotateCw } from "lucide-react";
 import { useI18n } from "./use-i18n";
 import type { DesktopUpdate, PersonalDesktopBridge } from "./desktop-contract";
 
-export function DesktopUpdateControl({ desktop, canApply }: { desktop: PersonalDesktopBridge; canApply: () => boolean }) {
+export function DesktopUpdateControl({ desktop, canApply, hasPendingMedia }: { desktop: PersonalDesktopBridge; canApply: () => boolean; hasPendingMedia: () => boolean }) {
   useI18n();
   const [state, setState] = useState<DesktopUpdate>();
   const [dismissed, setDismissed] = useState(false);
   const [checkVisible, setCheckVisible] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const description = useId();
+
+  useLayoutEffect(() => desktop.onBeforeUpdate?.(() => !hasPendingMedia() && canApply()), [desktop, hasPendingMedia, canApply]);
 
   useEffect(() => {
     let current = true;
@@ -46,7 +48,8 @@ export function DesktopUpdateControl({ desktop, canApply }: { desktop: PersonalD
   const busy = phase === "downloading" || phase === "preparing" || phase === "installing";
   const waiting = phase === "waiting";
   const downloaded = phase === "downloaded";
-  const label = phase === "downloading" ? t("devices.update.downloading") : busy ? t("devices.update.preparingRestart") : waiting ? t("devices.update.afterTask") :
+  const progress = phase === "downloading" && state.percent !== undefined ? `${state.percent}%` : undefined;
+  const label = phase === "downloading" ? [t("devices.update.downloading"), progress].filter(Boolean).join(" ") : busy ? t("devices.update.preparingRestart") : waiting ? t("devices.update.afterTask") :
     downloaded ? t("devices.update.downloaded") : phase === "error" ? t("devices.update.failed") : t("devices.update.available");
   const hint = phase === "downloading" ? t("devices.update.hint.downloading") : busy ? t("devices.update.hint.restarting") :
     waiting ? t("devices.update.hint.pendingTasks") : downloaded ? t("devices.update.hint.install") :
@@ -69,9 +72,13 @@ export function DesktopUpdateControl({ desktop, canApply }: { desktop: PersonalD
       data-testid="im-update" data-phase={phase} aria-label={`${label} ${version}`} aria-describedby={description}
       aria-disabled={busy || waiting || downloaded} onFocus={() => setDismissed(false)}
       onClick={() => { if (!busy && !waiting && !downloaded) command("apply"); }}>
-      {busy ? <Loader2 size={20} aria-hidden="true" className="im-update-spinner" /> :
-        downloaded ? <CircleCheck size={20} aria-hidden="true" /> : <CircleArrowUp size={20} aria-hidden="true" />}
-      {phase === "available" && <span className="im-update-dot" aria-hidden="true" />}
+      {progress ? <span aria-hidden="true" className="im-update-percent">{progress}</span> :
+        busy ? <Loader2 size={20} aria-hidden="true" className="im-update-spinner" /> :
+        waiting ? <Clock3 size={20} aria-hidden="true" /> :
+        downloaded ? <CircleCheck size={20} aria-hidden="true" /> : <>
+          {phase === "error" ? <RotateCw size={16} aria-hidden="true" /> : <ArrowUp size={17} strokeWidth={2.5} aria-hidden="true" />}
+          <span className="im-update-caption" aria-hidden="true">{phase === "error" ? t("devices.update.retry") : t("devices.update.button")}</span>
+        </>}
     </button>
     <div className="im-update-tooltip" id={description} data-testid="im-update-tooltip" role={waiting ? "status" : "tooltip"}>
       <strong>{label}</strong>

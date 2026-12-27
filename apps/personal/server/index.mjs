@@ -630,17 +630,31 @@ export async function createPersonalServer(options = {}) {
     isSuspended: () => switchPrepared || shuttingDown, deps: localAgentDeps, execute: options.executeLocalAgent,
   });
   worker.options.matrixOwnAgent = matrixOwnAgent;
-  const blockingRuns = () => {
+  const blockingRuns = sameProfileUpdate => {
     const threads = store.list('thread');
     store.reconcileMatrixOwnAgentStops(threads);
+    if (sameProfileUpdate) {
+      // The same persistent store will reopen. An uncertain result, a queued
+      // message behind it and an unanswered approval are durable, not live work.
+      return Number(Boolean(assistants?.hasPendingOperations?.())) + worker.active.size + Number(Boolean(worker.next())) +
+        threads.flatMap(thread => thread.runs || []).filter(run => isProcessingRunStatus(run.status) ||
+          run.cancelPending || run.stopUnconfirmed).length + artifactAPI.blockers() +
+        store.list('provider_answer').filter(answer => answer.state === 'sending').length +
+        store.list('play_job').filter(job => ['queued', 'running', 'stopping'].includes(job.status)).length;
+    }
     return (assistants?.hasPendingOperations?.() ? 1 : 0) + threads.flatMap(thread => thread.runs || []).filter(run =>
       isOpenRunStatus(run.status) || run.cancelPending || run.stopUnconfirmed || run.requiresReconciliation).length + artifactAPI.blockers() + threads.flatMap(thread => thread.decisions || []).filter(decision => decision.kind === 'provider_approval' && ['pending','sending','unknown'].includes(decision.state)).length + store.list('play_job').filter(j => ['queued', 'running', 'stopping', 'unknown'].includes(j.status)).length;
   };
-  const workspaceBlockers = () => localRegistration.blockers + blockingRuns() + Number(Boolean(friendsAgentHost.running)) + Number(Boolean(agentCardHost.task));
+  const workspaceBlockers = (sameProfileUpdate = false) => localRegistration.blockers + blockingRuns(sameProfileUpdate) + Number(Boolean(friendsAgentHost.running)) + Number(Boolean(agentCardHost.task));
   const cancelWorkspaceSwitch = () => {
     if (!switchPrepared || shuttingDown) return;
     sharing.suspended = false; playrooms.suspended = false; friendsAgentHost.suspended = false; agentCardHost.suspended = false;
     switchGeneration++;
+    if (worker.suspended) {
+      worker.suspended = false;
+      providerApprovals.suspended = false;
+      worker.kick();
+    }
     switchPrepared = false; scheduler.closed = false; scheduler.start(options.schedulerTickMs ?? 30_000);
     if (federatedAgentHost) { federatedAgentHost.suspended = false; federatedAgentHost.authorityChanged(); }
   };
@@ -2033,11 +2047,14 @@ export async function createPersonalServer(options = {}) {
     registerNativeSource: (source) => providerApprovals.register(source),
     syncNativeServices: (snapshot) => { const catalog = syncNativeServices(store, snapshot, notify); worker.kick(); return catalog; },
     cancelWorkspaceSwitch,
-    async prepareWorkspaceSwitch() {
+    async prepareWorkspaceSwitch({ sameProfileUpdate = false, checkOnly = false } = {}) {
       await localRegistration.reconcile();
       if (switchPrepared || shuttingDown) throw new Error('Workspace is already switching');
-      const currentBlockers = workspaceBlockers();
-      if (currentBlockers) return { blockingRuns: currentBlockers };
+      // Approval polling can outlive the desktop handshake. Retry when idle
+      // instead of locking the renderer behind a slow connector request.
+      if (sameProfileUpdate && providerApprovals.pending) return { blockingRuns: 1 };
+      const currentBlockers = workspaceBlockers(sameProfileUpdate);
+      if (checkOnly || currentBlockers) return { blockingRuns: currentBlockers };
       const generation = ++switchGeneration;
       const ensurePrepared = () => {
         if (generation !== switchGeneration || shuttingDown) throw new Error('Workspace switch was cancelled');
@@ -2045,6 +2062,10 @@ export async function createPersonalServer(options = {}) {
       switchPrepared = true; sharing.suspended = true; playrooms.suspended = true; friendsAgentHost.suspended = true; agentCardHost.suspended = true;
       if (federatedAgentHost) federatedAgentHost.suspended = true;
       try {
+        if (sameProfileUpdate) {
+          worker.suspended = true;
+          providerApprovals.suspended = true;
+        }
         await roomieTask;
         ensurePrepared();
         await scheduler.close();
@@ -2055,7 +2076,7 @@ export async function createPersonalServer(options = {}) {
           await new Promise(resolveWait => setTimeout(resolveWait, 10));
           ensurePrepared();
         }
-        const count = workspaceBlockers();
+        const count = workspaceBlockers(sameProfileUpdate);
         if (count) cancelWorkspaceSwitch();
         return { blockingRuns: count };
       } catch (error) {
