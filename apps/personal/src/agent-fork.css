@@ -58,7 +58,8 @@
 .im-agent-dialog .im-agent-runs { padding: 15px; background: color-mix(in srgb, var(--profile-accent, var(--im-blue)) 4%, var(--im-paper)); border: 0; }
 .im-agent-dialog .im-agent-runs .im-agent-control > :first-child { border: 0; padding-top: 0; }
 .im-agent-dialog .im-agent-runs .im-agent-section h3 { font-size: 15px; }
-.im-agent-dialog .im-agent-actions button { min-height: 36px; font-size: 12px; }
+.im-agent-dialog .im-agent-actions button, .im-agent-dialog .im-agent-switch { min-height: var(--pile-control-size, 44px); }
+.im-agent-dialog .im-agent-actions button { font-size: 12px; }
 .agent-fork { overflow-wrap: anywhere; color: var(--profile-ink); }
 .agent-fork, .im-soul-editor { padding-top: 13px; }
 .agent-fork form, .fork-name { display: grid; grid-template-columns: minmax(0, 1fr); gap: 17px; }
@@ -119,7 +120,6 @@
 .im-agent-dialog :is(button, input):focus-visible { outline: 2px solid var(--im-blue); outline-offset: 2px; }
 @media (max-width: 480px) {
   .im-agent-dialog .im-agent-profile-identity { gap: 14px; padding-block: 18px; }
-  .im-agent-dialog .im-agent-actions button { min-height: 42px; }
   .im-agent-dialog .im-agent-field-row { grid-template-columns: minmax(0, 1fr); }
 }
 

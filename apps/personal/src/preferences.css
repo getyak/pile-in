@@ -77,7 +77,10 @@
 .mcp-access-form { display: grid; gap: 12px; padding: 0 0 18px; font-size: 12px; }
 .mcp-access-form fieldset { min-width: 0; max-height: 240px; overflow: auto; margin: 0; padding: 8px 12px; border: 1px solid var(--im-line); border-radius: 8px; }
 .mcp-access-form legend { padding-inline: 4px; color: var(--im-muted); }
-.mcp-access-check { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; line-height: 1.6; cursor: pointer; }
+.mcp-access-check { display: flex; align-items: flex-start; min-height: var(--pile-control-size, 44px); gap: 9px; padding: 12px 0; line-height: 1.6; cursor: pointer; }
+.mcp-access :is(.integration-section-heading, .mcp-access-form) button { min-height: var(--pile-control-size, 44px); min-width: var(--pile-control-size, 44px); }
+.mcp-access-check:has(input:focus-visible) { outline: 2px solid var(--im-blue, currentColor); outline-offset: 2px; border-radius: 8px; }
+.mcp-access-check:has(input:focus-visible) > input[type="checkbox"]:focus-visible { outline: none; }
 .mcp-access-check input[type="checkbox"] { flex: 0 0 auto; width: 16px; height: 16px; margin: 2px 0; accent-color: var(--im-blue); }
 .mcp-access-check > span { min-width: 0; overflow-wrap: anywhere; }
 .mcp-access-check small { display: block; color: var(--im-muted); font-size: 11px; }
