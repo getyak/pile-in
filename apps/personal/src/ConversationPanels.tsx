@@ -335,7 +335,7 @@ export function Preferences({
                 </button>
               </div>
             ))}
-            <form className="memory-form" onSubmit={event => {
+            <form onSubmit={event => {
               event.preventDefault();
               saveMemory();
             }}>

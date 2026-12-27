@@ -103,7 +103,7 @@
 }
 .preferences-layout .memory-row { align-items: center; }
 .preferences-layout .memory-row p { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.preferences-layout .memory-form .primary-button { min-height: var(--pile-control-size, 44px); }
+.preferences-layout :is(.primary-button, .secondary-button) { min-height: var(--pile-control-size, 44px); }
 
 /* Leave the native checkbox small. The entire named row toggles it. */
 .preferences-layout .connections :is(.text-button, .integration-button, .icon-button, summary),
