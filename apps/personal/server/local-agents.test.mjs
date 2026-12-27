@@ -491,8 +491,16 @@ test('execution timeout signals only its detached process group, escalates and a
   f.deps.kill = (pid, kind) => { signals.push({ pid, kind }); return process.kill(pid, kind); };
   // Advance only the parent's deadline. Starting a real interpreter can take
   // longer than 180 ms on a busy host. The trace follows signal registration.
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const timeout = assert.rejects(f.execute(), safeError('timeout'));
+  const controller = new AbortController();
+  let armed = false;
+  const outcome = f.execute('codex', {
+    signal: controller.signal,
+    onProcess() {
+      if (controller.signal.aborted) return;
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      armed = true;
+    },
+  }).then(() => null, error => error);
   try {
     await waitForExecution(f.trace);
     t.mock.timers.tick(f.deps.executionTimeoutMs - 1);
@@ -502,14 +510,16 @@ test('execution timeout signals only its detached process group, escalates and a
     if (process.platform !== 'win32') assert.deepEqual(signals.map(x => x.kind), ['SIGTERM']);
     t.mock.timers.tick(1);
     if (process.platform !== 'win32') assert.deepEqual(signals.map(x => x.kind), ['SIGTERM', 'SIGKILL']);
-  } finally {
-    // A failed readiness assertion must also leave no hanging child.
-    if (signals.length < 2) {
-      t.mock.timers.tick(f.deps.executionTimeoutMs);
-      t.mock.timers.tick(f.deps.killGraceMs);
-    }
-    await timeout;
+  } catch (error) {
+    // Keep real deadlines on startup probes. If a child already started,
+    // cancellation still needs its escalation timer to run.
+    controller.abort();
+    if (armed) t.mock.timers.tick(f.deps.killGraceMs);
+    await outcome;
+    throw error;
   }
+  const failure = await outcome;
+  assert.ok(safeError('timeout')(failure), failure?.code);
   const trace = JSON.parse(await readFile(f.trace));
   if (process.platform === 'win32') {
     // Windows has no signalable process group: the adapter terminates its own child and waits for close.
