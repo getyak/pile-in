@@ -19,8 +19,9 @@ export function useAgentView<View>(read: () => Promise<View | undefined>, bridge
     setError("");
     if (!open) return;
     let active = true;
-    let reading = false;
+    let reading: Promise<void> | undefined;
     let writing = false;
+    let changing = false;
     let queued = false;
     let revision = 0;
 
@@ -30,23 +31,29 @@ export function useAgentView<View>(read: () => Promise<View | undefined>, bridge
     }
 
     // Pushes may arrive in bursts, including while the host is processing a command.
-    // Discard superseded reads and run just one trailing read after the burst.
-    async function refresh() {
+    // All callers await the same chain, including reads queued while a request is in flight.
+    async function drain() {
+      try {
+        while (active && queued && !writing) {
+          queued = false;
+          const ticket = revision;
+          setReadState(state => state === "failed" ? "retrying" : state);
+          const next = await read().catch(() => undefined);
+          // A push asks us to read again. Only a write supersedes a completed read.
+          if (active && ticket === revision) publish(next);
+        }
+      } finally { reading = undefined; }
+    }
+
+    function refresh() {
       if (!active) return;
-      if (reading || writing) { queued = true; return; }
-      queued = false;
-      reading = true;
-      const ticket = revision;
-      setReadState(state => state === "failed" ? "retrying" : state);
-      const next = await read().catch(() => undefined);
-      reading = false;
-      if (!active) return;
-      if (queued) void refresh();
-      else if (ticket === revision) publish(next);
+      queued = true;
+      if (!writing) return reading ??= drain();
     }
 
     async function change(operation: Change<View>) {
-      if (writing || !active) return false;
+      if (changing || !active) return false;
+      changing = true;
       writing = true;
       revision++;
       setPending(true);
@@ -54,7 +61,7 @@ export function useAgentView<View>(read: () => Promise<View | undefined>, bridge
       try {
         const result = await operation();
         if (!active) return false;
-        if (result?.view !== undefined && !queued) publish(result.view);
+        if (result?.view !== undefined) publish(result.view);
         else queued = true;
         return !result?.cancelled;
       } catch (failure) {
@@ -67,6 +74,7 @@ export function useAgentView<View>(read: () => Promise<View | undefined>, bridge
         writing = false;
         if (active) {
           if (queued) await refresh();
+          changing = false;
           if (active) setPending(false);
         }
       }

@@ -95,8 +95,10 @@ try {
   let showAllFriendProfiles = true;
   let viewFailure;
   let delayRead;
+  let delayGroupRead;
   await page.exposeFunction('fixtureMatrix', async command => {
     if (command.action === viewFailure) throw new Error('Synthetic read failure');
+    if (command.action === 'group-agent-view' && delayGroupRead) await delayGroupRead();
     if (command.action === 'group-agent-view') return { ...snapshot, groupAgents: {
       ready: true, canManage: false, own: [], reviews: [], grants: [], artifacts: [],
       offers: [{ agentId: publication.agentId, ownerMxid: room.peerMxid, channelRoomId: room.id, card: publication }],
@@ -394,6 +396,22 @@ try {
   delayRead = undefined;
   await expect(question).toHaveValue('请核对这份资料。');
   await expect(question).toBeFocused();
+  // A later notification cannot postpone an observed failure until a slow follow-up finishes.
+  let failRead, finishFollowUp;
+  delayRead = () => !failRead
+    ? new Promise((_, reject) => { failRead = () => reject(new Error('Synthetic delayed read failure')); })
+    : new Promise(resolve => { finishFollowUp = resolve; });
+  await page.evaluate(() => window.refreshRoster());
+  await expect.poll(() => !!failRead).toBe(true);
+  await page.evaluate(() => window.refreshRoster());
+  failRead();
+  await expect.poll(() => !!finishFollowUp).toBe(true);
+  await expect(submit).toBeDisabled();
+  await expect(reload).toBeDisabled();
+  await expect(question).toHaveValue('请核对这份资料。');
+  delayRead = undefined;
+  finishFollowUp();
+  await expect(submit).toBeEnabled();
   assert.equal(calls.length, 0, 'Checking permissions must not submit a draft');
   await submit.click();
   await expect(page.getByTestId('matrix-agent-call-result')).toContainText('等待对方审批');
@@ -611,7 +629,21 @@ try {
   await expect(proactive).toHaveAccessibleName(/周末顾问.*主动接话/);
   await expect(panel).toContainText('群里未开启');
   await expect(answer).toBeChecked();
+  let completeFirst, completeSecond;
+  delayGroupRead = () => new Promise(resolve => {
+    if (!completeFirst) completeFirst = resolve;
+    else completeSecond = resolve;
+  });
   await answer.press('Space');
+  await expect.poll(() => !!completeFirst).toBe(true);
+  await page.evaluate(() => window.refreshRoster());
+  completeFirst();
+  await expect.poll(() => !!completeSecond).toBe(true);
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  assert(await toggle.isDisabled(), 'A queued group read must keep the action locked after a write');
+  delayGroupRead = undefined;
+  completeSecond();
+  await expect(answer).toBeEnabled();
   await expect(proactive).toHaveCount(0);
   await expect(answer).not.toBeChecked();
   await answer.click();
