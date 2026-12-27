@@ -271,10 +271,44 @@ try {
 
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('friends-message-input')).toHaveCount(0);
-      await page.reload();
-      await expect(action).toHaveCount(4, { timeout: 15000 });
+      // Cached conversations can render before the workspace is ready. Hold the
+      // response so that an early Enter and the explicit retry are separate.
+      const bootstrap = Promise.withResolvers();
+      const holdBootstrap = async route => { await bootstrap.promise; await route.continue(); };
+      const submitHint = page.getByTestId('im-composer-reconnect');
+      const sendButton = page.getByTestId('im-send');
+      await page.route('**/api/bootstrap*', holdBootstrap);
+      try {
+        await page.reload();
+        await expect(action).toHaveCount(4, { timeout: 15000 });
+        await expect(input).toHaveValue('发送');
+        await expect(sendButton).toBeDisabled();
+        await input.press('Enter');
+        await expect(submitHint).toContainText('未发送');
+        await expect(submitHint).toBeInViewport({ ratio: 0.99 });
+        await capture('reconnect-offline');
+        await expect(input).toBeFocused();
+        await expect(input).toHaveValue('发送');
+        await input.fill('继续修改');
+        await expect(submitHint).toHaveCount(0);
+        await input.fill('发送');
+        await input.press('Enter');
+        await expect(submitHint).toContainText('未发送');
+        await expect(pendingHandoff).toHaveCount(0);
+      } finally {
+        bootstrap.resolve();
+        await page.unroute('**/api/bootstrap*', holdBootstrap);
+      }
+      await expect(sendButton).toBeEnabled();
+      await expect(submitHint).toContainText('已连接');
+      await expect(input).toBeFocused();
+      await capture('reconnect-ready');
       await expect(input).toHaveValue('发送');
+      await expect(pendingHandoff).toHaveCount(0);
+      expect(sendRequests).toHaveLength(2);
+      check('Enter during a cached reload preserves the draft and reconnecting never submits it');
       await input.press('Enter');
+      await expect(submitHint).toHaveCount(0);
       await expect(page.getByTestId('friends-draft-recipients').or(page.getByTestId('friends-chat'))).toBeVisible();
       await expect(page.getByTestId(`friends-draft-select-${sameNamed[1].code}`)).toHaveCount(0);
       await expect(page.getByTestId('friends-draft-confirmed-recipient')).toContainText(sameNamed[0].code);

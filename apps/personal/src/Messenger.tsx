@@ -78,7 +78,7 @@ import { ArtifactAgentHandoff } from "./ArtifactAgentHandoff";
 import { ArtifactWorkspace } from "./ArtifactWorkspace";
 import { CommittedMaterialActions, LibraryMaterialView } from "./LibraryMaterialView";
 import "./artifacts.css";
-import { ChatComposer } from "./ChatComposer";
+import { ChatComposer, ComposerReconnectHint } from "./ChatComposer";
 import { ChatBubble, ChatSendButton } from "./ChatMessage";
 import { ChatPins, threadPinEntries } from "./ChatPins";
 import { useLiveReplies } from "./use-live-replies";
@@ -1643,7 +1643,23 @@ function Messenger() {
       appendClaim.current = undefined; setAppendInFlight(false); sendingRef.current = false; setSendingScope(undefined);
     }
   };
-  const submitComposer = () => (appendTarget && appendMode !== "reply" ? sendAppend() : send());
+  // A restored draft can be edited before bootstrap finishes. An early Enter
+  // requests feedback only. Never replay a send when the connection returns.
+  const [interruptedSubmit, setInterruptedSubmit] = useState(false);
+  useEffect(() => { setInterruptedSubmit(false); }, [localChatId, mobileDetail, friendsChat, composerText, draft.revision]);
+  const composerDisabled = sending || appendInFlight || uploadingAttachments.includes(selected || "") ||
+    !connected || workingDirectoryPending || (needsDirectory && (!appendTarget || appendMode === "reply")) ||
+    Boolean(draft.recoveryError) || (selected !== "new" && thread?.id !== selected) || controlDraft ||
+    (!draft.pending && !composerText.trim() && !draft.attachments.length);
+  const submitComposer = () => {
+    if (!connected || workingDirectoryPending) {
+      if (!draft.pending && (composerText.trim() || draft.attachments.length)) setInterruptedSubmit(true);
+      return;
+    }
+    if (composerDisabled) return;
+    setInterruptedSubmit(false);
+    return appendTarget && appendMode !== "reply" ? sendAppend() : send();
+  };
   const withdrawFeedback = useActionFeedback();
   const [withdrawingId, setWithdrawingId] = useState("");
   // Wait for the signed-in identity rather than orphaning a receipt under the local-only key.
@@ -3071,6 +3087,9 @@ function Messenger() {
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
             disabled={!connected || sending || Boolean(draft.pending)} onChange={workspaceFiles => editDraft({ workspaceFiles })} />}
+          {interruptedSubmit && !draft.pending && <ComposerReconnectHint connected={connected} disabled={composerDisabled}
+            directoryPending={workingDirectoryPending} directoryFailed={workingDirectory.state.status === "error"}
+            onCheckDirectory={() => { input.current?.focus(); workingDirectory.reload(); }} />}
           {draft.pending && !rejectedSend && !confirmedText && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">{translate("messenger.composer.retryHint")}</div>}
           {mentions.picker}
           {!retryRun && !rejectedSend && directoryRecovery}
@@ -3098,7 +3117,7 @@ function Messenger() {
               {workingDirectoryPath && <WorkingDirectoryPicker key={workingDirectoryPath} directory={workingDirectory} thread
                 disabled={!connected || sending || Boolean(draft.pending && !draft.pending.workingDirectoryRejected)} />}
             </>} send={<ChatSendButton label={draft.pending?.workingDirectoryRejected ? translate("messenger.composer.retryWithDirectory") : draft.pending ? translate("messenger.composer.retrySend") : appendTarget && appendMode !== "reply" ? translate("messenger.composer.appendToTask") : translate("message.send.label")} sending={sending}
-              disabled={sending || appendInFlight || uploadingAttachments.includes(selected || "") || !connected || workingDirectoryPending || (needsDirectory && (!appendTarget || appendMode === "reply")) || Boolean(draft.recoveryError) || (selected !== "new" && thread?.id !== selected) || controlDraft || (!draft.pending && !composerText.trim() && !draft.attachments.length)} />}>
+              disabled={composerDisabled} />}>
               <textarea ref={input} rows={1} maxLength={30000} value={composerText} onPaste={paste.onPaste}
                 {...mentions.editor} onKeyDown={composerKeyDown}
                 aria-label={translate("friends.chat.pinFallback")} placeholder={directContact?.kind === "human" ? translate("messenger.composer.localOnlyPlaceholder") : translate("friends.chat.composerPlaceholder")} data-testid="im-message-input" />
