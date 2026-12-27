@@ -203,3 +203,7 @@ CI 只收集焦点检查的截图和焦点揭示审计的报告、截图，排�
 ## 键盘焦点
 
 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/pin-focus-acceptance.mjs` 在浏览器用 Tab 键检查置顶会话。键盘焦点比选中状态多一层外圈。脚本分别检查鼠标选中、键盘聚焦以及其余磁贴。
+
+### Live replies and send receipts
+
+Use a managed evidence directory for `AGENTROOM_EVIDENCE_DIR` and build the personal renderer first. Run `node dev/group-live-replies-acceptance.mjs` to hold three synthetic runs, interleave two replies, settle them in reverse order and silence one participant. The browser checks both desktop and narrow reduced-motion rendering, draft isolation and reply identity. `node dev/personal-pending-send-acceptance.mjs` uses `AGENTSTUDIO_CONVERSATION_EVIDENCE_DIR` and holds a committed response while sending the next message. Run `dev/live-conversation-acceptance.mjs` for direct Pi streaming and `dev/timeline-order-acceptance.mjs` for scroll and late publication.

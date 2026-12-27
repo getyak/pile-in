@@ -47,3 +47,14 @@
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px;
 }
 .agent-conversation .im-composer-reply .im-icon { background: transparent; color: var(--web-muted); border: 0; }
+
+/* The last plain bubble carries the live marker for local and Web turns. */
+.im-writing .im-bubble { position: relative; }
+@keyframes im-writing-pulse { 0%, 100% { opacity: .42; } 50% { opacity: 1; } }
+.im-writing:not(.im-group-message):not(:has(+ .im-streaming)) .im-bubble::after {
+  content: ""; position: absolute; inset-inline-end: 5px; bottom: 7px; border-radius: 50%;
+  width: 5px; height: 5px; background: var(--im-blue, currentColor); animation: im-writing-pulse 1.3s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .im-writing:not(.im-group-message):not(:has(+ .im-streaming)) .im-bubble::after { animation: none; }
+}

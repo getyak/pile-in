@@ -782,3 +782,19 @@
 @media (hover: none) {
   .im-message.im-group-message.outgoing > :is(.im-bubble, .im-bubble-stack) { max-width: 100%; }
 }
+
+/* Activity belongs to the question until there is a real reply to display. */
+.im-group-activity {
+  display: flex; align-items: center; gap: 7px; margin: 0 0 12px; min-width: 0;
+  font-size: 12px; line-height: 18px; color: var(--im-muted);
+}
+.im-group-activity > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.im-writing .group-message-sender .im-typing-dots { border: 0; padding: 0; opacity: 1; margin-inline-start: 7px; vertical-align: middle; }
+.im-pending-chat-text[aria-busy="true"]::before {
+  content: ""; position: absolute; inset-inline-end: calc(100% + 7px); bottom: 6px;
+  width: 10px; height: 10px; border: 1.5px solid var(--im-muted); border-radius: 50%;
+  background: linear-gradient(var(--im-muted) 0 0) center 25% / 1px 4px no-repeat,
+    linear-gradient(var(--im-muted) 0 0) 73% 56% / 3px 1px no-repeat;
+  animation: im-receipt-wait 0s .35s backwards;
+}
+@keyframes im-receipt-wait { from { opacity: 0; } to { opacity: 1; } }

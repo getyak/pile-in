@@ -66,7 +66,8 @@ export function AgentMessageList({ desktop, list, content, hidden, onScroll, chi
   </div>;
 }
 
-export function AgentTurn({ turn, name, desktop, interactive, saveReaction, questionActions, attachments, time, replyActions, note, readId, readVersion, disableLinks, onReply, quote }: {
+export function AgentTurn({ turn, writing, name, desktop, interactive, saveReaction, questionActions, attachments, time, replyActions, note, readId, readVersion, disableLinks, onReply, quote }: {
+  writing?: boolean;
   saveReaction?(command: TurnReactionCommand): Promise<boolean>;
   turn: TurnReactions & { id: string; text: string; reply?: string | null; partial?: string | null }; name: string; desktop?: boolean; interactive: boolean;
   questionActions?: ReactNode; attachments?: ReactNode; time?: ReactNode; replyActions?: ReactNode; note?: ReactNode;
@@ -85,6 +86,8 @@ export function AgentTurn({ turn, name, desktop, interactive, saveReaction, ques
     </TurnTools>;
   }
   const question = { id: turn.id + "/question", name: you, text: quote?.body ?? turn.text };
+  const partial = Boolean(turn.partial && !turn.reply);
+  const streaming = Boolean(writing && partial);
   const answer = { id: turn.id + "/reply", name, text: turn.reply ?? "" };
   return <>
     <ChatBubble incoming={false} label={you} testId={testId} author="user" messageId={question.id}
@@ -93,9 +96,10 @@ export function AgentTurn({ turn, name, desktop, interactive, saveReaction, ques
       <p dir="auto" className={desktop ? "agent-question prose" : "agent-question"}>{question.text}{time}</p>{attachments}
     </ChatBubble>
     {(turn.reply || turn.partial) && <ChatBubble incoming label={name} testId={testId} author="agent" messageId={answer.id}
-      actions={actions(answer, replyActions)} className={desktop ? "" : "web-message web-agent-reply"}>
+      streaming={streaming} actions={actions(answer, replyActions)}
+      className={`${desktop ? "" : "web-message web-agent-reply"}${streaming ? " im-writing" : ""}`}>
       <div data-read-id={readId} data-read-version={readVersion}>
-        <RichText text={turn.reply || turn.partial || ""} disableLinks={disableLinks} />{note}
+        <RichText text={turn.reply || turn.partial || ""} disableLinks={disableLinks || partial} />{note}
       </div>
     </ChatBubble>}
   </>;
