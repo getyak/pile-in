@@ -72,6 +72,7 @@ try {
       onChanged: () => () => {}, onCommand: () => () => {},
       request: async ({ path, method, body }) => {
         const fixture = window.retryFixture;
+        if (path === '/api/local-first/ui' && fixture.failUi) return { status: 503, body: {} };
         if (path === '/api/friends' && method === 'GET') {
           await initialRead;
           if (fixture.armed) {
@@ -98,7 +99,9 @@ try {
           await response.json();
           throw new Error('synthetic reply lost after commit');
         }
-        return { status: response.status, body: response.status === 204 ? null : await response.json() };
+        const reply = response.status === 204 ? null : await response.json();
+        if (path === '/api/local-first/snapshot' && response.ok && !reply?.stale && fixture.failUi) fixture.snapshotSaved = true;
+        return { status: response.status, body: reply };
       },
     };
   });
@@ -269,6 +272,16 @@ try {
   await expect(page.getByTestId('im-send')).toBeEnabled();
   await expect(input).toHaveValue('不要覆盖别的会话');
   check('a delayed append completion never clears a different chat draft');
+  await page.evaluate(() => { window.retryFixture.failUi = true; });
+  await page.getByTestId('im-chat-thr_append_team').click();
+  const warning = page.getByTestId('im-local-save-warning');
+  await expect(warning).toBeVisible();
+  await focus();
+  await expect.poll(() => page.evaluate(() => window.retryFixture.snapshotSaved)).toBe(true);
+  await expect(warning).toBeVisible();
+  await page.getByTestId('im-dismiss-local-warning').click();
+  await expect(warning).toHaveCount(0);
+  check('a successful account snapshot does not dismiss an unrelated local write failure');
   expect(errors).toEqual([]);
   report.status = 'passed';
 } catch (error) {

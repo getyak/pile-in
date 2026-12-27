@@ -38,6 +38,9 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
 }) {
   const { t } = useI18n();
   const [writeWarning, setWriteWarning] = useState("");
+  // A successful account snapshot says nothing about unsaved drafts or actions.
+  const [snapshotFailed, setSnapshotFailed] = useState(false);
+  const warning = writeWarning || (snapshotFailed ? t("chatlist.note.localSaveFailed") : "");
   const [local, setLocal] = useState<LocalState>(emptyLocal);
   const localRef = useRef(local);
   localRef.current = local;
@@ -49,9 +52,7 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
       throw new RequestError(t("friends.error.invalidAccountState"), "friends_invalid_response", 200);
     }
     if (accountIdentity(state) && supportedRef.current) {
-      const saved = await saveLocalSnapshot(state);
-      if (!saved) setWriteWarning(t("chatlist.note.localSaveFailed"));
-      else setWriteWarning("");
+      setSnapshotFailed(!await saveLocalSnapshot(state));
     }
     return state;
   }, active)));
@@ -328,11 +329,12 @@ export function FriendsAccountProvider({ children, keepFresh = false, liveBrowse
   const contextValue: LocalFirstContextValue = useMemo(() => ({
     ready: local.ready,
     available: local.available,
-    warning: writeWarning,
+    warning,
     identity: ownerMatches ? local.ownerIdentity : identity,
     overlay, intents: activeIntents, drafts: activeDrafts, ui: activeUi, uiOwner, cache: local.cache,
-    enqueue, resolve, requeue, saveUi, saveDraft, warn: setWriteWarning, clearWarning: () => setWriteWarning(""),
-  }), [local.ready, local.available, writeWarning, ownerMatches, local.ownerIdentity, identity, overlay, activeIntents, activeDrafts, activeUi, uiOwner, local.cache, enqueue, resolve, requeue, saveUi, saveDraft]);
+    enqueue, resolve, requeue, saveUi, saveDraft, warn: setWriteWarning,
+    clearWarning: () => { setWriteWarning(""); setSnapshotFailed(false); },
+  }), [local.ready, local.available, warning, ownerMatches, local.ownerIdentity, identity, overlay, activeIntents, activeDrafts, activeUi, uiOwner, local.cache, enqueue, resolve, requeue, saveUi, saveDraft]);
 
   if (!local.ready) return null;
   return <FriendsAccountContext.Provider value={account}>
