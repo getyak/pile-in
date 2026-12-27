@@ -1,7 +1,8 @@
 // Isolated UI contracts. All install/version endpoints are synthetic; no packages or models run.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
@@ -25,7 +26,7 @@ const remoteCard = remoteOrigin + '/agent-card.json';
 const remoteToken = 'fixture-directory-access-key';
 const remote = {
   source: { status: 'fresh', checkedAt: now },
-  entries: [{ id: 'a2a_research', kind: 'a2a', name: '远端研究助手', description: '汇总公开资料和出处。', featured: true,
+  entries: [{ id: 'a2a_research', kind: 'a2a', name: '远端研究助手 · InterdisciplinaryResearchAssistant', description: '汇总公开资料和出处。', featured: true,
     url: remoteCard, requiresAuth: true, skills: [{ name: '论文摘要', description: '归纳要点并列出出处。' }] }],
 };
 const catalog = { remote, checkedAt: now, source: { status: 'fresh', checkedAt: now }, entries: [
@@ -40,29 +41,37 @@ const catalog = { remote, checkedAt: now, source: { status: 'fresh', checkedAt: 
   entry('acp_unsupported', '需要其他运行环境的伙伴', { kind: 'acp', installSupported: false, reason: '当前系统暂不支持这种安装方式。' }),
 ], operations: [{ id: 'historical-result', agentId: 'acp_fixture', action: 'install', version: '2.0.0', state: 'succeeded', progress: '旧版本安装记录', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }] };
 const remoteReads = [];
-const host = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir: join(output, `data-${Date.now()}`), port: 0,
-  staticDir: resolve(process.env.AGENTROOM_PERSONAL_UI_DIST || 'apps/personal/dist'), autoGroupNetwork: false, discoverLocalAgents: async () => inventory,
-  integrationFetch: async (href, init) => {
-    if (href !== remoteCard) throw new Error('Unexpected fixture route');
-    const auth = new Headers(init.headers).get('authorization');
-    remoteReads.push(auth === 'Bearer ' + remoteToken);
-    if (auth !== 'Bearer ' + remoteToken) return new Response(null, { status: 401 });
-    return Response.json({ name: '远端研究助手', description: '汇总公开资料和出处。', url: remoteOrigin + '/rpc',
-      protocolVersion: '0.3', skills: remote.entries[0].skills,
-      securitySchemes: { bearer: { type: 'http', scheme: 'Bearer' } }, security: [{ bearer: [] }] });
-  } });
-let browser, page;
+// The browser evidence directory is uploaded by CI. Keep the disposable
+// workspace (including local credential storage) out of the report.
+const dataDir = await mkdtemp(join(tmpdir(), 'pile-assistant-discovery-'));
+let browser, page, host;
 const bodies = [], errors = [], checks = [];
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
+let pollFailure = false;
 let status = 'failed', concealFirstReceipt = true, lostJob, refreshFailure = false, versionConflict = true, catalogReads = 0;
 try {
+  host = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir, port: 0,
+    staticDir: resolve(process.env.AGENTROOM_PERSONAL_UI_DIST || 'apps/personal/dist'), autoGroupNetwork: false, discoverLocalAgents: async () => inventory,
+    integrationFetch: async (href, init) => {
+      if (href !== remoteCard) throw new Error('Unexpected fixture route');
+      const auth = new Headers(init.headers).get('authorization');
+      remoteReads.push(auth === 'Bearer ' + remoteToken);
+      if (auth !== 'Bearer ' + remoteToken) return new Response(null, { status: 401 });
+      return Response.json({ name: '远端研究助手', description: '汇总公开资料和出处。', url: remoteOrigin + '/rpc',
+        protocolVersion: '0.3', skills: remote.entries[0].skills,
+        securitySchemes: { bearer: { type: 'http', scheme: 'Bearer' } }, security: [{ bearer: [] }] });
+    } });
   host.store.put('setting', { id: 'workspace-onboarding', completed: true });
   await host.listen();
   browser = await chromium.launch({ headless: true });
   page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
   page.on('pageerror', error => errors.push(error.message));
   const fulfill = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  await page.route('**/api/assistants', route => { catalogReads++; return fulfill(route, catalogReads === 1 ? { ...catalog, source: { ...catalog.source, refreshing: true }, entries: catalog.entries.slice(0, 1) } : catalog); });
+  await page.route('**/api/assistants', route => {
+    catalogReads++;
+    if (pollFailure) return fulfill(route, { error: { code: 'fixture_offline', message: '合成轮询失败' } }, 503);
+    return fulfill(route, catalogReads === 1 ? { ...catalog, source: { ...catalog.source, refreshing: true }, entries: catalog.entries.slice(0, 1) } : catalog);
+  });
   await page.route('**/api/assistants/icons/acp_fixture', route => fulfill(route, {
     icon: 'data:image/svg+xml;base64,' + Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="blue"/></svg>').toString('base64')
   }));
@@ -87,6 +96,12 @@ try {
   const addedContactIds = () => host.store.list('contact')
     .filter(contact => contact.added === true && contact.id !== 'self').map(contact => contact.id).sort();
   const contactsBeforeInstall = addedContactIds();
+  async function expectActionTarget(testid) {
+    const target = page.getByTestId(testid);
+    await expect(target).toBeVisible();
+    const { width, height } = await target.boundingBox();
+    assert.ok(Math.min(width, height) >= 44, testid + ' has a ' + width + ' by ' + height + ' target');
+  }
   const open = async () => { await page.getByTestId('im-new').click(); await page.getByTestId('im-new-agent').click(); await expect(page.getByTestId('im-local-picker')).toBeVisible(); };
   await open();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('验证并添加');
@@ -106,11 +121,43 @@ try {
   await expect(newlyFeatured).toContainText('Fixture Team');
   await expect(newlyFeatured).toContainText('Apache-2.0');
   await newlyFeatured.getByTestId('im-assistant-details-acp_fixture').click();
+  const searchField = page.getByTestId('im-local-search');
+  const changeSource = page.getByTestId('im-directory-show-matches');
+  const clearQuery = page.getByTestId('im-directory-clear-search');
   await page.getByTestId('im-directory-filter-remote').click();
   await expect(page.getByTestId('im-assistant-entry-acp_fixture')).toHaveCount(0);
-  await page.getByTestId('im-local-search').fill('论文摘要');
+  await searchField.fill('Gemini CLI');
+  await expect(changeSource).toContainText('本机');
+  await expect(clearQuery).toHaveCount(0);
+  await changeSource.focus();
+  await page.keyboard.press('Enter');
+  await expect(searchField).toBeFocused();
+  await expect(searchField).toHaveValue('Gemini CLI');
+  await expect(page.getByTestId('im-directory-filter-local')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('im-assistant-entry-gemini')).toBeVisible();
+  await searchField.fill('论文摘要');
+  await expect(changeSource).toContainText('远端');
+  await changeSource.click();
+  await expect(searchField).toBeFocused();
+  await expect(searchField).toHaveValue('论文摘要');
+  await expect(page.getByTestId('im-directory-filter-remote')).toHaveAttribute('aria-pressed', 'true');
+  await expect(changeSource).toHaveCount(0);
   await expect(page.getByTestId('im-assistant-entry-a2a_research')).toBeVisible();
-  await page.getByTestId('im-local-search-clear').click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  const remoteCardEntry = page.getByTestId('im-assistant-entry-a2a_research');
+  await expectActionTarget('im-directory-remote-a2a_research');
+  assert.ok(await remoteCardEntry.evaluate(card => card.scrollWidth <= card.clientWidth + 1));
+  await page.screenshot({ path: join(output, '01-discover-long-name.png') });
+  await page.setViewportSize({ width: 1200, height: 850 });
+  await searchField.fill('不存在的伙伴');
+  await expect(changeSource).toHaveCount(0);
+  await clearQuery.click();
+  await expect(searchField).toBeFocused();
+  await expect(searchField).toHaveValue('');
+  await expect(page.getByTestId('im-directory-filter-remote')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('im-assistant-entry-a2a_research')).toBeVisible();
+  assert.equal(bodies.length, 0);
+  check('cross-source recovery keeps the query, clearing a miss keeps the source, and neither starts an installation');
   await page.getByTestId('im-directory-filter-all').click();
   assert.deepEqual(remoteReads, [], 'Showing directory cards must not verify, connect or dispatch to a service');
   const antigravityCatalogAvatar = page.getByTestId(`im-assistant-entry-${antigravityId}`).getByTestId('im-avatar');
@@ -136,6 +183,7 @@ try {
   await page.screenshot({ path: join(output, '01-discover-desktop.png') });
   check('local/discover tabs, keyboard navigation and search expose a catalog without installing');
 
+  await expectActionTarget('im-assistant-install-action-acp_fixture');
   await page.getByTestId('im-assistant-install-action-acp_fixture').click();
   await expect(page.getByTestId('im-assistant-retry-acp_fixture')).toHaveText('核对原请求');
   catalog.entries.find(item => item.id === 'acp_fixture').latestVersion = '4.0.0';
@@ -167,9 +215,38 @@ try {
   await page.getByTestId('im-assistant-catalog-refresh').click();
   await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成网络');
   await expect(page.getByTestId('im-local-action-codex')).toBeEnabled();
-  refreshFailure = false;
   await page.getByTestId('im-local-tab-discover').click();
-  await page.getByTestId('im-local-search').fill('Gemini CLI');
+  await page.getByTestId('im-directory-filter-remote').click();
+  await searchField.fill('Gemini CLI');
+  await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成网络');
+  await expect(changeSource).toContainText('本机');
+  await changeSource.click();
+  await expect(searchField).toBeFocused();
+  await expect(searchField).toHaveValue('Gemini CLI');
+  await expect(page.getByTestId('im-assistant-install-action-gemini')).toBeVisible();
+  await searchField.fill('不存在的伙伴');
+  await clearQuery.click();
+  await expect(searchField).toHaveValue('');
+  await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成网络');
+  check('failed refresh preserves cached matches, source recovery and clearing alongside the error');
+  refreshFailure = false;
+  pollFailure = true;
+  catalog.source = { ...freshSource, refreshing: true };
+  await page.getByTestId('im-assistant-catalog-refresh').click();
+  await page.getByTestId('im-directory-filter-remote').click();
+  await searchField.fill('Gemini CLI');
+  await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成轮询失败');
+  await expect(changeSource).toContainText('本机');
+  await changeSource.click();
+  await expect(searchField).toBeFocused();
+  pollFailure = false;
+  catalog.source = freshSource;
+  const retryRefresh = page.getByTestId('im-assistant-catalog-refresh');
+  await retryRefresh.click();
+  await expect(retryRefresh).toBeEnabled();
+  await expect(page.getByTestId('im-assistant-catalog-error')).toHaveCount(0);
+  await expect(searchField).toHaveValue('Gemini CLI');
+  check('a failed background poll releases cached search and a manual retry clears the error');
   await page.getByTestId('im-assistant-install-action-gemini').click();
   await expect(page.getByTestId('im-assistant-error-gemini')).toContainText('版本已变化');
   await expect(page.getByTestId('im-assistant-install-action-gemini')).toContainText('2.0.1');
@@ -187,6 +264,11 @@ try {
     assert.ok(await page.getByTestId('im-local-picker').evaluate(element => element.scrollWidth <= element.clientWidth + 1));
     await page.screenshot({ path: join(output, `02-layout-${width}-${height}-${mode}.png`) });
   }
+  const match = page.getByTestId('im-assistant-entry-gemini');
+  await expect(match).toBeInViewport({ ratio: 0.4 });
+  const details = page.getByTestId('im-assistant-details-gemini');
+  await details.focus();
+  await expect(details).toBeInViewport({ ratio: 0.95 });
   await page.setViewportSize({ width: 390, height: 360 });
   const settings = page.getByTestId('im-local-connect');
   await settings.focus();
@@ -227,6 +309,7 @@ try {
   await expect(page.getByTestId('im-assistant-entry-gemini')).toHaveCount(0);
   await page.getByTestId('im-local-tab-local').click();
   await page.getByTestId('im-local-search-clear').click();
+  await expectActionTarget('im-local-action-gemini');
   await page.getByTestId('im-local-action-gemini').click();
   await expect(page.getByTestId('im-chat-info')).toContainText('Gemini CLI');
   await page.getByTestId('im-chat-info').click();
@@ -238,6 +321,7 @@ try {
   assert.equal(bodies.length, count, 'Viewing the successor never installs an agent');
   assert.equal(host.store.require('contact', 'agent_gemini').binding.localAgentId, 'gemini');
   assert.equal(host.store.require('contact', 'agent_' + antigravityId).added, false);
+  await expectActionTarget(`im-assistant-open-${antigravityId}`);
   await page.getByTestId(`im-assistant-open-${antigravityId}`).click();
   check('Gemini keeps its binding while personal users choose Antigravity explicitly');
   const antigravityChat = page.getByTestId('im-chat-info').getByTestId('im-avatar');
@@ -264,6 +348,7 @@ try {
   await page.getByTestId('im-directory-connect-url').fill('https://other-service.example');
   await expect(page.getByTestId('im-directory-connect-token')).toHaveValue('');
   await page.getByTestId('im-directory-connect-close').click();
+  await expectActionTarget('im-directory-remote-a2a_research');
   await page.getByTestId('im-directory-remote-a2a_research').click();
   await expect(page.getByTestId('im-directory-connect-url')).toHaveValue(remoteCard);
   await page.getByTestId('im-directory-connect-token').fill(remoteToken);
@@ -282,4 +367,14 @@ try {
   check('a directory A2A Agent is previewed, confirmed, opened in chat and managed alongside installed ACP assistants');
   assert.deepEqual(errors, []); status = 'passed';
 } catch (error) { await page?.screenshot({ path: join(output, 'failure.png') }).catch(() => {}); throw error; }
-finally { await writeFile(join(output, 'receipt.json'), JSON.stringify({ status, checks, errors, installRequests: bodies.length, synthetic: true }, null, 2)); await browser?.close(); await host.close(); }
+finally {
+  try {
+    await writeFile(join(output, 'receipt.json'), JSON.stringify({ status, checks, errors, installRequests: bodies.length, synthetic: true }, null, 2));
+  } finally {
+    try { await browser?.close(); }
+    finally {
+      try { await host?.close(); }
+      finally { await rm(dataDir, { recursive: true, force: true }); }
+    }
+  }
+}
