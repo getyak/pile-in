@@ -973,6 +973,9 @@ function configureUpdates() {
       if (signal.aborted || switchingWorkspace || nativeBusy()) return "busy";
       await checkWritableBundle(bundle);
       if (signal.aborted || switchingWorkspace || nativeBusy()) return "busy";
+      // Most retries only need a read-only check. Avoid disturbing an active
+      // composer every ten seconds while a long job is running.
+      if (!await host.tryPrepareWorkspaceSwitch("check-update") || signal.aborted || switchingWorkspace || nativeBusy() || quitting) return "busy";
       const contents = mainWindow?.webContents;
       if (!rendererReady || !contents || contents.isDestroyed() || !isOwnUrl(contents.getURL())) return "busy";
       const token = randomUUID();

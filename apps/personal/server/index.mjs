@@ -2047,14 +2047,14 @@ export async function createPersonalServer(options = {}) {
     registerNativeSource: (source) => providerApprovals.register(source),
     syncNativeServices: (snapshot) => { const catalog = syncNativeServices(store, snapshot, notify); worker.kick(); return catalog; },
     cancelWorkspaceSwitch,
-    async prepareWorkspaceSwitch({ sameProfileUpdate = false } = {}) {
+    async prepareWorkspaceSwitch({ sameProfileUpdate = false, checkOnly = false } = {}) {
       await localRegistration.reconcile();
       if (switchPrepared || shuttingDown) throw new Error('Workspace is already switching');
       // Approval polling can outlive the desktop handshake. Retry when idle
       // instead of locking the renderer behind a slow connector request.
       if (sameProfileUpdate && providerApprovals.pending) return { blockingRuns: 1 };
       const currentBlockers = workspaceBlockers(sameProfileUpdate);
-      if (currentBlockers) return { blockingRuns: currentBlockers };
+      if (checkOnly || currentBlockers) return { blockingRuns: currentBlockers };
       const generation = ++switchGeneration;
       const ensurePrepared = () => {
         if (generation !== switchGeneration || shuttingDown) throw new Error('Workspace switch was cancelled');

@@ -615,7 +615,7 @@ export class PersonalHost {
     if (!await this.tryPrepareWorkspaceSwitch()) throw new Error(t("desktopstatus.workspace.pendingResults"));
   }
 
-  async tryPrepareWorkspaceSwitch(reason: "switch" | "update" = "switch"): Promise<boolean> {
+  async tryPrepareWorkspaceSwitch(reason: "switch" | "update" | "check-update" = "switch"): Promise<boolean> {
     if (this.state !== "ready" || !this.child) throw new Error(t("desktopstatus.workspace.switchHostNotReady"));
     const child = this.child, requestId = randomUUID();
     return new Promise<boolean>((resolveReady, reject) => {
@@ -626,11 +626,11 @@ export class PersonalHost {
         if (data?.type !== "switch-ready" || data.requestId !== requestId) return;
         cleanup();
         if (data.error || !Number.isSafeInteger(data.blockingRuns) || data.blockingRuns! < 0) {
-          this.cancelWorkspaceSwitch();
+          if (reason !== "check-update") this.cancelWorkspaceSwitch();
           reject(new Error(t("desktopstatus.workspace.switchStatusUnknown")));
         } else resolveReady(data.blockingRuns === 0);
       };
-      const timer = setTimeout(() => { cleanup(); this.cancelWorkspaceSwitch(); reject(new Error(t("desktopstatus.workspace.switchIdleUnconfirmed"))); }, 10_000);
+      const timer = setTimeout(() => { cleanup(); if (reason !== "check-update") this.cancelWorkspaceSwitch(); reject(new Error(t("desktopstatus.workspace.switchIdleUnconfirmed"))); }, 10_000);
       child.on("message", received); child.once("exit", exited);
       try { child.postMessage({ type: "prepare-switch", requestId, reason }); } catch { cleanup(); reject(new Error(t("desktopstatus.workspace.switchStatusUnknown"))); }
     });

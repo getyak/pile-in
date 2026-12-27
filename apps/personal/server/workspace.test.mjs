@@ -77,6 +77,8 @@ test('an in-place update preserves parked messages and approvals while a profile
  app.store.put('thread',thread);
  assert.equal((await app.prepareWorkspaceSwitch()).blockingRuns,3);
  const update=()=>app.prepareWorkspaceSwitch({sameProfileUpdate:true});
+ assert.deepEqual(await app.prepareWorkspaceSwitch({sameProfileUpdate:true,checkOnly:true}),{blockingRuns:0});
+ assert.equal((await request('/workspace/onboarding',{action:'complete',name:'still writable',clientId:'preflight'})).status,200);
  assert.deepEqual(await update(),{blockingRuns:0});
  assert.equal((await request('/workspace/onboarding',{action:'complete',name:'blocked',clientId:'blocked-update'})).status,409);
  assert.deepEqual(app.store.get('thread',thread.id),thread);
