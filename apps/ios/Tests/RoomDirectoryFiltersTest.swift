@@ -16,9 +16,9 @@ struct RoomDirectoryFiltersTest {
         ]
         var unread = chat
         unread.manualUnread = true
-        let directory = [unread] + groups
+        let chatRows = [unread] + groups
         func matching(_ filter: RoomChatDirectoryFilter) -> (rows: [RoomChat], canExpand: Bool) {
-            filter.results(in: directory, archived: { $0 == groups[1] },
+            filter.results(in: chatRows, archived: { $0 == groups[1] },
                            workspace: { $0 == unread ? "Studio Mac" : nil },
                            title: { $0 == groups[0] ? "Team retreat" : $0.title })
         }
