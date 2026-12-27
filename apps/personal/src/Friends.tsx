@@ -815,7 +815,7 @@ export function FriendDraftHandoff({ scope, threadId, text, send, onClose, onDel
     <p className="friends-draft-preview">{text.trim()}</p>
     <p role="status" className="friends-muted" data-testid="friends-draft-confirmed-recipient">{t("friends.draft.originalRecipientUnavailable", { code: confirmedCode })}</p>
   </section>;
-  return <section className="friends-list" aria-label={t("friends.draft.chooseRecipient")} data-testid="friends-draft-recipients">
+  return <section className="friends-list friends-draft-recipients" aria-label={t("friends.draft.chooseRecipient")} data-testid="friends-draft-recipients">
     {selection.error && <p role="alert" className="friends-muted">{selection.error}</p>}
     {send && <p className="friends-draft-preview" data-testid="friends-draft-preview">{text.trim()}</p>}
     {send && text.trim().length > 4000 && <p className="friends-muted">{t("friends.draft.tooLong")}</p>}

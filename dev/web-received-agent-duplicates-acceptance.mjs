@@ -62,7 +62,7 @@ try {
   page.on('pageerror', error => { exceptions.push(error.name); });
   const row = (section, id) => section.getByTestId('received-agent-row').and(section.locator(`[data-invitation-id="${id}"]`));
   const inbox = page.getByTestId('web-agent-requests');
-  const history = page.getByTestId('web-contacts').getByTestId('received-agent-invitations');
+  const history = page.getByTestId('web-agents').getByTestId('received-agent-invitations');
   const start = view => page.goto(service.origin + '/app?view=' + view);
   const list = () => call(viewer.context, 'card-received', { actorCode: viewer.code }).then(result => result.invitations);
   const snapshotOrdinals = section => Promise.all(twins.map(async (card, index) => {
@@ -135,7 +135,7 @@ try {
     await call(viewer.context, 'card-send', { token: card.token, conversationId: selected[index].conversationId,
       text: messages[index], clientId: randomUUID() });
   }
-  await start('contacts');
+  await start('agents');
   assert.deepEqual(await snapshotOrdinals(history), originalOrdinals);
   for (const ordinary of [otherOwner, otherTime]) {
     await expect(row(history, ordinary.id).getByTestId('received-agent-share-number')).toHaveCount(0);
@@ -143,7 +143,7 @@ try {
   const firstOpen = row(history, twins[0].id).getByTestId('received-agent-open');
   await firstOpen.focus();
   await expect(firstOpen).toBeFocused();
-  await history.screenshot({ path: join(evidence, 'contacts-390-keyboard.png'), animations: 'disabled' });
+  await history.screenshot({ path: join(evidence, 'agents-390-keyboard.png'), animations: 'disabled' });
   for (const [index, card] of twins.entries()) {
     const open = row(history, card.id).getByTestId('received-agent-open');
     await expect(open).toHaveAccessibleName(`打开对话（分享 ${index + 1}）`);
@@ -154,10 +154,10 @@ try {
     await expect(page).toHaveURL(selected[index].url);
     await expect(page.getByTestId('agent-share-timeline')).toContainText(messages[index]);
     await expect(page.getByTestId('agent-share-timeline')).not.toContainText(messages[1 - index]);
-    await start('contacts');
+    await start('agents');
   }
   assert.deepEqual(exceptions, []);
-  console.log('PASS grouped Contacts preserves both labels and opens two distinct authorized conversations at 390 px');
+  console.log('PASS grouped Agents preserves both labels and opens two distinct authorized conversations at 390 px');
 } finally {
   await browser?.close();
   await service?.close();

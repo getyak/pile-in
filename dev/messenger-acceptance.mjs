@@ -234,6 +234,13 @@ try {
       await input.fill('发送');
       await input.press('Enter');
       await expect(page.getByTestId('friends-draft-preview')).toHaveText(draftedReply.text.trim());
+      for (const person of sameNamed) {
+        const choice = page.getByTestId(`friends-draft-select-${person.code}`);
+        await expect(choice).toContainText(person.code);
+        const box = await choice.boundingBox();
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      }
+      await capture('same-name-recipients');
       await expect(page.getByTestId('friends-draft-recipients').getByRole('button')).toHaveCount(2);
       expect(sent).toHaveLength(1);
       loseReceipt = true;

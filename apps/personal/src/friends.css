@@ -127,6 +127,7 @@
 .friends-text[aria-disabled="true"] { opacity: .5; cursor: default; }
 .friends-panel .friends-text { text-decoration: underline; }
 .friends-panel .friends-person { text-align: start; min-width: 0; color: inherit; }
+.web-received-agents .friends-row > input { min-height: var(--pile-control-size, 44px); }
 .friends-panel small { display: block; color: inherit; opacity: .76; font-size: .79rem; overflow-wrap: anywhere; }
 .friends-list > .friends-row { border-top: 1px solid var(--friends-border); padding-top: 8px; }
 .runner-setup { display: grid; gap: 16px; min-width: 0; }
@@ -147,6 +148,27 @@
 .runner-setup-step code { overflow-wrap: anywhere; }
 .runner-wsl-help { display: grid; gap: 6px; padding-inline-start: 10px; border-inline-start: 2px solid var(--friends-border); font-size: .86rem; }
 .runner-status-note { margin: 0; padding-inline-start: 10px; border-inline-start: 2px solid var(--friends-border); font-size: .86rem; overflow-wrap: anywhere; }
+/* The recipient picker also opens outside a Friends panel in a local chat. */
+.friends-draft-recipients .friends-row > .friends-person {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+  min-height: var(--pile-control-size, 44px);
+  padding: 8px 10px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  text-align: start;
+  cursor: pointer;
+}
+.friends-draft-recipients .friends-person small { color: var(--im-muted, var(--web-muted)); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.friends-draft-recipients .friends-person:hover:not(:disabled) { background: var(--im-hover, var(--web-hover)); }
+.friends-draft-recipients .friends-person:focus-visible { outline: 2px solid var(--im-blue, var(--web-accent)); outline-offset: -2px; }
 .friends-draft-preview { margin: 0; max-block-size: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .friends-muted { opacity: .72; }
 .friends-profile-agents { margin: 0; padding-inline-start: 20px; overflow-wrap: anywhere; }
@@ -177,6 +199,7 @@
 .friends-message.mine.runner-abandoned-message { background: transparent; border-style: dashed; color: var(--pile-ink, #24243a); }
 .friends-image-draft { display: flex; align-items: center; gap: 10px; }
 .friends-image-draft img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; }
+.friends-image-message > .friends-button { min-height: var(--pile-control-size, 44px); }
 .friends-image-message { display: grid; justify-items: start; gap: 6px; margin-block: 5px; }
 .friends-image-preview { display: block; max-width: min(100%, 280px); max-height: 240px; object-fit: contain; border-radius: 6px; }
 .friends-reactions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 4px; }

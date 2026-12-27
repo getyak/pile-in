@@ -73,7 +73,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  min-height: 31px;
+  min-height: var(--pile-control-size);
   border-radius: 7px;
   padding: 2px 9px;
   list-style: none;

@@ -169,6 +169,8 @@ try {
   await expect(peerRow.getByTestId('friends-reply-quote')).toContainText(original.text);
   await expect(open).toBeVisible();
   await expect(preview).toBeVisible();
+  const imageButton = await open.boundingBox();
+  expect(Math.min(imageButton.width, imageButton.height)).toBeGreaterThanOrEqual(44);
   await expect(row(page, message.id).getByTestId('friends-image-preview')).toBeVisible();
   assert.equal(imageReads(receiving.imageRequests).length, 1);
   assert.equal(imageReads(sending.imageRequests).length, 1);

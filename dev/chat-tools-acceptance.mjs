@@ -150,6 +150,8 @@ try {
       await expect(files.nth(index)).toHaveAccessibleName(name);
     }
     await expect(files.first().getByTestId('chat-inline-image')).toBeVisible();
+    const imageButton = await files.first().boundingBox();
+    expect(Math.min(imageButton.width, imageButton.height)).toBeGreaterThanOrEqual(44);
   };
   await checkFiles();
   await expect(page.getByTestId('im-file-message')).toHaveCount(3);
