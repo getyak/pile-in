@@ -74,6 +74,7 @@ const routes: Record<PersonalRequest["method"], RegExp[]> = {
     new RegExp(`^/api/library/previews/${opaqueId}(?:/files/${opaqueId})?$`),
     new RegExp(`^/api/threads/${opaqueId}/creation$`),
     new RegExp(`^/api/threads/${opaqueId}/append-options$`),
+    new RegExp(`^/api/threads/${opaqueId}/progress$`),
     /^\/api\/workspace\/status$/,
     /^\/api\/(health|connections|memories)$/,
     /^\/api\/local-first\/state$/,

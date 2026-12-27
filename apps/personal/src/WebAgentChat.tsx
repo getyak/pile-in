@@ -399,6 +399,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     let timer: number | undefined;
     let inFlight = false;
     let interval = 12000;
+    let lastPartial: string | undefined;
     const poll = async (initial = false) => {
       if (inFlight || (!initial && document.visibilityState === "hidden")) return;
       window.clearTimeout(timer);
@@ -429,7 +430,13 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
         setLoaded(true);
         onConversationReady?.(`agent/${agent.id}`);
         setHistoryError("");
-        interval = page.turns.some(active) ? 1800 : 12000;
+        // Short reads while the visible reply is actually changing. Ease
+        // back to the normal cadence when a tool runs or the source stalls.
+        const writing = page.turns.find(turn => turn.status === "running" && turn.partial && !turn.reply);
+        const partial = writing ? writing.id + "/" + writing.partial : undefined;
+        interval = !page.turns.some(active) ? 12000 : !partial ? 1800
+          : partial !== lastPartial ? 450 : Math.min(1800, interval * 2);
+        lastPartial = partial;
       } catch (error) {
         if (controller.signal.aborted || access !== accessVersion.current || error instanceof DOMException && error.name === "AbortError") return;
         setCheckingHosted(true);
@@ -863,7 +870,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
   };
 
   const renderTurn = (turn: Turn, interactive: boolean) => <div className="web-turn" key={turn.id} data-testid={interactive ? "web-agent-turn" : "web-agent-search-turn"}>
-    <AgentTurn turn={turn} name={agent.name} quote={interactive ? quotes.get(turn.id + "/question") : undefined}
+    <AgentTurn turn={turn} writing={interactive && turn.status === "running" && !turn.error} name={agent.name} quote={interactive ? quotes.get(turn.id + "/question") : undefined}
       onReply={target => { setReply(target); composerInput.current?.focus(); }} interactive={interactive} disableLinks={Boolean(hosted)}
       saveReaction={saveReaction} questionActions={<CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}
       attachments={<>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}</>}

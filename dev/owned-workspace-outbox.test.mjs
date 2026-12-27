@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearOwnedWorkspaceRow, flushOwnedWorkspaceSends, isRetriedWorkspaceEcho, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel, retryOwnedWorkspaceSend } from '../apps/personal/src/owned-workspace-outbox.ts';
+import { ownedSendPump, clearOwnedWorkspaceRow, flushOwnedWorkspaceSends, isRetriedWorkspaceEcho, listOwnedWorkspaceSends, ownedWorkspaceMessageConfirmsSend, queueOwnedWorkspaceSend, reconcileOwnedWorkspaceRow, requestOwnedWorkspaceCancel, retryOwnedWorkspaceSend } from '../apps/personal/src/owned-workspace-outbox.ts';
 
 function storageFixture() {
   const data = new Map();
@@ -368,4 +368,37 @@ test('retry replaces only a confirmed rejection, once, with the same target and 
   await flush('unknown');
   await retryOwnedWorkspaceSend(rows()[0], storage);
   assert.deepEqual(rows(), [{ ...next, attempted: true, state: 'unknown' }]);
+});
+
+test('input during delivery drains in order without a polling delay or feedback loop', async () => {
+  const storage = storageFixture(), controller = new AbortController();
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const delivered = [];
+  const transport = {
+    async enqueue(row) {
+      delivered.push(row.text);
+      if (delivered.length === 1) { entered.resolve(); await release.promise; }
+      wake(false); // the worker's own status write
+      return { state: 'delivered', messageId: row.clientId };
+    },
+  };
+  let batches = 0;
+  const wake = ownedSendPump(() => {
+    batches++;
+    return flushOwnedWorkspaceSends(send.actorCode, transport, controller.signal, storage);
+  }, controller.signal);
+  queueOwnedWorkspaceSend(send, storage);
+  const pending = wake(true);
+  await entered.promise;
+  for (const text of ['second', 'third']) {
+    queueOwnedWorkspaceSend({ ...send, clientId: crypto.randomUUID(), text }, storage);
+    wake(true);
+  }
+  assert.deepEqual(delivered, [send.text]);
+  release.resolve();
+  await pending;
+  assert.deepEqual(delivered, [send.text, 'second', 'third']);
+  assert.equal(batches, 2);
+  controller.abort();
+  assert.equal(wake(true), undefined);
 });

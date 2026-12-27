@@ -276,10 +276,12 @@ export async function createPersonalServer(options = {}) {
   let mobileCompanion;
   let scheduleRoomie = () => {};
   const notify = (event = {}) => {
-    queueMicrotask(() => playrooms?.kick());
-    scheduleRoomie();
-    if (!event.progressOnly) mobileCompanion?.changed(event.agentCardPending === true);
-    if (event.threadId && !event.progressOnly) mobileCompanion?.scheduleThreadIndex();
+    if (!event.progressOnly) {
+      queueMicrotask(() => playrooms?.kick());
+      scheduleRoomie();
+      mobileCompanion?.changed(event.agentCardPending === true);
+      if (event.threadId) mobileCompanion?.scheduleThreadIndex();
+    }
     options.onChange?.(event);
     for (const response of clients) response.write(`event: invalidation\ndata: ${JSON.stringify(event)}\n\n`);
   };
@@ -1703,6 +1705,11 @@ export async function createPersonalServer(options = {}) {
         const thread = store.idempotent('threads:create', body.clientId, body, () => store.createThread(acceptedLocalInput(body, detected)));
         notify({ threadId: thread.id }); worker.kick();
         return json(response, 201, { ...thread, ...projectTimeline(thread) });
+      }
+      if (method === 'GET' && (match = path.match(/^\/api\/threads\/([^/]+)\/progress$/))) {
+        const thread = store.require('thread', match[1]);
+        response.setHeader('Cache-Control', 'no-store');
+        return json(response, 200, { threadId: thread.id, runs: worker.liveProgress(thread) });
       }
       if (method === 'GET' && (match = path.match(/^\/api\/threads\/([^/]+)$/))) {
         const thread = store.require('thread', match[1]);

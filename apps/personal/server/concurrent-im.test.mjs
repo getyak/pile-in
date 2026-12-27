@@ -126,3 +126,27 @@ test('original taskId reconciliation can cross another historical unknown while 
   f.worker.start(); await f.wait(() => f.entered.includes(read.id));
   assert.deepEqual(f.entered, [read.id]);
 });
+
+test('a paused stream keeps its last chunk, while item resets and stops fence queued chunks', async t => {
+  const f = fixture(t), chat = f.chat('direct'), run = f.enqueue(chat, 'a');
+  f.worker.start();
+  await f.wait(() => f.entered.includes(run.id));
+  const progress = event => f.worker.progress(chat.id, run.id, { phase: 'writing', ...event });
+  const current = () => f.store.require('thread', chat.id).runs[0].progress;
+  progress({ text: 'one' });
+  assert.equal(current().text, 'one');
+  progress({ text: 'one two' });
+  progress({ text: 'one two three' });
+  await f.wait(() => current().text === 'one two three');
+  progress({ text: 'before tool' });
+  progress({ phase: 'thinking' });
+  assert.equal(current().text, 'before tool');
+  progress({ text: 'old item' });
+  progress({ text: 'old item tail' });
+  progress({ text: 'new item', boundary: true });
+  assert.equal(current().text, 'new item');
+  progress({ text: 'new item tail' });
+  f.worker.cancel(chat.id, run.id);
+  progress({ text: 'after stop', boundary: true });
+  assert.notEqual(current()?.text, 'after stop');
+});

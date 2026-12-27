@@ -80,6 +80,7 @@ import "./artifacts.css";
 import { ChatComposer } from "./ChatComposer";
 import { ChatBubble, ChatSendButton } from "./ChatMessage";
 import { ChatPins, threadPinEntries } from "./ChatPins";
+import { useLiveReplies } from "./use-live-replies";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { compareConversationRows, conversationRows, latestConversationPublication, newestTimelineSequence, type ConversationRow } from "./conversation-rows";
 import { TaskTeamDialog, TaskTeamProgress } from "./TaskTeam";
@@ -640,7 +641,7 @@ function Messenger() {
   const [sendingScope, setSendingScope] = useState<{ threadId: string; clientId: unknown }>(), [busy, setBusy] = useState("");
   const sending = Boolean(sendingScope);
   const pendingFiles = useRef<{ thread: string; clientId: unknown; files: Attachment[]; caption: boolean } | null>(null);
-  const sendingRef = useRef(false), syncing = useRef(0), threadFetch = useRef(0), mounted = useRef(true);
+  const sendingRef = useRef<false | { threadId: string; clientId: unknown }>(false), syncing = useRef(0), threadFetch = useRef(0), mounted = useRef(true);
   const viewEpoch = useRef(0);
   const lastFullRefresh = useRef(0);
   const [notificationPrefs, setNotificationPrefs] = useState<PersonalNotificationPreferences>();
@@ -719,11 +720,13 @@ function Messenger() {
   const confirmedText = Boolean(pendingText && Array.isArray(thread?.localTextSendClientIds) &&
     thread.localTextSendClientIds.includes(pendingText.clientId));
   const visiblePendingText = confirmedText ? undefined : pendingText;
+  const { liveThread, onProgress } = useLiveReplies(thread);
   const orderedThread = useMemo(() => {
+    const thread = liveThread;
     if (!thread) return undefined;
     const byId = new Map(approvals.filter(approval => approval.threadId === thread.id).map(approval => [approval.id, approval]));
     return { ...thread, decisions: thread.decisions.map(decision => ({ ...byId.get(decision.id), ...decision })) };
-  }, [thread, approvals]);
+  }, [liveThread, approvals]);
   const pendingClientId = visiblePendingText?.clientId;
   const pendingTimeline = draft.pending?.timeline;
   const orderedRows = useMemo(() => orderedThread ? conversationRows(orderedThread,
@@ -769,11 +772,23 @@ function Messenger() {
   const composerText = accountDraft.enabled ? accountDraft.text : draft.text;
   const syncedSubmission = useRef<{ clientId: unknown; delivery: AccountDraftDelivery } | undefined>(undefined);
   useEffect(() => {
-    if (!confirmedText || !selected || !draft.pending || sending || sendingRef.current ||
+    if (!confirmedText || !selected || !draft.pending ||
         currentId.current !== selected || draftRef.current !== draft) return;
     const recordedDraft = draft.pending.accountDraft;
     if (recordedDraft && !friendsState && !friendsError) return;
-    if (typeof recordedDraft?.key === "string" && recordedDraft.key.endsWith(`/${selected}`)) {
+    // History can carry the exact committed client ID before POST finishes.
+    // Retire only this attempt, so its late response cannot clear a newer draft.
+    const attempt = sendingRef.current;
+    if (attempt) {
+      if (!draft.pending.outbox || attempt.threadId !== selected || attempt.clientId !== draft.pending.body.clientId) return;
+      sendingRef.current = false;
+      setSendingScope(undefined);
+    }
+    const submitted = syncedSubmission.current;
+    if (submitted && submitted.clientId === draft.pending.body.clientId) {
+      accountDraft.clearSent(submitted.delivery);
+      syncedSubmission.current = undefined;
+    } else if (typeof recordedDraft?.key === "string" && recordedDraft.key.endsWith(`/${selected}`)) {
       accountDraft.clearSent({ receipt: recordedDraft });
     }
     persistDraft(selected, draft.revision === draft.pending.revision
@@ -1186,16 +1201,20 @@ function Messenger() {
         }
       }, 80);
     };
-    const unsubscribe = desktop?.onChanged(invalidate);
+    const changed = (event?: { threadId?: string; progressOnly?: boolean }) => {
+      if (event?.progressOnly && event.threadId) onProgress(event.threadId);
+      else invalidate();
+    };
+    const unsubscribe = desktop?.onChanged(changed);
     const events = desktop ? null : new EventSource("/api/events");
     if (events) {
       events.addEventListener("invalidation", event => {
-        invalidate();
         try {
           const change = JSON.parse(event.data);
+          changed(change);
           if (change?.agentCardInbox) refreshVisitorInbox.current(change.friendsAccountChanged === true);
         }
-        catch { /* A workspace invalidation can carry no metadata. */ }
+        catch { invalidate(); }
       });
       events.onopen = () => { invalidate(); refreshVisitorInbox.current(); };
       events.onerror = () => setIssue("offline");
@@ -1210,7 +1229,7 @@ function Messenger() {
     const offline = () => setIssue("offline");
     if (!desktop) window.addEventListener("offline", offline);
     return () => { mounted.current = false; clearTimeout(timer); clearTimeout(fullTimer); clearInterval(interval); events?.close(); unsubscribe?.(); document.removeEventListener("visibilitychange", visible); window.removeEventListener("focus", visible); window.removeEventListener("online", invalidate); window.removeEventListener("offline", offline); };
-  }, [desktop, refreshSafely, loadThread, refreshLibrary]);
+  }, [desktop, refreshSafely, loadThread, refreshLibrary, onProgress]);
   useEffect(() => {
     const navigate = () => {
       cancelNotificationRouting();
@@ -1417,9 +1436,11 @@ function Messenger() {
     }
     const localClientId = typeof request.body.clientId === "string" ? request.body.clientId : undefined;
     if (!request.create && localClientId) markLocalThreadSend(id, localClientId);
-    sendingRef.current = true; setSendingScope({ threadId: id, clientId: request.body.clientId }); setError("");
+    const attempt = { threadId: id, clientId: request.body.clientId };
+    sendingRef.current = attempt; setSendingScope(attempt); setError("");
     try {
       const result = await api<Thread>(request.create ? "/threads" : `/threads/${id}/messages`, request.body);
+      if (sendingRef.current !== attempt) return;
       const submitted = syncedSubmission.current;
       if (submitted && submitted.clientId === request.body.clientId) {
         accountDraft.clearSent(submitted.delivery);
@@ -1437,9 +1458,17 @@ function Messenger() {
         if (settled.target) persistDraft(result.id, { ...settled.target, mode: settled.target.mode || request.body.mode as Draft["mode"], connectionId: settled.target.connectionId ?? request.body.connectionId as string | undefined });
         if (ownsView) openThread(result.id);
       } else persistDraft(id, remaining);
-      if (currentId.current === result.id) { setThread(result); rememberThread(result); }
+      // A notification can confirm the message (and even its reply) before
+      // POST returns. Never roll that view back to the queued receipt.
+      if (currentId.current === result.id &&
+          !(localClientId && recentThreads.current.get(result.id)?.localTextSendClientIds?.includes(localClientId))) {
+        threadFetch.current++;
+        setThread(result);
+        rememberThread(result);
+      }
       refreshSafely();
     } catch (e) {
+      if (sendingRef.current !== attempt) return;
       const rejected = e instanceof RequestError && e.status >= 400 && e.status < 500 && e.status !== 408 && e.code !== "idempotency_conflict";
       const directoryRejected = rejected && e instanceof RequestError &&
         ["working_directory_changed", "working_directory_unavailable"].includes(e.code);
@@ -1463,7 +1492,7 @@ function Messenger() {
     }
     finally {
       if (!request.create && localClientId) unmarkLocalThreadSend(id, localClientId);
-      sendingRef.current = false; setSendingScope(undefined);
+      if (sendingRef.current === attempt) { sendingRef.current = false; setSendingScope(undefined); }
     }
   };
   const react = async (message: Message, emoji: string, active: boolean) => {
@@ -1553,7 +1582,7 @@ function Messenger() {
     const snapshot = draftRef.current;
     if (!target || !id) return;
     // One supplement waits its turn: an append already on the wire, a send in progress or an unfinished upload all stop a second one.
-    if (appendBlocked({ appendInFlight: appendClaim.current !== undefined, sending: sendingRef.current, connected,
+    if (appendBlocked({ appendInFlight: appendClaim.current !== undefined, sending: Boolean(sendingRef.current), connected,
       uploading: attachmentUploads.current.has(id), workingDirectoryPending, controlDraft })) return;
     if (snapshot.recoveryError) { setError(snapshot.recoveryError); return; }
     // An unconfirmed earlier send is retried or cleared first, so the same words are never submitted twice.
@@ -1575,7 +1604,7 @@ function Messenger() {
     const delivery = accountDraft.enabled && text ? accountDraft.captureDelivery() : undefined;
     const sendingView = viewEpoch.current;
     appendClaim.current = claim;
-    sendingRef.current = true; setSendingScope({ threadId: id, clientId: claim.clientId }); setAppendInFlight(true);
+    sendingRef.current = { threadId: id, clientId: claim.clientId }; setSendingScope(sendingRef.current); setAppendInFlight(true);
     setError("");
     try {
       await api<Thread>(`/threads/${target.threadId}/messages`, { clientId: key(), text: appendText(text, target.handler?.handle),
@@ -2519,7 +2548,8 @@ function Messenger() {
     ? pendingFiles.current : null;
   const pendingTimelineContent = selected && visiblePendingText && <><ChatBubble incoming={false} label={translate("card.pending.label")} testId="im-message"
     group={thread?.kind === "group"} avatar={thread?.kind === "group" && <span className="im-self-avatar"><Avatar contact={ownerContact} size="small" /></span>}>
-    <div className="im-pending-chat-text" data-testid="im-pending-chat-send" dir="auto">
+    <div className="im-pending-chat-text" data-testid="im-pending-chat-send" dir="auto"
+      aria-busy={sendingScope?.threadId === selected && sendingScope.clientId === visiblePendingText.clientId}>
       {pendingPreview?.files.map(({ media, name }) => media && media.threadId === selected &&
         <MessageMedia key={media.id} file={{ name, bytes: media.size, mime: media.mime }} load={signal => readChatMedia(media, signal)} />)}
       {(!pendingPreview || pendingPreview.caption || pendingPreview.files.some(file => !file.media)) && visiblePendingText.text}
@@ -2576,7 +2606,7 @@ function Messenger() {
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
       onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)}
       onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop}
-      hasPendingMedia={() => isRecordingVoice() || matrixMediaDrafts.hasPending() || attachmentUploads.current.size > 0 || sendingRef.current || appendInFlight}
+      hasPendingMedia={() => isRecordingVoice() || matrixMediaDrafts.hasPending() || attachmentUploads.current.size > 0 || Boolean(sendingRef.current) || appendInFlight}
       canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;

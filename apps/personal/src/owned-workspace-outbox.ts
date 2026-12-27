@@ -98,7 +98,9 @@ function update(row: OwnedWorkspaceOutboxRow, storage: OutboxStorage | undefined
     const stored = storage ?? localStorage;
     if (remove) stored.removeItem(keyFor(row));
     else stored.setItem(keyFor(row), JSON.stringify(row));
-    if (!storage) window.dispatchEvent(new Event(ownedOutboxChanged));
+    if (!storage) window.dispatchEvent(new CustomEvent(ownedOutboxChanged, {
+      detail: { submitted: !remove && row.state === "local" && !row.attempted },
+    }));
     return true;
   } catch { return false; }
 }
@@ -260,4 +262,28 @@ export async function flushOwnedWorkspaceSends(actorCode: string, transport: Own
       : run();
   });
   await Promise.allSettled(tasks);
+}
+
+// A flush takes a snapshot before the first network call. Remember submissions
+// arriving during that call, but never spin on our own status/attempt writes.
+export function ownedSendPump(flush: () => Promise<void>, signal: AbortSignal) {
+  let active: Promise<void> | undefined;
+  let submitted = false;
+  return (newInput = false) => {
+    if (signal.aborted) return;
+    if (active) {
+      submitted ||= newInput;
+      return active;
+    }
+    // Allow the queue writer to commit the ordering sidecar first.
+    active = Promise.resolve().then(async () => {
+      try {
+        do {
+          submitted = false;
+          if (!signal.aborted) await flush();
+        } while (submitted && !signal.aborted);
+      } finally { active = undefined; }
+    });
+    return active;
+  };
 }

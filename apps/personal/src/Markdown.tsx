@@ -189,6 +189,13 @@ export const MarkdownPreview = memo(function MarkdownPreview({ text }: { text: s
   >{text}</Markdown></span>;
 });
 
+// The source callback can change with the conversation. Keep it in context
+// outside the parser so typing and other runs do not re-parse history.
+const MarkdownBody = memo(function MarkdownBody({ text, disableLinks }: { text: string; disableLinks: boolean }) {
+  return <Markdown remarkPlugins={remarkPlugins}
+    components={disableLinks ? unlinkMarkdownComponents : markdownComponents}>{text}</Markdown>;
+});
+
 // Raw HTML stays disabled. URLs use react-markdown's safe default transform.
 // https://github.com/remarkjs/react-markdown#security
 export function RichText({
@@ -205,12 +212,7 @@ export function RichText({
   return (
     <SourceContext.Provider value={onSource}>
       <div className={`prose${reading ? " prose-reading" : ""}`}>
-        <Markdown
-          remarkPlugins={remarkPlugins}
-          components={disableLinks ? unlinkMarkdownComponents : markdownComponents}
-        >
-          {text}
-        </Markdown>
+        <MarkdownBody text={text} disableLinks={disableLinks} />
       </div>
     </SourceContext.Provider>
   );
