@@ -362,6 +362,16 @@ try {
   const count = await copies.count();
   await expect(replies).toHaveCount(count);
   assert.ok(count > 0);
+  const editor = chat.getByTestId('runner-message');
+  const retained = await editor.inputValue();
+  await replies.last().press('Enter');
+  await expect(editor).toBeFocused();
+  await editor.fill('保留草稿，取消引用');
+  await expect(chat.getByTestId('im-reply-preview')).toBeVisible();
+  await chat.getByTestId('im-cancel-reply').press('Enter');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('保留草稿，取消引用');
+  await editor.fill(retained);
   for (let index = count - 1; index >= 0; index--) {
     await page.keyboard.press('Shift+Tab');
     await expect(chat.getByTestId(/^im-react-/).nth(index)).toBeFocused();

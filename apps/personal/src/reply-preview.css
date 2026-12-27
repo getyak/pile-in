@@ -1,6 +1,5 @@
+.runner-conversation .im-composer-reply { display: flex; align-items: center; }
 .im-composer-reply.is-quote {
-  display: flex;
-  align-items: center;
   gap: 8px;
   min-width: 0;
   padding: 3px 4px 3px 8px;

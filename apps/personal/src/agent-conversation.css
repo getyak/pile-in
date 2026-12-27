@@ -34,6 +34,7 @@
 .agent-tool-card button:disabled { opacity: .55; cursor: default; }
 .agent-tool-card a { color: var(--im-blue, var(--web-accent)); }
 .agent-conversation .web-message { position: relative; }
+.agent-conversation .im-composer-reply { display: flex; align-items: center; padding: 6px 8px; }
 .agent-conversation .im-reply-quote {
   display: grid; gap: 2px; border: 0; border-inline-start: 2px solid currentColor;
   padding-inline-start: 8px; text-align: start; font: inherit; font-size: 13px;
