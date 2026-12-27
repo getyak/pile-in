@@ -182,6 +182,51 @@ try {
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('im-me')).toHaveCount(0);
   check('My Agents scopes tool changes to the selected Agent, including an explicit chat grant');
+  await preferences();
+  {
+    const remove = page.getByTestId(`personal-connection-remove-${connection.id}`);
+    const confirmation = page.getByTestId('personal-removal-review');
+    const cancel = page.getByTestId('personal-removal-cancel');
+    const confirm = page.getByTestId('personal-removal-confirm');
+    const beforeRevocations = revocations.length;
+    await remove.press('Enter');
+    await expect(confirmation).toContainText(connection.name);
+    await expect(cancel).toBeFocused();
+    await expect(confirmation).toContainText('工具权限');
+    await page.screenshot({ path: join(output, 'review-removal.png') });
+    await cancel.press('Escape');
+    await expect(confirmation).toHaveCount(0);
+    await expect(remove).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 480 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await remove.click();
+    const reviewDialog = page.getByTestId('personal-modal').filter({ has: confirmation }).last();
+    assert((await reviewDialog.boundingBox()).height < 360, 'Short reviews should fit their content');
+    for (const button of [cancel, confirm]) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+      assert((await button.boundingBox()).height >= 44);
+    }
+    await page.screenshot({ path: join(output, 'review-removal-narrow-dark.png') });
+    await cancel.click();
+    await expect(remove).toBeFocused();
+    assert.equal(revocations.length, beforeRevocations);
+    assert((await api('/connections')).connections.some(item => item.id === connection.id));
+    check('review and cancel leave local access and the remote grant untouched');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 1100, height: 820 });
+    await page.route('**/api/connections/' + connection.id, route => {
+      assert.equal(route.request().method(), 'DELETE');
+      return route.fulfill({ status: 409, json: { error: { code: 'connection_in_use', message: '合成任务仍在使用此连接。' } } });
+    }, { times: 1 });
+    await remove.click();
+    await confirm.click();
+    await expect(confirmation).toContainText('合成任务仍在使用此连接。');
+    await expect(cancel).toBeFocused();
+    assert.equal(revocations.length, beforeRevocations);
+    await cancel.click();
+    await page.getByTestId('personal-modal-close').click();
+    check('refused deletion keeps the named review open and returns focus to cancel');
+  }
   // Intercept the initial read before mounting the settings panel. No button
   // that waits for the held read is needed to trigger the connection removal.
   const recoveryPath = '/api/integrations/nango/recovery';
@@ -199,6 +244,7 @@ try {
     await expect.poll(() => oldReady).toBe(true);
     const remove = page.getByTestId(`personal-connection-remove-${connection.id}`);
     await remove.click();
+    await page.getByTestId('personal-removal-confirm').click();
     await expect(page.getByTestId(`personal-nango-removal-receipt-${connection.id}`)).toContainText('远端会话撤销尚未确认');
     await expect(remove).toHaveCount(0);
     assert.equal((await api('/connections')).connections.some(item => item.id === connection.id), false);

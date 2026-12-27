@@ -1,10 +1,11 @@
 import { noticeText } from "./workspace-feedback";
+import { ConnectionRemoval } from "./ConnectionRemoval";
 import { AccountConnections } from "./DesktopDirectory";
 import { useFriendsAccount } from "./FriendsAccount";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { activeLocale, dateTimeFormat, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { ArrowUpRight, Bot, Check, ChevronRight, FileText, KeyRound, Pencil, Laptop, LibraryBig, Link2, Loader2, Plus, RefreshCw, Search, Terminal, Trash2, Unplug, X } from "lucide-react";
+import { ArrowUpRight, Bot, Check, ChevronRight, FileText, KeyRound, Pencil, Laptop, LibraryBig, Link2, Loader2, Plus, RefreshCw, Search, Terminal, Unplug, X } from "lucide-react";
 import openclawIcon from "@agentstudio/brand/assets/openclaw.png";
 import hermesIcon from "@agentstudio/brand/assets/hermes.png";
 import grokIcon from "@agentstudio/brand/assets/grokbot.png";
@@ -412,6 +413,14 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     catch (e) { if (mounted.current) { setError(message(e)); setErrorCode(e instanceof RequestError ? e.code : ""); setErrorHint(e instanceof RequestError ? e.hint ?? "" : ""); } }
     finally { busyRef.current = false; if (mounted.current) setBusy(""); }
   };
+  const removal = (id: string, work: () => Promise<unknown>) => async () => {
+    let failure: string | undefined;
+    await perform(id, async () => {
+      try { await work(); }
+      catch (error) { failure = message(error); throw error; }
+    });
+    return failure;
+  };
   const removeConnection = async (connection: { id: string; name: string }) => {
     const receipt = await api<{ remoteRevocation?: string }>(`/connections/${encodeURIComponent(connection.id)}`, undefined, "DELETE");
     // Only a confirmed revocation is silent. A service that refused the
@@ -515,7 +524,8 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     {manage && <button type="button" className="text-button" data-testid={`personal-connection-access-${connection.id}`} onClick={manage}>{t("catalog.changeScope")}</button>}
     {/* A hand-added connection has no catalog row, so this is where its grant is renewed. */}
     {(connection.oauth || connection.authorization) && <button type="button" className="integration-button" data-testid={`personal-connection-reauthorize-${connection.id}`} disabled={Boolean(busy) || oauthActive(oauth?.progress.state ?? "")} onClick={() => void beginOAuth({ connectionId: connection.id, name: connection.name }, connection.name)}>{busy === "oauth" ? t("connections.oauth.preparing") : t("connections.oauth.reauthorize")}</button>}
-    <button type="button" className="icon-button" data-testid={`personal-connection-remove-${connection.id}`} aria-label={t("connections.remove", { name: connection.name })} title={t("connections.remove", { name: connection.name })} disabled={Boolean(busy)} onClick={() => void perform(`delete-${connection.id}`, () => removeConnection(connection))}><Trash2 size={16} /></button></>}>
+    <ConnectionRemoval key={connection.id} target={connection.type} name={connection.name} busy={Boolean(busy)}
+      testId={`personal-connection-remove-${connection.id}`} remove={removal(`delete-${connection.id}`, () => removeConnection(connection))} /></>}>
     {connectionRunFact(connection.id)}
     {connection.nango && <NangoSession connection={connection} onRenewed={() => refresh()} />}
     <details className="integration-details"><summary data-testid={`personal-connection-details-${connection.id}`}>{t("connections.custom.details")}</summary><dl><dt>{t("connections.form.serviceUrl")}</dt><dd>{connection.url}</dd><dt>{t("connections.form.type")}</dt><dd>{connection.type.toUpperCase()}</dd>{connection.auth?.configured && <><dt>{t("connections.custom.auth")}</dt><dd>{t("connections.custom.authDetail")}</dd></>}</dl></details>
@@ -593,7 +603,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
           {assistants && instance.status === "ready" && instance.connectionId && <button type="button" className="integration-button"
             data-testid={`discovery-service-chat-${instance.connectionId}`} onClick={() => assistants.open(instance.connectionId!)}>{t("approvals.decision.openChat")}</button>}
           {instance.canOpen && instanceId && <button type="button" className="integration-button" disabled={Boolean(busy)} onClick={() => void perform(`open-${instanceId}`, () => nativeAction({ kind: "open", instanceId }), false)}>{t("connections.instance.open")}<ArrowUpRight size={13} /></button>}
-          {instanceId && instance.hasCredentials !== false && <button type="button" className="icon-button" data-testid={`personal-service-remove-${instanceId}`} aria-label={t("connections.remove", { name: accessibleName })} title={t("connections.remove", { name: accessibleName })} disabled={Boolean(busy)} onClick={() => void perform(`remove-${instanceId}`, () => nativeAction({ kind: "remove", instanceId }))}><Trash2 size={16} /></button>}
+          {instanceId && instance.hasCredentials !== false && <ConnectionRemoval key={JSON.stringify([instanceId, instance.connectionId])}
+            target="service" name={accessibleName} busy={Boolean(busy)} testId={`personal-service-remove-${instanceId}`}
+            remove={removal(`remove-${instanceId}`, () => nativeAction({ kind: "remove", instanceId }))} />}
         </div></div>;
       })}
       </InstanceGroup>
@@ -625,7 +637,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
             setPresetTokens({});
           }}>{tokenForm === preset.id ? t("common.cancel") : t("catalog.byToken")}</button>
         : <button type="button" className="integration-button" data-testid={`personal-preset-connect-${preset.id}`} disabled={Boolean(busy)} onClick={() => void perform(`preset-${preset.id}`, async () => { await api("/integrations/connect", bodyFor(`preset-${preset.id}`, { presetId: preset.id })); requestBodies.current.delete(`preset-${preset.id}`); })}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button>}
-        {preset.connectionId && <button type="button" className="icon-button" data-testid={`personal-preset-disconnect-${preset.id}`} aria-label={t("connections.disconnect", { name: preset.name })} title={t("connections.disconnect", { name: preset.name })} disabled={Boolean(busy)} onClick={() => void perform(`disconnect-${preset.id}`, () => removeConnection({ id: preset.connectionId!, name: preset.name }))}><Unplug size={15} /></button>}</>}>
+        {preset.connectionId && <ConnectionRemoval key={preset.connectionId} target="preset" name={connectionName || preset.name} busy={Boolean(busy)}
+          testId={`personal-preset-disconnect-${preset.id}`}
+          remove={removal(`disconnect-${preset.id}`, () => removeConnection({ id: preset.connectionId!, name: preset.name }))} />}</>}>
       {tokenPreset && !preset.connectionId && (!pluginSearch || tokenForm === preset.id) && <form className="connection-form integration-address-form" onSubmit={event => {
         event.preventDefault();
         void perform(`preset-${preset.id}`, async () => {

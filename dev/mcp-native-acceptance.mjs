@@ -62,6 +62,7 @@ try {
   await expect.poll(() => session).toBe(2);
   await expect.poll(async () => (await request('/connections')).connections[0].url).toContain('/session/native-2/mcp');
   await page.getByTestId(`personal-connection-remove-${connection.id}`).click();
+  await page.getByTestId('personal-removal-confirm').click();
   await expect.poll(async () => (await request('/connections')).connections.length).toBe(0);
   assert.equal(calls, 0); checks.push('native explicit renewal and deletion use the owned utility without tool execution');
   const window = await app.evaluate(({ BrowserWindow }) => ({ visible: BrowserWindow.getAllWindows()[0].isVisible(), focused: BrowserWindow.getAllWindows()[0].isFocused() }));

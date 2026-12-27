@@ -166,7 +166,14 @@ try {
     await group.click();
     await expect(page.getByTestId('personal-service-instance').last()).toBeVisible();
     await shot('03b-settings-instances');
-    await page.getByTestId('personal-service-remove-craft-one').click();
+    const removeService = page.getByTestId('personal-service-remove-craft-one');
+    await removeService.click();
+    await expect(page.getByTestId('personal-removal-review')).toContainText('合成设计伙伴');
+    await page.getByTestId('personal-removal-cancel').click();
+    await expect(removeService).toBeFocused();
+    await expect(page.getByTestId('personal-service-instance')).toHaveCount(3);
+    await removeService.click();
+    await page.getByTestId('personal-removal-confirm').click();
     await expect(group).toHaveCount(0);
     await expect(page.getByTestId('personal-service-instance')).toHaveCount(2);
     await expect(page.getByTestId('personal-service-instance').last()).toBeVisible();

@@ -585,6 +585,8 @@ try {
   await page.getByTestId('im-nav-more').click();
   await page.getByTestId('im-more-plugins').click();
   await plugins.getByTestId('personal-preset-disconnect-exa').click();
+  await expect(page.getByTestId('personal-removal-review')).toContainText(/Exa/i);
+  await page.getByTestId('personal-removal-confirm').click();
   await expect.poll(presetConnection).toBeUndefined();
   await plugins.getByTestId('im-plugins-all').click();
   await plugins.getByTestId('personal-preset-connect-exa').click();
@@ -593,6 +595,8 @@ try {
   await page.getByTestId('im-settings').click();
   const settings = page.getByTestId('personal-preference-panel');
   await settings.getByTestId('personal-preset-disconnect-exa').click();
+  await expect(page.getByTestId('personal-removal-review')).toContainText(/Exa/i);
+  await page.getByTestId('personal-removal-confirm').click();
   await expect(settings.getByTestId('personal-preset-connect-exa')).toBeVisible();
   await page.getByTestId('personal-modal-close').click();
   await expect(plugins.getByTestId('personal-preset-connect-exa')).toBeVisible();

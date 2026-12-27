@@ -441,6 +441,8 @@ try {
   await expect(page.getByTestId(`${scopeEditor}-stale`)).toBeVisible();
   console.log('PASS the scope editor can end the authorization it started');
   await page.getByTestId(`personal-connection-remove-${connection.id}`).click();
+  assert.equal(calls.revoke, 0, 'opening a review must not revoke a grant');
+  await page.getByTestId('personal-removal-confirm').click();
   await expect.poll(async () => (await request('/connections')).body.connections.filter(item => item.type === 'mcp').length, { timeout: 15_000 }).toBe(0);
   assert.equal(calls.revoke, 1, 'the remote grant is revoked once');
   console.log('PASS removing the connection revokes the remote grant');
