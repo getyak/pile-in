@@ -9,6 +9,7 @@ import type { NamespaceCatalogs } from "../../types.js";
  * the request language is only known later.
  */
 const en = {
+  "ccswitch.unnamedExtension": "Unnamed extension",
   "oauth.requestInvalid": "The authorization request only takes a directory entry or one MCP address",
   "oauth.metadataUnavailable": "The service's authorization information could not be read; try again in a moment",
   "oauth.metadataCrossOrigin": "The authorization information is on another site and was refused",
@@ -316,6 +317,7 @@ const en = {
 export default {
   en,
   "zh-Hans": {
+    "ccswitch.unnamedExtension": "未命名扩展",
     "oauth.requestInvalid": "授权请求只接受服务目录项或一个 MCP 地址",
     "oauth.metadataUnavailable": "无法读取服务的授权信息，请稍后重试",
     "oauth.metadataCrossOrigin": "服务提供的授权信息不在同一站点，已拒绝",
@@ -620,6 +622,7 @@ export default {
     "discovery.connectReason": "尚未确认可聊天的已连接助手。可以检查已有登录，或连接自己的账号。",
   },
   "zh-Hant": {
+    "ccswitch.unnamedExtension": "未命名擴充功能",
     "oauth.requestInvalid": "授權請求只接受服務目錄項目或一個 MCP 位址",
     "oauth.metadataUnavailable": "無法讀取服務的授權資訊，請稍後重試",
     "oauth.metadataCrossOrigin": "服務提供的授權資訊不在同一站點，已拒絕",
@@ -924,6 +927,7 @@ export default {
     "discovery.connectReason": "尚未確認可聊天的已連線助手。可以檢查已有登入，或連接自己的帳號。",
   },
   ja: {
+    "ccswitch.unnamedExtension": "名前のない拡張機能",
     "oauth.requestInvalid": "認可リクエストはサービスカタログの項目か、MCP アドレス 1 つだけを受け付けます",
     "oauth.metadataUnavailable": "サービスの認可情報を読み取れませんでした。しばらくしてからもう一度お試しください",
     "oauth.metadataCrossOrigin": "認可情報が別のサイトにあるため、拒否しました",

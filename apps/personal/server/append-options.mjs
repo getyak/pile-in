@@ -15,7 +15,7 @@ export function undispatchedRun(store, run) {
 // exactly one user message per turn, and an A2A or MCP connection only offers cancel or read-back. Amending the current
 // round therefore stays unavailable until an executor can prove otherwise, so the interface never offers it on a guess.
 export function amendCapability() {
-  return { available: false, reason: '当前执行器不支持在运行中追加输入' };
+  return { available: false, reason: t('serverchat.append.amendUnsupported') };
 }
 
 function currentRound(team) {
@@ -60,7 +60,7 @@ function reconcilable(store, run) {
 // What a supplement typed in this chat would do, read from the task's own records.
 export function appendOptions(store, thread) {
   const team = currentTaskTeam(store, thread);
-  if (!team) return { target: null, queue: { available: false, reason: '这个会话还没有可以追加的任务' }, amend: amendCapability(),
+  if (!team) return { target: null, queue: { available: false, reason: t('serverchat.append.noTask') }, amend: amendCapability(),
     stopRedo: { available: false }, original: { available: false }, withdraw: [] };
   const run = currentRound(team);
   const contact = run?.contactId ? store.get('contact', run.contactId) : null;
@@ -71,7 +71,7 @@ export function appendOptions(store, thread) {
     target: { threadId: team.id, title: team.title, runId: run?.id || null, status: run?.status || null, handler },
     // A supplement only reaches the handler through its mention, so without a reachable handle nobody would answer it.
     queue: handler ? { available: true }
-      : { available: false, reason: run ? '当前轮的负责人已不在通讯录里，这句补充无人接收' : '这个任务还没有可以接收补充的负责人' },
+      : { available: false, reason: run ? t('serverchat.append.handlerMissing') : t('serverchat.append.noHandler') },
     amend: amendCapability(),
     stopRedo: stopping ? { available: false, runId: run.id, waiting: 'stop_receipt' }
       : run && (isProcessingRunStatus(run.status) || run.status === 'needs_input') ? { available: true, runId: run.id } : { available: false },

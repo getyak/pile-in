@@ -144,7 +144,7 @@ export async function runChild(command, args, {
   maxBytes = 1024 * 1024,
   capture = false
 } = {}) {
-  if (signal?.aborted) throw signal.reason instanceof AssistantManagerError ? signal.reason : new AssistantManagerError(409, 'install_interrupted', '安装已停止');
+  if (signal?.aborted) throw signal.reason instanceof AssistantManagerError ? signal.reason : new AssistantManagerError(409, 'install_interrupted', t('serverrun.assistant.install.interrupted'));
   return new Promise((resolveResult, reject) => {
     let child,
       done = false,
@@ -189,13 +189,13 @@ export async function runChild(command, args, {
       if (stopping || done) return;
       stopping = true;
       killTimer = setTimeout(() => send('SIGKILL'), 1000);
-      confirmationTimer = setTimeout(() => finish(new AssistantManagerError(503, 'stop_unconfirmed', '安装进程停止尚未确认，请保留工作区后重试')), 2500);
+      confirmationTimer = setTimeout(() => finish(new AssistantManagerError(503, 'stop_unconfirmed', t('serverrun.assistant.install.stopUnconfirmed'))), 2500);
       poll = setInterval(maybeFinish, 50);
       send('SIGTERM');
       maybeFinish();
     };
     const abort = () => {
-      failure = signal.reason instanceof AssistantManagerError ? signal.reason : new AssistantManagerError(409, 'install_interrupted', '安装已停止');
+      failure = signal.reason instanceof AssistantManagerError ? signal.reason : new AssistantManagerError(409, 'install_interrupted', t('serverrun.assistant.install.interrupted'));
       stop();
     };
     try {
@@ -208,13 +208,13 @@ export async function runChild(command, args, {
       });
       observe(child);
     } catch {
-      finish(new AssistantManagerError(503, 'spawn_failed', '无法启动安装程序，请检查本机运行环境'));
+      finish(new AssistantManagerError(503, 'spawn_failed', t('serverrun.assistant.install.spawnFailed')));
       return;
     }
     const chunk = part => {
       total += part.length;
       if (total > maxBytes && !failure) {
-        failure = new AssistantManagerError(413, 'output_limit', '安装程序输出超过限制');
+        failure = new AssistantManagerError(413, 'output_limit', t('serverrun.assistant.install.outputLimit'));
         stop();
       }
       if (capture && text.length < 16384) text += part.toString('utf8');
@@ -225,7 +225,7 @@ export async function runChild(command, args, {
     child.stdout?.on('data', chunk);
     child.stderr?.on('data', chunk);
     child.once('error', () => {
-      failure = new AssistantManagerError(503, 'spawn_failed', '无法启动安装程序，请检查本机运行环境');
+      failure = new AssistantManagerError(503, 'spawn_failed', t('serverrun.assistant.install.spawnFailed'));
       if (child.pid) stop();else finish(failure);
     });
     child.once('close', (code, signalName) => {
@@ -236,13 +236,13 @@ export async function runChild(command, args, {
         text
       };
       if (groupAlive()) {
-        failure ||= new AssistantManagerError(503, 'installer_children', '安装程序留下未结束的子进程，已停止新版本安装');
+        failure ||= new AssistantManagerError(503, 'installer_children', t('serverrun.assistant.install.leftoverChildren'));
         stop();
       }
       maybeFinish();
     });
     timer = setTimeout(() => {
-      failure = new AssistantManagerError(504, 'install_timeout', '安装超时，请稍后重试');
+      failure = new AssistantManagerError(504, 'install_timeout', t('serverrun.assistant.install.timeout'));
       stop();
     }, timeoutMs);
     timer.unref();

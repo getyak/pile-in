@@ -14,8 +14,8 @@ const ANTIGRAVITY = 'acp_antigravity-acp';
 const DAY = 24 * 60 * 60 * 1000;
 const LEGACY_UV_REASON = '这个助手需要 Python/uv 安装，暂请从项目主页安装';
 const runtimeMissing = {
-  npm: '需要 Node.js 和 npm。安装后重新检查即可继续。',
-  uv: '需要 uv。安装后重新检查即可继续。'
+  get npm() { return t('serverrun.assistant.runtimeMissingNpm'); },
+  get uv() { return t('serverrun.assistant.runtimeMissingUv'); }
 };
 const packageRuntime = plan => plan?.type === 'npm' || plan?.type === 'uv' ? plan.type : null;
 
@@ -29,7 +29,7 @@ export function assistantEnvironment(env = process.env, home = homedir()) {
 const NATIVE = Object.freeze([{
   id: 'codex',
   name: 'Codex',
-  description: '阅读仓库、修改代码并运行验证。',
+  descriptionKey: 'serverrun.assistant.native.codex.description',
   package: '@openai/codex',
   bin: 'codex',
   repository: 'https://github.com/openai/codex',
@@ -38,7 +38,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'claude',
   name: 'Claude Code',
-  description: '理解大型代码库、重构和审查代码。',
+  descriptionKey: 'serverrun.assistant.native.claude.description',
   package: '@anthropic-ai/claude-code',
   bin: 'claude',
   repository: 'https://github.com/anthropics/claude-code',
@@ -47,7 +47,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'pi',
   name: 'Pi',
-  description: '轻量终端编码助手，可沿用已配好的模型与扩展。',
+  descriptionKey: 'serverrun.assistant.native.pi.description',
   package: '@mariozechner/pi-coding-agent',
   bin: 'pi',
   repository: 'https://github.com/badlogic/pi-mono',
@@ -56,7 +56,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'gemini',
   name: 'Gemini CLI',
-  description: '在终端分析项目、编辑代码和运行命令。',
+  descriptionKey: 'serverrun.assistant.native.gemini.description',
   package: '@google/gemini-cli',
   bin: 'gemini',
   repository: 'https://github.com/google-gemini/gemini-cli',
@@ -65,7 +65,7 @@ const NATIVE = Object.freeze([{
 }, {
   id: 'opencode',
   name: 'OpenCode',
-  description: '开源编码助手，可使用已配置的模型提供商。',
+  descriptionKey: 'serverrun.assistant.native.opencode.description',
   package: 'opencode-ai',
   bin: 'opencode',
   repository: 'https://github.com/anomalyco/opencode',
@@ -269,7 +269,7 @@ export class AssistantManager {
       this.source = {
         status: 'unavailable',
         checkedAt: null,
-        error: '助手管理目录暂不可写，本机已有助手仍可使用'
+        get error() { return t('serverrun.assistant.storageUnavailable'); }
       };
     });
     this.timer = setInterval(() => {
@@ -354,7 +354,7 @@ export class AssistantManager {
         this.source = {
           status: 'unavailable',
           checkedAt: null,
-          error: '本机助手目录缓存不可用，重新检查即可恢复'
+          get error() { return t('serverrun.assistant.cacheUnavailable'); }
         };
       }
     }
@@ -477,7 +477,7 @@ export class AssistantManager {
       if (id.startsWith('acp_') && safeId(id) && !entries.has(id)) entries.set(id, {
         id, name: text(active.entry?.name, 100) || id.slice(4),
         description: text(active.entry?.description, 500), repository: webURL(active.entry?.repository),
-        latestVersion: null, reason: '这个助手已不在最新目录中，本机已安装版本仍会保留'
+        latestVersion: null, reason: t('serverrun.assistant.notInCatalog')
       });
     }
     // The standalone Google CLI and a managed ACP install share one identity.
@@ -549,7 +549,7 @@ export class AssistantManager {
   recordStateError() {
     this.source = {
       ...this.source,
-      error: '助手状态暂未保存，请检查磁盘后重试'
+      get error() { return t('serverrun.assistant.stateNotSaved'); }
     };
     this.notify();
   }
@@ -587,7 +587,7 @@ export class AssistantManager {
     this.children.add(child);
     this.childJobs.set(child, op);
     if (Number.isInteger(child.pid) && child.pid > 0) op._pid = child.pid;
-    this.persistBackground(() => controller.abort(new AssistantManagerError(503, 'state_write_failed', '安装状态暂未保存，已停止这次安装')));
+    this.persistBackground(() => controller.abort(new AssistantManagerError(503, 'state_write_failed', t('serverrun.assistant.installStateNotSaved'))));
     child.once('close', () => {
       this.closedChildren.add(child);
       this.releaseFinishedChildren();
@@ -669,15 +669,13 @@ export class AssistantManager {
         this.source = {
           status: failed ? 'cached' : 'fresh',
           checkedAt: next.checkedAt,
-          ...(failed ? {
-            error: '部分官方版本暂未更新，已保留上次信息'
-          } : {})
+          get error() { return failed ? t('serverrun.assistant.partialVersionsStale') : undefined; }
         };
         await this.persist();
       } else this.source = {
         status: this.state.catalog.checkedAt ? 'cached' : 'unavailable',
         checkedAt: this.state.catalog.checkedAt,
-        error: '暂时无法更新官方目录，已保留本机助手和缓存'
+        get error() { return t('serverrun.assistant.catalogRefreshFailed'); }
       };
     })().finally(() => {
       clearTimeout(timeout);
@@ -704,7 +702,7 @@ export class AssistantManager {
         id: item.id,
         localAgentId: item.id,
         name: item.name,
-        description: item.description,
+        description: t(item.descriptionKey),
         kind: 'native',
         installed: Boolean(launch),
         installedVersion: launch?.version || null,
@@ -715,9 +713,9 @@ export class AssistantManager {
         path: launch?.command || null,
         repository: item.repository,
         ...(!this.storageAvailable ? {
-          reason: '助手管理目录暂不可写'
+          reason: t('serverrun.assistant.storageNotWritable')
         } : !latest ? {
-          reason: '正在检查官方最新版本'
+          reason: t('serverrun.assistant.checkingLatestVersion')
         } : !npm ? {
           runtimeRequired: 'npm', reason: runtimeMissing.npm
         } : {})
@@ -750,7 +748,7 @@ export class AssistantManager {
         ...(item.reason ? {
           reason: item.reason
         } : !this.storageAvailable && plan ? {
-          reason: '助手管理目录暂不可写'
+          reason: t('serverrun.assistant.storageNotWritable')
         } : missing ? {
           runtimeRequired: missing, reason: runtimeMissing[missing]
         } : {})
@@ -893,7 +891,7 @@ export class AssistantManager {
   async install(op) {
     if (this.closed) {
       op.state = 'interrupted';
-      op.progress = '安装已停止';
+      op.progress = t('serverrun.assistant.install.interrupted');
       op.updatedAt = this.stamp();
       await this.persist();
       return;
@@ -903,7 +901,7 @@ export class AssistantManager {
     let timedOut = false;
     const installTimeout = setTimeout(() => {
       timedOut = true;
-      controller.abort(new AssistantManagerError(504, 'install_timeout', '安装超时，请稍后重试'));
+      controller.abort(new AssistantManagerError(504, 'install_timeout', t('serverrun.assistant.install.timeout')));
     }, Math.min(300000, Math.max(50, Number(this.options.installTimeoutMs) || 300000)));
     installTimeout.unref();
     let staging;

@@ -11,6 +11,9 @@ import type { NamespaceCatalogs } from "../../types.js";
  * title, a saved attachment placeholder and the body of a message the Agent already answered.
  */
 const en = {
+  "companion.cardRequestTitle": "Guest request to chat with {name}",
+  "playnetwork.disconnected": "The web invitation tunnel dropped; the room was saved, so you can open it again.",
+  "playnetwork.unavailable": "The web invitation cannot be opened right now. Check the network and the local cloudflared, then try again.",
   "service.busy": "Too many requests; wait {seconds} seconds and try again",
   "service.invalidInput": "Check the content you filled in",
   "service.inviteUnavailable": "The invitation has expired; ask the other person for a new link",
@@ -128,6 +131,9 @@ const en = {
 export default {
   en,
   "zh-Hans": {
+    "companion.cardRequestTitle": "访客请求与 {name} 对话",
+    "playnetwork.disconnected": "网页邀请通道断开了，房间内容已保存，可以重新开启。",
+    "playnetwork.unavailable": "暂时无法开启网页邀请。请检查网络与本机 cloudflared，再重试。",
     "service.busy": "操作频繁，请等待 {seconds} 秒后再试",
     "service.invalidInput": "请检查填写的内容",
     "service.inviteUnavailable": "邀请已失效，请向对方索取新链接",
@@ -243,6 +249,9 @@ export default {
   },
 
   "zh-Hant": {
+    "companion.cardRequestTitle": "訪客請求與 {name} 對話",
+    "playnetwork.disconnected": "網頁邀請通道斷線了，房間內容已保存，可以重新開啟。",
+    "playnetwork.unavailable": "暫時無法開啟網頁邀請。請檢查網路與本機 cloudflared，再重試。",
     "service.busy": "操作頻繁，請等待 {seconds} 秒後再試",
     "service.invalidInput": "請檢查填寫的內容",
     "service.inviteUnavailable": "邀請已失效，請向對方索取新連結",
@@ -358,6 +367,9 @@ export default {
   },
 
   ja: {
+    "companion.cardRequestTitle": "ゲストが{name}とのチャットをリクエスト",
+    "playnetwork.disconnected": "ウェブ招待のトンネルが切断されました。ルームの内容は保存済みです。もう一度開けます。",
+    "playnetwork.unavailable": "現在ウェブ招待を開けません。ネットワークとこの Mac の cloudflared を確認してから、もう一度お試しください。",
     "service.busy": "リクエストが多すぎます。{seconds} 秒待ってからもう一度お試しください",
     "service.invalidInput": "入力内容を確認してください",
     "service.inviteUnavailable": "招待は期限切れです。相手に新しいリンクを入手してください",

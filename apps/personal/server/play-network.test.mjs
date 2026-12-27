@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { withRequestLocale } from './i18n.mjs';
 import { PlayNetwork } from './play-network.mjs';
 
 test('network publishes only a validated HTTPS tunnel and cleans up its own child', async () => {
@@ -25,7 +26,12 @@ test('unexpected tunnel exit removes public availability instead of claiming the
   const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => { child.emit('exit'); return true; };
   const network = new PlayNetwork(rooms, { spawn: () => { queueMicrotask(() => child.stderr.write('https://synthetic-friend.trycloudflare.com\nRegistered tunnel connection connIndex=0\n')); return child; } });
   await network.start(); child.emit('exit', 1);
-  assert.equal(network.status().state, 'failed'); assert.equal(rooms.publicOrigin, null); await network.stop();
+  assert.equal(network.status().state, 'failed');
+  assert.equal(rooms.publicOrigin, null);
+  const english = withRequestLocale({ 'accept-language': 'en' }, () => network.status());
+  assert.match(english.error, /invitation tunnel dropped/);
+  assert.match(network.status().error, /网页邀请通道断开/);
+  await network.stop();
 });
 test('stop during listener startup cannot later publish a tunnel', async () => {
   let ready, starts = 0;

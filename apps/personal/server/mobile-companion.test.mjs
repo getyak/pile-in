@@ -685,6 +685,12 @@ test('card creation and its approval run with the Mac owner and access remains A
   const trial = (await f.api('/state')).value.approvals.find(item => item.id === 'card_' + f.requestId);
   assert.equal(trial.state, 'pending');
   assert.equal(trial.cardAgentName, 'agent_a');
+  const translated = await f.api('/state', null, { headers: { 'Accept-Language': 'en' } });
+  const localized = translated.value.approvals.find(item => item.id === trial.id);
+  assert.equal(localized.title, 'Guest request to chat with agent_a');
+  assert.deepEqual(localized.choices.map(choice => choice.key), trial.choices.map(choice => choice.key));
+  assert.equal(localized.choices[0].label, 'Allow this conversation');
+  assert.equal(trial.choices[0].label, '允许本次对话');
   assert.equal(trial.consentDigest, undefined);
   const unsupported = await f.api('/decisions/' + trial.id, { choice: 'once', version: trial.version, clientId: randomUUID(),
     consentDigest: '0'.repeat(64) });

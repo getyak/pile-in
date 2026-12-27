@@ -1,6 +1,8 @@
 // The request-scoped language: a request states the language its client renders in.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { AgentWorkspaces } from './agent-workspaces.mjs';
+import { appendOptions } from './append-options.mjs';
 import { groupText } from './group-sharing.mjs';
 import { ProjectResources } from './project-resources.mjs';
 import { MCPAccess } from './mcp-access.mjs';
@@ -83,4 +85,21 @@ test('a project path reports the required kind in the request language', async (
       status: 403, code: 'project_scope', message: 'This path isn’t a file.',
     });
   });
+});
+
+test('workspace and follow-up messages follow each request without changing the error contract', () => {
+  const store = { get: () => undefined, list: () => [] };
+  const workspace = new AgentWorkspaces(store);
+  const examples = [
+    ['en', 'Only the workspace of an added local Agent can be configured', 'This conversation has no task to append to yet'],
+    ['zh-Hant', '只能設定已加入的本機 Agent 的工作區', '這個對話還沒有可以追加的任務'],
+    ['ja', '追加済みのローカル Agent のワークスペースだけを設定できます', 'この会話にはまだ追加できるタスクがありません'],
+    ['zh-Hans', '只能配置已添加的本机 Agent 的工作区', '这个会话还没有可以追加的任务'],
+  ];
+  for (const [locale, message, reason] of examples) {
+    withRequestLocale({ 'accept-language': locale }, () => {
+      assert.throws(() => workspace.ownerAgent('absent'), { status: 404, code: 'workspace_agent_unavailable', message });
+      assert.deepEqual(appendOptions(store, { id: 'empty' }).queue, { available: false, reason });
+    });
+  }
 });
