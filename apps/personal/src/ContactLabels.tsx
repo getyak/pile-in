@@ -255,65 +255,110 @@ export function ContactLabels({ target, synced, agents = false }: {
   </div>;
 }
 
-export function ContactLabelFilters() {
-  const context = useContactLabels();
-  const [manage, setManage] = useState(false);
-  const [draft, setDraft] = useState<Label>();
-  const [removing, setRemoving] = useState<Label>();
+type LabelEdit = { action: "rename" | "delete"; label: Label };
+
+function LabelEditor({ edit, snapshot, change, close }: {
+  edit: LabelEdit;
+  snapshot: LabelSnapshot;
+  change: (action: LabelAction) => Promise<void>;
+  close: () => void;
+}) {
+  const { label, action } = edit;
+  const [name, setName] = useState(label.name);
+  const nameField = useRef<HTMLInputElement>(null);
+  const confirmationId = useId();
+  useLayoutEffect(() => { nameField.current?.select(); }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useI18n();
-  if (!context) return null;
-  const { snapshot, filterLabels, active, change, toggle, clear, loadError } = context;
-  const visibleLabels = manage ? snapshot.labels : filterLabels;
-  const affected = removing && Object.values(snapshot.assignments).filter(ids => ids.includes(removing.id)).length;
-  const update = async (action: LabelAction) => {
+  const valid = action === "delete" || !!contactLabelNameKey(name);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!valid || busy) return;
     setBusy(true);
     setError("");
     try {
-      await change(action);
-      setDraft(undefined);
-      setRemoving(undefined);
-    } catch (error) { setError(message(error)); }
-    finally { setBusy(false); }
+      await change(action === "rename" ? { action, labelId: label.id, name } : { action, labelId: label.id });
+      close();
+    } catch (error) {
+      setError(message(error));
+      setBusy(false);
+    }
+  };
+
+  return <form className="contact-label-confirm" onSubmit={submit} aria-busy={busy} onKeyDown={event => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (!busy) close();
+  }} data-testid={action === "delete" ? "contact-label-delete-confirm" : undefined}>
+    {action === "rename" ? <label className="contact-label-name">
+      {t("contactprefs.labels.newName")}
+      <input autoFocus ref={nameField} maxLength={48} value={name} readOnly={busy}
+        data-testid="contact-label-new-name" onChange={event => setName(event.target.value)} />
+    </label> : <p id={confirmationId}>{t("contactprefs.labels.deleteConfirm", {
+      name: label.name, count: Object.values(snapshot.assignments).filter(ids => ids.includes(label.id)).length,
+    })}</p>}
+    {error && <p role="alert" className="contact-label-error" data-testid="contact-label-save-error">{error}</p>}
+    <button type="button" autoFocus={action === "delete"} aria-describedby={action === "delete" ? confirmationId : undefined}
+      className="contact-label-edit" onClick={close}
+      disabled={busy} data-testid="contact-label-cancel">{t("common.cancel")}</button>
+    <button type="submit" className={action === "delete" ? "contact-label-action contact-label-delete" : "contact-label-action"} disabled={busy || !valid}
+      data-testid={action === "rename" ? "contact-label-save-name" : "contact-label-confirm-delete"}>
+      {action === "rename" ? t("common.save") : t("contactprefs.labels.deleteAction")}
+    </button>
+  </form>;
+}
+
+export function ContactLabelFilters() {
+  const context = useContactLabels();
+  const [manage, setManage] = useState(false);
+  const [edit, setEdit] = useState<LabelEdit>();
+  const origin = useRef<HTMLButtonElement | null>(null);
+  const toggleRef = useRef<HTMLElement>(null);
+  useI18n();
+  useLayoutEffect(() => {
+    if (edit || !origin.current) return;
+    const button = origin.current;
+    origin.current = null;
+    // A pending save may finish after focus moved to search or another conversation.
+    if (document.activeElement !== document.body) return;
+    if (toggleRef.current?.closest("details")?.open) {
+      (button.isConnected ? button : toggleRef.current).focus();
+    }
+  }, [edit]);
+  if (!context) return null;
+  const { snapshot, filterLabels, active, change, toggle, clear, loadError } = context;
+  const visibleLabels = manage ? snapshot.labels : filterLabels;
+  const begin = (button: HTMLButtonElement, action: LabelEdit["action"], label: Label) => {
+    origin.current = button;
+    setEdit({ action, label });
   };
 
   return <div className="contact-label-filters">
     <details className="contact-label-menu">
-      <summary data-testid="contact-label-filter-toggle"><Tag size={14} aria-hidden="true" />{t("requests.filter.label")}{active.length ? ` · ${active.length}` : ""}</summary>
+      <summary ref={toggleRef} data-testid="contact-label-filter-toggle"><Tag size={14} aria-hidden="true" />{t("requests.filter.label")}{active.length ? ` · ${active.length}` : ""}</summary>
       <div className="contact-label-panel">
         <LabelLoadNotice />
-        {visibleLabels.length ? <div className="contact-label-choices">
-          {visibleLabels.map(label => <div className="contact-label-management-row" key={label.id}>
-            {manage ? <>
-              <span>{label.name}</span>
-              <button type="button" onClick={() => { setDraft(label); setRemoving(undefined); setError(""); }}
-                data-testid={`contact-label-rename-${label.id}`}>{t("contactprefs.labels.rename")}</button>
-              <button type="button" onClick={() => { setRemoving(label); setDraft(undefined); setError(""); }}
-                data-testid={`contact-label-delete-${label.id}`}>{t("contactprefs.labels.delete")}</button>
-            </> : <label><input type="checkbox" checked={active.includes(label.id)} onChange={() => toggle(label.id)}
-              data-testid={`contact-label-filter-${label.id}`} />{label.name}</label>}
-          </div>)}
-        </div> : !loadError && <p className="contact-label-hint">{t("contactprefs.labels.hint")}</p>}
-        {snapshot.labels.length > 0 && <button type="button" className="contact-label-edit" data-testid="contact-label-manage"
-          onClick={() => { setManage(value => !value); setDraft(undefined); setRemoving(undefined); setError(""); }}>
-          {manage ? t("contactprefs.labels.backToFilter") : t("contactprefs.labels.manage")}
-        </button>}
-        {manage && draft && <form className="contact-label-form" onSubmit={event => {
-          event.preventDefault();
-          if (contactLabelNameKey(draft.name) && !busy) void update({ action: "rename", labelId: draft.id, name: draft.name });
-        }}>
-          <input value={draft.name} maxLength={48} aria-label={t("contactprefs.labels.newName")} data-testid="contact-label-new-name"
-            onChange={event => setDraft({ ...draft, name: event.target.value })} />
-          <button type="submit" className="contact-label-action" disabled={busy || !contactLabelNameKey(draft.name)} data-testid="contact-label-save-name">{t("common.save")}</button>
-        </form>}
-        {manage && removing && <div className="contact-label-confirm" data-testid="contact-label-delete-confirm">
-          <p>{t("contactprefs.labels.deleteConfirm", { name: removing.name, count: affected ?? 0 })}</p>
-          <button type="button" className="contact-label-edit" onClick={() => setRemoving(undefined)} disabled={busy}>{t("common.cancel")}</button>
-          <button type="button" className="contact-label-action" disabled={busy} data-testid="contact-label-confirm-delete"
-            onClick={() => void update({ action: "delete", labelId: removing.id })}>{t("contactprefs.labels.deleteAction")}</button>
-        </div>}
-        {error && <p role="alert" className="contact-label-error">{error}</p>}
+        <div className="contact-label-list" hidden={!!edit}>
+          {visibleLabels.length ? <div className="contact-label-choices">
+            {visibleLabels.map(label => <div className="contact-label-management-row" key={label.id}
+              role={manage ? "group" : undefined} aria-label={manage ? label.name : undefined}>
+              {manage ? <>
+                <span>{label.name}</span>
+                <button type="button" onClick={event => begin(event.currentTarget, "rename", label)}
+                  data-testid={`contact-label-rename-${label.id}`}>{t("contactprefs.labels.rename")}</button>
+                <button type="button" className="contact-label-delete" onClick={event => begin(event.currentTarget, "delete", label)}
+                  data-testid={`contact-label-delete-${label.id}`}>{t("contactprefs.labels.delete")}</button>
+              </> : <label><input type="checkbox" checked={active.includes(label.id)} onChange={() => toggle(label.id)}
+                data-testid={`contact-label-filter-${label.id}`} />{label.name}</label>}
+            </div>)}
+          </div> : !loadError && <p className="contact-label-hint">{t("contactprefs.labels.hint")}</p>}
+          {snapshot.labels.length > 0 && <button type="button" className="contact-label-edit" data-testid="contact-label-manage"
+            onClick={() => setManage(value => !value)}>
+            {manage ? t("contactprefs.labels.backToFilter") : t("contactprefs.labels.manage")}
+          </button>}
+        </div>
+        {edit && <LabelEditor edit={edit} snapshot={snapshot} change={change} close={() => setEdit(undefined)} />}
       </div>
     </details>
     {active.length > 0 && <div className="contact-label-row" aria-label={t("contactprefs.labels.activeFilter")}>

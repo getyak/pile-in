@@ -5,7 +5,8 @@
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  min-height: 25px;
+  min-height: var(--pile-control-size);
+  min-width: var(--pile-control-size);
   border-radius: 7px;
   padding: 3px 7px;
   font-size: 11px;
@@ -34,7 +35,8 @@
 }
 .contact-label-menu .contact-label-panel { margin-top: 4px; }
 .contact-label-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px; }
-.im-app .contact-label-form input {
+.im-app :is(.contact-label-form, .contact-label-name) input {
+  min-height: var(--pile-control-size);
   width: 100%;
   min-width: 0;
   padding: 5px 6px;
@@ -51,7 +53,7 @@
   align-items: center;
   gap: 5px;
   width: 100%;
-  min-height: 27px;
+  min-height: var(--pile-control-size);
   padding: 3px 5px;
   font-size: 12px;
   text-align: start;
@@ -60,14 +62,27 @@
 .contact-label-choice > span, .contact-label-management-row > :is(label, span) { flex: 1; min-width: 0; }
 .contact-label-choice[aria-pressed="true"], .contact-label-choice:hover { border-radius: 5px; background: var(--im-hover); }
 .contact-label-choice svg { flex: none; color: var(--im-blue); }
-.contact-label-management-row > label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.contact-label-management-row > label { min-height: var(--pile-control-size); display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .im-app .contact-label-management-row input[type="checkbox"] { width: 13px; height: 13px; margin: 0; accent-color: var(--im-blue); flex: none; }
-.contact-label-management-row button { flex: none; font-size: 10px; color: var(--im-muted); }
+.contact-label-management-row { padding-block: 0; flex-wrap: wrap; }
+.contact-label-management-row > span { flex-basis: 5em; }
+.contact-label-management-row button { font-size: 12px; color: var(--im-blue); border-radius: 6px; padding-inline: 6px; }
+.contact-label-panel button.contact-label-delete { color: var(--danger); }
+.contact-label-action.contact-label-delete { background: color-mix(in srgb, var(--danger) 10%, var(--im-paper)); }
+.contact-label-management-row button:hover { background: var(--im-blue-soft); }
+.contact-label-list:not([hidden]), .contact-label-name { display: grid; gap: 5px; min-width: 0; }
+.contact-label-name { flex: 1 0 100%; font-size: 12px; }
+.contact-label-action, .contact-label-management-row button {
+  min-width: var(--pile-control-size);
+  min-height: var(--pile-control-size);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .im-app .contact-label-panel :is(.contact-label-error, .contact-label-hint, .contact-label-confirm p) { margin: 0; font-size: 11px; line-height: 1.5; }
 .contact-label-error { color: var(--danger); }
 .contact-label-hint { color: var(--im-muted); }
 .contact-label-confirm { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
-.contact-label-confirm p { flex: 1 0 100%; }
+.contact-label-confirm p { flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; }
 .im-agent-directory-group { margin: 4px 0; color: var(--im-muted); }
 .im-agent-directory-group > summary {
   display: flex;

@@ -25,6 +25,16 @@ page.on('pageerror', error => errors.push(error.message));
 // the progress check. The clock is installed for the same reason as in
 // dev/friends-retry-acceptance.mjs: a fixed timer that clears the busy state
 // early must be caught deterministically, without waiting in real time.
+const save = Promise.withResolvers();
+const laterSave = Promise.withResolvers();
+let writes = 0;
+const expectTarget = async button => {
+  await expect(button).toBeVisible();
+  const rect = await button.boundingBox();
+  expect(Math.min(rect.width, rect.height)).toBeGreaterThanOrEqual(44);
+  expect(rect.x).toBeGreaterThanOrEqual(0);
+  expect(rect.x + rect.width).toBeLessThanOrEqual(page.viewportSize().width);
+};
 let reads = 0;
 let hold = false;
 let outcome = 'fail';
@@ -35,6 +45,18 @@ const stale = Promise.withResolvers();
 const held = new Promise(resolve => { release = resolve; });
 await page.route(url => new URL(url).pathname === '/api/contact-labels', async route => {
   if (route.request().method() === 'POST') {
+    writes++;
+    if (writes === 1) return route.fulfill({ status: 503, json: { error: { code: 'retry', message: '稍后再试' } } });
+    if (writes === 3) {
+      await laterSave.promise;
+      expect(route.request().postDataJSON()).toEqual({ action: 'rename', labelId: 'label-1', name: '后来' });
+      return route.fulfill({ json: { revision: 3, labels: [{ id: 'label-1', name: '后来' }], assignments: {} } });
+    }
+    if (writes === 4) {
+      expect(route.request().postDataJSON()).toEqual({ action: 'delete', labelId: 'label-1' });
+      return route.fulfill({ json: { revision: 4, labels: [], assignments: {} } });
+    }
+    await save.promise;
     expect(route.request().postDataJSON()).toEqual({ action: 'rename', labelId: 'label-1', name: '改名' });
     return route.fulfill({ json: { revision: 2, labels: [{ id: 'label-1', name: '改名' }], assignments: {} } });
   }
@@ -57,7 +79,7 @@ try {
   await page.getByTestId('im-nav-contacts').click();
   await page.getByTestId('contact-label-filter-toggle').click();
   const retry = page.getByTestId('contact-label-retry');
-  await expect(retry).toBeVisible();
+  await expectTarget(retry);
   await expect(retry).not.toHaveAttribute('aria-busy', 'true');
   await expect(retry).not.toHaveAttribute('aria-disabled', 'true');
   const before = reads;
@@ -126,19 +148,72 @@ try {
   const beforeWrite = reads;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => reads).toBe(beforeWrite + 1);
-  await page.getByTestId('contact-label-manage').click();
-  await page.getByTestId('contact-label-rename-label-1').click();
-  await page.getByTestId('contact-label-new-name').fill('改名');
-  await page.getByTestId('contact-label-save-name').click();
-  await expect(page.getByTestId('contact-label-new-name')).toHaveCount(0);
+  const manage = page.getByTestId('contact-label-manage');
+  const rename = page.getByTestId('contact-label-rename-label-1');
+  const remove = page.getByTestId('contact-label-delete-label-1');
+  const cancel = page.getByTestId('contact-label-cancel');
+  const field = page.getByTestId('contact-label-new-name');
+  const submit = page.getByTestId('contact-label-save-name');
+  await manage.click();
+  await rename.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('同事');
+  await field.press('Escape');
+  await expect(rename).toBeFocused();
+  await expectTarget(rename);
+  await expectTarget(remove);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await remove.click();
+  await expect(cancel).toBeFocused();
+  await expectTarget(page.getByTestId('contact-label-confirm-delete'));
+  await expectTarget(cancel);
+  await page.screenshot({ path: join(output, 'delete-cancel.png') });
+  await cancel.press('Enter');
+  await expect(remove).toBeFocused();
+  expect(writes).toBe(0);
+  await rename.click();
+  await expect(field).toBeFocused();
+  await expectTarget(submit);
+  await page.keyboard.type('改名');
+  await expect(field).toHaveValue('改名');
+  await field.press('Enter');
+  await expect(page.getByTestId('contact-label-save-error')).toBeVisible();
+  await expect(field).toHaveValue('改名');
+  await submit.click();
+  await expect.poll(() => writes).toBe(2);
+  await expect(cancel).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(field).not.toBeEditable();
+  await page.screenshot({ path: join(output, 'rename-saving.png') });
+  save.resolve();
+  await expect(field).toHaveCount(0);
+  await expect(rename).toBeFocused();
+  expect(writes).toBe(2);
   const failed = page.waitForResponse(response => response.url() === base + '/api/contact-labels' && response.status() === 500);
   stale.resolve();
   await (await failed).finished();
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
   expect(await retry.count()).toBe(0);
+  // A later save cannot take focus away from a new task.
+  await rename.click();
+  await field.fill('后来');
+  await submit.click();
+  await expect.poll(() => writes).toBe(3);
+  const search = page.getByTestId('im-search');
+  await search.focus();
+  laterSave.resolve();
+  await expect(field).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await remove.click();
+  await page.getByTestId('contact-label-confirm-delete').click();
+  await expect(manage).toHaveCount(0);
+  await expect(page.getByTestId('contact-label-filter-toggle')).toBeFocused();
+  expect(writes).toBe(4);
   expect(errors).toEqual([]);
   console.log('PASS contact label retry progress follows the read: ' + output);
 } finally {
+  laterSave.resolve();
+  save.resolve();
   release();
   followUp.resolve();
   stale.resolve();
