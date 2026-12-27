@@ -14,23 +14,29 @@
 .chat-history::backdrop { background: rgb(14 18 40 / 18%); }
 .chat-history-inner { display: flex; flex-direction: column; height: 100%; }
 .chat-history button { background: transparent; color: inherit; font: inherit; border: 0; cursor: pointer; padding: 0; }
+/* Text must follow the dialog surface immediately when appearance changes. */
+.im-app .chat-history button { transition-property: background-color, box-shadow; }
 .chat-history button:hover, .chat-history button:focus-visible { background: var(--im-hover, #8882); }
 .chat-history button:focus-visible { outline: 2px solid var(--find-accent); outline-offset: -2px; }
-.chat-history-title { display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px 22px; font-size: 15px; }
+.chat-history-title { display: flex; align-items: center; gap: 12px; padding: 7px 9px 5px 22px; font-size: 15px; }
 .chat-history-title strong, .chat-hit-text > span > bdi { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-history-title button { display: grid; place-items: center; width: 30px; height: 30px; color: var(--find-muted); border-radius: 50%; }
+.chat-history-title button { display: grid; place-items: center; width: var(--pile-control-size, 44px); height: var(--pile-control-size, 44px); color: var(--find-muted); border-radius: 50%; }
 .chat-history-field { margin: 0 18px; display: flex; align-items: center; gap: 8px; color: var(--find-muted); padding: 0 12px; border: 1px solid var(--find-line); border-radius: 10px; }
 .chat-history-field:focus-within { border-color: var(--find-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--find-accent) 10%, transparent); }
 .chat-history-field input[type=search] { flex: 1; min-width: 0; height: 40px; padding: 0; background: transparent; color: var(--find-ink); font: inherit; font-size: 14px; outline: none; border: none; box-shadow: none; }
-.chat-history-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 0 14px; padding: 6px 18px 0; color: var(--find-muted); font-size: 13px; border-bottom: 1px solid var(--find-line); }
-.chat-history-tabs button, .chat-history-calendar { display: flex; align-items: center; gap: 5px; height: 38px; padding: 0 2px; border-bottom: 2px solid transparent; }
+.chat-history-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; padding: 0 12px; color: var(--find-muted); font-size: 13px; border-bottom: 1px solid var(--find-line); }
+.chat-history-tabs button, .chat-history-calendar { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: var(--pile-control-size, 44px); min-height: var(--pile-control-size, 44px); padding: 0 5px; box-sizing: border-box; border-bottom: 2px solid transparent; }
 .chat-history-tabs button[aria-pressed=true] { color: var(--find-accent); border-bottom-color: currentColor; font-weight: 600; }
-.chat-history-calendar { margin-inline-start: auto; position: relative; cursor: pointer; }
-.chat-history-calendar:focus-within { outline: 2px solid var(--find-accent); }
+.chat-history-date { margin-inline-start: auto; display: flex; align-items: center; }
+.chat-history-calendar { position: relative; cursor: pointer; min-width: 10em; justify-content: flex-end; }
+.chat-history-calendar:focus-within { border-radius: 8px; outline: 2px solid var(--find-accent); outline-offset: -2px; }
 .chat-history-calendar input { position: absolute; inset: 0; width: 100%; min-width: 0; height: 100%; opacity: 0; cursor: pointer; }
+/* Reserve the native editor's width even on blur, so a result stays under the pointer. */
+.chat-history-calendar:has(input:focus-visible) { color: transparent; }
+.chat-history-calendar input:focus-visible { opacity: 1; box-sizing: border-box; padding-inline: 6px; font: inherit; color: var(--find-ink); background: transparent; outline: none; border: 0; }
 .chat-history-results { overflow: auto; flex: 1; overscroll-behavior: contain; padding: 6px; }
 .chat-history-results > p, .chat-history-results .chat-history-more { display: block; margin: 20px auto; text-align: center; font-size: 13px; color: var(--find-muted); }
-.chat-history-results .chat-history-more { padding: 8px 14px; color: var(--find-accent); }
+.chat-history-results .chat-history-more { min-height: var(--pile-control-size, 44px); padding: 8px 14px; color: var(--find-accent); }
 .chat-history .chat-hit { display: flex; width: 100%; align-items: flex-start; gap: 12px; padding: 13px 14px; border-radius: 10px; text-align: start; }
 .chat-hit .im-avatar { flex: none; width: 34px; height: 34px; }
 .chat-hit-text { display: grid; flex: 1; min-width: 0; gap: 4px; font-size: 14px; line-height: 1.5; }
