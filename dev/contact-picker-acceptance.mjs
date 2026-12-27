@@ -91,20 +91,58 @@ try {
   await expect(page.getByTestId('im-member-design')).toHaveCount(0);
   await page.getByTestId('im-group-search').press('Enter');
   await expect(page.getByTestId('im-group-editor')).toBeVisible();
-  await page.getByTestId('im-group-search-clear').click();
+  const search = page.getByTestId('im-group-search');
+  for (const key of ['Shift+Enter', 'Control+Enter', 'Meta+Enter', 'Alt+Enter']) {
+    await search.press(key);
+    await expect(page.getByTestId('im-group-editor')).toBeVisible();
+  }
+  assert.equal(host.store.require('thread', thread.id).version, original.version, 'search must never save the form');
+  const reviewChoice = page.getByTestId('im-member-review');
+  await search.press('ArrowDown');
+  await expect(reviewChoice).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(reviewChoice).not.toBeChecked();
+  await expect(page.getByTestId('im-group-editor')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(reviewChoice).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Claude Code');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(page.getByTestId('im-member-offline')).toBeHidden();
+  await expect(page.getByTestId('im-group-selection-count')).toHaveText('4');
   await page.getByTestId('im-member-design').focus(); await page.keyboard.press('Space');
   await expect(page.getByTestId('im-selected-design')).toHaveCount(0);
   await page.keyboard.press('Space'); await expect(page.getByTestId('im-selected-design')).toBeVisible();
   check('search, categories, empty states and keyboard toggles retain selection without reordering');
 
-  for (const [width, height, mode] of [[1200,800,'dark'], [560,800,'light'], [390,680,'light'], [820,480,'light']]) {
+  for (const [width, height, mode] of [[1200,800,'dark'], [560,800,'light'], [390,680,'light'], [320,480,'dark'], [820,480,'light']]) {
     await page.setViewportSize({ width, height }); await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
     await bounds(); await capture(`02-layout-${width}-${height}-${mode}`);
+    const closeFits = await page.getByTestId('personal-modal-close').evaluate(button => {
+      const header = button.closest('header').getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      return rect.top >= header.top && rect.bottom <= header.bottom && rect.left >= header.left && rect.right <= header.right;
+    });
+    assert.ok(closeFits, 'the entire close button must fit in its header at ' + width);
     await page.getByTestId('im-group-settings-toggle').click();
-    await expect(page.getByTestId('im-group-silence')).toBeVisible();
+    await expect(page.getByTestId('im-group-silence')).toBeInViewport({ ratio: 0.95 });
+    await expect(page.getByTestId('im-group-silence')).toHaveAccessibleName('Agent 回复要求');
+    await expect.poll(async () => {
+      const summary = await page.getByTestId('im-group-settings-toggle').boundingBox();
+      const label = await page.getByTestId('im-group-reply-label').boundingBox();
+      return label.y - summary.y - summary.height;
+    }).toBeGreaterThanOrEqual(-1);
+    for (const id of ['personal-modal-close', 'im-group-filter-human', 'im-member-remove-review', 'im-group-save', 'im-group-cancel', 'im-group-settings-toggle']) {
+      const rect = await page.getByTestId(id).boundingBox();
+      assert.ok(rect.height >= 44 && rect.width >= 44, id + ' at ' + width);
+    }
     await expect(page.getByTestId('im-policy-design')).toHaveAttribute('aria-label', '产品品味官 @design的响应策略');
     await expect(page.getByTestId('im-policy-review')).toHaveAttribute('aria-label', '产品品味官 @review的响应策略');
     await bounds(); await capture(`03-settings-${width}-${height}-${mode}`);
+    await page.getByTestId('im-member-remove-review').focus();
+    await expect(page.getByTestId('im-member-remove-review')).toBeInViewport({ ratio: 0.95 });
     await page.getByTestId('im-group-settings-toggle').click();
   }
   check('long directory, dark mode, reduced motion and narrow/short layouts keep controls reachable');
@@ -127,6 +165,7 @@ try {
 
   await open();
   await page.getByTestId('im-member-remove-design').click();
+  await expect(page.getByTestId('im-member-remove-review')).toBeFocused();
   await page.getByTestId('im-group-cancel').click();
   await open(); await expect(page.getByTestId('im-selected-design')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -153,15 +192,26 @@ try {
   check('cancel discards changes; one contact starts a DM and two create a named group');
 
   const group = host.store.list('thread').find(item => item.title === '新的讨论室');
-  host.store.put('thread', { ...group, memberIds: [...group.memberIds, 'historical_missing'] });
+  host.store.put('thread', { ...group, memberIds: [...group.memberIds, 'historical_missing'],
+    responsePolicies: { ...group.responsePolicies, historical_missing: 'manual' } });
   await page.reload(); await open();
   await expect(page.getByTestId('im-selected-historical_missing')).toContainText('未找到的成员');
   await page.getByTestId('im-group-filter-human').click();
   await expect(page.getByTestId('im-selected-historical_missing')).toBeVisible();
+  await name.fill('保留历史成员');
+  await page.getByTestId('im-group-save').click();
+  await expect(page.getByTestId('im-group-editor')).toHaveCount(0);
+  const preserved = host.store.require('thread', group.id);
+  assert.equal(preserved.title, '保留历史成员');
+  assert.ok(preserved.memberIds.includes('historical_missing'));
+  assert.equal(preserved.responsePolicies.historical_missing, 'manual');
+  await open();
   await page.getByTestId('im-member-remove-historical_missing').click();
   await expect(page.getByTestId('im-selected-historical_missing')).toHaveCount(0);
-  check('missing historical contacts stay represented until explicitly removed');
-  await page.getByTestId('im-group-cancel').click();
+  await page.getByTestId('im-group-save').click();
+  await expect(page.getByTestId('im-group-editor')).toHaveCount(0);
+  assert.ok(!host.store.require('thread', group.id).memberIds.includes('historical_missing'));
+  check('renaming retains missing historical contacts and their policies until explicit removal');
   await page.getByTestId('im-new').click();
   await page.getByTestId('im-new-group').click();
   await page.getByTestId('im-member-human').check();

@@ -224,7 +224,11 @@ try {
   const sameName = await browser.newPage();
   await sameName.goto(origin);
   for (const id of ['im-new', 'im-new-group', 'im-group-filter-human']) await sameName.getByTestId(id).click();
-  for (const id of [peer.code, other.code]) await sameName.getByTestId('im-member-friend-' + id).check();
+  for (const id of [peer.code, other.code]) {
+    await sameName.getByTestId('im-member-friend-' + id).check();
+    const remove = sameName.getByTestId('im-member-remove-friend-' + id);
+    assert.ok((await remove.getAttribute('aria-label')).includes(id), 'same-name removal identifies the exact friend');
+  }
   await expect(sameName.getByTestId('im-group-name')).toHaveAttribute('placeholder', '已添加好友等人的群聊');
   await sameName.getByTestId('im-group-save').click();
   await expect(sameName.getByTestId('friends-group-input')).toBeVisible();

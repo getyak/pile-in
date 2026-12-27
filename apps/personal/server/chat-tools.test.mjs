@@ -802,3 +802,59 @@ test('ACP scopes never extend ordinary chat grants to other run types or binding
     assert.ok(!acpChat(thread,{...run,...change}));
   }
 });
+
+test('a historical ID is absent from room reads and reappearance expires a pending send', t => {
+  const f = fixture(t);
+  const target = f.messenger.createChat({ kind: 'group', title: '流程', memberIds: ['planner', 'writer'] });
+  target.memberIds.push('former-agent');
+  f.store.put('thread', target);
+  const view = f.call('get_room_members', { roomId: target.id });
+  assert.deepEqual(view.members.map(person => person.id), ['self', 'planner', 'writer']);
+  const pending = f.call('send_message', { roomId: target.id, text: '安排下一次讨论' });
+  f.store.put('contact', { id: 'former-agent', name: '回到群里', kind: 'human', version: 1 });
+  assert.throws(() => f.approve(pending), error => error.code === 'chat_scope_changed');
+  assert.equal(f.store.require('thread', target.id).messages.length, 0);
+});
+
+test('retained membership without a contact does not stop a new run using room tools', t => {
+  const f = fixture(t);
+  const target = f.messenger.createChat({ kind: 'group', title: '保留群成员历史', memberIds: ['planner', 'writer'] });
+  const run = structuredClone(f.thread.runs[0]);
+  run.participantMemberships = structuredClone(target.members);
+  run.participantSnapshot = target.memberIds.map(id => ({ id }));
+  target.runs.push(run);
+  target.memberIds.push('former-agent');
+  target.members.push({ contactId: 'former-agent', membershipId: 'previous' });
+  f.store.put('thread', target);
+  const context = { threadId: target.id, runId: run.id };
+  assert.deepEqual(f.tools.context(context).audienceIds, ['self', 'planner', 'writer']);
+  f.store.put('contact', { id: 'former-agent', kind: 'human', name: '回到群里', version: 1 });
+  assert.throws(() => f.tools.context(context), { code: 'chat_scope_changed' });
+});
+
+test('identical artifact audience at proposal, approval and delivery despite an absent historical member', t => {
+  const f = fixture(t);
+  f.store.updateThread(f.thread.id, source => {
+    source.kind = 'group';
+    source.memberIds.push('former-source');
+    source.members.push({ contactId: 'former-source', membershipId: 'previous-source' });
+  });
+  const target = f.messenger.createChat({ kind: 'group', title: '查看作品', memberIds: ['planner', 'writer'] });
+  target.memberIds.push('former-agent');
+  target.members.push({ contactId: 'former-agent', membershipId: 'previous' });
+  f.store.put('thread', target);
+  const checked = [];
+  f.tools.options.creation = { readDependenciesAllowed: (_thread, _reads, audience) => {
+    checked.push([...audience].sort());
+    return !audience.some(id => id.startsWith('former-'));
+  } };
+  f.store.updateThread(f.thread.id, thread => {
+    thread.runs[0].artifactReads = [{ artifactId: 'sample', revisionId: 'rev-1', paths: ['notes.md'] }];
+  });
+  const pending = f.call('send_message', { roomId: target.id, text: '作品要点' });
+  f.approve(pending);
+  const sent = f.store.require('thread', target.id).messages.at(-1);
+  assert.deepEqual(sent.recipientIds, ['self', 'planner', 'writer']);
+  const source = ['planner', 'self'], recipients = [...sent.recipientIds].sort();
+  assert.deepEqual(checked, [source, recipients, source, recipients]);
+});

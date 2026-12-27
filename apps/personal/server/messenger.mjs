@@ -313,12 +313,28 @@ export class Messenger {
     });
   }
 
-  members(values, threadId) {
+  members(values, thread) {
     if (!Array.isArray(values) || values.length < 1 || values.length > 30 || values.some(v => typeof v !== 'string')) fail(t('serverchat.group.memberCount'));
     const ids = [...new Set([SELF, ...values])];
-    for (const memberId of ids) { const contact = this.store.require('contact', memberId); if (contact.externalGuest && (!threadId || contact.groupId !== threadId)) fail(t('serverchat.group.guestScope'), 403, 'guest_scope'); }
+    for (const memberId of ids) {
+      // A missing historical ID can stay in its own roster. Never admit it as a new member.
+      const existing = memberId !== SELF && thread?.memberIds.includes(memberId);
+      const contact = existing ? this.store.get('contact', memberId) : this.store.require('contact', memberId);
+      if (contact?.externalGuest && (!thread || contact.groupId !== thread.id)) fail(t('serverchat.group.guestScope'), 403, 'guest_scope');
+    }
     if (ids.length < 2) fail(t('serverchat.group.needOtherContact'));
     return ids;
+  }
+  rosterContacts(thread, { actorId, publication, taskPlan } = {}) {
+    // Keep historical IDs in the editor, never in new delivery or execution snapshots.
+    const editableGroup = thread.kind === 'group' && !thread.purpose && !thread.taskTeam &&
+      !thread.agentDirect && !thread.sharedAgent && !thread.federatedAgentScope && !taskPlan;
+    return thread.memberIds.flatMap(memberId => {
+      if (!editableGroup || memberId === SELF || memberId === actorId || this.options.groupSharing?.inScope(publication, memberId)) {
+        return [this.store.require('contact', memberId)];
+      }
+      return this.store.get('contact', memberId) ?? [];
+    });
   }
   senderPortrait(contactId, name) {
     const { id, kind, color, icon, avatar, avatarAgent, discovered } = identity(this.store.require('contact', contactId));
@@ -517,18 +533,30 @@ export class Messenger {
   updateChat(threadId, body) {
     const thread = this.store.require('thread', threadId);
     if (thread.kind !== 'group' || agentPair(thread, this.store)) fail(t('serverchat.group.membersOnly'));
-    if (thread.taskTeam?.finishedAt || (thread.taskTeam && body.memberIds && !isDeepStrictEqual(this.members(body.memberIds, threadId).sort(), [...thread.memberIds].sort()))) {
+    if (thread.taskTeam?.finishedAt || (thread.taskTeam && body.memberIds && !isDeepStrictEqual(this.members(body.memberIds, thread).sort(), [...thread.memberIds].sort()))) {
       fail(t('serverchat.team.membersLocked'), 409, 'task_team_scope');
     }
     if (body.version !== thread.version) fail(t('serverchat.group.updated'), 409, 'version_conflict');
-    const memberIds = body.memberIds === undefined ? thread.memberIds : this.members(body.memberIds, threadId);
+    const memberIds = body.memberIds === undefined ? thread.memberIds : this.members(body.memberIds, thread);
     // Ordinary accepted replies retain snapshots; artifact grants are rechecked below.
-    const members = memberIds.map(contactId => thread.members.find(m => m.contactId === contactId) || { contactId, membershipId: id('membership'), visibleAfterMessageId: thread.messages.at(-1)?.id || null });
+    const members = memberIds.flatMap(contactId => {
+      const prior = thread.members.find(member => member.contactId === contactId);
+      if (prior) return [prior];
+      if (thread.memberIds.includes(contactId) && !this.store.get('contact', contactId)) return [];
+      return [{ contactId, membershipId: id('membership'), visibleAfterMessageId: thread.messages.at(-1)?.id || null }];
+    });
     const responsePolicies = { ...thread.responsePolicies };
+    // Keep established preferences for known Agents when they leave and rejoin.
+    for (const prior of thread.memberIds) {
+      if (!memberIds.includes(prior) && !this.store.get('contact', prior)) delete responsePolicies[prior];
+    }
     if (body.responsePolicies !== undefined) {
       if (!body.responsePolicies || typeof body.responsePolicies !== 'object' || Array.isArray(body.responsePolicies)) fail(t('serverchat.group.responsePoliciesObject'));
       for (const [contactId, policy] of Object.entries(body.responsePolicies)) {
-        if (!memberIds.includes(contactId) || this.store.require('contact', contactId).kind !== 'agent' || !policies.includes(policy)) fail(t('serverchat.group.responsePoliciesScope'));
+        if (!memberIds.includes(contactId) || !policies.includes(policy)) fail(t('serverchat.group.responsePoliciesScope'));
+        const contact = this.store.get('contact', contactId);
+        if (!contact && responsePolicies[contactId] === policy) continue;
+        if (contact?.kind !== 'agent') fail(t('serverchat.group.responsePoliciesScope'));
         responsePolicies[contactId] = policy;
       }
     }
@@ -615,8 +643,10 @@ export class Messenger {
     // belong to the earlier turn, including @all and other Agents' names.
     const addressedText = accountGroupReply ?? basic.text;
     const mentions = mentionedHandles(addressedText);
-    const agents = thread.memberIds.filter(memberId => memberId !== SELF)
-      .map(memberId => this.publicContact(this.store.require('contact', memberId)))
+    const participants = this.rosterContacts(thread, { actorId, publication, taskPlan });
+    const recipientIds = participants.map(member => member.id);
+    const agents = participants.filter(member => member.id !== SELF)
+      .map(member => this.publicContact(member))
       .filter(contact => contact.kind === 'agent' && (!this.options.groupSharing || this.options.groupSharing.agentAllowed(thread, contact.id)));
     const personalGroup = thread.kind === 'group' && !thread.purpose && !publication && actorId === SELF;
     const plan = taskPlan || (!artifactHandoff && personalGroup && !explicitReply ? explicitGroupPlan(basic.text, agents) : null);
@@ -682,16 +712,15 @@ export class Messenger {
         imPolicy: { allowSilence: !artifactHandoff && !plan && (thread.responsePolicies[contact.id] !== 'always') && (thread.allowSilence ?? imSettings(this.store).allowSilence), allowReactions: !artifactHandoff && !plan },
         ...(plan ? { groupStage: stage, groupTask: { instruction, step: index + 1, total: plan.total,
           ...(taskPlan ? { sharePrevious, shareAttachments } : {}) }, preservePending: true } : {}),
-        participantMemberships: structuredClone(thread.members),
-        participantSnapshot: thread.memberIds.map(x => { const { instructions: _instructions, ...peer } = identity(this.store.require('contact', x)); return peer; }),
+        participantMemberships: structuredClone(thread.members.filter(m => recipientIds.includes(m.contactId))),
+        participantSnapshot: participants.map(member => { const { instructions: _instructions, ...peer } = identity(member); return peer; }),
         conversationSnapshot: { kind: thread.kind, title: thread.title, version: thread.version,
           ...(agentPair(thread, this.store) && { agentDirect: { ownerVisible: true, fixedMembership: true } }),
           ...(!deviceRequest && thread.kind === 'direct' && contact.systemRole === 'guide' ? { guide: this.options.guideContext?.(),
             ...(scoutHistory?.length && { accountHistory: [...scoutHistory].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt)) }) } : {}),
-          attention: { addressedContactIds: thread.memberIds.filter(contactId => {
-            const member = this.store.require('contact', contactId);
-            return member.kind === 'agent' && (artifactHandoff || plan ? contactId === contact.id : mentions.has('all') || mentions.has(member.handle));
-          }), replyToContactId: reply?.contactId || null,
+          attention: { addressedContactIds: participants.filter(member => member.kind === 'agent' &&
+            (artifactHandoff || plan ? member.id === contact.id : mentions.has('all') || mentions.has(member.handle))
+          ).map(member => member.id), replyToContactId: reply?.contactId || null,
           explicitlyAddressed: Boolean(artifactHandoff || plan) || thread.kind === 'direct' || mentions.has('all') || mentions.has(contact.handle) || reply?.contactId === contact.id } },
         visibleAfterMessageId: thread.members.find(m => m.contactId === contact.id)?.visibleAfterMessageId || null,
         responsePolicy: thread.kind === 'direct' ? 'direct' : thread.responsePolicies[contact.id] || 'auto' };
@@ -716,7 +745,7 @@ export class Messenger {
         ...(deferredExecutionKey && { ownedWorkspaceExecution: 'pending', ownedWorkspaceExecutionKey: deferredExecutionKey }) });
     }
     const message = thread.messages.find(m => m.id === messageId);
-    Object.assign(message, { contactId: actorId, recipientIds: [...thread.memberIds], replyTo: reply?.id || null, ...(publication ? { groupShareId: publication.id } : {}), ...(skippedContacts.length ? { skippedContacts } : {}), deliveryState: publication ? 'saved' : thread.memberIds.some(x => x !== SELF && this.store.require('contact', x).kind === 'human') ? 'local_only' : 'saved' });
+    Object.assign(message, { contactId: actorId, recipientIds, replyTo: reply?.id || null, ...(publication ? { groupShareId: publication.id } : {}), ...(skippedContacts.length ? { skippedContacts } : {}), deliveryState: publication ? 'saved' : participants.some(member => member.id !== SELF && member.kind === 'human') ? 'local_only' : 'saved' });
     if (workspaceTrigger) Object.assign(message, { role: 'system', contactId: null, trigger: `agent_workspace_${workspaceTrigger.kind}` });
     this.options.groupSharing?.acceptedMessage(publication, inputs.length);
     if (!inputs.length) thread.summary = basic.text.slice(0, 120);
