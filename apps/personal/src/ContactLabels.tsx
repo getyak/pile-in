@@ -319,8 +319,12 @@ function LabelEditor({ edit, snapshot, change, close }: {
 
 export function ContactLabelFilters() {
   const context = useContactLabels();
-  const [managing, setManage] = useState(false);
+  const [manage, setManage] = useState(false);
   const [edit, setEdit] = useState<LabelEdit>();
+  const hasLocalLabels = !!context?.snapshot.labels.length;
+  useEffect(() => {
+    if (!hasLocalLabels) setManage(false);
+  }, [hasLocalLabels]);
   const origin = useRef<HTMLButtonElement | null>(null);
   const toggleRef = useRef<HTMLElement>(null);
   useI18n();
@@ -336,7 +340,6 @@ export function ContactLabelFilters() {
   }, [edit]);
   if (!context) return null;
   const { snapshot, filterLabels, active, change, toggle, clear, loadError } = context;
-  const manage = managing && snapshot.labels.length > 0;
   const visibleLabels = manage ? snapshot.labels : filterLabels;
   const begin = (button: HTMLButtonElement, action: LabelEdit["action"], label: Label) => {
     origin.current = button;

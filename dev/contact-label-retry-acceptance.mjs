@@ -225,7 +225,8 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const many = page.getByTestId('contact-label-delete-many-0');
   await expect(manage).toBeVisible();
-  if (await page.getByTestId('contact-label-filter-many-0').isVisible()) await manage.click();
+  await expect(page.getByTestId('contact-label-filter-many-0')).toBeVisible();
+  await manage.click();
   await many.click();
   const confirm = page.getByTestId('contact-label-confirm-delete');
   await confirm.click();
