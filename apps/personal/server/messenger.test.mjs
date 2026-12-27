@@ -736,6 +736,17 @@ test('group editing can retain or remove a missing contact but cannot enroll or 
   assert.deepEqual(changed.body.memberIds, memberIds);
   assert.equal(changed.body.responsePolicies[missing], 'manual');
   assert.deepEqual(changed.body.members, current.members, 'no synthetic membership for a missing ID');
+  const handle = f.store.require('contact', 'agent_codex').handle;
+  const sent = await f.api(`/threads/${chat.id}/messages`, { text: '@' + handle + ' 看看新群名', clientId: key() });
+  assert.equal(sent.status, 200);
+  const accepted = f.store.require('thread', chat.id);
+  assert.equal(accepted.runs.length, 1);
+  const [run] = accepted.runs;
+  assert.equal(run.contactId, 'agent_codex');
+  assert.deepEqual(run.conversationSnapshot.attention.addressedContactIds, ['agent_codex']);
+  assert.ok(!run.participantSnapshot.some(person => person.id === missing));
+  assert.ok(!accepted.messages.find(message => message.id === run.messageId).recipientIds.includes(missing));
+  await f.wait(chat.id, thread => thread.runs[0].status === 'completed');
   const removed = await edit({ version: changed.body.version, memberIds: current.memberIds });
   assert.equal(removed.status, 200);
   assert.equal(removed.body.responsePolicies[missing], undefined);

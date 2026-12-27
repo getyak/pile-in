@@ -70,7 +70,7 @@ export class GroupSharing extends Playrooms {
       for (const old of this.store.list('play_room').filter(r => r.threadId === threadId && !r.closedAt)) {
         old.closedAt = this.stamp(); for (const participant of old.participants.filter(p => !p.isOwner && !p.removedAt)) participant.removedAt = this.stamp(); this.store.put('play_room', old);
       }
-      const retired = thread.memberIds.filter(contactId => this.store.require('contact', contactId).externalGuest);
+      const retired = thread.memberIds.filter(contactId => this.store.get('contact', contactId)?.externalGuest);
       if (retired.length) { thread.memberIds = thread.memberIds.filter(contactId => !retired.includes(contactId)); thread.members = thread.members.filter(m => !retired.includes(m.contactId)); thread.version++; this.store.put('thread', thread); }
       const roomId = id('pr'), token = randomBytes(32).toString('base64url');
       const credential = { id: roomId, type: 'play-invite', url: `https://agentroom.invalid/${roomId}`, credentialVersion: 1 };
@@ -107,11 +107,19 @@ export class GroupSharing extends Playrooms {
     const thread = this.member(threadId, viewerId), room = this.current(threadId);
     return room ? this.project(room, viewerId) : { threadId, legacyJobs: viewerId === 'self' ? this.legacyJobs(threadId) : [], uncertainRuns: viewerId === 'self' ? this.uncertainRuns(threadId) : [], migrationWarnings: viewerId === 'self' ? this.migrationWarnings(threadId) : [], thread: { id: thread.id, title: thread.title }, share: null, roster: this.roster(thread) };
   }
+  inScope(room, contactId) {
+    return contactId === 'self' || room?.agents.some(a => a.contactId === contactId) ||
+      room?.participants.some(p => p.id === contactId && !p.removedAt);
+  }
   roster(thread, publicScope = false) {
     this.retireExpired(thread);
     const room = this.current(thread.id);
-    return thread.memberIds.filter(contactId => !publicScope || !room || contactId === 'self' || room.agents.some(a => a.contactId === contactId) || room.participants.some(p => p.id === contactId && !p.removedAt)).map(contactId => {
-      const contact = this.store.require('contact', contactId), guest = room?.participants.find(p => p.id === contactId && !p.removedAt);
+    return thread.memberIds.flatMap(contactId => {
+      const required = this.inScope(room, contactId);
+      if (publicScope && room && !required) return [];
+      const contact = required ? this.store.require('contact', contactId) : this.store.get('contact', contactId);
+      if (!contact) return [];
+      const guest = room?.participants.find(p => p.id === contactId && !p.removedAt);
       const runs = thread.runs.filter(r => r.contactId === contactId && !terminal(r));
       return { ...person(contact), name: contactId === 'self' && room ? room.hostName : contact.name, membership: 'joined',
         presence: contactId === 'self' ? 'host' : contact.kind === 'agent' ? 'unknown' : guest?.lastSeenAt && this.clock() - Date.parse(guest.lastSeenAt) < 45000 ? 'recently_active' : 'unknown',

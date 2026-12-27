@@ -130,7 +130,7 @@ export class ChatTools {
   directorySnapshot(context, target) { return this.snapshot(target, this.ownerGroup(context, target)); }
   canReadRoom(context, target) { try { this.room(context, target.id); return true; } catch { return false; } }
   directoryEntry(context, target) {
-    return { id: target.id, name: target.title, kind: target.kind, version: target.version, memberCount: target.memberIds.length,
+    return { id: target.id, name: target.title, kind: target.kind, version: target.version, memberCount: this.messenger.rosterContacts(target).length,
       joined: target.memberIds.includes(context.contact.id), canReadMessages: this.canReadRoom(context, target) };
   }
   directoryContext(thread, run) {
@@ -147,11 +147,17 @@ export class ChatTools {
     this.capture(context, selected.map(target => this.directorySnapshot(context, target)));
     return { scope: 'owner_group_directory', metadataOnly: true, totalGroups: groups.length, complete: selected.length === groups.length, rooms };
   }
-  snapshot(thread, directory = false) { return { roomId: thread.id, ...(directory ? { scope: 'owner_group_directory' } : {}), sharingIdentity: this.sharingIdentity(thread.id), members: membership(thread), bindings: Object.fromEntries(thread.memberIds.map(id => [id, this.identity(id)])) }; }
+  snapshot(thread, directory = false) {
+    // A missing ID is a dependency too. Restoring it must invalidate this read or pending action.
+    const present = new Set(this.messenger.rosterContacts(thread).map(contact => contact.id));
+    return { roomId: thread.id, ...(directory ? { scope: 'owner_group_directory' } : {}), sharingIdentity: this.sharingIdentity(thread.id),
+      members: membership(thread), bindings: Object.fromEntries(thread.memberIds.map(id => [id, present.has(id) ? this.identity(id) : null])) };
+  }
   assertSnapshot(snapshot) {
     const thread = this.store.get('thread', snapshot.roomId);
     const directory = snapshot.scope === 'owner_group_directory';
-    if (!thread || (directory ? thread.kind !== 'group' || thread.purpose || thread.taskTeam || !thread.memberIds.includes('self') : this.publicRoom(thread.id)) || this.sharingIdentity(thread.id) !== (snapshot.sharingIdentity || null) || !same(membership(thread), snapshot.members) || !Object.entries(snapshot.bindings).every(([id, binding]) => this.store.get('contact', id) && this.identity(id) === binding)) fail('chat_scope_changed', t('serverchat.chattools.membersChanged'));
+    if (!thread || (directory ? thread.kind !== 'group' || thread.purpose || thread.taskTeam || !thread.memberIds.includes('self') : this.publicRoom(thread.id)) || this.sharingIdentity(thread.id) !== (snapshot.sharingIdentity || null) || !same(membership(thread), snapshot.members) ||
+        !Object.entries(snapshot.bindings).every(([id, binding]) => this.store.get('contact', id) ? this.identity(id) === binding : binding === null)) fail('chat_scope_changed', t('serverchat.chattools.membersChanged'));
   }
   assertReads(dependencies = []) {
     for (const dep of dependencies) {
@@ -282,7 +288,7 @@ export class ChatTools {
     }
     if (name === 'get_room_members') {
       const target = this.directoryRoom(context, args.roomId); this.capture(context, [this.directorySnapshot(context, target)]);
-      return { roomId: target.id, version: target.version, joined: target.memberIds.includes(context.contact.id), canReadMessages: this.canReadRoom(context, target), members: target.memberIds.map(id => this.publicContact(this.store.require('contact', id))) };
+      return { roomId: target.id, version: target.version, joined: target.memberIds.includes(context.contact.id), canReadMessages: this.canReadRoom(context, target), members: this.messenger.rosterContacts(target).map(contact => this.publicContact(contact)) };
     }
     const target = this.room(context, args.roomId);
     let messages = this.visibleMessages(context, target);
@@ -363,7 +369,7 @@ export class ChatTools {
     if ((name === 'send_message' || name === 'send_direct_message') && !args.text?.trim() && !fileList.length) {
       fail('invalid_tool_input', t('serverchat.chattools.messageOrAttachmentRequired'), 400);
     }
-    const memberIds = name === 'create_room' ? [...new Set(['self', actor.id, ...args.memberIds])] : name === 'send_direct_message' ? [...new Set(['self', actor.id, args.contactId])] : target.memberIds;
+    const memberIds = name === 'create_room' ? [...new Set(['self', actor.id, ...args.memberIds])] : name === 'send_direct_message' ? [...new Set(['self', actor.id, args.contactId])] : this.messenger.rosterContacts(target).map(contact => contact.id);
     if (target?.taskTeam?.finishedAt) fail('task_team_finished', t('serverchat.task.finished'), 409);
     const task = args.taskSteps ? { title: args.name, text: args.text, steps: args.taskSteps, sourceMessageId: context.run.messageId } : null;
     if (task) {
@@ -512,7 +518,7 @@ export class ChatTools {
         const attachments = [...copied, ...generated].map(file => ({ ...file, id: id('att') }));
         const text = action.input.text ?? '';
         target.messages.push({ id: messageId, role: 'assistant', text, attachments, contactId: action.actorId,
-          contactSnapshot: this.messenger.senderPortrait(action.actorId, action.actorName), recipientIds: [...target.memberIds], createdAt: now(), deliveryState: 'saved',
+          contactSnapshot: this.messenger.senderPortrait(action.actorId, action.actorName), recipientIds: this.messenger.rosterContacts(target).map(contact => contact.id), createdAt: now(), deliveryState: 'saved',
           chatActionId: decision.id, originRunId: action.sourceRunId, chatToolReads: action.reads.map(dep => ({ ...dep, shareActionId: action.id })), artifactReads: deliveryReads });
         target.updatedAt = now(); target.summary = (text || attachments.map(file => file.name).join('、')).slice(0, 120); wroteTargetSummary = true; this.store.put('thread', target);
       }
@@ -527,7 +533,7 @@ export class ChatTools {
     if (receipt && !(action.name === 'send_direct_message' && receipt.threadId === fresh.id)) {
       const receiptText = `${action.actorName}已完成：${receipt.title}${receipt.messageId ? '，消息已保存在该聊天' : ''}。`;
       fresh.messages.push({ id: id('msg'), role: 'assistant', text: receiptText,
-        attachments: [], contactId: action.actorId, contactSnapshot: this.messenger.senderPortrait(action.actorId, action.actorName), recipientIds: [...fresh.memberIds], createdAt: now(), chatActionReceipt: receipt });
+        attachments: [], contactId: action.actorId, contactSnapshot: this.messenger.senderPortrait(action.actorId, action.actorName), recipientIds: this.messenger.rosterContacts(fresh).map(contact => contact.id), createdAt: now(), chatActionReceipt: receipt });
       fresh.updatedAt = now();
       if (!(receipt.threadId === fresh.id && wroteTargetSummary)) fresh.summary = receiptText.slice(0, 120);
     }

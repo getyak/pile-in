@@ -27,6 +27,21 @@ async function fixture(t) {
   const enter = async (nickname = '朋友', clientId = crypto.randomUUID()) => request('/g-api/join', { invite: sharing.invitation(sharing.info(thread.id, 'self').id).token, nickname, clientId });
   return { store, messenger, sharing, thread, request, prepare, publish, enter };
 }
+test('a historical ID is retained locally but cannot be invited as an Agent or listed as present', async t => {
+  const f = await fixture(t);
+  const thread = f.store.require('thread', f.thread.id);
+  thread.memberIds.push('former-agent');
+  f.store.put('thread', thread);
+  assert.throws(() => f.prepare({ agents: [{ contactId: 'former-agent', persona: '—' }] }));
+  const draft = f.prepare();
+  assert.equal(draft.threadId, thread.id);
+  assert.ok(!JSON.stringify(draft).includes('former-agent'));
+  assert.ok(f.store.require('thread', thread.id).memberIds.includes('former-agent'));
+  f.publish();
+  const guest = await f.enter();
+  assert.equal(guest.status, 201);
+  assert.ok(!JSON.stringify(guest.body).includes('former-agent'));
+});
 test('sharing is a permission on an existing group and a draft reveals no context', async t => {
   const f = await fixture(t), prepared = f.prepare(); assert.equal(prepared.threadId, f.thread.id); assert.equal(f.store.list('thread').length, 1);
   const grant = f.store.require('play_room', prepared.id), token = f.store.vault.authorization(grant.credential).Authorization.slice(7);

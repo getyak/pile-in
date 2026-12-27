@@ -802,3 +802,16 @@ test('ACP scopes never extend ordinary chat grants to other run types or binding
     assert.ok(!acpChat(thread,{...run,...change}));
   }
 });
+
+test('a historical ID is absent from room reads and reappearance expires a pending send', t => {
+  const f = fixture(t);
+  const target = f.messenger.createChat({ kind: 'group', title: '流程', memberIds: ['planner', 'writer'] });
+  target.memberIds.push('former-agent');
+  f.store.put('thread', target);
+  const view = f.call('get_room_members', { roomId: target.id });
+  assert.deepEqual(view.members.map(person => person.id), ['self', 'planner', 'writer']);
+  const pending = f.call('send_message', { roomId: target.id, text: '安排下一次讨论' });
+  f.store.put('contact', { id: 'former-agent', name: '回到群里', kind: 'human', version: 1 });
+  assert.throws(() => f.approve(pending), error => error.code === 'chat_scope_changed');
+  assert.equal(f.store.require('thread', target.id).messages.length, 0);
+});
