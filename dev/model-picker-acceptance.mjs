@@ -194,6 +194,15 @@ try {
   await ui('dsh-choose-' + isolated.id).click();
   await ui('dsh-save').click();
   await expect(ui('dsh-switch')).toContainText('orchid');
+  await expect(ui('dsh-switch')).toHaveAccessibleName('模型 · orchid');
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const id of ['im-chat-info', 'dsh-switch', 'im-direct-more', 'chat-history-open']) {
+    await expect(ui(id)).toBeInViewport({ ratio: 1 });
+    const rect = await ui(id).boundingBox();
+    assert.ok(rect && rect.width >= 44 && rect.height >= 44, id);
+  }
+  await page.screenshot({ path: join(evidence, 'model-header-320.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(personal.store.list('contact').filter(c => c.binding?.modelProfileId === isolated.id).length, 1);
   assert.equal(personal.store.require('contact', original.id).binding.modelProfileId, second.id);
   const fresh = personal.store.list('contact').find(c => c.binding?.modelProfileId === isolated.id);

@@ -69,7 +69,7 @@ import { AgentForkAction, ForkOrigin } from "./AgentFork";
 import { AgentProfile } from "./AgentProfile";
 import { AgentShareControls, canOpenAgentSharing, useVisitorApprovals, VisitorApproval } from "./AgentShareControls";
 import { useGroupMentions } from "./GroupMentions";
-import { WebConversationOptions } from "./WebConversationOptions";
+import { DirectChatActions, WebConversationOptions } from "./WebConversationOptions";
 import { HostDiscovery } from "./HostDiscovery";
 import { Discovery, type ToolPreview } from "./Discovery";
 import { QuickChatTools } from "./QuickChatTools";
@@ -2435,8 +2435,9 @@ function Messenger() {
   const friendInvitationCount = (matrix.snapshot?.rooms.filter(isMatrixInvitation).length ?? 0) +
     (friendsState?.relationships.filter(item => item.state === "pending" && item.direction === "incoming").length ?? 0);
   const modelSwitcher = (person?: Contact) => person?.binding?.type === "local" && person.binding.localAgentId === "dsh" &&
-    <button type="button" className="dsh-switch" data-testid="dsh-switch" onClick={() => setNativeAgent(person)}>
-      <span>{person.providerName}</span><ChevronRight size={14}/>
+    <button type="button" className="dsh-switch" aria-haspopup="dialog" data-testid="dsh-switch" onClick={() => setNativeAgent(person)}
+      title={person.providerName} aria-label={[translate("catalog.dshModel"), person.providerName].filter(Boolean).join(" · ")}>
+      <Cpu size={15} aria-hidden="true" /><span>{person.providerName || translate("catalog.dshModel")}</span>
     </button>;
   const permissions = (id: string, person?: Contact) => data?.webPermissions && person?.binding?.type === "local" &&
     <WebPermissions key={id} threadId={id} binding={JSON.stringify([person.binding, data?.threads.find(item => item.id === id)?.webPermissionRevision])} />;
@@ -2984,16 +2985,19 @@ function Messenger() {
             portrait={pair ? <AgentPairAvatar ids={pair} contacts={contacts} /> : <Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
             testId="im-chat-info" onOpen={() => pair || thread?.taskTeam ? setDetails(true) : thread?.kind === "group" ? setGroupEditor(thread) : directContact ? setProfileId(directContact.id) : setDetails(true)} />
           <div className="im-header-actions">
-            {thread?.kind === "direct" && !thread.sharedAgent && modelSwitcher(directContact)}
             {!thread && selected === "new" && <ChatHistory title={translate("messenger.header.organize")} rows={() => []} timeline={timeline} />}
             {thread && <ThreadHistory thread={thread} contacts={contacts} timeline={timeline}
               jump={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
-            {!thread?.sharedAgent && canOpenAgentSharing(directContact) && <IconButton label={translate("messenger.contact.shareAgent")} testId="im-chat-agent-share" onClick={() => openAgentSharing(directContact.id)}><Link2 size={19} /></IconButton>}
             {sibling && <IconButton label={translate("timeline.agentDM.history")} testId="im-agent-dm-history" onClick={() => void openThread(sibling.id)}><History size={19} />{Boolean(sibling.unreadCount || sibling.pendingApprovals) && <span className="im-agent-dm-dot" />}</IconButton>}
-            {thread?.kind === "direct" && !thread.sharedAgent && !thread.purpose && directContact?.kind === "agent" &&
-              <IconButton label={translate("task.title.fallback")} testId="im-task-team-open" onClick={() => setTaskTeamSource({ thread })}><Sparkles size={19} /></IconButton>}
-            {thread?.kind === "direct" && <IconButton label={translate("messenger.header.promoteGroup")} testId="im-promote-group" onClick={() => setGroupEditor("promote")}><Users size={19} /></IconButton>}
-            {thread?.kind === "group" && !pair ? <WebConversationOptions inHeader title={chatTitle(thread)}
+            {thread?.kind === "direct" ? <DirectChatActions key={thread.id} title={chatTitle(thread)}
+              model={!thread.sharedAgent && modelSwitcher(directContact)} actions={[
+                ...!thread.sharedAgent && canOpenAgentSharing(directContact) ? [{ id: "im-chat-agent-share", label: translate("messenger.contact.shareAgent"),
+                  icon: <Link2 size={19} />, open: () => openAgentSharing(directContact.id) }] : [],
+                ...!thread.sharedAgent && !thread.purpose && directContact?.kind === "agent" ? [{ id: "im-task-team-open", label: translate("task.title.fallback"),
+                  icon: <Sparkles size={19} />, open: () => setTaskTeamSource({ thread }) }] : [],
+                { id: "im-promote-group", label: translate("messenger.header.promoteGroup"), icon: <Users size={19} />, open: () => setGroupEditor("promote") },
+                { id: "im-results", label: translate("runs.details.title"), icon: <Info size={20} />, open: () => setDetails(true) },
+              ]} /> : thread?.kind === "group" && !pair ? <WebConversationOptions inHeader title={chatTitle(thread)}
               manageGroup={thread.taskTeam ? undefined : () => setGroupEditor(thread)}
               groupActions={groupActions(thread, false)} /> :
               <IconButton label={translate("runs.details.title")} testId="im-results" onClick={() => setDetails(true)}><Info size={20} /></IconButton>}
