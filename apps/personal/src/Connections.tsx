@@ -222,12 +222,14 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     const heading = panel?.querySelector<HTMLElement>(`#${headingId}`);
     if (!panel || !heading) return;
     const offset = jumpOffset(panel, panel.querySelector(".integration-jumps"));
-    // Keep adjacent shortcuts in sight when they fit above the destination.
-    // For a distant section or a short panel, give the heading priority.
+    // Keep the source group together when it fits above a nearby destination.
+    // On smaller panels keep just the shortcuts, then prioritize the heading.
     const destination = heading.getBoundingClientRect();
-    const shortcuts = source.closest(".integration-shortcuts")?.getBoundingClientRect();
-    const top = shortcuts && destination.bottom - shortcuts.top <= (panel.clientHeight - offset) / 2
-      ? shortcuts.top : destination.top;
+    const shortcuts = source.closest(".integration-shortcuts");
+    const available = panel.clientHeight - offset;
+    const top = [shortcuts?.closest(".integration-section"), shortcuts]
+      .map(element => element?.getBoundingClientRect().top)
+      .find(start => start != null && destination.bottom - start <= available / 2) ?? destination.top;
     panel.scrollTop += top - panel.getBoundingClientRect().top - offset;
     heading.focus({ preventScroll: true });
     setCurrentJump(headingId);
