@@ -3,20 +3,20 @@
 .im-app .im-dialog:has(.im-local-picker) .modal-header { padding: 18px 24px; }
 .im-local-picker { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; text-align: left; min-width: 0; }
 .im-local-account { margin: 0 0 8px; color: var(--im-muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
-.im-local-toolbar { flex-shrink: 0; padding: 14px 24px 12px; border-bottom: 1px solid var(--im-line); }
+.im-local-toolbar { flex-shrink: 0; padding: 12px 24px 10px; border-bottom: 1px solid var(--im-line); }
 .im-local-tab-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.im-local-tab-row > .im-icon { color: var(--im-muted); }
+.im-local-tab-row > .im-icon { width: var(--pile-control-size); height: var(--pile-control-size); color: var(--im-muted); }
 .im-app .im-local-picker h3 { font-size: 14px; font-weight: 550; margin: 0; }
 .im-local-tabs { display: flex; align-items: center; gap: 20px; min-width: 0; }
-.im-local-tabs > button { display: inline-flex; align-items: center; gap: 7px; position: relative; padding: 10px 0 12px; color: var(--im-muted); font-size: 13px; }
+.im-local-tabs > button { min-height: var(--pile-control-size); display: inline-flex; align-items: center; gap: 7px; position: relative; padding: 10px 0 12px; color: var(--im-muted); font-size: 13px; }
 .im-local-tabs > button[aria-selected=true] { color: var(--im-blue); font-weight: 600; }
 .im-local-tabs > button[aria-selected=true]::after { content: ""; position: absolute; height: 2px; left: 0; right: 0; bottom: 1px; border-radius: 2px; background: var(--im-blue); }
 .im-local-tabs span { font-size: 10px; font-weight: 400; padding: 1px 5px; background: var(--im-well); border-radius: 5px; font-variant-numeric: tabular-nums; }
-.im-local-search { display: flex; align-items: center; gap: 9px; height: 39px; margin-top: 9px; padding: 0 11px; border: 1px solid transparent; border-radius: 8px; background: var(--im-well); color: var(--im-muted); }
+.im-local-search { display: flex; align-items: center; gap: 9px; height: var(--pile-control-size); margin-top: 6px; padding: 0 11px; border: 1px solid transparent; border-radius: 8px; background: var(--im-well); color: var(--im-muted); }
 .im-local-search:focus-within { border-color: var(--im-blue); box-shadow: 0 0 0 2px var(--im-blue-soft); background: var(--im-paper); }
 .im-local-search input { flex: 1; min-width: 0; width: 100%; border: 0; outline: 0 !important; padding: 8px 0; background: transparent; color: var(--im-ink); font-size: 12px; }
 .im-local-search input::-webkit-search-cancel-button { display: none; }
-.im-local-search > button { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 5px; }
+.im-local-search > button { display: grid; place-items: center; width: 36px; height: 36px; margin-inline-end: -8px; border-radius: 7px; }
 .im-local-search > button:hover { background: var(--im-hover); }
 .im-local-content { flex: 1 1 auto; max-height: 470px; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 24px 20px; scrollbar-gutter: stable; }
 .im-local-content > p { font-size: 12px; line-height: 1.8; color: var(--im-muted); margin: 0 0 14px; }
@@ -44,13 +44,14 @@
 .im-local-unsupported { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
 .im-local-unsupported > span { display: grid; gap: 3px; color: var(--im-ink); }
 .im-local-unsupported small { font-size: 11px; color: var(--im-muted); }
-.im-local-empty { padding: 24px 0; }
+.im-local-empty { padding: 18px 0; }
+.im-local-empty button, .im-local-picker footer > button, .im-local-picker .im-assistant-catalog-status > button { min-height: var(--pile-control-size); }
 .im-local-empty > p { color: var(--im-muted); font-size: 13px; line-height: 1.8; margin: 0 0 16px; }
 .im-local-empty > div { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .im-local-load-error { margin: 14px 0; font-size: 12px; line-height: 1.7; }
-.im-local-picker footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; flex-shrink: 0; margin: 0; padding: 14px 24px; border-top: 1px solid var(--im-line); background: var(--im-paper); }
+.im-local-picker footer { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; flex-shrink: 0; margin: 0; padding: 6px 24px; border-top: 1px solid var(--im-line); background: var(--im-paper); }
 .im-local-secondary { display: flex; gap: 8px; margin-bottom: 10px; }
-.im-local-secondary > button { display: inline-flex; align-items: center; gap: 7px; justify-content: center; flex: 1; padding: 8px; border-radius: 9px; font-size: 13px; min-height: 40px; background: var(--im-well); color: var(--im-ink); }
+.im-local-secondary > button { display: inline-flex; align-items: center; gap: 7px; justify-content: center; flex: 1; padding: 8px; border-radius: 9px; font-size: 13px; min-height: var(--pile-control-size); background: var(--im-well); color: var(--im-ink); }
 .im-local-secondary > button:first-child, .im-local-secondary > button:hover:not(:disabled) { color: var(--im-blue); background: var(--im-blue-soft); }
 .im-local-picker footer > .im-text-button { font-size: 12px; color: var(--im-muted); }
 .im-contact-disclosure { font-size: 12px; border-top: 1px solid var(--im-line); padding-top: 14px; }
@@ -64,7 +65,7 @@
   .im-app .im-dialog:has(.im-local-picker) .modal-header { padding: 12px 16px; }
   .im-local-toolbar { padding: 10px 16px 12px; }
   .im-local-content { padding: 14px 16px; max-height: none; }
-  .im-local-picker footer { padding: 10px 16px; }
+  .im-local-picker footer { padding: 5px 16px; }
   .im-local-candidate-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
   .im-local-candidate-main > button { grid-column: 2; justify-self: start; min-height: 40px; }
   .im-local-management { margin-left: 0; }
@@ -94,4 +95,10 @@
   .im-local-candidate > :is(.im-local-model-settings,.im-local-saved,.im-error,.im-local-warning) { margin-left: 0; }
   .im-local-model-settings .im-agent-fields { grid-template-columns: minmax(0,1fr); }
   .im-local-model-actions small { flex-basis: 100%; }
+}
+
+/* A short window needs one scrollable surface, including the search and setup actions. */
+@media (max-height: 400px) {
+  .im-local-picker { overflow-y: auto; }
+  .im-local-content { flex: none; overflow: visible; max-height: none; }
 }

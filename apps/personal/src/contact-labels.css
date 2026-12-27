@@ -19,7 +19,7 @@
   color: var(--im-blue);
 }
 .contact-label-filters { display: grid; gap: 4px; padding: 1px 8px 7px; min-width: 0; }
-.contact-label-menu > summary { list-style: none; cursor: pointer; }
+.contact-label-menu > summary { list-style: none; cursor: pointer; min-height: var(--pile-control-size); padding-inline: 10px; font-size: 12px; }
 .contact-label-menu > summary::-webkit-details-marker { display: none; }
 .contact-label-panel {
   display: grid;

@@ -71,6 +71,7 @@ try {
   await page.getByTestId('im-filter-toggle').click();
   await page.getByTestId('im-chat-archive').click();
   await expect(page.getByTestId('im-pinned')).toHaveCount(0);
+  await expect(page.getByTestId('im-inbox-empty')).toContainText('没有归档会话');
   await page.getByTestId('im-archive-clear').click();
   await shot('home-light');
   check('the existing fixture has a single built-in guide pinned before other conversations');
@@ -230,6 +231,7 @@ try {
   await page.getByTestId(`im-pin-${direct.id}`).click();
   await expect(page.getByTestId('im-filter-toggle')).toBeFocused();
   await expect(page.getByTestId(`im-chat-${direct.id}`)).toHaveCount(0);
+  await expect(page.getByTestId('im-chat-expand-search')).toBeVisible();
   await page.getByTestId('im-filter-clear').click();
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('Codex');
@@ -239,6 +241,21 @@ try {
   await page.getByTestId(`im-pin-${direct.id}`).click();
   await page.getByTestId(`im-chat-${first.id}`).click();
   await expect(page.getByTestId('im-message-input')).toHaveValue(draft);
+  await page.getByTestId('im-filter-toggle').click();
+  await page.getByTestId('im-filter-group').click();
+  await search.fill('Codex');
+  await expect(page.getByTestId('im-inbox-empty')).toContainText('当前筛选下没有匹配的会话');
+  await shot('filtered-search');
+  await page.getByTestId('im-chat-expand-search').click();
+  await expect(search).toHaveValue('Codex');
+  await expect(search).toBeFocused();
+  await expect(page.getByTestId(`im-chat-${direct.id}`)).toBeVisible();
+  await expect(page.getByTestId('im-message-input')).toHaveValue(draft);
+  await search.fill('不存在的讨论');
+  await expect(page.getByTestId('im-chat-expand-search')).toHaveCount(0);
+  await page.getByTestId('im-chat-reset-filters').click();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
   check('search and filter are independent, compose correctly and preserve the query on chat open');
   await shot('conversation-light');
   await page.getByTestId('im-focus-toggle').click();
@@ -273,6 +290,9 @@ try {
   await expect(page.getByTestId('im-filter-toggle')).toHaveCount(0);
   await search.fill('没有这项工作');
   await expect(page.getByTestId('im-agent-work-empty')).toContainText('没有找到');
+  await page.getByTestId('im-empty-clear-search').click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
   await page.getByTestId('im-approval-pending').click();
   await expect(search).toHaveValue('审批测试');
   await expect(page.getByTestId('im-filter-clear')).toHaveText('好友申请');

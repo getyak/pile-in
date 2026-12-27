@@ -1,4 +1,23 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type SyntheticEvent } from "react";
+
+export function navigateFilters(event: ReactKeyboardEvent<HTMLDetailsElement>) {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const { currentTarget: menu, key } = event;
+  if (key === "Escape" && menu.open) {
+    event.preventDefault();
+    menu.open = false;
+    menu.querySelector("summary")?.focus();
+    return;
+  }
+  if (key !== "ArrowDown" && key !== "ArrowUp") return;
+  event.preventDefault();
+  menu.open = true;
+  const options = [...menu.querySelectorAll<HTMLButtonElement>("button:enabled")];
+  const index = options.findIndex(button => button === event.target);
+  const start = key === "ArrowDown" ? 0 : options.length - 1;
+  options[index < 0 ? start : (index + (key === "ArrowDown" ? 1 : -1) + options.length) % options.length]?.focus();
+}
 
 export function closeRosterOnEscape(event: React.KeyboardEvent<HTMLDetailsElement>) {
   if (event.key !== "Escape" || !event.currentTarget.open) return;

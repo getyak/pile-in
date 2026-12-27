@@ -312,6 +312,7 @@
 
 .friends-failure { display: grid; gap: 6px; }
 .friends-failure p { margin: 0; }
+.friends-failure .friends-actions .friends-text { min-width: 44px; min-height: 44px; text-underline-offset: 3px; }
 
 .friends-media-draft { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 4px; }
 .friends-media-draft-file {

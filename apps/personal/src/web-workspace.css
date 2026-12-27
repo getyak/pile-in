@@ -272,9 +272,6 @@
   background: var(--web-tint);
   color: var(--web-accent);
 }
-.web-inbox-items .web-inbox-empty { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 36px 8px; color: var(--web-muted); }
-.web-inbox-empty p { margin: 0; }
-.web-inbox-empty .web-button { color: var(--web-accent); min-height: 40px; }
 .web-inbox-tools { display: flex; align-items: center; gap: 4px; padding: 2px; border-radius: 10px; background: var(--web-well); }
 .web-search {
   min-width: 0;
@@ -790,7 +787,7 @@
   .web-entry-grid { grid-template-columns: 1fr; }
   .web-inbox-heading { min-height: 44px; margin-block: -8px 4px; }
   .web-inbox h1 { font-size: 22px; }
-  .web-inbox-tools .web-search, .web-inbox-heading .web-unread-filter, .web-inbox-empty .web-button { min-height: 44px; }
+  .web-inbox-tools .web-search, .web-inbox-heading .web-unread-filter { min-height: 44px; }
   .web-inbox-tool, .web-inbox-row .web-conversation-options summary { flex: none; width: 44px; height: 44px; }
   .web-inbox-row:has(.web-conversation-options) > a { padding-inline-end: 52px; }
   .web-inbox-items li strong, .web-agent-catalog li strong { font-size: 16px; }

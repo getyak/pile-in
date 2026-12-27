@@ -104,6 +104,18 @@ try {
   await expect(result.getByTestId(/^library-material-file:/)).toHaveCount(2);
   await expect(result).not.toContainText(/助手的结果|未发送\.txt/);
   checks.push('ordinary replies and unsent drafts stay out; sent items are listed and can be saved from the message');
+  await page.setViewportSize({ width: 900, height: 320 });
+  await page.getByTestId('library-source-filter').selectOption(chat.id);
+  await page.getByTestId('library-date-filter').selectOption('custom');
+  await expect(page.getByTestId('library-date-start')).toBeVisible();
+  await resultRow.focus();
+  await expect(resultRow).toBeFocused();
+  await page.screenshot({ path: join(output, 'library-short-window.png') });
+  await expect(resultRow).toBeInViewport({ ratio: 0.95 });
+  await page.getByTestId('library-date-filter').selectOption('');
+  await page.getByTestId('library-source-filter').selectOption('');
+  await page.setViewportSize({ width: 1320, height: 860 });
+  checks.push('custom dates and a source filter leave results reachable in a short window');
   await page.getByTestId('library-scope-favorites').click();
   await expect(resultRow).toBeVisible();
   await expect(result).not.toContainText('费用明细.csv');

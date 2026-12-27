@@ -283,7 +283,9 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Native window drag strip | `im-window-drag` |
 | Filter disclosure / options | `im-filter-toggle`, `im-filter-options`, `im-filter-clear` (keeps the search text) |
 | List filters | `im-filter-all`, `im-filter-group`, `im-filter-agent`, `im-filter-human`, `im-filter-history` |
-| Conversation filters | `im-filter-pinned`, `im-filter-attention` |
+| Conversation filters | `im-filter-pinned`, `im-filter-attention`, `im-chat-archive`, `im-archive-clear` |
+| Empty inbox / expand within archive scope / reset / first chat | `im-inbox-empty`, `im-chat-expand-search`, `im-chat-reset-filters`, `im-chat-start-first` |
+| Empty contact or Agent directory / create / clear current search | `im-directory-empty`, `im-directory-create`, `im-empty-clear-search` (also in approvals and Agent work) |
 | Group message pins | `im-chat-pins`, `im-chat-pins-panel`, `im-chat-pins-item`, `im-message-pin` |
 | Pile In Bot settings disclosure | `workspace-guide-pin`, `workspace-guide-pin-panel` |
 | Pinned conversations / pin toggle | `im-pinned`, `im-pin-<conversationId>` |
@@ -438,7 +440,7 @@ Confirming a named recipient for an Agent draft saves their exact Friends code f
 | --- | --- |
 | Public card, registration and search | `friends-panel`, `friends-name`, `friends-register`, `friends-my-code`, `friends-search`, `friends-find`, `friends-result` |
 | Friends conversation reconnect and read failure | `friends-sync`, `friends-sync-details`, `friends-retry`, `friends-copy-diagnostic`, `friends-read-error`. Composer and group actions use `friends-chat-error` and `friends-group-error`. Send failures stay in `friends-pending-message`. |
-| Friends diagnostic and retry | `friends-error`, `friends-unconfigured`, `friends-retry`, `friends-copy-diagnostic`, `friends-diagnostic-text`, `friends-notice` |
+| Friends diagnostic and retry | `friends-error`, `friends-unconfigured`, `friends-retry` (refresh status for an unconfigured workspace), `friends-copy-diagnostic`, `friends-diagnostic-text`, `friends-notice` |
 | Email search and account privacy | `friends-email-unavailable`, `friends-email-invite-copy`, `friends-email-discovery` |
 | Link and requests | `friends-create-invite`, `friends-invite-url`, `friends-show-invite`, `friends-revoke-invite`, `friends-invite-preview`, `friends-request`, `friends-accept-<code>`, `friends-decline-<code>`, `friends-withdraw-<code>` |
 | Share landing | `friends-share-entry`, `friends-share-continue`, `friends-share-desktop`, `friends-share-download`, `friends-share-url`, `friends-share-invalid`, `friends-share-switch-account` |
@@ -950,7 +952,7 @@ Mac 在支持的服务上通过 `im-agent-share-duration` 选择分享链接期�
 
 好友服务同源的 `/` 和 `/app` 打开独立浏览器工作区。邮箱验证码表单沿用 `friends-account-*`。登录前显示 `web-sign-in`，验证后按原 URL 打开相应页面或会话。会话 URL 的 `agent`、`person`、`group` 或 `runner` 参数恢复对应会话。`/friends` 继续接收已有分享链接。
 
-在 `web-conversation-search` 中用方向键移动到会话行，按 Enter 打开。Esc 从行回到搜索框，再按一次清空搜索词。`web-chat-clear-unread` 只关闭未读筛选。`web-inbox-empty` 中的 `web-chat-reset-filters` 清空搜索、取消未读和归档筛选，并将焦点还给搜索框。
+在 `web-conversation-search` 中用方向键移动到会话行，按 Enter 打开。Esc 从行回到搜索框，再按一次清空搜索词。`web-chat-more` 和 `im-filter-toggle` 支持上下键选择、Esc 关闭并返回按钮。用 `web-chat-clear-unread`、`web-clear-scope` 或 `web-filter-device-clear` 单独去掉未读、类型或设备筛选。`web-inbox-empty` 中的 `web-chat-expand-search` 只在已经载入的同一归档范围内还有其他匹配时显示，保留搜索词并清除其他限制。`web-chat-reset-filters` 清空搜索、取消所有筛选并离开归档。上述列表恢复操作将焦点还给搜索框。
 
 联系人页的 `web-contact-search` 在已加载的名单中按姓名、备注名、标签或好友码筛选，保留隐藏偏好。没有匹配时显示 `web-contact-empty`。`web-contact-add` 聚焦单独的 `friends-search` 添加好友输入框。
 

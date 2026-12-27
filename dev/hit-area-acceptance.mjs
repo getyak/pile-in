@@ -43,7 +43,7 @@ const browser = await chromium.launch({ headless: true, ...(process.platform ===
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
-const expectAtLeast = async (label, testId) => {
+const expectAtLeast = async (label, testId, minimum = 24) => {
   const controls = page.getByTestId(testId);
   await expect(controls.first()).toBeVisible();
   const value = await controls.evaluateAll(nodes => Math.min(...nodes.map(node => {
@@ -51,12 +51,21 @@ const expectAtLeast = async (label, testId) => {
     return width > 1 ? Math.min(width, height) : Infinity;
   })));
   expect(Number.isFinite(value)).toBe(true);
-  expect(value, label).toBeGreaterThanOrEqual(24);
+  expect(value, label).toBeGreaterThanOrEqual(minimum);
   console.log('PASS ' + label + ' ' + Math.round(value) + 'px');
 };
 try {
   await page.goto(base);
   await expect(page.getByTestId('im-app')).toBeVisible();
+
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const id of ['im-nav-chats', 'im-filter-toggle', 'im-new', 'im-search']) {
+      await expectAtLeast(id, id, 44);
+    }
+    const panel = page.getByTestId('im-list-panel');
+    expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
 
   await page.getByTestId('im-chat-' + chat.id).hover();
   await page.getByTestId('im-pin-' + chat.id).click();
@@ -64,7 +73,11 @@ try {
   await expectAtLeast('pinned conversation toggle', 'im-pin-' + chat.id);
 
   await page.getByTestId('im-profile').click();
-  await expectAtLeast('profile visibility switch', /^im-me-agent-visibility-/);
+  await expectAtLeast('profile visibility switch', /^im-me-agent-visibility-/, 44);
+  await expectAtLeast('close profile', 'personal-modal-close', 44);
+  const notice = page.getByTestId('friends-unconfigured');
+  await expect(notice.getByTestId('friends-retry')).toHaveText('刷新状态');
+  await expectAtLeast('refresh configuration', 'friends-retry', 44);
   // The switch knob has to leave the same gap at both ends of its travel, in both directions.
   const toggle = page.getByTestId('im-me-agent-visibility-agent_codex');
   const gaps = () => toggle.evaluate(element => {
@@ -103,6 +116,7 @@ try {
   await expectAtLeast('integration group action', /^im-plugins-(more-|add-custom)/);
 
   await page.getByTestId('im-nav-approvals').click();
+  await expectAtLeast('pending approvals', 'im-approval-pending', 44);
   await expectAtLeast('approval preview toggle', 'personal-decision-preview-open');
   await expect(page.getByTestId('personal-decision-preview-open')).toHaveCSS('display', 'list-item');
   await expect(page.getByTestId('personal-decision-preview-open')).not.toHaveCSS('list-style-type', 'none');

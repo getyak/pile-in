@@ -5,7 +5,8 @@ import { ConversationMore } from "./ConversationMore";
 import { useConversationPages, useWarmInbox } from "./FriendsAccount";
 import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
 import "./pinned-conversations.css";
-import { useInboxMenu, usePinPress } from "./inbox-menu";
+import { InboxEmpty, type InboxRecovery } from "./InboxEmpty";
+import { navigateFilters, useInboxMenu, usePinPress } from "./inbox-menu";
 import { ForwardProvider } from "./MessageActions";
 import { InboxSourceFilter, useInboxSourceFilter } from "./InboxSourceFilter";
 import { previewLabel, type InboxPreview } from "./inbox-preview";
@@ -483,12 +484,11 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const pendingWelcome = useRef<string>(undefined);
   const inboxRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const clearFilters = () => {
+  const recoverInbox = (action: InboxRecovery) => {
     sourceFilter.select();
     setScope("all");
-    setQuery("");
     setUnreadOnly(false);
-    setArchived(false);
+    if (action === "reset") { setQuery(""); setArchived(false); }
     searchRef.current?.focus();
   };
   // Moving focus never opens a chat or changes its read receipt. Menus, shortcuts
@@ -747,13 +747,16 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     runnerError, canOpenWelcome, profile.code, go, onSessionChanged]);
   const category = (kind: InboxKind) => kind === "person" ? "human"
     : kind === "group" || kind === "community" ? "group" : "agent";
-  const matches = listed
-    .map(section => ({ ...section, rows: section.rows.map(row => ({ ...row,
-      draft: row.preferenceKey ? conversationDraftPreviews?.[row.preferenceKey] : undefined,
-    })).filter(row =>
-    (scope === "all" || (row.category ?? category(section.kind)) === scope) &&
-    (!sourceFilter.id || sourceFilter.id === row.sourceId) && archived === Boolean(preferenceFor(row)?.archived) && (!unreadOnly || hasUnread(section.kind, row)) &&
-    [inboxTitle(row), row.description, row.searchTerms, row.sourceId && sourceFilter.sources.get(row.sourceId), section.kind === "feedback" ? "产品反馈 產品回饋 Feedback フィードバック" : section.kind === "guide" ? "Scout" : ""].join(" ").toLocaleLowerCase().includes(term)),
+  const matchesSearch = (kind: InboxKind, row: InboxRow) =>
+    archived === Boolean(preferenceFor(row)?.archived) && (!term ||
+      [inboxTitle(row), row.description, row.searchTerms, row.sourceId && sourceFilter.sources.get(row.sourceId),
+        kind === "feedback" ? "产品反馈 產品回饋 Feedback フィードバック" : kind === "guide" ? "Scout" : ""]
+        .join(" ").toLocaleLowerCase().includes(term));
+  const matches = listed.map(section => ({ ...section, rows: section.rows
+    .filter(row => (scope === "all" || (row.category ?? category(section.kind)) === scope) &&
+      (!sourceFilter.id || sourceFilter.id === row.sourceId) && (!unreadOnly || hasUnread(section.kind, row)) &&
+      matchesSearch(section.kind, row))
+    .map(row => ({ ...row, draft: row.preferenceKey ? conversationDraftPreviews?.[row.preferenceKey] : undefined })),
   }));
   const pinned = matches.flatMap(({ kind, rows }) => rows.filter(row => preferenceFor(row)?.pinned).map(row => ({ kind, row })));
   const compare = (a: { row: InboxRow }, b: { row: InboxRow }) =>
@@ -763,7 +766,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     !preferenceFor(row)?.pinned).map(row => ({ kind, row }))).sort((a,b) => organization.ordered ? compare(a,b) :
       Number(Boolean(b.row.draft)) - Number(Boolean(a.row.draft)) || (b.row.lastAt ?? 0) - (a.row.lastAt ?? 0));
   const noMatches = pinned.length === 0 && dialogs.length === 0 &&
-    !loadingAgents && !loadingRunners && !error && !runnerError && !owned.error && !shared.error;
+    !loadingAgents && !loadingRunners && !owned.loading && !shared.loading && !error && !runnerError && !owned.error && !shared.error;
   const filterActive = Boolean(term || unreadOnly || archived || sourceFilter.id || scope !== "all");
   const renderRow = (kind: InboxKind, row: InboxRow, pinIndex?: number) => {
     const compact = pinIndex !== undefined && !filterActive;
@@ -878,9 +881,11 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         <div className="web-inbox-heading">
           <h1 tabIndex={-1}>{archived ? t("chatlist.archive.showArchived") : t("webworkspace.nav.chats")}</h1>
           {sourceFilter.id && <button type="button" className="web-unread-filter" data-testid="web-filter-device-clear"
-            onClick={() => sourceFilter.select()}><span dir="auto">{sourceFilter.name}</span><X size={14} aria-hidden="true" /></button>}
+            aria-label={t("chatlist.filterClear", { label: sourceFilter.name })}
+            onClick={() => { sourceFilter.select(); searchRef.current?.focus(); }}><span dir="auto">{sourceFilter.name}</span><X size={14} aria-hidden="true" /></button>}
           {scope !== "all" && <button type="button" className="web-unread-filter" data-testid="web-clear-scope"
-            onClick={() => setScope("all")}>{t(`chatlist.filter.${scope}`)}<X size={14} aria-hidden="true" /></button>}
+            aria-label={t("chatlist.filterClear", { label: t(`chatlist.filter.${scope}`) })}
+            onClick={() => { setScope("all"); searchRef.current?.focus(); }}>{t(`chatlist.filter.${scope}`)}<X size={14} aria-hidden="true" /></button>}
           {unreadOnly && <button type="button" className="web-unread-filter" data-testid="web-chat-clear-unread"
             aria-label={t("webworkspace.inbox.clearUnreadFilter")} onClick={() => {
               setUnreadOnly(false);
@@ -889,11 +894,11 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         </div>
         <div className="web-inbox-tools">
           <label className="web-search" data-testid="web-conversation-search-field"><Search size={16} aria-hidden="true" />
-            <input ref={searchRef} type="search" aria-label={t("chatlist.search.chats")} placeholder={archived ? t("webworkspace.inbox.searchArchived") : t("chatlist.search.chats")} data-testid="web-conversation-search" value={query} onChange={event => setQuery(event.target.value)} />
+            <input ref={searchRef} type="search" aria-label={archived ? t("webworkspace.inbox.searchArchived") : t("chatlist.search.chats")} placeholder={archived ? t("webworkspace.inbox.searchArchived") : t("chatlist.search.chats")} data-testid="web-conversation-search" value={query} onChange={event => setQuery(event.target.value)} />
           </label>
           <button className="web-inbox-tool" type="button" aria-label={t("webworkspace.inbox.unread")} title={t("webworkspace.inbox.unread")} data-testid="web-chat-filter-unread"
             aria-pressed={unreadOnly} onClick={() => setUnreadOnly(current => !current)}><Mail size={17} aria-hidden="true" /></button>
-          <details className="web-inbox-more" onToggle={toggleMore}>
+          <details className="web-inbox-more" onToggle={toggleMore} onKeyDown={navigateFilters}>
             <summary className="web-inbox-tool" data-testid="web-chat-more" aria-label={t("chatlist.filterOptions")}>
               <Ellipsis size={19} aria-hidden="true" />
             </summary>
@@ -932,13 +937,10 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         {pinned.length > 0 && <section aria-label={t("chatlist.pinned.group")} data-testid="web-chat-pinned-section">
           <ul className={filterActive ? undefined : "pin-grid"}>{pinned.map(({ kind, row }, index) => renderRow(kind, row, index))}</ul>
         </section>}
-        {noMatches && (filterActive || !emptyInbox) && <div className="web-inbox-empty" data-testid="web-inbox-empty">
-          {term ? <Search aria-hidden="true" /> : unreadOnly ? <Mail aria-hidden="true" /> : <Archive aria-hidden="true" />}
-          <p role="status">{shared.hasMore || owned.hasMore ? t("webworkspace.empty.loaded") :
-            term ? t("webworkspace.empty.search") : unreadOnly ? t("webworkspace.empty.unread") : archived ? t("webworkspace.empty.archived") : t("webworkspace.empty.active")}</p>
-          {filterActive && <button type="button" className="web-button" data-testid="web-chat-reset-filters"
-            onClick={clearFilters}>{t("webworkspace.empty.showAll")}</button>}
-        </div>}
+        {noMatches && (filterActive || !emptyInbox) && <InboxEmpty prefix="web" query={term} archived={archived}
+          filter={scope} device={sourceFilter.id} unreadOnly={unreadOnly} hasMore={shared.hasMore || owned.hasMore}
+          hasWiderMatch={() => listed.some(({ kind, rows }) => rows.some(row => matchesSearch(kind, row)))}
+          onRecover={recoverInbox} />}
         {dialogs.length > 0 && <section data-testid="web-chat-dialogs">
           <ul>{dialogs.map(({ kind, row }) => renderRow(kind, row))}</ul>
         </section>}

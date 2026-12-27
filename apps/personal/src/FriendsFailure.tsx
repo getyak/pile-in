@@ -31,17 +31,18 @@ export function FriendsDiagnostic({ error, step, origin }: Diagnostic) {
   </>;
 }
 
-export function FriendsFailure({ message, error, step, origin, retry, retryLabel, testId = "friends-error" }: Diagnostic & {
-  message: string; retry?: () => void | Promise<void>; retryLabel?: string; testId?: string;
+export function FriendsFailure({ message, error, step, origin, retry, retryLabel, unconfigured = false, testId = "friends-error" }: Diagnostic & {
+  message: string; unconfigured?: boolean; retry?: () => void | Promise<void>; retryLabel?: string; testId?: string;
 }) {
   const { t } = useI18n();
   const [retrying, start] = usePendingAction();
-  return <div className="friends-error friends-failure" data-testid={testId}>
-    <p role="alert">{message}</p>
+  return <div className={`friends-failure ${unconfigured ? "friends-notice" : "friends-error"}`}
+    data-testid={unconfigured ? "friends-unconfigured" : testId}>
+    <p role={unconfigured ? "status" : "alert"}>{message}</p>
     <div className="friends-actions">
       {retry && <button type="button" className="friends-text" data-testid="friends-retry"
         aria-disabled={retrying || undefined} aria-busy={retrying || undefined}
-        onClick={() => start(retry)}>{retryLabel ?? t("common.retry")}</button>}
+        onClick={() => start(retry)}>{unconfigured ? t("sharing.links.refresh") : retryLabel ?? t("common.retry")}</button>}
       <FriendsDiagnostic error={error} step={step} origin={origin} />
     </div>
   </div>;

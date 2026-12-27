@@ -2,6 +2,7 @@
 .web-workspace-page,
 .friends-page {
   color-scheme: light;
+  --pile-control-size: 44px;
   --pile-canvas: #fbfaf7;
   --pile-paper: #fffdf9;
   --pile-sidebar: #f7f5eb;

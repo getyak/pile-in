@@ -24,6 +24,13 @@ const missing = [
 ].filter(([, found]) => !found).map(([name]) => name);
 if (missing.length) throw new Error('the audit never reached: ' + missing.join(', '));
 
+// Both entries must have been replayed, even when their identical dialogs
+// were deduplicated after opening a fixture conversation.
+const firstSteps = new Set([...report.states, ...report.duplicates].map(state => state.steps[0]?.testid));
+for (const id of ['im-welcome-start', 'im-new']) {
+  if (!firstSteps.has(id)) throw new Error('could not replay the new chat action: ' + id);
+}
+
 const dead = clicked.filter(control => control.outcome === 'none' && !control.noopExpected);
 if (dead.length) throw new Error('dead clicks: ' + dead.map(control => control.testid || control.accessibleName).join(', '));
 

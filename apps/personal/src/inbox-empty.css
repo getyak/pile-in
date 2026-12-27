@@ -1,0 +1,31 @@
+.inbox-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 36px 12px;
+  color: var(--im-muted, var(--web-muted));
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.inbox-empty > svg { margin-bottom: 4px; }
+.inbox-empty p { margin: 0; }
+.inbox-empty small { font-size: 12px; }
+.inbox-empty button {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--im-blue, var(--web-accent));
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.inbox-empty .inbox-expand { margin-top: 8px; background: var(--im-blue-soft, var(--web-selection)); }
+.inbox-expand + button { color: inherit; font-weight: 450; }
+.inbox-empty button:hover { background: var(--im-hover, var(--web-hover)); }
+.inbox-empty button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
