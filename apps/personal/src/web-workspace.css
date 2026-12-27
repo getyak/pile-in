@@ -146,6 +146,23 @@
 .web-button:is(:hover, :focus-visible) { border-color: var(--web-accent); }
 .web-workspace-page .web-primary { color: #fff; background: var(--web-filled); border-color: var(--web-filled); }
 .web-inline-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--web-danger); }
+.web-history-review {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px clamp(12px, 3vw, 30px);
+  border-bottom: 1px solid var(--web-line);
+  background: var(--web-panel);
+  font-size: .9rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.web-history-review > span { flex: 1 1 18rem; }
+.web-history-review > div { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+.web-history-review .web-button { min-height: 44px; min-width: 44px; }
+.web-history-clear { color: var(--web-danger); background: color-mix(in srgb, currentColor 7%, var(--web-panel)); }
+.web-history-clear:is(:hover, :focus-visible) { border-color: currentColor; }
 
 .web-entry { min-height: 100dvh; display: grid; place-items: center; padding: clamp(16px, 6vw, 64px); }
 .web-opening { display: grid; justify-items: center; gap: 12px; text-align: center; }

@@ -153,6 +153,8 @@ test('the public workspace entry uses the Friends session and dispatches only gr
   assert.match(requests.at(-1).params.message.parts[0].text, /source from the picker/);
   assert.deepEqual((await agentPost(owner, { action: 'export', agentId })).body.turns.at(-1).files, [attachment]);
 
+  const readHistory = async () => (await agentPost(owner, { action: 'chat', agentId })).body;
+  const beforeNewTurn = await readHistory();
   const lost = { action: 'send', agentId, clientId: randomUUID(), text: 'Lost dispatch receipt' };
   const id = (await agentPost(owner, lost)).body.jobId;
   const uncertain = await waitForTurn(id, 'unknown');
@@ -162,7 +164,15 @@ test('the public workspace entry uses the Friends session and dispatches only gr
   assert.equal((await agentPost(owner, { ...lost, clientId: randomUUID() })).body.error.code, 'web_agent_result_unresolved');
   assert.equal((await agentPost(owner, { action: 'clear-history', agentId })).status, 409);
   assert.equal((await agentPost(owner, { action: 'acknowledge', agentId, jobId: id })).status, 200);
-  assert.equal((await agentPost(owner, { action: 'clear-history', agentId })).status, 200);
+  const clear = (revision) => agentPost(owner, { action: 'clear-history', agentId, revision });
+  // An older client without a snapshot must never erase a second tab's new messages.
+  assert.equal((await clear()).status, 409);
+  assert.equal((await clear(beforeNewTurn.revision)).body.error.code, 'web_agent_history_changed');
+  const latestSnapshot = await readHistory();
+  assert.equal(latestSnapshot.turns.at(-1).id, id);
+  assert.deepEqual((await agentPost(owner, { action: 'export', agentId })).body.turns.at(-2).files, [attachment]);
+  assert.equal((await clear(latestSnapshot.revision)).status, 200);
+  assert.equal((await clear(latestSnapshot.revision)).status, 409);
   assert.equal((await agentPost(owner, { action: 'chat', agentId })).body.turns.length, 0);
   assert.equal((await agentPost(owner, { action: 'export', agentId })).body.turns.length, 0);
   assert.deepEqual((await agentPost(owner, withFile)).body, {jobId: fileTurn, cleared: true});
@@ -213,7 +223,13 @@ test('the public workspace entry uses the Friends session and dispatches only gr
   assert.notEqual(replaced.readVersion, receipt.version);
   assert.equal((await agentPost(owner, { ...read, receipts: [{ id: observed.id, version: replaced.readVersion }] })).body.unreadCount, 36);
   db.prepare("UPDATE web_agent_turns SET status='cancelled' WHERE id=?").run(queued);
-  const cleared = await agentPost(owner, { action: 'clear-history', agentId });
+  const snapshot = await readHistory();
+  db.prepare("UPDATE web_agent_turns SET reply='Updated reply' WHERE id=?").run(firstResult);
+  assert.equal((await clear(snapshot.revision)).status, 409, 'also protect revised replies outside the latest page');
+  const current = await readHistory();
+  fixtureTurn(other, 'Independent conversation');
+  assert.equal((await clear((await agentPost(other, { action: 'chat', agentId })).body.revision)).status, 409);
+  const cleared = await clear(current.revision);
   assert.equal(cleared.status, 200);
   assert.equal((await agentPost(owner, nextSearch)).status, 409);
   assert.deepEqual((await agentPost(owner, search)).body.turns, []);
@@ -457,6 +473,8 @@ test('a new account shares one hosted Bot across Web and two native sessions wit
   assert.equal((await snapshot(mac)).cloudBot.unreadCount, undefined);
   assert.equal((await native(other, 'chat')).data.turns.length, 0);
   assert.equal((await snapshot(other)).cloudBot.hosted.remaining, 2);
-  assert.equal((await browser('clear-history')).status, 200);
+  assert.equal((await browser('clear-history', { revision: first.revision })).status, 409);
+  assert.equal((await browser('chat')).data.turns.length, 2);
+  assert.equal((await browser('clear-history', { revision: second.revision })).status, 200);
   assert.equal((await native(phone, 'chat')).data.turns.length, 0);
 });

@@ -19,7 +19,7 @@ const fields = {
   search: ['agentId', 'query', 'before', 'epoch'],
   read: ['agentId', 'epoch', 'receipts'],
   export: ['agentId', 'before'],
-  'clear-history': ['agentId'],
+  'clear-history': ['agentId', 'revision'],
   send: ['agentId', 'clientId', 'text', 'files', 'processorVersion'],
   'welcome-claim': ['agentId', 'clientId'],
   'welcome-seen': ['agentId', 'clientId'],
@@ -219,6 +219,8 @@ export class WebAgentService {
       INSERT OR IGNORE INTO web_agent_read_clock SELECT 1,coalesce(max(read_sequence),0) FROM web_agent_turns;
       CREATE INDEX IF NOT EXISTS web_agent_unread ON web_agent_turns(owner, agent)
         WHERE read_at IS NULL AND cleared_at IS NULL AND status IN (${terminalStatuses});
+      CREATE INDEX IF NOT EXISTS web_agent_latest_reply ON web_agent_turns(owner, agent, read_sequence)
+        WHERE cleared_at IS NULL AND status IN (${terminalStatuses});
       CREATE TRIGGER IF NOT EXISTS web_agent_read_version AFTER UPDATE OF status,reply,error ON web_agent_turns
         WHEN NEW.cleared_at IS NULL AND (NEW.status IS NOT OLD.status OR NEW.reply IS NOT OLD.reply OR NEW.error IS NOT OLD.error)
         BEGIN UPDATE web_agent_turns SET read_version=OLD.read_version+1,read_at=NULL WHERE id=NEW.id; END;
@@ -325,7 +327,7 @@ export class WebAgentService {
       return { ok: true };
     }
     if (input.action === 'read') return this.read(owner, input);
-    if (input.action === 'clear-history') return this.clear(owner, input.agentId);
+    if (input.action === 'clear-history') return this.clear(owner, input.agentId, input.revision);
     if (input.action === 'follow-up') {
       if (typeof input.text !== 'string' || input.text.length > 4000 || invalidControl.test(input.text) ||
           !jobId.test(input.jobId) || !jobId.test(input.clientId) || input.processorVersion !== entry.hosted?.version) throw invalid();
@@ -391,6 +393,12 @@ export class WebAgentService {
       WHERE owner=? AND agent=? AND cleared_at IS NULL AND status IN (${terminalStatuses})`).get(owner, agent).sequence;
   }
 
+  // Every completed or revised result advances the sequence, including changes outside
+  // the latest page. Read receipts don't advance it. Active jobs block clearing separately.
+  historyRevision(owner, agent, epoch) {
+    return this.accountMac('web-agent-history', owner, agent, epoch, this.latestReadSequence(owner, agent));
+  }
+
   conversationReadHeads(owner) {
     return [...this.catalog.keys()].flatMap(id => {
       if (!this.agentFor(owner, id)) return [];
@@ -451,6 +459,7 @@ export class WebAgentService {
     const hasMore = rows.length > size;
     return {
       epoch, hasMore,
+      ...(action === 'chat' && before === undefined && { revision: this.historyRevision(owner, agent, epoch) }),
       ...(action === 'search' && { nextBefore: hasMore ? rows[size - 1].id : null }),
       turns: rows.slice(0, size).reverse().map(row => ({
         id: row.id, text: row.question, reply: row.reply, status: row.status, createdAt: new Date(row.created).toISOString(),
@@ -508,14 +517,17 @@ export class WebAgentService {
     return { jobId: id };
   }
 
-  clear(owner, agent) {
+  clear(owner, agent, revision) {
     return this.transaction(() => {
       if (this.db.prepare("SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND status IN ('queued','running') LIMIT 1").get(owner, agent)) throw busy();
       if (this.db.prepare("SELECT 1 FROM web_agent_turns WHERE owner=? AND agent=? AND status='unknown' AND reviewed_at IS NULL LIMIT 1").get(owner, agent)) throw unresolved();
+      const previous = this.epoch(owner, agent);
+      if (typeof revision !== 'string' || revision !== this.historyRevision(owner, agent, previous)) {
+        throw new APIError(409, 'web_agent_history_changed', t('webchat.error.historyChanged'));
+      }
       const older = this.db.prepare('SELECT id,question FROM web_agent_turns WHERE owner=? AND agent=? AND request_hash IS NULL AND cleared_at IS NULL').all(owner, agent);
       const bind = this.db.prepare('UPDATE web_agent_turns SET request_hash=? WHERE id=?');
       for (const row of older) bind.run(this.accountMac('web-agent-request', owner, agent, row.question, []), row.id);
-      const previous = this.epoch(owner, agent);
       const next = Math.max(this.clock(), previous + 1);
       const result = this.db.prepare(`UPDATE web_agent_turns SET cleared_at=?,question_reaction=NULL,reply_reaction=NULL,question='',reply=NULL,partial=NULL,error=NULL,task_id=NULL,files_json=NULL,reply_truncated=0
          WHERE owner=? AND agent=? AND cleared_at IS NULL`).run(next, owner, agent);

@@ -67,6 +67,11 @@ try {
   let chatMode = 'fail';
   let chatOutcome = 'fail';
   let chatGate = Promise.resolve();
+  let revision = 'initial';
+  let epoch = 0;
+  const clears = [];
+  let finishClear;
+  const clearGate = new Promise(done => { finishClear = done; });
   let searchReads = 0;
   let searchMode = 'fail';
   let searchOutcome = 'fail';
@@ -79,6 +84,17 @@ try {
       if (body.before === 'recent') await exportGate;
       return route.fulfill({ json: { turns: [turn(body.before ? 'first' : 'recent')], hasMore: !body.before, epoch: 0 } });
     }
+    if (body.action === 'clear-history') {
+      clears.push(body.revision);
+      if (clears.length === 1) {
+        revision = 'newer';
+        return route.fulfill({ status: 409, json: { error: { code: 'web_agent_history_changed', message: '聊天记录有更新，未清空。' } } });
+      }
+      epoch = 1;
+      revision = 'after-clear';
+      await clearGate;
+      return route.fulfill({ json: { epoch } });
+    }
     if (body.action === 'chat') {
       chatReads++;
       const mode = chatMode;
@@ -87,9 +103,12 @@ try {
         await olderGate;
         return route.fulfill({ json: { turns: [turn('old')], hasMore: false, epoch: 0 } });
       }
+      if (mode === 'paged' && revision !== 'initial') {
+        return route.fulfill({ json: { turns: [turn(revision)], hasMore: false, epoch, revision } });
+      }
       if (mode === 'paged') return route.fulfill({ json: { turns: [
         { ...turn('recent'), text: '一段较长的问题。'.repeat(7), reply: '一段完整的回复。'.repeat(7) },
-      ], hasMore: true, epoch: 0 } });
+      ], hasMore: true, epoch: 0, revision } });
       if (mode === 'forbidden') return route.fulfill({ ...chatFailure, status: 403 });
       if (mode === 'denied') return route.fulfill({ ...chatFailure, status: 404 });
       if (mode === 'hold') await chatGate;
@@ -316,6 +335,60 @@ try {
   expect(exportReads).toBe(4);
   expect(downloads).toEqual(['agentroom-retry-agent.json']);
   console.log('PASS revocation stops an outstanding export and permits a new authorized export');
+
+  const clearButton = agentPage.getByTestId('web-agent-clear');
+  const confirmClear = agentPage.getByTestId('web-agent-clear-confirm');
+  const cancelClear = agentPage.getByTestId('web-agent-clear-cancel');
+  const draft = agentPage.getByTestId('web-agent-input');
+  await draft.fill('保留草稿');
+  await agentPage.setViewportSize({ width: 320, height: 568 });
+  await clearButton.click();
+  await expect(cancelClear).toBeVisible();
+  for (const control of [cancelClear, confirmClear]) {
+    const rect = await control.boundingBox();
+    expect(rect.height).toBeGreaterThanOrEqual(44);
+    expect(rect.width).toBeGreaterThanOrEqual(44);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(320);
+  }
+  await agentPage.screenshot({ path: join(output, 'review-history.png') });
+  await expect(cancelClear).toBeFocused();
+  await agentPage.keyboard.press('Escape');
+  await expect(clearButton).toBeFocused();
+  await expect(confirmClear).toHaveCount(0);
+  await clearButton.click();
+  revision = 'new';
+  await agentPage.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(turns.last()).toContainText('new');
+  await expect(confirmClear).toHaveCount(0);
+  await expect(agentPage.getByTestId('web-agent-error')).toContainText('未清空');
+  expect(clears).toEqual([]);
+  await clearButton.click();
+  await confirmClear.click();
+  await expect(turns.last()).toContainText('newer');
+  await expect(confirmClear).toHaveCount(0);
+  await expect(draft).toHaveValue('保留草稿');
+  expect(clears).toEqual(['new']);
+  await clearButton.click();
+  await confirmClear.click();
+  await expect(confirmClear).toBeDisabled();
+  await expect(cancelClear).toBeDisabled();
+  await expect.poll(() => clears).toEqual(['new', 'newer']);
+  await agentPage.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(turns.last()).toContainText('after-clear');
+  finishClear();
+  await expect(confirmClear).toHaveCount(0);
+  await expect(clearButton).toBeEnabled();
+  await expect(turns).toHaveCount(1);
+  await expect(turns).toContainText('after-clear');
+  await expect(draft).toHaveValue('保留草稿');
+  console.log('PASS clearing uses a reviewed history, preserves drafts and ignores receipts older than a new message');
+  await clearButton.click();
+  chatMode = 'forbidden';
+  await agentPage.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(historyRetry).toBeVisible();
+  await expect(confirmClear).toHaveCount(0);
+  await expect(clearButton).toBeDisabled();
+  expect(clears).toEqual(['new', 'newer']);
 
   // Owned workspace chat retry: its read opens through the workspace relay, so the
   // acceptance answers that submit/result pair instead of a studio backend.

@@ -1053,7 +1053,9 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 
 设备退出的独立 Chromium 回归使用 `AGENTROOM_FRIENDS_STATIC_DIR` 指向已构建的 Web 目录，用 `AGENTROOM_EVIDENCE_DIR` 保存证据。它覆盖同账号切换、丢失回执、原设备再次授权和 390px 宽度的键盘操作。 [设备退出回归](../dev/web-device-revocation-acceptance.mjs)
 
-远程会话的文本附件使用 `web-agent-attach` 和 `web-agent-file-input`。记录导出使用 `web-agent-export`，单条完成的回复用 `web-agent-download-reply` 下载 Markdown。清空和确认使用 `web-agent-clear`、`web-agent-clear-confirm`，取消清空使用 `web-agent-clear-cancel`，回到最新消息使用 `web-agent-jump-latest`。
+远程会话的文本附件使用 `web-agent-attach` 和 `web-agent-file-input`。记录导出使用 `web-agent-export`，单条完成的回复用 `web-agent-download-reply` 下载 Markdown。回到最新消息使用 `web-agent-jump-latest`。
+
+`web-agent-clear` 展开 `web-agent-clear-review`，焦点先到 `web-agent-clear-cancel`。取消或按 Esc 将焦点还给清空入口。提交 `web-agent-clear-confirm` 时，确认区标记 `aria-busy`。聊天记录更新使旧确认失效，`web-agent-error` 提示重新查看，保留草稿。失去读取权限时同时收起确认区。
 
 ### 临时组队
 
