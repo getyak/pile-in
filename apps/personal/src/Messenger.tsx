@@ -414,6 +414,17 @@ function Messenger() {
   const [banner, setBanner] = useState({ message: "", refresh: false });
   const error = banner.message;
   const setError = useCallback((message: string) => setBanner({ message, refresh: false }), []);
+  const reportActionError = useCallback((cause: unknown) => {
+    // A cached thread can be opened while the workspace is unavailable.
+    // A rejection from that same outage belongs to the reconnect control.
+    const failure = cause instanceof RequestError && workspaceIssue(cause);
+    if (failure) setIssue(failure);
+    else setError(errorText(cause));
+  }, [setError]);
+  const showRefreshError = useCallback((cause: unknown) => {
+    const message = errorText(cause);
+    setBanner(current => current.message && !current.refresh ? current : { message, refresh: true });
+  }, []);
   const [draftWarning, setDraftWarning] = useState(false);
   const [showArchive, setShowArchive] = useState(() => !initialUrlTarget && savedUi.showArchive === true);
   const initialViewEffect = useRef(true);
@@ -549,7 +560,7 @@ function Messenger() {
     pendingReadOpen.current = undefined;
     if (nextSelected && nextSelected !== "new" || nextFriend || nextOwned) holdRestoredReads();
     if (nextSelected && nextSelected !== "new") {
-      void loadThread(nextSelected).catch(error => { if (currentId.current === nextSelected) setError(errorText(error)); });
+      void loadThread(nextSelected).catch(error => { if (currentId.current === nextSelected) reportActionError(error); });
     }
     // Only the UI owner transition triggers this restore; the remaining values are read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -797,11 +808,7 @@ function Messenger() {
     let failed = false;
     const reportRefreshError = (error: unknown) => {
       failed = true;
-      if (current() && !workspaceIssue(error)) {
-        // A background refresh must not replace an action the user needs to resolve.
-        const message = errorText(error);
-        setBanner(current => current.message && !current.refresh ? current : { message, refresh: true });
-      }
+      if (current() && !workspaceIssue(error)) showRefreshError(error);
     };
     // Decorative provider identity must never hold up conversations or approvals.
     void desktop?.nativeIntegration?.({ kind: "services" }).then(catalog => {
@@ -865,14 +872,14 @@ function Messenger() {
     void settled.catch(reportRefreshError);
     const refreshed = await workspace;
     return !current() ? "idle" : refreshed ? "done" : "failed";
-  }, [desktop, loadThread]);
+  }, [desktop, loadThread, showRefreshError]);
   const refresh = useCallback(async (waitForDetails = true) => {
     await refreshWorkspace(waitForDetails);
   }, [refreshWorkspace]);
   const refreshRelationshipApprovals = async () => {
     await Promise.allSettled([refresh(), refreshFriends(), matrix.enabled ? matrix.act({ action: "status" }) : undefined]);
   };
-  const refreshSafely = useCallback(() => void refresh().catch(e => { if (mounted.current) setError(errorText(e)); }), [refresh]);
+  const refreshSafely = useCallback(() => void refresh().catch(e => { if (mounted.current) reportActionError(e); }), [refresh, reportActionError]);
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ threadId?: unknown; ok?: unknown; error?: unknown; accountDraft?: AccountDraftReceipt }>).detail;
@@ -882,13 +889,13 @@ function Messenger() {
       persistDraftRef.current(id, stored ?? emptyDraft());
       if (detail.accountDraft) accountDraft.clearSent({ receipt: detail.accountDraft });
       if (detail.ok === true) {
-        if (currentId.current === id) void loadThread(id).catch(error => { if (currentId.current === id) setError(errorText(error)); });
+        if (currentId.current === id) void loadThread(id).catch(error => { if (currentId.current === id) reportActionError(error); });
         refreshSafely();
       } else if (typeof detail.error === "string" && currentId.current === id) setError(detail.error);
     };
     window.addEventListener(localThreadOutboxEvent, handler);
     return () => window.removeEventListener(localThreadOutboxEvent, handler);
-  }, [accountDraft.clearSent, loadThread, refreshSafely]);
+  }, [accountDraft.clearSent, loadThread, refreshSafely, reportActionError]);
   const openThread = useCallback((id: string, push = true, fromNotification = false) => {
     releaseRestoredReads();
     setLocalDetail(fromNotification ? id : undefined);
@@ -911,11 +918,11 @@ function Messenger() {
     draftRef.current = nextDraft; setError(""); setReading(null); setDetails(false); setMessageLimit(80); nearBottom.current = !fromNotification; setNewMessages(false);
     if (push) { const url = new URL(location.href); url.hash = ""; url.searchParams.delete("workspace"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.searchParams.set("thread", id); history.pushState(null, "", url); }
     if (id !== "new") return loadThread(id).catch(e => {
-      if (currentId.current === id) setError(errorText(e));
+      if (currentId.current === id) reportActionError(e);
       return undefined;
     });
     return Promise.resolve(undefined);
-  }, [cancelNotificationRouting, guideThreadId, loadThread, screen]);
+  }, [cancelNotificationRouting, guideThreadId, loadThread, reportActionError, screen]);
 
   notificationOpen.current = target => {
     setPreferences(false); setNewChat(false); setSource(null); setProfileId(null);
@@ -1026,7 +1033,7 @@ function Messenger() {
     const epoch = ++viewEpoch.current;
     void api<Thread>("/chats", { kind: "direct", memberIds: [id], clientId: key() }).then(chat => {
       if (epoch === viewEpoch.current) openThread(chat.id);
-    }).catch(error => { if (epoch === viewEpoch.current) setError(errorText(error)); }).finally(refreshSafely);
+    }).catch(error => { if (epoch === viewEpoch.current) reportActionError(error); }).finally(refreshSafely);
   };
 
   const openGuideSetup = async () => {
@@ -1036,12 +1043,12 @@ function Messenger() {
       setContacts(previous=>[...previous.filter(contact=>contact.id!==state.contact.id),state.contact]);
       openThread(state.threadId); setOpenGuidePins(state.threadId); setRoomieOpen(true);
     }
-    catch (e) { setError(errorText(e)); }
+    catch (e) { reportActionError(e); }
   };
   useEffect(()=>{
     if (directContact?.systemRole !== "guide" || guideThreadId) return;
     let live=true;
-    void api<{threadId:string}>("/roomie").then(state=>{if(live)setRooThreadId(state.threadId);}).catch(e=>{if(live)setError(errorText(e));});
+    void api<{threadId:string}>("/roomie").then(state=>{if(live)setRooThreadId(state.threadId);}).catch(e=>{if(live)reportActionError(e);});
     return()=>{live=false;};
   }, [directContact?.id, directContact?.systemRole, guideThreadId]);
 
@@ -1125,7 +1132,7 @@ function Messenger() {
       if (!opened.report) throw new Error(translate("messenger.error.delivery.unopenable"));
       void agentWork.markSeen(delivery.artifactId);
       setReading(opened.report);
-    } catch (cause) { setError(errorText(cause)); }
+    } catch (cause) { reportActionError(cause); }
   };
   const handOffTaskDelivery = async (delivery: TaskCardDelivery) => {
     try {
@@ -1133,7 +1140,7 @@ function Messenger() {
       const detail = await api<ArtifactDetail>(`/library/artifacts/${promoted.artifactId}`);
       const versionNumber = Math.max(1, detail.revisions.findIndex(revision => revision.id === promoted.revisionId) + 1);
       setTaskHandoff({ artifactId: promoted.artifactId, revisionId: promoted.revisionId, versionNumber, title: detail.artifact.title || delivery.title });
-    } catch (cause) { setError(errorText(cause)); }
+    } catch (cause) { reportActionError(cause); }
   };
 
   useEffect(() => {
@@ -1149,7 +1156,7 @@ function Messenger() {
         const id = currentId.current;
         if (id && id !== "new" && Date.now() - lastFullRefresh.current < 1000) {
           void loadThread(id).catch(error => {
-            if (mounted.current && currentId.current === id && !workspaceIssue(error)) setError(errorText(error));
+            if (mounted.current && currentId.current === id && !workspaceIssue(error)) reportActionError(error);
           });
           if (!fullTimer) fullTimer = setTimeout(() => {
             fullTimer = undefined;
@@ -1264,7 +1271,7 @@ function Messenger() {
       if (stillRequested()) {
         setNewChat(false); openThread(chat.id); await refresh(); requestAnimationFrame(() => input.current?.focus());
       }
-    } catch (e) { if (propagateError) throw e; setError(errorText(e)); } finally { setBusy(""); }
+    } catch (e) { if (propagateError) throw e; reportActionError(e); } finally { setBusy(""); }
   };
   const openDiscoveredContact = async (person: Contact, current: () => boolean) => {
     if (person.binding?.type !== "local" || person.added !== false) return startChat(person, true, current);
@@ -1434,7 +1441,7 @@ function Messenger() {
         if (currentLocalChat.current === id && directoryRejected && workingDirectoryPath) {
           workingDirectory.reload();
           setError("");
-        } else setError(errorText(e));
+        } else reportActionError(e);
       }
     }
     finally {
@@ -1448,7 +1455,7 @@ function Messenger() {
     const clientId = actionRequests.current.get(signature) || key(); actionRequests.current.set(signature, clientId);
     setBusy(message.id); setError("");
     try { await api<Thread>(`/threads/${id}/reactions`, { messageId: message.id, emoji, active, clientId }); actionRequests.current.delete(signature); await refresh(); }
-    catch (error) { setError(errorText(error)); } finally { setBusy(""); }
+    catch (error) { reportActionError(error); } finally { setBusy(""); }
   };
   const setMessagePin = async (messageId: string, pinned: boolean) => {
     if (thread?.kind !== "group" || pinInFlight.current) return;
@@ -1460,7 +1467,7 @@ function Messenger() {
       await api(`/threads/${id}/pins`, { messageId, pinned, clientId: key() });
       await refresh();
     } catch (error) {
-      if (viewEpoch.current === epoch) setError(errorText(error));
+      if (viewEpoch.current === epoch) reportActionError(error);
     } finally {
       pinInFlight.current = false;
       setPinBusy(false);
@@ -1501,7 +1508,7 @@ function Messenger() {
                 ? translate("messenger.tool.continue.prompt.blocked", { tool })
               : translate("messenger.tool.continue.prompt.failed", { tool }) });
           await refresh();
-        } catch (cause) { setError(errorText(cause)); }
+        } catch (cause) { reportActionError(cause); }
       })(),
     };
   };
@@ -1521,7 +1528,7 @@ function Messenger() {
       if (actionRequests.current.get(signature) === clientId) actionRequests.current.delete(signature);
       await refresh();
     }
-    catch (e) { setError(errorText(e)); if (redirect) void checkDirectory(); } finally { setBusy(""); }
+    catch (e) { reportActionError(e); if (redirect) void checkDirectory(); } finally { setBusy(""); }
   };
   // A supplement says what it will do before it is sent, and never reaches an executor twice.
   const sendAppend = async () => {
@@ -1627,7 +1634,7 @@ function Messenger() {
         const rejected = cause instanceof RequestError && ([400, 404, 409, 422].includes(cause.status) ||
           (cause.status === 403 && cause.code === "not_a_member"));
         if (rejected && ownsReceipt()) write(storageKey, null);
-        if (sameView()) setError(errorText(cause));
+        if (sameView()) reportActionError(cause);
         return "failed";
       } finally {
         setWithdrawingId("");
@@ -1639,7 +1646,7 @@ function Messenger() {
     if (!runId || !target) return;
     setError("");
     try { await api(`/threads/${target.threadId}/reconcile`, { clientId: key(), runId }); await refresh(); }
-    catch (cause) { setError(errorText(cause)); }
+    catch (cause) { reportActionError(cause); }
   };
   const decide = async (decision: Approval | Thread["decisions"][number], choice: string, onResolved?: (message: string) => void) => {
     const signature = `${decision.id}:${decision.version}:${choice}`, clientId = actionRequests.current.get(signature) || key();
@@ -1650,7 +1657,7 @@ function Messenger() {
     try {
       await api(`/decisions/${decision.id}`, { ...command, version: decision.version, clientId });
     }
-    catch (e) { setError(errorText(e)); refreshSafely(); setBusy(""); return; }
+    catch (e) { reportActionError(e); refreshSafely(); setBusy(""); return; }
     onResolved?.(choice === "revoke" ? translate("messenger.decision.revoked") : choice === "reject" ? translate("messenger.decision.rejected") : translate("approvals.relationship.decisionRecorded"));
     try { await refresh(); }
     catch (e) { setError(translate("messenger.decision.refreshFailed", { reason: errorText(e) })); refreshSafely(); }
@@ -1659,7 +1666,7 @@ function Messenger() {
   const originalAction = (decision: Thread["decisions"][number]) => {
     const instanceId = decision.providerConnectionId ? serviceOpeners[decision.providerConnectionId] : undefined;
     return instanceId && desktop?.nativeIntegration ? () => {
-      void desktop.nativeIntegration!({ kind: "open", instanceId }).catch(e => setError(errorText(e)));
+      void desktop.nativeIntegration!({ kind: "open", instanceId }).catch(e => reportActionError(e));
     } : undefined;
   };
   const addFiles = async (files: FileList | File[] | null) => {
@@ -1721,7 +1728,7 @@ function Messenger() {
       persistDraft(id, { ...current, attachments, revision: current.revision + 1 });
     } catch (error) {
       await Promise.allSettled(uploads.map(path => api(path, undefined, "DELETE")));
-      if (currentId.current === id) setError(errorText(error));
+      if (currentId.current === id) reportActionError(error);
     } finally {
       attachmentUploads.current.delete(id);
       setUploadingAttachments([...attachmentUploads.current]);
@@ -1788,9 +1795,10 @@ function Messenger() {
         return result;
       });
     } catch (e) {
-      const failure = workspaceIssue(e);
+      // A provider refresh timeout alone says nothing about workspace health.
+      const failure = e instanceof RequestError && workspaceIssue(e);
       if (failure) setIssue(failure);
-      else setBanner({ message: errorText(e), refresh: true });
+      else showRefreshError(e);
     }
   };
   const startNotes = () => { setNewChat(false); openThread("new"); requestAnimationFrame(() => input.current?.focus()); };
@@ -2361,7 +2369,7 @@ function Messenger() {
       if (activeOwnedChat.current === ownedWorkspaceChat && current.id === accountGroup.id && current.kind === "group" &&
           !current.taskTeam && !current.agentDirect) setGroupEditor(current);
     } catch (error) {
-      if (activeOwnedChat.current === ownedWorkspaceChat) setError(errorText(error));
+      if (activeOwnedChat.current === ownedWorkspaceChat) reportActionError(error);
     }
   };
   // Results and sharing operate on the source Mac. Anchor the action before

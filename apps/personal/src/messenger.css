@@ -37,9 +37,14 @@
 .im-message.im-streaming:has(+ .im-streaming) { margin-bottom: 5px; }
 .im-append-state { margin: 2px 0 0; font-size: 11px; color: var(--im-muted); }
 .im-refresh-status {
-  position: fixed; z-index: 10; inset-inline-start: 76px; bottom: 60px; max-width: calc(100vw - 88px);
+  position: fixed; z-index: 10; inset-inline-start: 76px; bottom: 60px; max-width: min(216px, calc(100vw - 88px)); overflow-wrap: anywhere;
   padding: 8px 12px; border: 1px solid var(--im-line); border-radius: 10px; pointer-events: none;
   background: var(--im-paper); color: var(--im-ink); box-shadow: var(--im-row-shadow); font-size: 13px;
+}
+/* Without the list, keep progress away from the composer. */
+.im-focused .im-refresh-status, .im-discovery .im-refresh-status { top: 54px; bottom: auto; }
+@media (max-width: 760px) {
+  .im-show-detail .im-refresh-status { top: 54px; bottom: auto; }
 }
 /* Idle keeps the live region in the accessibility tree and takes it off the screen. */
 .im-refresh-status.im-refresh-status-idle {
@@ -105,6 +110,7 @@
   flex: none; margin-inline-start: auto; min-height: 28px; padding-inline: 6px; border-radius: 7px; font-size: 12px;
   font-weight: 500; color: var(--im-blue); white-space: nowrap;
 }
+.im-notice .im-notice-retry + button { margin-inline-start: 0; }
 .im-sync-note button[aria-disabled], .im-notice button[aria-disabled] { color: var(--im-muted); cursor: progress; }
 .im-sync-note button:hover, .im-list-note button:hover, .im-notices button:hover { background: var(--im-hover); }
 .im-list-note[role="alert"] { color: var(--attention); }

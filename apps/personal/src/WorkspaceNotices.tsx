@@ -26,6 +26,9 @@ export function WorkspaceNotices({ issue, desktop, reconnecting, retryFailed, on
   const notices: Notice[] = [];
   const dismiss = (id: string, onClick: () => void) => <button type="button" className="im-notice-close"
     aria-label={t("messenger.banner.dismiss")} title={t("messenger.banner.dismiss")} data-testid={id} onClick={onClick}><X size={15} /></button>;
+  // Never bury a potential loss of local edits behind a less urgent notice.
+  if (warning) notices.push({ id: "im-local-save-warning", text: noticeText(warning),
+    icon: <HardDrive size={15} />, action: dismiss("im-dismiss-local-warning", onDismissWarning) });
   if (error) notices.push({ id: "im-error", text: noticeText(error), urgent: true,
     icon: <CircleAlert size={15} />, action: dismiss("im-dismiss-error", onDismiss) });
   if (issue) {
@@ -36,14 +39,12 @@ export function WorkspaceNotices({ issue, desktop, reconnecting, retryFailed, on
     notices.push({
       id: "im-connection-warning", text,
       icon: reconnecting ? <Loader2 className="working" size={15} /> : issue === "credentials" ? <KeyRound size={15} /> : <WifiOff size={15} />,
-      action: <button className="im-notice-retry" type="button" data-testid="im-reconnect" aria-busy={reconnecting || undefined}
+      action: <button className="im-notice-retry" title={text} type="button" data-testid="im-reconnect" aria-busy={reconnecting || undefined}
         aria-disabled={reconnecting || undefined} onClick={onReconnect}>
         {reconnecting ? t("messenger.connection.restoring") : t("connections.services.reconnect")}
       </button>,
     });
   }
-  if (warning) notices.push({ id: "im-local-save-warning", text: noticeText(warning),
-    icon: <HardDrive size={15} />, action: dismiss("im-dismiss-local-warning", onDismissWarning) });
   return notices.length ? <NoticeList notices={notices} /> : null;
 }
 
@@ -78,6 +79,7 @@ function NoticeList({ notices }: { notices: Notice[] }) {
   }, [open]);
   const label = t(open ? "messenger.banner.collapse" : "messenger.banner.expand");
   const hidden = open ? [] : notices.slice(1);
+  const reconnect = hidden.find(item => item.id === "im-connection-warning");
   return <div className="im-notices" data-testid="im-notices" ref={root} onKeyDown={event => {
     if (open && event.key === "Escape") { event.stopPropagation(); setOpen(false); toggle.current?.focus(); }
   }}>
@@ -86,6 +88,7 @@ function NoticeList({ notices }: { notices: Notice[] }) {
         {(open ? notices : [first]).map(item => <div key={item.id} role={item.urgent ? "alert" : "status"} className="im-notice" data-testid={item.id}>
           <span className="im-notice-icon" aria-hidden="true">{item.icon}</span>
           <span className="im-notice-copy" ref={item === first ? summary : undefined}>{item.text}</span>
+          {reconnect?.action}
           {item.action}
         </div>)}
       </div>

@@ -132,6 +132,24 @@ test('workspace retry reports a safe recovery hint and restores the native catal
   assert.equal(context.personalStartupFailed, false);
 });
 
+test('a registration with a lost receipt can recover without asking for credential access or sending twice', async () => {
+  const f = fixture(['unknown', 'success']);
+  const { context } = f;
+  context.personalStartupFailed = 'credentials_unavailable';
+  context.personalServices.restore = async () => true;
+  context.personalHost.restart = async () => {};
+  context.personalHost.updateWorkspaceMatrixConnection = () => {};
+  await assert.rejects(f.restart(), /registration failed/);
+  assert.equal((await f.health()).body.error.hint, 'restore_failed');
+  await f.restart();
+  assert.equal(context.personalStartupFailed, false);
+  assert.equal(f.postBodies.length, 2);
+  assert.equal(f.postBodies[0], f.postBodies[1]);
+  assert.equal(f.connections.size, 1);
+  assert.equal(f.providerLogins(), 0);
+  assert.equal(f.providerSends(), 0);
+});
+
 test('native reconnect rejects unknown IDs without registering anything', async () => {
   const f = fixture();
   assert.equal((await f.invoke({ kind: 'reconnect', instanceId: 'unknown_instance' })).state, 'failed');

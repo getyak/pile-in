@@ -37,6 +37,8 @@ try {
         throw new Error("Error invoking remote method 'agentstudio:personal:restart': Error: System credential encryption is unavailable; no sign-in was started. Restore it and try again.");
       },
       request: async ({ path, method, body }) => {
+        if (fixture.failRefresh && path === '/api/integrations/refresh') throw new TypeError('Failed to fetch');
+        if (fixture.disconnected && path === '/api/local-first/ui' && !fixture.failLocal) return { status: 200, body: {} };
         if (fixture.disconnected) return { status: 503, body: { error: { code: 'native_restore_failed', hint: 'credentials_unavailable' } } };
         if (fixture.threadError && path.startsWith('/api/threads/')) return { status: 403, body: { error: { code: 'denied', message: 'Access to this chat changed.' } } };
         if (fixture.contactError && path === '/api/contacts') return { status: 500, body: { error: { code: 'contacts_failed', message: fixture.contactError } } };
@@ -121,6 +123,13 @@ try {
   await page.evaluate(() => { window.fixture.threadError = true; });
   await by(/^im-chat-thr_/).first().click();
   await expect(by('im-error')).toContainText('Access to this chat changed.');
+  await page.evaluate(() => { window.fixture.failRefresh = true; });
+  await by('im-refresh').click();
+  await expect(by('im-refresh-status')).toContainText('Could not refresh');
+  const refreshStatus = await by('im-refresh-status').boundingBox();
+  expect(refreshStatus.x + refreshStatus.width).toBeLessThanOrEqual((await by('im-main').boundingBox()).x);
+  await expect(by('im-error')).toContainText('Access to this chat changed.');
+  await expect(reconnect).toHaveCount(0);
   await page.evaluate(() => { window.fixture.disconnected = true; });
   await focus();
   await expect(more).toBeVisible();
@@ -132,22 +141,42 @@ try {
   await expect(by('im-error')).toHaveCount(0);
   await expect(reconnect).toBeVisible();
 
+  await page.evaluate(() => { window.fixture.failLocal = true; window.fixture.threadError = false; });
+  await by('im-new').click();
+  await by('im-new-notes').click();
+  const warning = by('im-local-save-warning');
+  await expect(warning).toContainText('Unsaved changes');
+  await expect(reconnect).toBeInViewport();
+  await by(/^im-chat-thr_/).first().click();
+  await expect(warning).toBeVisible();
+  await expect(reconnect).toBeInViewport();
+  await capture('07-unsaved');
+  await more.click();
+  await expect(by('im-connection-warning')).toBeVisible();
+  await expect(by('im-error')).toHaveCount(0);
+  await reconnect.click();
+  await expect(reconnect).toHaveCount(0);
+  // Reconnection is not a receipt for the failed local write.
+  await expect(warning).toBeVisible();
+  await by('im-dismiss-local-warning').click();
+  await expect(by('im-notices')).toHaveCount(0);
+
   // The browser has no draggable title bar. Its status must also be reachable
   // with only the list visible.
   const web = await browser.newPage({ viewport: { width: 360, height: 650 }, colorScheme: 'light' });
   web.on('pageerror', error => errors.push(error.name));
+  await web.route('**/api/bootstrap', route => route.abort('internetdisconnected'));
   await web.goto(base);
   const list = web.getByTestId('im-list-panel');
   await expect(list).toBeVisible();
-  await web.route('**/api/bootstrap', route => route.abort('internetdisconnected'));
-  await web.evaluate(() => window.dispatchEvent(new Event('offline')));
+
   const webReconnect = web.getByTestId('im-reconnect');
   await expect(webReconnect).toBeInViewport();
   const webNotices = web.getByTestId('im-notices');
   expect(await webNotices.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await web.screenshot({ path: join(output, '07-web.png') });
+  await web.screenshot({ path: join(output, '08-web.png') });
   await web.unroute('**/api/bootstrap');
-  await webReconnect.click();
+  await web.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(webNotices).toHaveCount(0);
   expect(errors).toEqual([]);
   console.log('PASS workspace feedback', output);
