@@ -336,3 +336,31 @@
 
 .matrix-message-source { color: var(--im-blue); text-decoration: underline; text-underline-offset: 3px; }
 .mine .matrix-message-source { color: inherit; }
+
+.matrix-agent-view-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  padding-inline: 12px 4px;
+  border-radius: 12px;
+  background: var(--im-blue-soft);
+  color: var(--im-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.matrix-agent-view-error > span { flex: 1 1 130px; padding-block: 8px; }
+.matrix-agent-view-error > .im-text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 8px;
+  margin-inline-start: auto;
+  font: inherit;
+  font-weight: 600;
+}
+.matrix-agent-timeline > .matrix-agent-view-error { width: min(100%, 460px); margin: 8px auto; }

@@ -468,6 +468,8 @@ Confirming a named recipient for an Agent draft saves their exact Friends code f
 | 退出账号和恢复 | `matrix-logout`, `matrix-forget-session` |
 | 好友和邀请 | `friends-search`, `friends-find`, `friends-matrix-result`, `friends-matrix-request`, `friends-matrix-open-chat`, `friends-matrix-invite-open`, `friends-matrix-invite`, `matrix-invitations`, `matrix-invitation`, `matrix-outgoing`, `matrix-accept`, `matrix-reject`, `matrix-friend-remove`, `matrix-friend-remove-confirm`, `matrix-friend-removal-retry`, `matrix-contact-history-open`, `matrix-contact-history` |
 | 群聊 | `matrix-group-open`, `matrix-group-title`, `matrix-group-member`, `matrix-group-create` |
+| 群内回答 | `matrix-group-proactive`、`matrix-group-public-agents-setup`、`matrix-group-public-agent`、`matrix-group-agent-room-answer`、`matrix-group-agent-proactive` |
+| Agent 权限读取失败与手动恢复 | `matrix-agent-view-error`、`matrix-agent-view-retry` |
 | 群 Agent | `matrix-group-agent-open`, `matrix-group-agent-panel`, `matrix-group-agent-own`, `matrix-group-agent-set`, `matrix-group-agent-offer`, `matrix-group-agent-call`, `matrix-group-agent-friend` |
 | 好友管理 | `matrix-contact-card`, `matrix-contact-alias`, `matrix-contact-alias-input`, `matrix-contact-alias-save`, `matrix-contact-alias-cancel`, `matrix-contact-note`, `matrix-contact-pin`, `matrix-contact-archive`, `im-archived-contacts-toggle`, `matrix-archived-friends-toggle` |
 | 会话和筛选 | `matrix-room-row`, `matrix-chat-back`, `matrix-timeline`, `matrix-message`（`data-message-id` 为 Matrix 事件 ID）, `matrix-composer`, `matrix-send`, `im-filter-agent`, `im-filter-human` |

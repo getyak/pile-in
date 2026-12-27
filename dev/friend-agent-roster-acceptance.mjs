@@ -93,7 +93,15 @@ try {
   const accessReads = [];
   let outgoing = [];
   let showAllFriendProfiles = true;
-  await page.exposeFunction('fixtureMatrix', command => {
+  let viewFailure;
+  let delayRead;
+  await page.exposeFunction('fixtureMatrix', async command => {
+    if (command.action === viewFailure) throw new Error('Synthetic read failure');
+    if (command.action === 'group-agent-view') return { ...snapshot, groupAgents: {
+      ready: true, canManage: false, own: [], reviews: [], grants: [], artifacts: [],
+      offers: [{ agentId: publication.agentId, ownerMxid: room.peerMxid, channelRoomId: room.id, card: publication }],
+    } };
+    if (command.action === 'agent-view' && delayRead && command.targetKey) await delayRead();
     if (command.action === 'leave' && command.roomId === group.id) {
       snapshot.rooms = [room];
       snapshot.officialWelcomeRoom = { roomId: group.id, joined: false, left: true, cardSent: false };
@@ -116,8 +124,11 @@ try {
     }
     if (command.action === 'group-public-agent-set') {
       settingCommands.push(command);
-      const target = groupAgents.find(agent => agent.agentId === command.agentId);
-      if (target) target.proactive = Boolean(command.proactive);
+      const index = groupAgents.findIndex(agent => agent.agentId === command.agentId);
+      if (!command.enabled && index >= 0) groupAgents.splice(index, 1);
+      else if (index >= 0) groupAgents[index].proactive = Boolean(command.proactive);
+      else if (command.enabled) groupAgents.push({ ownerMxid: snapshot.account.mxid, agentId: command.agentId,
+        enableEventId: '$enabled-again', name: '周末顾问', proactive: false });
     }
     if (command.action.startsWith('verify-')) verificationCommands.push(command.action);
     if (command.action === 'agent-share') {
@@ -183,6 +194,15 @@ try {
   await expect(shared).toContainText('我共享给对方');
   await expect(shared.getByTestId('matrix-contact-shared-agent')).toHaveText(['我的资料管理员', '我的行程助手']);
   await expect(shared.getByTestId('federated-agent-call-open')).toHaveCount(0);
+  const reload = page.getByTestId('matrix-agent-view-retry');
+  viewFailure = 'agent-view';
+  await page.evaluate(() => window.refreshRoster());
+  await expect(card.getByTestId('matrix-agent-view-error')).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await expect(shared).toHaveCount(0);
+  viewFailure = undefined;
+  await reload.click();
+  await expect(shared.getByTestId('matrix-contact-shared-agent')).toHaveCount(2);
   const account = card.getByTestId('matrix-contact-account-toggle');
   await expect(card.getByTestId('matrix-contact-server')).toBeHidden();
   await expect(card.getByTestId('matrix-contact-mxid')).toBeHidden();
@@ -348,8 +368,34 @@ try {
   if (evidence) await page.screenshot({ path: resolve(evidence, 'shared-agent-card-narrow.png') });
   await openCard.click();
   assert.equal(calls.length, 0, 'Opening the Agent should not submit a call');
-  await page.getByTestId('matrix-agent-call-purpose').fill('请核对这份资料。');
-  await page.getByTestId('matrix-agent-call-submit').click();
+  const question = page.getByTestId('matrix-agent-call-purpose');
+  const submit = page.getByTestId('matrix-agent-call-submit');
+  await question.fill('请核对这份资料。');
+  viewFailure = 'agent-view';
+  await page.evaluate(() => window.refreshRoster());
+  await expect(submit).toBeDisabled();
+  await expect(question).toHaveValue('请核对这份资料。');
+  await expect(reload).toBeInViewport();
+  assert((await reload.boundingBox()).height >= 44);
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'agent-view-unavailable.png') });
+  viewFailure = undefined;
+  let release;
+  let reads = 0;
+  delayRead = () => {
+    if (++reads === 1) return new Promise(resolve => { release = resolve; });
+  };
+  await reload.press('Enter');
+  await expect.poll(() => reads).toBe(1);
+  await expect(reload).toBeDisabled();
+  await page.evaluate(() => { window.refreshRoster(); window.refreshRoster(); });
+  assert.equal(reads, 1, 'Reads must not overlap');
+  release();
+  await expect.poll(() => reads, { timeout: 3500 }).toBe(2);
+  delayRead = undefined;
+  await expect(question).toHaveValue('请核对这份资料。');
+  await expect(question).toBeFocused();
+  assert.equal(calls.length, 0, 'Checking permissions must not submit a draft');
+  await submit.click();
   await expect(page.getByTestId('matrix-agent-call-result')).toContainText('等待对方审批');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].publicationId, publication.publicationId);
@@ -541,15 +587,57 @@ try {
   await expect(page.getByTestId('matrix-group-info')).toBeVisible();
   await page.getByTestId('personal-modal-close').click();
   await page.getByTestId('im-group-more').click();
+  viewFailure = 'group-agent-view';
   await page.getByTestId('matrix-group-agent-open').click();
+  await expect(reload).toBeVisible();
+  await expect(page.getByTestId('matrix-group-agent-offer')).toHaveCount(0);
+  viewFailure = undefined;
+  await reload.click();
+  await expect(page.getByTestId('matrix-group-agent-call')).toBeVisible();
+  assert.equal(settingCommands.length, 0);
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'agent-group-settings.png') });
   const toggle = page.getByTestId('matrix-group-proactive');
+  const answer = page.getByTestId('matrix-group-agent-room-answer');
+  const proactive = page.getByTestId('matrix-group-agent-proactive');
+  const panel = page.getByTestId('matrix-group-agent-panel');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  assert(await panel.evaluate(node => node.scrollWidth <= node.clientWidth));
+  for (const control of [toggle, answer, proactive, panel.getByTestId('matrix-group-agent-call'), page.getByTestId('personal-modal-close')]) {
+    const rect = await control.boundingBox();
+    assert(rect.width >= 44 && rect.height >= 44, await control.getAttribute('data-testid'));
+  }
+  await expect(answer).toHaveAccessibleName(/周末顾问.*在群里回答/);
+  await expect(proactive).toHaveAccessibleName(/周末顾问.*主动接话/);
+  await expect(panel).toContainText('群里未开启');
+  await expect(answer).toBeChecked();
+  await answer.press('Space');
+  await expect(proactive).toHaveCount(0);
+  await expect(answer).not.toBeChecked();
+  await answer.click();
+  await expect(proactive).not.toBeChecked();
+  await proactive.click();
+  await expect(proactive).toBeChecked();
   await expect(toggle).not.toBeChecked();
+  await expect(panel).toContainText('群里未开启');
+  await expect(toggle).toBeEnabled();
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'agent-group-settings-dark.png') });
   await toggle.click();
   await expect(toggle).toBeChecked();
-  await page.getByTestId('matrix-group-agent-proactive').click();
-  await expect(page.getByTestId('matrix-group-agent-proactive')).toBeChecked();
-  assert.deepEqual(settingCommands.map(command => command.action), ['group-participation-set', 'group-public-agent-set']);
+  await expect(panel).not.toContainText('群里未开启');
+  await expect(proactive).toBeChecked();
+  assert.deepEqual(settingCommands.map(command => [command.action, command.enabled, command.proactive]), [
+    ['group-public-agent-set', false, undefined], ['group-public-agent-set', true, undefined],
+    ['group-public-agent-set', true, true], ['group-participation-set', true, undefined],
+  ]);
+  for (const command of settingCommands) {
+    assert.equal(command.roomId, group.id);
+    assert.equal(command.expectedAccount, snapshot.account.mxid);
+    assert.equal(command.expectedDeviceId, snapshot.account.deviceId);
+  }
   await page.getByTestId('personal-modal-close').click();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1180, height: 820 });
 
   await composer.fill('@周末');
   await page.getByTestId('matrix-mention-option').filter({ hasText: '群 Agent' }).click();

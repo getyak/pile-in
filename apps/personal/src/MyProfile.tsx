@@ -10,6 +10,7 @@ import { ShareField } from "./FriendShare";
 import { availabilityLabel } from "./MessengerDialogs";
 import type { MatrixAction } from "./MatrixConversations";
 import type { Contact } from "./types";
+import "./setting-switch.css";
 import "./my-profile.css";
 
 export function MyProfile({ owner, agents, pending, matrix, matrixPending, startSignIn, onClose, onOpenAgent, onAddAgent, onAddFriend, onAccountSettings, onAgentSharing, onApprovals }: {
@@ -78,7 +79,7 @@ export function MyProfile({ owner, agents, pending, matrix, matrixPending, start
                 {canShow && publishedAgents && <span className="im-my-visibility-state">
                   {t(published ? "profile.agents.shown" : "profile.agents.notShown")}
                 </span>}
-                <button className="im-my-visibility" type="button" role="switch" aria-checked={Boolean(published)}
+                <button className="im-setting-switch" type="button" role="switch" aria-checked={Boolean(published)}
                   aria-label={t(matrixProfile ? "profile.agents.showToMatrix" : "profile.agents.showTo", { name })} disabled={!publishedAgents || busy || !canShow}
                   data-testid={`im-me-agent-visibility-${agent.id}`} onClick={() => onToggle(agent.id, !published)} />
               </div>;
@@ -87,7 +88,7 @@ export function MyProfile({ owner, agents, pending, matrix, matrixPending, start
               <h4>{t(matrixProfile ? "profile.agents.missingLocal" : "profile.agents.missingPublished")}</h4>
               {[...otherAgents].sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id)).map(agent => <div className="im-my-agent-row" key={agent.id}>
                 <div className="im-my-row"><strong>{agent.name}</strong></div>
-                <button className="im-my-visibility" type="button" role="switch" aria-checked="true"
+                <button className="im-setting-switch" type="button" role="switch" aria-checked="true"
                   aria-label={t(matrixProfile ? "profile.agents.stopShowingMatrix" : "profile.agents.stopShowing", { name: agent.name })} disabled={busy}
                   data-testid={`im-me-agent-visibility-other-${agent.id}`} onClick={() => onHide(agent.id)} />
               </div>)}

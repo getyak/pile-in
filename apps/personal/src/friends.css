@@ -260,7 +260,7 @@
 .im-app .im-dialog.matrix-group-agent-dialog::backdrop { background: rgb(22 25 36 / 16%); backdrop-filter: blur(1.5px); }
 .im-app .im-dialog.im-friends-center.matrix-group-agent-dialog .modal-header { padding: 8px 18px; gap: 12px; }
 .im-app .matrix-group-agent-dialog .modal-header h2 { font-size: 15px; }
-.matrix-group-agent-dialog .modal-header .icon-button { width: 32px; height: 32px; }
+.matrix-group-agent-dialog .modal-header .icon-button { width: var(--pile-control-size); height: var(--pile-control-size); }
 .matrix-group-agent-dialog .modal-header .icon-button svg { width: 17px; height: 17px; }
 .matrix-group-agent-dialog .modal-inner > .matrix-group-agents { padding: 12px 18px 16px; gap: 12px; }
 .matrix-group-agent-offers { display: grid; min-width: 0; list-style: none; margin: 0; padding: 0; }
@@ -278,7 +278,22 @@
 .matrix-group-agents .matrix-group-agent-identity small {
   color: var(--im-muted); opacity: 1; font-size: 11px; line-height: 1.45; user-select: text;
 }
-.matrix-group-agents .friends-button { padding: 5px 9px; min-height: 30px; font-size: 12px; }
+.matrix-group-agents .friends-button, .matrix-group-answers .im-secondary {
+  min-height: var(--pile-control-size);
+  padding: 6px 10px;
+  font-size: 13px;
+  white-space: normal;
+  max-width: 100%;
+}
+.matrix-group-answers { display: grid; min-width: 0; gap: 8px; }
+.matrix-group-answers > h3 { margin: 0; font-size: 13px; }
+.matrix-answer-row { display: flex; gap: 10px; align-items: center; min-height: var(--pile-control-size); cursor: pointer; }
+.matrix-answer-row:has(:disabled) { cursor: default; }
+.matrix-answer-row > span:not(.im-avatar) { flex: 1; min-width: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.matrix-answer-row strong { display: block; font-size: 14px; font-weight: 600; }
+.matrix-group-answers .matrix-answer-row small { display: block; color: var(--im-muted); font-size: 12px; line-height: 1.5; opacity: 1; }
+.matrix-answer-agent { min-width: 0; border-top: 1px solid var(--friends-border); padding-top: 9px; }
+.matrix-answer-followup { padding-inline-start: 41px; margin-block-start: 6px; }
 .matrix-group-agent-hint { color: var(--im-muted); font-size: 13px; padding-block: 4px; }
 .matrix-group-agent-section { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--friends-border); }
 .matrix-group-agent-section > h3 { font-size: 0.9em; margin: 0; }
