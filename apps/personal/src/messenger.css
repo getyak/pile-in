@@ -37,9 +37,14 @@
 .im-message.im-streaming:has(+ .im-streaming) { margin-bottom: 5px; }
 .im-append-state { margin: 2px 0 0; font-size: 11px; color: var(--im-muted); }
 .im-refresh-status {
-  position: fixed; z-index: 10; inset-inline-start: 76px; bottom: 60px; max-width: calc(100vw - 88px);
+  position: fixed; z-index: 10; inset-inline-start: 76px; bottom: 60px; max-width: min(216px, calc(100vw - 88px)); overflow-wrap: anywhere;
   padding: 8px 12px; border: 1px solid var(--im-line); border-radius: 10px; pointer-events: none;
   background: var(--im-paper); color: var(--im-ink); box-shadow: var(--im-row-shadow); font-size: 13px;
+}
+/* Without the list, keep progress away from the composer. */
+.im-focused .im-refresh-status, .im-discovery .im-refresh-status { top: 54px; bottom: auto; }
+@media (max-width: 760px) {
+  .im-show-detail .im-refresh-status { top: 54px; bottom: auto; }
 }
 /* Idle keeps the live region in the accessibility tree and takes it off the screen. */
 .im-refresh-status.im-refresh-status-idle {
@@ -94,7 +99,21 @@
 .im-count { float: right; background: var(--attention-soft); color: var(--attention); border-radius: 15px; padding: 0 6px; font-size: 10px; margin-left: 8px; }
 .im-list-empty { padding: 38px 15px; text-align: center; color: var(--im-muted); font-size: 12px; }
 .im-list-empty button { display: block; margin: 14px auto; color: var(--im-blue); }
-.im-list-note { padding: 24px 15px; color: var(--im-muted); font-size: 12px; }
+.im-list-note, .im-sync-note {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px;
+  color: var(--im-muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.im-sync-note { flex: none; margin: 0 10px 6px; padding: 3px 8px; min-height: 34px; background: var(--im-well); border-radius: 10px; }
+.im-sync-note > svg, .im-list-note > svg { flex: none; }
+.im-sync-note > span, .im-list-note > span { min-width: 0; }
+.im-sync-note button, .im-list-note button, .im-notice button {
+  flex: none; margin-inline-start: auto; min-height: 28px; padding-inline: 6px; border-radius: 7px; font-size: 12px;
+  font-weight: 500; color: var(--im-blue); white-space: nowrap;
+}
+.im-notice .im-notice-retry + button { margin-inline-start: 0; }
+.im-sync-note button[aria-disabled], .im-notice button[aria-disabled] { color: var(--im-muted); cursor: progress; }
+.im-sync-note button:hover, .im-list-note button:hover, .im-notices button:hover { background: var(--im-hover); }
+.im-list-note[role="alert"] { color: var(--attention); }
 .im-main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--im-bg); }
 .im-header { display: flex; align-items: center; gap: 13px; min-height: 72px; padding: 13px 26px; background: var(--im-paper); border-bottom: 1px solid var(--im-line); flex-shrink: 0; }
 .im-header > .im-icon:first-child { display: none; }
@@ -301,12 +320,8 @@
 .im-app .im-approval-content .decision { background: var(--im-paper); border: 1px solid var(--im-line); box-shadow: var(--im-row-shadow); border-radius: 16px; padding: 23px; max-width: 660px; }
 .im-app .decision h3 { font-family: inherit; font-size: 17px; }
 .im-app .decision-preview { max-height: 300px; }
-.im-error-banner, .im-connection-warning { display: flex; align-items: center; gap: 9px; padding: 10px 20px; background: #fff6e9; color: #94621f; font-size: 12px; flex-shrink: 0; }
-.im-error-banner { background: #fff0ee; color: #a44435; }
-.im-error-banner .im-icon { margin-left: auto; width: 24px; height: 24px; }
-.im-connection-warning svg, .im-connection-warning button { flex-shrink: 0; }
-.im-connection-warning button { margin-left: auto; color: inherit; text-decoration: underline; white-space: nowrap; }
-.im-error { color: #aa493b; font-size: 12px; padding: 10px 0; line-height: 1.7; }
+.im-error-banner { padding: 10px 20px; font-size: 12px; background: #fff0ee; color: #a44435; overflow-wrap: anywhere; }
+.im-error { overflow-wrap: anywhere; color: var(--danger, #aa493b); font-size: 12px; padding: 10px 0; line-height: 1.7; }
 .im-app .im-dialog.modal { width: min(480px, calc(100vw - 28px)); border-radius: 15px; background: var(--im-paper); margin: auto; box-shadow: 0 20px 80px #15324930; }
 .im-app .im-dialog .modal-header { background: var(--im-paper); border-bottom: 1px solid var(--im-line); padding: 20px 24px; }
 .im-app .im-dialog .modal-header h2 { font: 600 17px/1.5 inherit; }
@@ -369,7 +384,7 @@
   .im-app .im-welcome-symbol { color: var(--im-blue); }
   .im-app .im-primary { color: #fff; }
   .im-app .im-pending-bar { background: var(--attention-soft); border-color: var(--im-line); color: var(--attention); }
-  .im-app .im-callout, .im-app .im-connection-warning { background: var(--attention-soft); color: var(--attention); }
+  .im-app .im-callout { background: var(--attention-soft); color: var(--attention); }
   .im-app .im-error-banner { background: #3f2c2c; color: var(--danger); }
 }
 @media (min-width: 1500px) { .im-app { grid-template-columns: 320px minmax(0, 1fr); } .im-timeline, .im-composer-area { padding-left: max(45px, calc((100% - 850px) / 2)); padding-right: max(45px, calc((100% - 850px) / 2)); } }
@@ -537,7 +552,7 @@
 .im-message.outgoing .code-block, .im-message.outgoing .table-scroll { color: var(--im-ink); }
 .im-message.outgoing .table-scroll a { color: var(--im-blue); }
 .im-message.outgoing .code-block code { background: transparent; }
-.im-message-notice { margin-top: 7px !important; font-size: 11px; color: var(--im-muted); }
+.im-message-notice { overflow-wrap: anywhere; margin-top: 7px !important; font-size: 11px; color: var(--im-muted); }
 .im-message.outgoing .im-pending-chat-text { color: #fff; font-size: 15px; line-height: 1.7; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .im-pending-chat-text ~ .im-text-button { color: #fff; text-decoration: underline; margin-inline-end: 10px; }
 .im-message.outgoing .im-message-notice, .im-message.outgoing .im-field-hint { color: #fff; }
@@ -673,7 +688,7 @@
   justify-self: start;
 }
 .im-approval-receipt {
-  display: flex;
+  display: flex; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; max-height: 25dvh; overflow-y: auto;
   align-items: center;
   justify-content: space-between;
   padding: 5px 16px;
@@ -689,7 +704,7 @@
 .im-note-statistics-meta a { color: var(--im-blue); text-underline-offset: 2px; overflow-wrap: anywhere; }
 .im-note-statistics-provenance { color: var(--im-muted); font-size: 11px; line-height: 1.45; }
 
-.im-notification-notice { margin: 8px 16px 0; padding: 8px 10px; border-radius: 8px; color: var(--im-ink); background: var(--im-well); font-size: 13px; }
+.im-notification-notice { overflow-wrap: anywhere; max-height: 20dvh; overflow-y: auto; margin: 8px 16px 0; padding: 8px 10px; border-radius: 8px; color: var(--im-ink); background: var(--im-well); font-size: 13px; }
 .im-timeline [data-notification-focus]:focus { outline: 2px solid var(--im-blue); outline-offset: 3px; border-radius: 8px; }
 
 .im-message.outgoing .group-message-sender, .im-message.outgoing .group-message-sender span { color: #fff; opacity: 1; }

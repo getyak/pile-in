@@ -1,3 +1,4 @@
+import { noticeText } from "./workspace-feedback";
 import { activeLocale, t } from "@agentstudio/i18n";
 import { desktopBridge } from "./native";
 import type { DesktopMethod } from "./desktop-contract";
@@ -21,6 +22,11 @@ export async function api<T>(
       ...(body === undefined ? {} : { body }),
     }).catch((error: unknown) => {
       if (path === "/friends") throw friendsTransportError(error);
+      // Preserve the transport failure type. A rejected IPC call has no HTTP receipt.
+      if (error instanceof Error && !(error instanceof RequestError)) {
+        const message = noticeText(error.message, t("common.error.workspaceUnreachable"));
+        if (message !== error.message) throw new Error(message);
+      }
       throw error;
     });
     const result = response.body as { error?: { message?: string; code?: string; requestId?: string; rayId?: string; serviceOrigin?: string; retryAfter?: number; hint?: string } } | null;

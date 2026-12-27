@@ -11,6 +11,10 @@ import type { GatewayInput } from "./connectors/gateway";
 import type { ConnectorsEnv } from "./connectors/manager";
 import { t } from "../shared/locale";
 
+export class CredentialStorageUnavailable extends Error {
+  constructor() { super(t("desktopstatus.services.keychainUnavailable")); }
+}
+
 export type PersonalServiceInstance = { instanceId: string; name: string; url: string; token: string; service?: ServiceId };
 export type PersonalServicesProgress = Exclude<LoginProgress, { state: "ready" }> | { state: "ready"; instances: PersonalServiceInstance[] };
 export type PublicPersonalServicesProgress = Exclude<LoginProgress, { state: "ready" }> | { state: "ready"; instances: { instanceId: string; name: string }[] };
@@ -285,6 +289,12 @@ export class PersonalServices {
     try { await pending; } finally { if (this.initializing === pending) this.initializing = null; }
   }
   private async initializeOwned() {
+    // A background catalog read must not create a manifest that would block
+    // the next launch, or rewrite saved tasks before we can restore them.
+    if (!this.options.createManager) {
+      const { safeStorage } = await import("electron");
+      if (!safeStorage.isEncryptionAvailable()) throw new CredentialStorageUnavailable();
+    }
     this.startedAt = now();
     mkdirSync(this.directory, { recursive: true, mode: 0o700 }); chmodSync(this.directory, 0o700);
     if (existsSync(this.manifestPath)) {
@@ -314,8 +324,6 @@ export class PersonalServices {
       let manager: PersonalServicesManager;
       if (this.options.createManager) manager = await this.options.createManager({ directory: this.directory, partitionPrefix: "persist:agentstudio-personal-services", onEvent });
       else {
-        const { safeStorage } = await import("electron");
-        if (!safeStorage.isEncryptionAvailable()) throw new Error(t("desktopstatus.services.keychainUnavailable"));
         const { ConnectorManager, connectorsEnvFromProcess } = await import("./connectors/manager");
         manager = new ConnectorManager({ ...(this.options.env ?? connectorsEnvFromProcess()), port: 0 }, this.directory,
           { partitionPrefix: "persist:agentstudio-personal-services", eventSink: onEvent, disableTracing: true });

@@ -1,3 +1,5 @@
+import { WorkspaceNotices } from "./WorkspaceNotices";
+import { noticeText, workspaceIssue, type WorkspaceIssue } from "./workspace-feedback";
 import { ConversationMore } from "./ConversationMore";
 import { ChatPlan } from "./PlanUI";
 import type { PlanDraft } from "./approval-inbox";
@@ -39,7 +41,7 @@ import { contactDescription, contactPresenceBadge, contactStatus } from "./conta
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { WebPermissions } from "./WebPermissions";
-import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, CloudOff, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -184,9 +186,7 @@ const selectedId = () => new URL(location.href).searchParams.get("thread") || (l
 const remoteTextFileLimit = 8 * 1024;
 const remoteTextMessageLimit = 16 * 1024;
 const remoteTextPayloadLimit = 24 * 1024;
-const errorText = (e: unknown) => e instanceof Error ? /fetch|network|timeout/i.test(`${e.name} ${e.message}`) ? t("messenger.error.network.dropped") : e.message : t("nodes.connect.error");
-const workspaceConnectionFailed = (error: unknown) => !(error instanceof RequestError) ||
-  error.code === "personal_runtime_unavailable" || error.code === "native_restore_failed";
+const errorText = (e: unknown) => e instanceof Error ? /fetch|network|timeout/i.test(`${e.name} ${e.message}`) ? t("messenger.error.network.dropped") : noticeText(e.message) : t("nodes.connect.error");
 const time = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 const date = (value: string) => new Date(value).toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
 
@@ -293,7 +293,10 @@ function Messenger() {
   const [serviceAvatars, setServiceAvatars] = useState<Record<string, PersonalServiceId>>({});
   const [serviceImages, setServiceImages] = useState<Record<string, string>>({});
   const [serviceOpeners, setServiceOpeners] = useState<Record<string, string>>({});
-  const [connected, setConnected] = useState(false), [loading, setLoading] = useState(true);
+  const [issue, setIssue] = useState<WorkspaceIssue | undefined>("offline");
+  const [loading, setLoading] = useState(true);
+  const connected = !issue;
+  const reconnecting = useActionFeedback(2400, { keepFailure: true, scope: issue });
   const officialWelcome = useOfficialWelcome(connected && data?.workspace?.guide?.communityWelcome === true, matrix.snapshot, matrix.act);
   const [inventoryRevision, setInventoryRevision] = useState<string | null>(null);
   const [contactsObserved, setContactsObserved] = useState(false);
@@ -411,6 +414,17 @@ function Messenger() {
   const [banner, setBanner] = useState({ message: "", refresh: false });
   const error = banner.message;
   const setError = useCallback((message: string) => setBanner({ message, refresh: false }), []);
+  const reportActionError = useCallback((cause: unknown) => {
+    // A cached thread can be opened while the workspace is unavailable.
+    // A rejection from that same outage belongs to the reconnect control.
+    const failure = cause instanceof RequestError && workspaceIssue(cause);
+    if (failure) setIssue(failure);
+    else setError(errorText(cause));
+  }, [setError]);
+  const showRefreshError = useCallback((cause: unknown) => {
+    const message = errorText(cause);
+    setBanner(current => current.message && !current.refresh ? current : { message, refresh: true });
+  }, []);
   const [draftWarning, setDraftWarning] = useState(false);
   const [showArchive, setShowArchive] = useState(() => !initialUrlTarget && savedUi.showArchive === true);
   const initialViewEffect = useRef(true);
@@ -434,6 +448,21 @@ function Messenger() {
   const agentWorkRowList = agentWorkRows(agentWork.tasks, contacts, agentWork.seen);
   const agentWorkNeedsYou = agentWorkCounts(agentWorkRowList).needsYou;
   const [mobileDetail, setMobileDetail] = useState(() => Boolean(selectedId() || new URL(location.href).searchParams.get("artifact")));
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const viewport = window.matchMedia("(max-width: 760px)");
+    const update = () => setCompact(viewport.matches);
+    viewport.addEventListener("change", update);
+    update();
+    return () => viewport.removeEventListener("change", update);
+  }, []);
+  const skipToList = compact && !mobileDetail && screen !== "discover" && screen !== "plugins";
+  // Permanently focusable panes would catch ordinary clicks on non-interactive
+  // content, including clicks outside an open file menu.
+  const [skipTarget, setSkipTarget] = useState<"im-list" | "im-main">();
+  useLayoutEffect(() => {
+    if (skipTarget) document.getElementById(skipTarget)?.focus({ preventScroll: true });
+  }, [skipTarget]);
   useEffect(() => {
     if (agentActivity && !currentAgentActivity) {
       setAgentActivity(undefined);
@@ -546,7 +575,7 @@ function Messenger() {
     pendingReadOpen.current = undefined;
     if (nextSelected && nextSelected !== "new" || nextFriend || nextOwned) holdRestoredReads();
     if (nextSelected && nextSelected !== "new") {
-      void loadThread(nextSelected).catch(error => { if (currentId.current === nextSelected) setError(errorText(error)); });
+      void loadThread(nextSelected).catch(error => { if (currentId.current === nextSelected) reportActionError(error); });
     }
     // Only the UI owner transition triggers this restore; the remaining values are read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -794,9 +823,7 @@ function Messenger() {
     let failed = false;
     const reportRefreshError = (error: unknown) => {
       failed = true;
-      if (current() && !workspaceConnectionFailed(error)) {
-        setBanner({ message: errorText(error), refresh: true });
-      }
+      if (current() && !workspaceIssue(error)) showRefreshError(error);
     };
     // Decorative provider identity must never hold up conversations or approvals.
     void desktop?.nativeIntegration?.({ kind: "services" }).then(catalog => {
@@ -812,12 +839,12 @@ function Messenger() {
       if (localFirstRef.current?.available) void saveLocalCache("bootstrap", value).then(saved => {
         if (!saved && !savedLocal && current()) localFirstRef.current?.warn(translate("chatlist.note.localSaveFailed"));
       });
-      setConnected(true);
+      setIssue(undefined);
       setLoading(false);
       return true;
     }, error => {
       if (current()) {
-        setConnected(!workspaceConnectionFailed(error));
+        setIssue(workspaceIssue(error));
         setLoading(false);
         reportRefreshError(error);
       }
@@ -851,22 +878,23 @@ function Messenger() {
         setCollaborationApprovals(collaboration ?? []);
       }, reportRefreshError),
     ]);
-    if (waitForDetails) await details;
-    else {
-      void details.catch(reportRefreshError);
-      await workspace;
-      return "idle";
-    }
-    if (!current()) return "idle";
-    return failed ? "failed" : "done";
-  }, [desktop, loadThread]);
+    const settled = details.then((): "idle" | "done" | "failed" => {
+      if (!current()) return "idle";
+      if (!failed) setBanner(current => current.refresh ? { message: "", refresh: false } : current);
+      return failed ? "failed" : "done";
+    });
+    if (waitForDetails) return settled;
+    void settled.catch(reportRefreshError);
+    const refreshed = await workspace;
+    return !current() ? "idle" : refreshed ? "done" : "failed";
+  }, [desktop, loadThread, showRefreshError]);
   const refresh = useCallback(async (waitForDetails = true) => {
     await refreshWorkspace(waitForDetails);
   }, [refreshWorkspace]);
   const refreshRelationshipApprovals = async () => {
     await Promise.allSettled([refresh(), refreshFriends(), matrix.enabled ? matrix.act({ action: "status" }) : undefined]);
   };
-  const refreshSafely = useCallback(() => void refresh().catch(e => { if (mounted.current) setError(errorText(e)); }), [refresh]);
+  const refreshSafely = useCallback(() => void refresh().catch(e => { if (mounted.current) reportActionError(e); }), [refresh, reportActionError]);
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<{ threadId?: unknown; ok?: unknown; error?: unknown; accountDraft?: AccountDraftReceipt }>).detail;
@@ -876,13 +904,13 @@ function Messenger() {
       persistDraftRef.current(id, stored ?? emptyDraft());
       if (detail.accountDraft) accountDraft.clearSent({ receipt: detail.accountDraft });
       if (detail.ok === true) {
-        if (currentId.current === id) void loadThread(id).catch(error => { if (currentId.current === id) setError(errorText(error)); });
+        if (currentId.current === id) void loadThread(id).catch(error => { if (currentId.current === id) reportActionError(error); });
         refreshSafely();
       } else if (typeof detail.error === "string" && currentId.current === id) setError(detail.error);
     };
     window.addEventListener(localThreadOutboxEvent, handler);
     return () => window.removeEventListener(localThreadOutboxEvent, handler);
-  }, [accountDraft.clearSent, loadThread, refreshSafely]);
+  }, [accountDraft.clearSent, loadThread, refreshSafely, reportActionError]);
   const openThread = useCallback((id: string, push = true, fromNotification = false) => {
     releaseRestoredReads();
     setLocalDetail(fromNotification ? id : undefined);
@@ -905,11 +933,11 @@ function Messenger() {
     draftRef.current = nextDraft; setError(""); setReading(null); setDetails(false); setMessageLimit(80); nearBottom.current = !fromNotification; setNewMessages(false);
     if (push) { const url = new URL(location.href); url.hash = ""; url.searchParams.delete("workspace"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.searchParams.set("thread", id); history.pushState(null, "", url); }
     if (id !== "new") return loadThread(id).catch(e => {
-      if (currentId.current === id) setError(errorText(e));
+      if (currentId.current === id) reportActionError(e);
       return undefined;
     });
     return Promise.resolve(undefined);
-  }, [cancelNotificationRouting, guideThreadId, loadThread, screen]);
+  }, [cancelNotificationRouting, guideThreadId, loadThread, reportActionError, screen]);
 
   notificationOpen.current = target => {
     setPreferences(false); setNewChat(false); setSource(null); setProfileId(null);
@@ -1020,7 +1048,7 @@ function Messenger() {
     const epoch = ++viewEpoch.current;
     void api<Thread>("/chats", { kind: "direct", memberIds: [id], clientId: key() }).then(chat => {
       if (epoch === viewEpoch.current) openThread(chat.id);
-    }).catch(error => { if (epoch === viewEpoch.current) setError(errorText(error)); }).finally(refreshSafely);
+    }).catch(error => { if (epoch === viewEpoch.current) reportActionError(error); }).finally(refreshSafely);
   };
 
   const openGuideSetup = async () => {
@@ -1030,12 +1058,12 @@ function Messenger() {
       setContacts(previous=>[...previous.filter(contact=>contact.id!==state.contact.id),state.contact]);
       openThread(state.threadId); setOpenGuidePins(state.threadId); setRoomieOpen(true);
     }
-    catch (e) { setError(errorText(e)); }
+    catch (e) { reportActionError(e); }
   };
   useEffect(()=>{
     if (directContact?.systemRole !== "guide" || guideThreadId) return;
     let live=true;
-    void api<{threadId:string}>("/roomie").then(state=>{if(live)setRooThreadId(state.threadId);}).catch(e=>{if(live)setError(errorText(e));});
+    void api<{threadId:string}>("/roomie").then(state=>{if(live)setRooThreadId(state.threadId);}).catch(e=>{if(live)reportActionError(e);});
     return()=>{live=false;};
   }, [directContact?.id, directContact?.systemRole, guideThreadId]);
 
@@ -1119,7 +1147,7 @@ function Messenger() {
       if (!opened.report) throw new Error(translate("messenger.error.delivery.unopenable"));
       void agentWork.markSeen(delivery.artifactId);
       setReading(opened.report);
-    } catch (cause) { setError(errorText(cause)); }
+    } catch (cause) { reportActionError(cause); }
   };
   const handOffTaskDelivery = async (delivery: TaskCardDelivery) => {
     try {
@@ -1127,7 +1155,7 @@ function Messenger() {
       const detail = await api<ArtifactDetail>(`/library/artifacts/${promoted.artifactId}`);
       const versionNumber = Math.max(1, detail.revisions.findIndex(revision => revision.id === promoted.revisionId) + 1);
       setTaskHandoff({ artifactId: promoted.artifactId, revisionId: promoted.revisionId, versionNumber, title: detail.artifact.title || delivery.title });
-    } catch (cause) { setError(errorText(cause)); }
+    } catch (cause) { reportActionError(cause); }
   };
 
   useEffect(() => {
@@ -1143,7 +1171,7 @@ function Messenger() {
         const id = currentId.current;
         if (id && id !== "new" && Date.now() - lastFullRefresh.current < 1000) {
           void loadThread(id).catch(error => {
-            if (mounted.current && currentId.current === id && !workspaceConnectionFailed(error)) setError(errorText(error));
+            if (mounted.current && currentId.current === id && !workspaceIssue(error)) reportActionError(error);
           });
           if (!fullTimer) fullTimer = setTimeout(() => {
             fullTimer = undefined;
@@ -1168,7 +1196,7 @@ function Messenger() {
         catch { /* A workspace invalidation can carry no metadata. */ }
       });
       events.onopen = () => { invalidate(); refreshVisitorInbox.current(); };
-      events.onerror = () => setConnected(false);
+      events.onerror = () => setIssue("offline");
     }
     const interval = desktop ? setInterval(invalidate, 10000) : undefined;
     const visible = () => {
@@ -1177,7 +1205,7 @@ function Messenger() {
       invalidate();
     };
     document.addEventListener("visibilitychange", visible); window.addEventListener("focus", visible); window.addEventListener("online", invalidate);
-    const offline = () => setConnected(false);
+    const offline = () => setIssue("offline");
     if (!desktop) window.addEventListener("offline", offline);
     return () => { mounted.current = false; clearTimeout(timer); clearTimeout(fullTimer); clearInterval(interval); events?.close(); unsubscribe?.(); document.removeEventListener("visibilitychange", visible); window.removeEventListener("focus", visible); window.removeEventListener("online", invalidate); window.removeEventListener("offline", offline); };
   }, [desktop, refreshSafely, loadThread, refreshLibrary]);
@@ -1258,7 +1286,7 @@ function Messenger() {
       if (stillRequested()) {
         setNewChat(false); openThread(chat.id); await refresh(); requestAnimationFrame(() => input.current?.focus());
       }
-    } catch (e) { if (propagateError) throw e; setError(errorText(e)); } finally { setBusy(""); }
+    } catch (e) { if (propagateError) throw e; reportActionError(e); } finally { setBusy(""); }
   };
   const openDiscoveredContact = async (person: Contact, current: () => boolean) => {
     if (person.binding?.type !== "local" || person.added !== false) return startChat(person, true, current);
@@ -1428,7 +1456,7 @@ function Messenger() {
         if (currentLocalChat.current === id && directoryRejected && workingDirectoryPath) {
           workingDirectory.reload();
           setError("");
-        } else setError(errorText(e));
+        } else reportActionError(e);
       }
     }
     finally {
@@ -1442,7 +1470,7 @@ function Messenger() {
     const clientId = actionRequests.current.get(signature) || key(); actionRequests.current.set(signature, clientId);
     setBusy(message.id); setError("");
     try { await api<Thread>(`/threads/${id}/reactions`, { messageId: message.id, emoji, active, clientId }); actionRequests.current.delete(signature); await refresh(); }
-    catch (error) { setError(errorText(error)); } finally { setBusy(""); }
+    catch (error) { reportActionError(error); } finally { setBusy(""); }
   };
   const setMessagePin = async (messageId: string, pinned: boolean) => {
     if (thread?.kind !== "group" || pinInFlight.current) return;
@@ -1454,7 +1482,7 @@ function Messenger() {
       await api(`/threads/${id}/pins`, { messageId, pinned, clientId: key() });
       await refresh();
     } catch (error) {
-      if (viewEpoch.current === epoch) setError(errorText(error));
+      if (viewEpoch.current === epoch) reportActionError(error);
     } finally {
       pinInFlight.current = false;
       setPinBusy(false);
@@ -1495,7 +1523,7 @@ function Messenger() {
                 ? translate("messenger.tool.continue.prompt.blocked", { tool })
               : translate("messenger.tool.continue.prompt.failed", { tool }) });
           await refresh();
-        } catch (cause) { setError(errorText(cause)); }
+        } catch (cause) { reportActionError(cause); }
       })(),
     };
   };
@@ -1515,7 +1543,7 @@ function Messenger() {
       if (actionRequests.current.get(signature) === clientId) actionRequests.current.delete(signature);
       await refresh();
     }
-    catch (e) { setError(errorText(e)); if (redirect) void checkDirectory(); } finally { setBusy(""); }
+    catch (e) { reportActionError(e); if (redirect) void checkDirectory(); } finally { setBusy(""); }
   };
   // A supplement says what it will do before it is sent, and never reaches an executor twice.
   const sendAppend = async () => {
@@ -1621,7 +1649,7 @@ function Messenger() {
         const rejected = cause instanceof RequestError && ([400, 404, 409, 422].includes(cause.status) ||
           (cause.status === 403 && cause.code === "not_a_member"));
         if (rejected && ownsReceipt()) write(storageKey, null);
-        if (sameView()) setError(errorText(cause));
+        if (sameView()) reportActionError(cause);
         return "failed";
       } finally {
         setWithdrawingId("");
@@ -1633,7 +1661,7 @@ function Messenger() {
     if (!runId || !target) return;
     setError("");
     try { await api(`/threads/${target.threadId}/reconcile`, { clientId: key(), runId }); await refresh(); }
-    catch (cause) { setError(errorText(cause)); }
+    catch (cause) { reportActionError(cause); }
   };
   const decide = async (decision: Approval | Thread["decisions"][number], choice: string, onResolved?: (message: string) => void) => {
     const signature = `${decision.id}:${decision.version}:${choice}`, clientId = actionRequests.current.get(signature) || key();
@@ -1644,7 +1672,7 @@ function Messenger() {
     try {
       await api(`/decisions/${decision.id}`, { ...command, version: decision.version, clientId });
     }
-    catch (e) { setError(errorText(e)); refreshSafely(); setBusy(""); return; }
+    catch (e) { reportActionError(e); refreshSafely(); setBusy(""); return; }
     onResolved?.(choice === "revoke" ? translate("messenger.decision.revoked") : choice === "reject" ? translate("messenger.decision.rejected") : translate("approvals.relationship.decisionRecorded"));
     try { await refresh(); }
     catch (e) { setError(translate("messenger.decision.refreshFailed", { reason: errorText(e) })); refreshSafely(); }
@@ -1653,7 +1681,7 @@ function Messenger() {
   const originalAction = (decision: Thread["decisions"][number]) => {
     const instanceId = decision.providerConnectionId ? serviceOpeners[decision.providerConnectionId] : undefined;
     return instanceId && desktop?.nativeIntegration ? () => {
-      void desktop.nativeIntegration!({ kind: "open", instanceId }).catch(e => setError(errorText(e)));
+      void desktop.nativeIntegration!({ kind: "open", instanceId }).catch(e => reportActionError(e));
     } : undefined;
   };
   const addFiles = async (files: FileList | File[] | null) => {
@@ -1715,7 +1743,7 @@ function Messenger() {
       persistDraft(id, { ...current, attachments, revision: current.revision + 1 });
     } catch (error) {
       await Promise.allSettled(uploads.map(path => api(path, undefined, "DELETE")));
-      if (currentId.current === id) setError(errorText(error));
+      if (currentId.current === id) reportActionError(error);
     } finally {
       attachmentUploads.current.delete(id);
       setUploadingAttachments([...attachmentUploads.current]);
@@ -1782,25 +1810,26 @@ function Messenger() {
         return result;
       });
     } catch (e) {
-      setBanner({ message: errorText(e), refresh: true });
+      // A provider refresh timeout alone says nothing about workspace health.
+      const failure = e instanceof RequestError && workspaceIssue(e);
+      if (failure) setIssue(failure);
+      else showRefreshError(e);
     }
   };
   const startNotes = () => { setNewChat(false); openThread("new"); requestAnimationFrame(() => input.current?.focus()); };
-  const reconnect = async () => {
-    setBusy("reconnect");
-    setError("");
-    try {
-      if (desktop) {
-        try {
-          await api("/health");
-        } catch (error) {
-          if (workspaceConnectionFailed(error)) await desktop.restart();
-        }
+  const reconnect = () => void reconnecting.run(async () => {
+    if (desktop) {
+      try { await api("/health"); }
+      catch (error) {
+        // Re-read the authoritative bootstrap even when restart rejects. Its
+        // recovery hint is safe to display and can change between attempts.
+        if (workspaceIssue(error)) await desktop.restart().catch(() => {});
       }
-      await refresh(false);
-    } catch (error) { setError(errorText(error)); }
-    finally { setBusy(""); }
-  };
+    }
+    const result = await refreshWorkspace(false);
+    if (result === "done" && getFriendsSnapshot().error) void refreshFriends({ fresh: true });
+    return result;
+  }).catch(() => {});
   const pair = agentPair(thread);
   const directTitles = useMemo(() => {
     const titles = new Map<string, string>();
@@ -2355,7 +2384,7 @@ function Messenger() {
       if (activeOwnedChat.current === ownedWorkspaceChat && current.id === accountGroup.id && current.kind === "group" &&
           !current.taskTeam && !current.agentDirect) setGroupEditor(current);
     } catch (error) {
-      if (activeOwnedChat.current === ownedWorkspaceChat) setError(errorText(error));
+      if (activeOwnedChat.current === ownedWorkspaceChat) reportActionError(error);
     }
   };
   // Results and sharing operate on the source Mac. Anchor the action before
@@ -2506,8 +2535,17 @@ function Messenger() {
         .map(room => ({ key: "matrix/" + room.id, title: "Matrix · " + matrixRoomName(room, true, isOfficialMatrixRoom(room.id)), open: () => { setFriendsOpen(false); openMatrixRoom(room.id); } })),
     ]}><div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" || screen === "plugins" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
     {desktop && <div className="im-window-drag" data-testid="im-window-drag" aria-hidden="true" />}
+    <WorkspaceNotices issue={loading ? undefined : issue} desktop={Boolean(desktop)}
+      reconnecting={reconnecting.state === "busy"} retryFailed={reconnecting.state === "failed"} onReconnect={reconnect}
+      error={issue && banner.refresh ? "" : error} onDismiss={() => setError("")}
+      warning={localFirst?.warning} onDismissWarning={() => localFirst?.clearWarning()} />
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
-    <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
+    <a className="skip-link" data-testid="im-skip" href={skipToList ? "#im-list" : "#im-main"} onClick={event => {
+      event.preventDefault();
+      setSkipTarget(skipToList ? "im-list" : "im-main");
+    }}>
+      {translate(skipToList ? "messenger.layout.skipToList" : "messenger.layout.skipToChat")}
+    </a>
 
     {/* The live region stays mounted and only carries text while there is something to say:
         a region that appears together with its first message may not be announced. */}
@@ -2532,6 +2570,7 @@ function Messenger() {
       return false;
     }} />} />
     <aside className={`im-list-panel${directoryPage ? " im-contact-list" : ""}`} id="im-list" data-testid="im-list-panel" onKeyDown={navigateList}
+      tabIndex={skipTarget === "im-list" ? -1 : undefined} onBlur={skipTarget === "im-list" ? () => setSkipTarget(undefined) : undefined}
       aria-label={screen === "chats" ? translate("card.inbox.label") : agentPage ? translate("nav.agents") : screen === "contacts" ? translate("messenger.list.contacts") : screen === "library" ? translate("messenger.list.library") : approvalMode === "work" ? translate("messenger.list.agentWork") : translate("messenger.list.approvals")}>
       <PanelBoundary testId="im-list-error" resetKey={screen}>{() => <>
       {screen === "approvals" && <ApprovalModes mode={approvalMode} pending={scopedPending} work={agentWorkNeedsYou} onChange={changeApprovalMode} />}
@@ -2540,26 +2579,27 @@ function Messenger() {
         }} work={showingWork} search={showingWork ? workSearch : search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
         onSearch={showingWork ? setWorkSearch : value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
         onFilter={value => { if (screen === "approvals") clearApprovalSelection(); setFilter(value); }} onNew={newAction}
-        syncFailed={Boolean(accountState?.accountSyncFailed)} />
+        syncFailed={connected && !friendsOffline && Boolean(accountState?.accountSyncFailed)} />
       {directoryPage && <ContactLabelFilters />}
       {screen === "approvals" && approvalMode !== "work" && approvalAgentId && <div className="im-approval-scope" data-testid="im-approval-agent-scope">
         <span>{approvalAgent?.name || translate("messenger.list.currentAgent")}</span>
         <button className="im-text-button" type="button" data-testid="im-approval-clear-agent" onClick={() => { setApprovalAgentId(null); clearApprovalSelection(); setMobileDetail(false); }}>{translate("messenger.list.allApprovals")}</button>
       </div>}
+      {connected && (directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
+        <div className="im-sync-note" role="status" data-testid="im-account-sync">
+          {friendsOffline && accountRetry.state !== "busy" ? <CloudOff size={15} aria-hidden="true" /> : <Loader2 size={15} className="working" aria-hidden="true" />}
+          <span>{translate(friendsOffline && accountRetry.state !== "busy" ? "contacts.desktop.offline" : "contacts.desktop.syncing")}</span>
+          {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
+            aria-busy={accountRetry.state === "busy" || undefined} aria-disabled={accountRetry.state === "busy" || undefined}
+            onClick={() => void accountRetry.run(async () => {
+              // The account read reports a failure in its snapshot instead of rejecting.
+              await refreshFriends({ fresh: true });
+              return getFriendsSnapshot().error ? "failed" : "done";
+            }).catch(() => {})}>{translate("contacts.desktop.retry")}</button>}
+        </div>}
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
-        {(directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
-          <div className="im-list-note" role="status" data-testid="im-account-sync">
-            {translate(friendsOffline && accountRetry.state !== "busy" ? "contacts.desktop.offline" : "contacts.desktop.syncing")}
-            {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
-              aria-busy={accountRetry.state === "busy" || undefined} aria-disabled={accountRetry.state === "busy" || undefined}
-              onClick={() => void accountRetry.run(async () => {
-                // The account read reports a failure in its snapshot instead of rejecting.
-                await refreshFriends({ fresh: true });
-                return getFriendsSnapshot().error ? "failed" : "done";
-              }).catch(() => {})}>{translate("contacts.desktop.retry")}</button>}
-          </div>}
         {screen === "chats" && <ConversationList sourceId={sourceFilter.id} localSourceId={friendsState?.localOwnedWorkspaceId} directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => !localAccountThreads.has(item.id) && (search.trim() || !item.taskTeam?.finishedAt))} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
           search={search} filter={filter} pendingPreviews={localPendingPreviews} selected={matrixRoomId || matrixAgent || activeFriend || activeGroupId || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
           devices={history => <DeviceChats key={ownedWorkspaceAccount} peers={friendsState?.devicePeers} open={openFriendChat}>{history}</DeviceChats>}
@@ -2572,12 +2612,12 @@ function Messenger() {
             modes: notificationPrefs.modes,
             setMode: (threadId, value) => changeNotificationSettings({ kind: "mode", threadId, value }),
           }} />}
-        {screen === "chats" && receivedIndex.error && <p className="im-list-note" role="alert">{receivedIndex.error}</p>}
+        {screen === "chats" && receivedIndex.error && <p className="im-list-note" role="alert">{noticeText(receivedIndex.error)}</p>}
         {screen === "chats" && <ConversationMore className="im-secondary im-chat-archive-toggle"
           testId="im-shared-conversations-more" hasMore={receivedIndex.hasMore} loading={receivedIndex.loading}
           fallback={searchInput} rowSelector='[data-testid^="im-received-chat-"]'
           onMore={receivedIndex.loadMore}>{translate("webworkspace.more.shared")}</ConversationMore>}
-        {screen === "chats" && ownedThreadIndex.error && <p className="im-list-note" role="alert">{ownedThreadIndex.error}</p>}
+        {screen === "chats" && ownedThreadIndex.error && <p className="im-list-note" role="alert">{noticeText(ownedThreadIndex.error)}</p>}
         {screen === "chats" && <ConversationMore className="im-secondary im-chat-archive-toggle"
           testId="im-owned-conversations-more" hasMore={ownedThreadIndex.hasMore} loading={ownedThreadIndex.loading}
           fallback={searchInput} rowSelector='[data-testid^="im-owned-chat-"]'
@@ -2593,7 +2633,7 @@ function Messenger() {
           <ChevronRight size={16} className="im-muted" />
         </button>}
         {agentPage && !localSource && pinnedGuide && !directoryPin(pinnedGuide)?.pinned && contactRow(pinnedGuide)}
-        {directoryPage && conversationOrganization.error && <p role="alert">{conversationOrganization.error}</p>}
+        {directoryPage && conversationOrganization.error && <p className="im-list-note" role="alert">{noticeText(conversationOrganization.error)}</p>}
         {directoryPage && pinnedDirectory.map(item => item.row)}
         {agentPage && !localSource && available.map(contactRow)}
         {screen === "contacts" && !search && !hasLabelFilter && <button type="button" className="im-chat-row" data-testid="im-friends-open" onClick={() => openDirectory(true)}>
@@ -2643,15 +2683,13 @@ function Messenger() {
       </div>
       </>}</PanelBoundary>
     </aside>
-    <main className="im-main" id="im-main" data-testid="im-main" tabIndex={screen === "approvals" ? -1 : undefined}>
+    <main className="im-main" id="im-main" data-testid="im-main" tabIndex={screen === "approvals" || skipTarget === "im-main" ? -1 : undefined}
+      onBlur={skipTarget === "im-main" ? () => setSkipTarget(undefined) : undefined}>
       <PanelBoundary testId="im-detail-error"
         resetKey={JSON.stringify([screen, localChatId, activeFriend?.code, activeGroupId, matrixRoomId, matrixAgent?.targetKey, matrixAgent?.roomId,
           ownedWorkspaceChat?.threadId, currentAgentActivity?.conversationId, materialId, artifactId, contactSelection?.id, approvalKey])}
         onShowList={listHidden || mobileDetail ? () => { setListHidden(false); setMobileDetail(false); } : undefined}>
       {() => <>
-      {(!connected && !loading) && <div className="im-connection-warning" role="status" data-testid="im-connection-warning"><WifiOff size={16} aria-hidden="true" /><span>{desktop ? translate("messenger.connection.localUnavailable") : translate("messenger.connection.dropped")}</span><button type="button" data-testid="im-reconnect" disabled={busy === "reconnect"} onClick={() => void reconnect()}>{busy === "reconnect" ? translate("messenger.connection.restoring") : translate("connections.services.reconnect")}</button></div>}
-      {localFirst?.warning && <div className="im-error-banner" role="status" data-testid="im-local-save-warning">{localFirst.warning}<IconButton label={translate("messenger.banner.dismiss")} testId="im-dismiss-local-warning" onClick={() => localFirst.clearWarning()}><X size={16} /></IconButton></div>}
-      {error && <div className="im-error-banner" role="alert" data-testid="im-error">{error}<IconButton label={translate("messenger.banner.dismiss")} testId="im-dismiss-error" onClick={() => setError("")}><X size={16} /></IconButton></div>}
       {screen === "approvals" && approvalNotice && <div className="im-approval-receipt">
         <span role="status" data-testid="im-approval-receipt">{approvalNotice.message}</span>
         {approvalMode !== "history" && receiptItem?.mode === "history" && <button type="button" className="im-text-button" data-testid="im-approval-receipt-history" onClick={openApprovalHistory}>{translate("messenger.receipt.history")}<ChevronRight size={15} /></button>}

@@ -1,5 +1,7 @@
 # Clients: screens, behaviour and test ids
 
+个人工作区的 `im-notices` 汇总连接状态 `im-connection-warning`、操作错误 `im-error` 和本地保存提示。用 `im-notice-more` 展开或收起长内容和其余提示，`im-dismiss-error` 单独关闭操作错误。重连按钮 `im-reconnect` 在请求期间标记 `aria-busy` 和 `aria-disabled`。仅账号同步失败时，`im-account-sync` 和 `im-account-retry` 位于列表滚动区域外。
+
 本地优先模式下，列表保存或已读重试失败显示 `im-preference-error` / `im-preference-retry` 与 `im-read-error` / `im-read-retry`，本地写入失败提示为 `im-local-save-warning`（关闭按钮 `im-dismiss-local-warning`），没有本机历史缓存但保留草稿/待发的会话显示 `im-history-unavailable`。启用[账号会话](personal/account-im.md)后，桌面和 Web 的 Pile In Bot 使用同一个历史视图。桌面列表项为 `im-owned-chat-pile-in-account-scout`，正文容器为 `web-owned-workspace-chat`。已有工作区在 `im-history-sync` 确认迁移。原有授权可用 `im-legacy-history-sync` 关闭。本机附件和操作入口移至右上角 `web-chat-organization-menu` 内的 `im-execution-thread`。执行设备上的账号聊天沿用本机私聊的身份、模型切换和联网权限控件。待处理卡片为 `im-inline-decision`，历史记录从右上角 `web-chat-organization-menu` 的 `im-chat-approval-history-open` 打开，在 `im-chat-approval-history` 中仅显示当前会话的记录 `im-chat-approval-record`。网页请求可显示域名 `im-chat-approval-host`，完整参数按需展开。无历史时不显示该菜单项。同步未完成只在列表工具栏显示弱标识 `im-account-history-error`，悬浮或聚焦显示说明 `im-account-history-tooltip`。
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
@@ -329,7 +331,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Results / records / artifacts | `im-results`, `im-conversation-details`, `im-artifact`, `im-execution-record`, `im-message-artifact` for a separate Markdown card on explicit tasks and reports |
 | Standalone website addresses | `im-web-link-card` in personal, Friends and shared Agent chats. Desktop Matrix retains `matrix-web-link-card`. The isolated shared-Agent Mac window reveals the selectable URL as `im-web-link-address`. |
 | Render failures | `im-list-error`, `im-detail-error`, `im-dialog-error`, `im-preference-error` with `-retry` for that area. `im-detail-error-list` restores a hidden list. `im-workspace-error` and `im-workspace-error-reload` cover a failure of the shell. |
-| Rail / list / skip | `im-rail`, `im-list-panel`, `im-skip` |
+| Rail / list / skip | `im-rail`, `im-list-panel`, `im-skip` (focuses the list on a list-only screen, otherwise `im-main`) |
 | List scroll surface | `im-list-scroll` (a fresh surface when switching sections) |
 | Focus reading / reveal list | `im-focus-toggle` (`aria-expanded`, `aria-controls`) |
 | Workspace connection and recovery | `im-connection-warning`, `im-reconnect`, `im-error`, `im-dismiss-error` |

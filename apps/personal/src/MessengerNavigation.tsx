@@ -9,6 +9,7 @@ import { AgentPairAvatar, agentPair, pairTitle } from "./AgentDirect";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
 import { movePin, normalizePins, togglePin } from "./conversation-pins";
 import { conversationTime } from "./conversation-time";
+import { noticeText } from "./workspace-feedback";
 import { useI18n } from "./use-i18n";
 import { conversationNotificationModes } from "./NotificationSettings";
 import type { ConversationNotificationMode } from "./desktop-contract";
@@ -586,9 +587,9 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
   return <>
     {saveError && <p className="im-list-note" role="status">{t("chatlist.note.pinSaveFailed")}</p>}
     {notificationError && <p className="im-list-note" role="status">{t("chatlist.note.notificationSaveFailed")}</p>}
-    {organization?.error && <p className="im-list-note" role="alert" data-testid="im-preference-error">{organization.error}
+    {organization?.error && <p className="im-list-note" role="alert" data-testid="im-preference-error"><span>{noticeText(organization.error)}</span>
       {organization.retry && <button type="button" className="im-text-button" data-testid="im-preference-retry" onClick={() => void organization.retry?.()}>{t("common.retry")}</button>}</p>}
-    {readError && <p className="im-list-note" role="alert" data-testid="im-read-error">{readError}
+    {readError && <p className="im-list-note" role="alert" data-testid="im-read-error"><span>{noticeText(readError)}</span>
       {(reading?.retry || localReading?.retry) && <button type="button" className="im-text-button" data-testid="im-read-retry"
         onClick={() => { void reading?.retry?.(); void localReading?.retry?.(); }}>{t("common.retry")}</button>}</p>}
     {grid && devices?.(deviceHistory.length ? <section data-testid="im-device-history" aria-label={t("devices.chats.title")}>

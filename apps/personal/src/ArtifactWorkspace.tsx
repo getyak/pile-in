@@ -1,3 +1,4 @@
+import { noticeText } from './workspace-feedback';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, Bot, ChevronDown, CornerUpLeft, Download, Ellipsis, FolderOpen, RefreshCw, Share2 } from 'lucide-react';
@@ -138,7 +139,7 @@ export function ArtifactWorkspace({ artifactId, initialRevisionId, contacts, thr
       </label>}
     </div>
     {invalidRevision && <p className="artifact-notice im-error" role="alert">{t('artifactworkspace.error.versionMissingNotice')}</p>}
-    {error && <p className="artifact-notice im-error" role="alert" data-testid="artifact-workspace-error">{error}</p>}
+    {error && <p className="artifact-notice im-error" role="alert" data-testid="artifact-workspace-error">{noticeText(error)}</p>}
     {notice && <p className="artifact-notice" role="status" data-testid="artifact-share-notice">{notice}</p>}
     {artifact && ['blocked_by_local_changes', 'unknown'].includes(artifact.materializationState) && <div className="artifact-local-warning" data-testid="artifact-local-warning"><strong>{t('artifactworkspace.warning.localTitle')}</strong><p>{t('artifactworkspace.warning.localBody')}</p><button type="button" className="im-secondary" disabled={busy} onClick={() => void mutate({ action: 'import-local' })}>{t('artifactworkspace.action.importLocal')}</button><button type="button" className="im-text-button" disabled={busy} onClick={async () => { setBusy(true); try { await api(`/library/artifacts/${artifactId}/resolve-local`, { action: 'preserve-and-update', clientId: key() }); await load(); } catch (error) { setError((error as Error).message); } finally { setBusy(false); } }}>{t('artifactworkspace.action.keepCopy')}</button></div>}
     <div className={`artifact-content artifact-${tab}`}>

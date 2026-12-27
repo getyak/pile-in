@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createServer, request as httpRequest } from "node:http";
-import { PersonalServices, type PersonalServicesManager } from "../src/main/personal-services";
+import { CredentialStorageUnavailable, PersonalServices, type PersonalServicesManager } from "../src/main/personal-services";
 import { ConnectorHost } from "../src/main/connectors/host";
 import type { AgentEvent, InboundMessage } from "../src/main/connectors/protocol";
 import type { Connector, ConnectorSummary, DirectConnectorEvent, Emitter, LoginProgress, ServiceId } from "../src/main/connectors/types";
@@ -14,7 +14,7 @@ import { CueConnector, type CueClient, type CueEvent } from "../src/main/connect
 import { WebChatConnector } from "../src/main/connectors/webchat";
 import type { WebSession } from "../src/main/connectors/websession";
 
-vi.mock("electron", () => ({ shell: { openExternal: vi.fn() }, BrowserWindow: vi.fn(), app: { userAgentFallback: "Synthetic" } }));
+vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => false }, shell: { openExternal: vi.fn() }, BrowserWindow: vi.fn(), app: { userAgentFallback: "Synthetic" } }));
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -805,6 +805,25 @@ it("exposes only the original public Grok start link and distinguishes an expire
  expect(await f.services.publicProgress("flow_grokbot")).not.toHaveProperty("link");
  f.manager().nextProgress={state:"failed",message:"Grok sign-in timed out; the old login link has expired"};
  expect((await f.services.publicProgress("flow_grokbot")) as any).toMatchObject({state:"failed",message:expect.stringContaining("已超时")});
+});
+
+it("does not create or rewrite the recovery ledger when the keychain is unavailable", async () => {
+  const userData = await mkdtemp(join(tmpdir(), "service-locked-"));
+  const directory = join(userData, "personal-services");
+  const manifest = join(directory, "manifest.json");
+  const service = new PersonalServices({ userData });
+  try {
+    await expect(service.list()).rejects.toBeInstanceOf(CredentialStorageUnavailable);
+    expect(await service.restore()).toBe(false);
+    await mkdir(directory, { recursive: true });
+    const saved = JSON.stringify({ version: 1, chosenPort: 19455, tasks: [], responses: [{ state: "sending" }] });
+    await writeFile(manifest, saved);
+    await expect(service.restore()).rejects.toBeInstanceOf(CredentialStorageUnavailable);
+    expect(await readFile(manifest, "utf8")).toBe(saved);
+  } finally {
+    await service.stop();
+    await rm(userData, { recursive: true, force: true });
+  }
 });
 
 it("Core leaves prior credentials and queued tasks untouched even on a direct call", async () => {

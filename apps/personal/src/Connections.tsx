@@ -1,3 +1,4 @@
+import { noticeText } from "./workspace-feedback";
 import { AccountConnections } from "./DesktopDirectory";
 import { useFriendsAccount } from "./FriendsAccount";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -136,7 +137,7 @@ function observeJumps(nav: HTMLElement | null) {
 // The section a jump lands on keeps an arrival flash for a moment. One panel only
 // ever has one flash, so a second jump replaces the first.
 const jumpHighlights = new WeakMap<HTMLElement, { target: HTMLElement; timer: number }>();
-const message = (error: unknown) => error instanceof Error ? error.message : t("connections.error.generic");
+const message = (error: unknown) => noticeText(error, t("connections.error.generic"));
 function restoreFlow(): Flow | null {
   try {
     const saved = JSON.parse(sessionStorage.getItem(FLOW_KEY) || "null");
