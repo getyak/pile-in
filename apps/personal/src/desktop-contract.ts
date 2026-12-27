@@ -47,6 +47,7 @@ export type DesktopUpdate = {
   phase: "unsupported" | "idle" | "checked" | "checking" | "check-error" | "available" | "downloading" | "downloaded" | "waiting" | "preparing" | "installing" | "error";
   currentVersion: string;
   targetVersion?: string;
+  percent?: number;
   manual?: boolean;
   detail?: string;
 };

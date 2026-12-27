@@ -2,18 +2,20 @@ import type { DesktopUpdate } from "@agentstudio/personal/desktop-contract";
 import type { UpdateRelease } from "./update-release";
 import { t } from "../shared/locale";
 
-const pollInterval = 4 * 60 * 60_000;
+const minute = 60_000;
+const pollInterval = 30 * minute;
 const waitInterval = 10_000;
 type CandidateFile = { path: string; discard(): void };
 type UpdaterOptions = {
   version: string;
   enabled: boolean;
   find(): Promise<UpdateRelease | undefined>;
-  download(release: UpdateRelease, signal: AbortSignal): Promise<CandidateFile>;
+  download(release: UpdateRelease, signal: AbortSignal, progress: (percent: number) => void): Promise<CandidateFile>;
   saveDownload(release: UpdateRelease, signal: AbortSignal): Promise<void>;
   install(release: UpdateRelease, file: CandidateFile, signal: AbortSignal, preparing: () => void): Promise<"busy" | "installing">;
   changed(state: DesktopUpdate): void;
   waitMs?: number;
+  local?: boolean;
 };
 
 export class DesktopUpdater {
@@ -27,7 +29,9 @@ export class DesktopUpdater {
   private startup?: ReturnType<typeof setTimeout>;
   private wait?: ReturnType<typeof setTimeout>;
   private closed = false;
-  private lastCheck = 0;
+  private lastCheck = -Infinity;
+  private retry = false;
+  private manualCheck = false;
 
   constructor(private readonly options: UpdaterOptions) {
     this.state = { phase: options.enabled ? "idle" : "unsupported", currentVersion: options.version };
@@ -37,18 +41,28 @@ export class DesktopUpdater {
 
   start() {
     if (!this.options.enabled || this.startup || this.closed) return;
-    this.startup = setTimeout(() => void this.check(), 20_000);
-    this.poll = setInterval(() => void this.check(), pollInterval);
+    this.startup = setTimeout(() => void this.check(), 3000);
+    this.poll = setInterval(() => {
+      if (this.options.local || this.retry || Date.now() - this.lastCheck >= pollInterval) void this.check();
+    }, minute);
     this.startup.unref();
     this.poll.unref();
   }
 
   check(manual = false): Promise<void> {
-    if (this.checkJob) return this.checkJob;
+    if (this.checkJob) {
+      if (manual && !this.updateJob && !this.candidate && !this.closed) {
+        this.manualCheck = true;
+        this.publish("checking");
+      }
+      return this.checkJob;
+    }
     if (!this.options.enabled || this.closed || this.updateJob || this.state.phase === "waiting" || this.state.phase === "installing") return Promise.resolve();
-    if (!manual && Date.now() - this.lastCheck < 30 * 60_000) return Promise.resolve();
+    const throttle = this.options.local ? 10_000 : this.retry ? minute : 5 * minute;
+    if (!manual && Date.now() - this.lastCheck < throttle) return Promise.resolve();
     this.lastCheck = Date.now();
-    this.checkJob = this.checkOnce(manual).finally(() => { this.checkJob = undefined; });
+    this.manualCheck = manual;
+    this.checkJob = this.checkOnce().finally(() => { this.checkJob = undefined; });
     return this.checkJob;
   }
 
@@ -78,22 +92,24 @@ export class DesktopUpdater {
     this.file?.discard();
   }
 
-  private async checkOnce(manual: boolean) {
-    if (manual && !this.candidate) this.publish("checking");
+  private async checkOnce() {
+    if (this.manualCheck && !this.candidate) this.publish("checking");
     try {
       const next = await this.options.find();
+      this.retry = false;
       if (this.closed || this.updateJob || this.state.phase === "waiting" || this.state.phase === "installing") return;
       const sameCandidate = next?.version === this.candidate?.version && next?.manual === this.candidate?.manual &&
         next?.archive.url === this.candidate?.archive.url && next?.archive.sha256 === this.candidate?.archive.sha256;
-      if (!manual && sameCandidate && this.state.phase === "downloaded") return;
+      if (!this.manualCheck && sameCandidate && ["downloaded", "error"].includes(this.state.phase)) return;
       if (!sameCandidate) {
         this.file?.discard();
         this.file = undefined;
       }
       this.candidate = next;
-      this.publish(next ? "available" : manual ? "checked" : "idle");
+      this.publish(next ? "available" : this.manualCheck ? "checked" : "idle");
     } catch {
-      if (manual && !this.candidate) this.publish("check-error");
+      this.retry = true;
+      if (this.manualCheck && !this.candidate) this.publish("check-error");
     }
   }
 
@@ -113,7 +129,9 @@ export class DesktopUpdater {
       }
       if (!this.file) {
         this.publish("downloading");
-        const file = await this.options.download(candidate, signal);
+        const file = await this.options.download(candidate, signal, percent => {
+          if (!signal.aborted && this.state.phase === "downloading") this.publish("downloading", undefined, percent);
+        });
         if (signal.aborted) { file.discard(); return; }
         this.file = file;
       }
@@ -132,12 +150,12 @@ export class DesktopUpdater {
     }
   }
 
-  private publish(phase: DesktopUpdate["phase"], detail?: string) {
+  private publish(phase: DesktopUpdate["phase"], detail?: string, percent?: number) {
     const targetVersion = this.candidate?.version;
     const manual = this.candidate?.manual ?? false;
-    if (this.closed || (phase === this.state.phase && detail === this.state.detail &&
+    if (this.closed || (phase === this.state.phase && detail === this.state.detail && percent === this.state.percent &&
         targetVersion === this.state.targetVersion && manual === this.state.manual)) return;
-    this.state = { phase, currentVersion: this.options.version, targetVersion, manual, detail };
+    this.state = { phase, currentVersion: this.options.version, targetVersion, manual, detail, percent };
     this.options.changed(this.state);
   }
 }

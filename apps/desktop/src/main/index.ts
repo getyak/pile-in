@@ -61,6 +61,7 @@ import { readOfficialWelcomeRoom } from "../shared/official-welcome";
 import { DesktopUpdater } from "./desktop-updater";
 import { checkWritableBundle, fetchMacUpdate, saveMacUpdate, stageMacUpdate, supportsMacUpdate } from "./macos-update";
 import { findUpdate } from "./update-release";
+import { localMacUpdate } from "./local-mac-update";
 
 declare const __APP_VERSION__: string;
 declare const __APP_REVISION__: string;
@@ -926,10 +927,21 @@ function configureUpdates() {
     return nativeOperations > 0 || Boolean(localLogin?.hasPendingLogin() || personalServices?.hasPendingLogin() || personalServices?.hasUnresolvedTasks());
   }
 
+  // Compatibility and Core must never silently switch profiles. Local builds can
+  // opt into a private, pre-staged inbox without giving the renderer a file path.
+  const inbox = join(app.getPath("userData"), "compatibility-updates");
+  const local = enabled && nativeConnectorsEnabled && existsSync(join(inbox, "current.json"));
   updater = new DesktopUpdater({
-    version, enabled,
-    find: async () => findUpdate(version, process.arch, await supportsMacUpdate(bundle), nativeConnectorsEnabled ? "compatibility" : "core"),
-    download: (release, signal) => fetchMacUpdate(release, app.getPath("temp"), signal),
+    version, enabled, local,
+    find: async () => {
+      if (local) {
+        const next = await localMacUpdate(inbox, version, process.arch);
+        if (next && !await supportsMacUpdate(bundle, true)) throw new Error("This build cannot install local updates");
+        return next;
+      }
+      return findUpdate(version, process.arch, await supportsMacUpdate(bundle), nativeConnectorsEnabled ? "compatibility" : "core");
+    },
+    download: (release, signal, progress) => fetchMacUpdate(release, app.getPath("temp"), signal, progress),
     saveDownload: (release, signal) => saveMacUpdate(release, app.getPath("downloads"), signal),
     changed: state => {
       const contents = mainWindow?.webContents;
@@ -977,7 +989,12 @@ function configureUpdates() {
       }
     },
   });
-  if (enabled) powerMonitor.on("resume", () => void updater?.check());
+  if (enabled) {
+    powerMonitor.on("resume", () => void updater?.check());
+    app.on("browser-window-focus", (_event, window) => {
+      if (window === mainWindow) void updater?.check();
+    });
+  }
   updater.start();
 }
 

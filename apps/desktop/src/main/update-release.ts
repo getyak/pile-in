@@ -8,7 +8,7 @@ export const releasesPage = "https://github.com/getyak/pile-in/releases";
 export const legacyReleasesPage = "https://github.com/getyak/agentroom/releases";
 // GitHub's numeric repository endpoint keeps the feed on the same project through a rename.
 export const releasesAPI = `https://api.github.com/repositories/${releaseRepositoryId}/releases?per_page=20`;
-const maxArchiveBytes = 512 * 1024 * 1024;
+export const maxArchiveBytes = 512 * 1024 * 1024;
 const versionPattern = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-(alpha|beta|rc)\.(0|[1-9]\d{0,8}))?$/;
 const channels = ["alpha", "beta", "rc", "stable"];
 
@@ -17,7 +17,16 @@ function versionParts(version: string) {
   return match && [Number(match[1]), Number(match[2]), Number(match[3]), channels.indexOf(match[4] ?? "stable"), Number(match[5] ?? 0)];
 }
 
+export function isNewerVersion(version: string, current: string, channel = current) {
+  const next = versionParts(version);
+  const installed = versionParts(current);
+  if (!next || !installed || (versionParts(channel)?.[3] === 3 && next[3] !== 3)) return false;
+  const difference = next.findIndex((part, index) => part !== installed[index]);
+  return difference >= 0 && next[difference]! > installed[difference]!;
+}
+
 export type UpdateRelease = {
+  local?: true;
   version: string;
   manual: boolean;
   archive: { url: string; size: number; sha256: string };
@@ -46,21 +55,19 @@ export function selectUpdate(value: unknown, current: string, arch: string, canI
   const installed = versionParts(current);
   if (!installed || !["arm64", "x64"].includes(arch) || !Array.isArray(value)) return;
   let chosen: UpdateRelease | undefined;
-  let highest = installed;
+  let highest = current;
   for (const release of value.slice(0, 20)) {
     if (release?.draft !== false || typeof release.tag_name !== "string" || !Array.isArray(release.assets)) continue;
     const version = release.tag_name.slice(1);
     const parts = versionParts(version);
     if (release.tag_name !== "v" + version || !parts) continue;
     const prerelease = parts[3] !== 3;
-    if (release.prerelease !== prerelease || (installed[3] === 3 && prerelease)) continue;
-    const firstDifference = parts.findIndex((part, index) => part !== highest[index]);
-    if (firstDifference < 0 || parts[firstDifference]! < highest[firstDifference]!) continue;
+    if (release.prerelease !== prerelease || !isNewerVersion(version, highest, current)) continue;
 
     const signed = verifiedArchive(release.assets, version, arch, true, profile);
     const archive = signed ?? (!canInstall ? verifiedArchive(release.assets, version, arch, false, profile) : undefined);
     if (!archive) continue;
-    highest = parts;
+    highest = version;
     chosen = { version, manual: !canInstall, archive };
   }
   return chosen;
@@ -84,7 +91,8 @@ export async function findUpdate(current: string, arch: string, canInstall: bool
   return selectUpdate(releases, current, arch, canInstall, profile);
 }
 
-export async function downloadUpdate(archive: UpdateRelease["archive"], path: string, cancel: AbortSignal) {
+export async function downloadUpdate(archive: UpdateRelease["archive"], path: string, cancel: AbortSignal,
+  progress?: (percent: number) => void) {
   const stalled = new AbortController();
   const signal = AbortSignal.any([cancel, stalled.signal]);
   const idle = setTimeout(() => stalled.abort(new Error("Update download stalled")), 2 * 60_000);
@@ -115,19 +123,28 @@ export async function downloadUpdate(archive: UpdateRelease["archive"], path: st
     }
     idle.refresh();
 
-    const digest = createHash("sha256");
-    let bytes = 0;
-    await pipeline(Readable.fromWeb(response.body), new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        bytes += chunk.length;
-        if (bytes > archive.size) { callback(new Error("Update exceeds expected size")); return; }
-        if (chunk.length) idle.refresh();
-        digest.update(chunk);
-        callback(null, chunk);
-      },
-    }), createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
-    if (bytes !== archive.size || digest.digest("hex") !== archive.sha256) throw new Error("Update verification failed");
+    await writeVerifiedArchive(Readable.fromWeb(response.body), archive, path, signal, progress, () => idle.refresh());
   } finally {
     clearTimeout(idle);
   }
+}
+
+export async function writeVerifiedArchive(source: Readable, archive: UpdateRelease["archive"], path: string,
+  signal: AbortSignal, progress?: (percent: number) => void, received?: () => void) {
+  const digest = createHash("sha256");
+  let bytes = 0;
+  let last = 0;
+  await pipeline(source, new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      bytes += chunk.length;
+      if (bytes > archive.size) { callback(new Error("Update exceeds expected size")); return; }
+      if (chunk.length) received?.();
+      digest.update(chunk);
+      const percent = Math.min(99, Math.floor(bytes / archive.size * 100));
+      if (percent > last) { last = percent; progress?.(percent); }
+      callback(null, chunk);
+    },
+  }), createWriteStream(path, { flags: "wx", mode: 0o600 }), { signal });
+  if (bytes !== archive.size || digest.digest("hex") !== archive.sha256) throw new Error("Update verification failed");
+  progress?.(100);
 }
