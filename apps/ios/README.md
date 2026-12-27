@@ -18,7 +18,7 @@ A quick switch to another app keeps the current chat and its polling schedule. C
 
 ## Contact and Agent actions
 
-Chats, Agents, and Friends show pinned portraits in a grid above the list. Extra portraits wrap to the next row. Names remain available to VoiceOver and in the long-press menu. Unread badges and presence dots stay visible. Agent conversations show the workspace when its name is available. Tap a portrait to open it, or long-press for its menu. Searching and filtering shows matching rows, including pinned items. A full swipe right pins an eligible row. A short swipe right reveals Pin and available read controls. Swipe left to reveal archive and other available actions, then tap the desired action. Long-press opens the complete menu. Archived items can be restored from the filters.
+Chats, Agents, and Friends show pinned portraits in a grid above the list. Extra portraits wrap to the next row. Names remain available to VoiceOver and in the long-press menu. Unread badges and presence dots stay visible. Agent conversations show the workspace when its name is available. Tap a portrait to open it, or long-press for its menu. Each portrait has its own native menu and primary action so multiple pins in a row can be operated independently. Searching and filtering shows matching rows, including pinned items. A full swipe right pins an eligible row. A short swipe right reveals Pin and available read controls. Swipe left to reveal archive and other available actions, then tap the desired action. Long-press opens the complete menu. Archived items can be restored from the filters.
 
 When forwarding, groups with identical names show distinct searchable suffixes from their identifiers. The suffix stays visible as the search narrows.
 

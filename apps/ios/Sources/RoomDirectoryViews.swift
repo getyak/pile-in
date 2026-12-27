@@ -36,10 +36,6 @@ struct RoomRowAction: Identifiable {
 }
 
 extension View {
-    func roomPinnedMenu(_ title: String, actions: [RoomRowAction]) -> some View {
-        modifier(RoomPinnedMenu(title: title, actions: actions))
-    }
-
     func roomRowMenu(_ actions: [RoomRowAction]) -> some View {
         contextMenu {
             ForEach(actions) { $0.button() }
@@ -232,25 +228,36 @@ struct RoomDirectoryActionLabel: View {
     }
 }
 
-// List promotes contextMenu to the entire row. Keep the interaction on each
-// portrait so a long press never targets the first neighbor in the grid.
-private struct RoomPinnedMenu: ViewModifier {
+// Each portrait owns both gestures. A List row context menu would target the
+// entire grid, while a high-priority long press competes with ordinary taps.
+struct RoomPinnedButton<Content: View>: View {
     let title: String
     let actions: [RoomRowAction]
-    @State private var presented = false
+    let primaryAction: () -> Void
+    @ViewBuilder let label: Content
 
-    func body(content: Content) -> some View {
-        content
-            .highPriorityGesture(LongPressGesture().onEnded { _ in presented = true })
-            .sensoryFeedback(.selection, trigger: presented) { _, visible in visible }
-            .confirmationDialog(Text(verbatim: title), isPresented: $presented, titleVisibility: .visible) {
-                ForEach(actions) { $0.button() }
+    var body: some View {
+        if actions.isEmpty {
+            Button(action: primaryAction) { label }
+        } else {
+            Menu {
+                Section {
+                    ForEach(actions) { $0.button() }
+                } header: {
+                    Text(verbatim: title)
+                }
+            } label: {
+                label
+            } primaryAction: {
+                primaryAction()
             }
+            .menuIndicator(.hidden)
             .accessibilityActions {
                 ForEach(actions) { action in
                     Button(action.title, action: action.perform)
                 }
             }
+        }
     }
 }
 

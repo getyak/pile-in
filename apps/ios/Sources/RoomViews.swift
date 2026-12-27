@@ -809,7 +809,8 @@ private struct RoomChatList: View {
             if !pinned.isEmpty {
                 RoomPinnedGrid {
                     ForEach(pinned) { chat in
-                        Button { openServiceOrChat(chat) } label: {
+                        RoomPinnedButton(title: store.displayTitle(for: chat), actions: chatActions(chat, pins: pinned),
+                                         primaryAction: { openServiceOrChat(chat) }) {
                             RoomPinnedIdentity(name: store.displayTitle(for: chat), unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
                                                presence: chat.directoryPresence) {
                                 if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
@@ -823,7 +824,6 @@ private struct RoomChatList: View {
                             if isActive { await store.prepareChat(chat) }
                         }
                         .accessibilityIdentifier("room-chat-pinned-\(chat.id)")
-                        .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat, pins: pinned))
                     }
                 }
                 .accessibilityIdentifier("room-chat-pinned")
@@ -1260,14 +1260,14 @@ private struct RoomAgentList: View {
             if !pinned.isEmpty {
                 RoomPinnedGrid {
                     ForEach(pinned) { agent in
-                        Button { pinnedAgent = agent } label: {
+                        RoomPinnedButton(title: store.nickname(for: agent.id) ?? agent.name, actions: agentActions(agent),
+                                         primaryAction: { pinnedAgent = agent }) {
                             RoomPinnedIdentity(name: store.nickname(for: agent.id) ?? agent.name, presence: RoomDirectoryPresence(rawValue: agent.status)) {
                                 avatar(agent, size: RoomDirectoryMetrics.pinnedPortraitSize)
                             }
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-agent-pinned-\(agent.id)")
-                        .roomPinnedMenu(store.nickname(for: agent.id) ?? agent.name, actions: agentActions(agent))
                     }
                 }
                 .accessibilityIdentifier("room-agent-pinned")
@@ -2086,7 +2086,8 @@ private struct RoomFriendsList: View {
                 RoomPinnedGrid {
                     ForEach(pins) { contact in
                         let route = route(for: contact)
-                        Button { open(contact, route: route) } label: {
+                        RoomPinnedButton(title: contact.displayName, actions: contactActions(contact),
+                                         primaryAction: { open(contact, route: route) }) {
                             RoomPinnedIdentity(name: contact.displayName) {
                                 RoomAvatar(name: contact.displayName, kind: .person, size: RoomDirectoryMetrics.pinnedPortraitSize,
                                            content: .init(personID: contact.id))
@@ -2094,20 +2095,19 @@ private struct RoomFriendsList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-contact-pinned-\(contact.id)")
-                        .roomPinnedMenu(contact.displayName, actions: contactActions(contact))
                     }
                     if let owner = store.matrixOwner, let matrixAccount {
                         ForEach(encryptedPins) { contact in
-                            Button {
+                            RoomPinnedButton(title: contact.displayName, actions: matrixActions(contact, owner: owner, account: matrixAccount),
+                                             primaryAction: {
                                 if store.matrixOwner == owner, let peer = contact.room.peer { openMatrixContact(peer) }
-                            } label: {
+                            }) {
                                 RoomPinnedIdentity(name: contact.displayName) {
                                     RoomMatrixAvatarView(matrix: matrix, owner: owner, room: contact.room, size: RoomDirectoryMetrics.pinnedPortraitSize)
                                 }
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("room-contact-pinned-matrix-\(contact.id)")
-                            .roomPinnedMenu(contact.displayName, actions: matrixActions(contact, owner: owner, account: matrixAccount))
                         }
                     }
                 }
