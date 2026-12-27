@@ -44,6 +44,14 @@ const roster = { ready: true, friendshipOnly: true, cards: [publication], friend
 const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' && { channel: 'chrome' }) });
 try {
   const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+  async function checkTargets(...ids) {
+    for (const id of ids) {
+      const target = page.getByTestId(id);
+      await expect(target).toBeVisible();
+      const rect = await target.boundingBox();
+      assert.ok(rect && rect.width >= 44 && rect.height >= 44, `${id} needs a 44px target, got ${rect?.width} by ${rect?.height}`);
+    }
+  }
   async function checkRosterScroll(screenshot) {
     const search = page.getByTestId('group-member-search');
     const results = page.getByTestId('group-member-results');
@@ -206,6 +214,7 @@ try {
   await reload.click();
   await expect(shared.getByTestId('matrix-contact-shared-agent')).toHaveCount(2);
   const account = card.getByTestId('matrix-contact-account-toggle');
+  await checkTargets('matrix-contact-send', 'matrix-contact-account-toggle');
   await expect(card.getByTestId('matrix-contact-server')).toBeHidden();
   await expect(card.getByTestId('matrix-contact-mxid')).toBeHidden();
   await account.click();
@@ -232,14 +241,18 @@ try {
   await expect(card.getByTestId('federated-agent-call-open')).toHaveCount(1);
   if (evidence) await card.screenshot({ path: resolve(evidence, 'friends-agent-roster-contacts.png') });
   await card.getByTestId('matrix-contact-send').click();
+  await checkTargets('matrix-contact-agents-open');
   await page.getByTestId('matrix-contact-agents-open').click();
   const details = page.getByTestId('matrix-chat-details-panel');
   await expect(details.getByTestId('federated-agent-card')).toHaveCount(4);
   await expect(details.getByTestId('matrix-agent-panel-open')).toHaveCount(0);
   await expect(details.getByTestId('matrix-verify-open')).toBeVisible();
+  await checkTargets('matrix-agent-friend-sharing-open');
   await details.getByTestId('matrix-agent-friend-sharing-open').click();
+  await checkTargets('matrix-agent-share-edit');
   await details.getByTestId('matrix-agent-share-edit').click();
   await expect(details.getByTestId('matrix-agent-show-all-profiles')).toBeChecked();
+  await checkTargets('matrix-agent-share-save');
   await expect(details.getByTestId('federated-agent-selector')).toHaveCount(0);
   await details.getByTestId('matrix-agent-show-all-profiles').uncheck();
   await details.getByTestId('matrix-agent-share-save').click();
@@ -262,8 +275,12 @@ try {
   await composer.fill('@只在本机查找的备注');
   const human = page.getByTestId('matrix-mention-option').filter({ hasText: room.alias });
   await expect(human).toContainText('提及好友');
-  await human.click();
+  await expect(composer).toBeFocused();
+  await composer.press('ArrowDown');
+  await expect(composer).toHaveAttribute('aria-activedescendant', await human.getAttribute('id'));
+  await composer.press('Enter');
   await expect(composer).toHaveValue('@Neo ');
+  await checkTargets('matrix-person-mention');
   await page.getByTestId('matrix-person-mention').click();
   await expect(page.getByTestId('matrix-shared-contact-card')).toContainText(room.peerMxid);
   await closeCard.click();
@@ -323,6 +340,7 @@ try {
   await legacyMessage.getByTestId('matrix-agent-card').click();
   await expect(sharedDetails.getByTestId('matrix-agent-card-source')).toHaveText('由 Neo 分享');
   await expect(access).toContainText('当前仅分享了资料');
+  await checkTargets('matrix-agent-card-ask');
   await expect(openCard).toHaveCount(0);
   assert.equal(accessReads.length, 0, 'A legacy name cannot select a matching live publication');
   await sharedDetails.getByTestId('matrix-agent-card-ask').click();
@@ -440,6 +458,7 @@ try {
   await expect(memberCard).toBeVisible();
   await expect(memberCard).toContainText('小林');
   const accountToggle = memberCard.getByTestId('matrix-member-account-toggle');
+  await checkTargets('matrix-member-account-toggle', 'matrix-member-add', 'personal-modal-close');
   const fullAccount = memberCard.getByTestId('matrix-member-mxid');
   await expect(memberCard).not.toContainText(/ar_|roamorrow|pilein\.im|Matrix ID/);
   await expect(fullAccount).toHaveCount(0);
@@ -451,14 +470,40 @@ try {
   await memberCard.getByTestId('matrix-member-add').dblclick();
   assert.equal(friendRequests.length, 0, 'A double click must not skip confirmation');
   await expect(memberCard).toHaveText('小林取消发送好友申请');
+  const cancelFriend = memberCard.getByTestId('matrix-member-cancel');
+  const addFriend = memberCard.getByTestId('matrix-member-add');
+  await expect(cancelFriend).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(addFriend).toBeFocused();
+  assert.equal(friendRequests.length, 0);
+  await addFriend.press('Enter');
+  await expect(cancelFriend).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(addFriend).toBeFocused();
+  await addFriend.press('Enter');
+  await expect(cancelFriend).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(accountToggle).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByTestId('personal-modal-close')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(addFriend).toBeFocused();
+  await addFriend.press('Enter');
+  await expect(cancelFriend).toBeFocused();
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(memberCard.getByTestId('matrix-member-confirm-send')).toBeInViewport();
+  await checkTargets('matrix-member-cancel', 'matrix-member-confirm-send');
+  const closeBox = await page.getByTestId('personal-modal-close').boundingBox();
+  const moreBox = await accountToggle.boundingBox();
+  assert.ok(closeBox && moreBox && Math.abs(closeBox.y - moreBox.y) <= 2, 'member card controls must share the same row');
   assert(await memberCard.evaluate(node => node.scrollWidth <= node.clientWidth));
   if (evidence) await page.getByTestId('personal-modal').screenshot({ path: resolve(evidence, 'member-confirm-dark.png') });
   await memberCard.getByTestId('matrix-member-cancel').click();
+  await expect(addFriend).toBeFocused();
   assert.equal(friendRequests.length, 0);
-  await page.getByTestId('personal-modal-close').click();
+  await page.keyboard.press('Escape');
+  await expect(memberCard).toHaveCount(0);
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.getByTestId('group-join-contact').last()).toHaveText('成员');
@@ -470,6 +515,20 @@ try {
   await expect(linMessage.getByTestId('matrix-message-contact')).toBeVisible();
   const senderName = linMessage.getByTestId('matrix-group-sender-contact');
   await expect(senderName).toHaveText('小林');
+  const senderAccount = linMessage.getByTestId('matrix-group-message-sender-toggle');
+  await expect(senderAccount).toHaveAccessibleName('studio.test:8448 · 小林的完整 Matrix 账号');
+  for (const target of [senderName, senderAccount, linMessage.getByTestId('matrix-message-contact')]) {
+    const rect = await target.boundingBox();
+    assert.ok(rect.width >= 44 && rect.height >= 44);
+  }
+  await senderName.focus();
+  await page.keyboard.press('Tab');
+  await expect(senderAccount).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(linMessage.getByTestId('matrix-group-message-sender-id')).toBeVisible();
+  await expect(memberCard).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await expect(senderAccount).toHaveAttribute('aria-expanded', 'false');
   await linMessage.getByTestId('matrix-message-contact').click();
   await expect(memberCard).toBeVisible();
   await expect(memberCard.getByTestId('matrix-member-add')).toBeVisible();
@@ -499,6 +558,7 @@ try {
   await page.getByTestId('group-member-search').fill('studio.test 小林');
   await expect(page.getByTestId('group-member-row')).toHaveCount(1);
   await page.getByTestId('group-account-toggle').click();
+  await checkTargets('group-account-toggle');
   await expect(page.getByTestId('group-full-id')).toHaveText('@lin:studio.test:8448');
   await page.getByTestId('group-account-toggle').click();
   await page.getByTestId('group-member-search').clear();
@@ -507,6 +567,7 @@ try {
   assert(avatar && avatar.width === avatar.height, 'Roster portraits stay square');
   if (evidence) await page.screenshot({ path: resolve(evidence, 'group-info.png') });
   await page.getByTestId('matrix-group-requests').click();
+  await checkTargets('matrix-group-send-invite');
   await page.getByTestId('matrix-group-send-invite').click();
   await expect.poll(() => invites.length).toBe(1);
   assert.deepEqual(invites[0], { action: 'group-invite', roomId: group.id, mxid: '@new:example.test', requestId: '$knock',
@@ -520,6 +581,7 @@ try {
   await page.getByTestId('matrix-group-title').click();
   await page.getByTestId('group-member-search').fill('小林');
   await expect(page.getByTestId('matrix-group-member-avatar')).toHaveCount(1);
+  await checkTargets('matrix-group-member-avatar');
   await page.getByTestId('matrix-group-member-avatar').click();
   await expect(page.getByTestId('matrix-member-card')).toBeVisible();
   await page.getByTestId('personal-modal-close').click();
@@ -583,6 +645,7 @@ try {
   await older.click({ button: 'right' });
   await older.getByTestId('im-message-pin').click();
   await page.getByTestId('im-chat-pins').click();
+  await checkTargets('im-chat-pins', 'im-chat-pins-close');
   await expect(page.getByTestId('im-chat-pins-item')).toContainText('上次的集合地点');
   await page.getByTestId('im-chat-pins-close').click();
   await expect(older).toContainText('上次的集合地点');
@@ -685,6 +748,14 @@ try {
   await expect(page.getByTestId('matrix-person-mention')).toHaveCount(1);
   if (evidence) await page.getByTestId('im-main').screenshot({ path: resolve(evidence, 'matrix-group-mention-chips.png') });
   await expect(page.getByTestId('matrix-agent-mention')).toHaveCount(2);
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const chip of await page.getByTestId('matrix-agent-mention').all()) {
+    const rect = await chip.boundingBox();
+    assert(rect && rect.height >= 44 && rect.x >= 0 && rect.x + rect.width <= 320);
+  }
+  await expect(page.getByTestId('matrix-send')).toBeInViewport({ ratio: 1 });
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'matrix-mentions-320.png') });
+  await page.setViewportSize({ width: 1180, height: 820 });
   await page.getByTestId('matrix-agent-mention').first().click();
   await expect(page.getByTestId('matrix-agent-card-details')).toBeVisible();
   await closeCard.click();
@@ -760,6 +831,7 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' });
   assert(await page.getByTestId('matrix-group-info').evaluate(node => node.scrollWidth <= node.clientWidth));
   await checkRosterScroll('examples-scrolled-narrow.png');
+  await checkTargets('matrix-group-members', 'matrix-group-examples', 'matrix-group-leave');
   if (evidence) await page.screenshot({ path: resolve(evidence, 'group-examples-narrow.png'), animations: 'disabled' });
   await page.setViewportSize({ width: 1180, height: 820 });
   await page.getByTestId('matrix-group-members').click();

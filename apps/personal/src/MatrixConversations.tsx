@@ -10,7 +10,7 @@ import { MatrixGroupInfo, groupPortraits } from "./MatrixGroupInfo";
 import { GroupJoin } from "./GroupJoin";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import type { FederatedRemoteAgentCard } from "./federated-agent-contract";
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDown, ArrowLeft, ChevronRight, Copy, Ellipsis, LockKeyhole, MessageCircle, Reply, Sparkles, UserPlus, Users } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
@@ -331,6 +331,27 @@ export function MatrixMemberCard({ peer, name, relationship, account, deviceId, 
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(false);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  useLayoutEffect(() => {
+    if (confirm) cancelButton.current?.focus();
+    else if (wasConfirming.current) addButton.current?.focus();
+    wasConfirming.current = confirm;
+  }, [confirm]);
+  useLayoutEffect(() => {
+    if (!confirm || sending) return;
+    // The dialog's close button is a sibling of the card and can also receive Escape.
+    const dialog = cancelButton.current?.closest("dialog");
+    function cancelPreview(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setConfirm(false);
+    }
+    dialog?.addEventListener("keydown", cancelPreview);
+    return () => dialog?.removeEventListener("keydown", cancelPreview);
+  }, [confirm, sending]);
   async function add() {
     if (!account || !deviceId || request.current) return;
     request.current = true;
@@ -359,15 +380,16 @@ export function MatrixMemberCard({ peer, name, relationship, account, deviceId, 
       : outgoing || sent ? <p className="matrix-member-status" role="status" data-testid="matrix-member-status">{t("matrixagentcard.status.requestSent")}</p>
       : confirm ? <div className="matrix-member-confirm" data-testid="matrix-member-confirm">
         {error && <p role="alert" data-testid="matrix-member-error">{error}</p>}
-        <button className="im-secondary" type="button" disabled={sending} data-testid="matrix-member-cancel"
+        <button ref={cancelButton} className="im-secondary" type="button" disabled={sending} data-testid="matrix-member-cancel"
           onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
         <button className="im-primary" type="button" disabled={sending || !account || !deviceId} data-testid="matrix-member-confirm-send"
           onClick={event => {
             // This button replaces Add in place. Ignore the second click of a double-click.
-            if (event.detail <= 1) void add();
+            if (event.detail > 1) cancelButton.current?.focus();
+            else void add();
           }}>{sending ? t("matrixagentcard.action.sending") : t("profile.preview.sendRequest")}</button>
       </div>
-      : <button className="im-primary" type="button" data-testid="matrix-member-add" disabled={!account || !deviceId}
+      : <button ref={addButton} className="im-primary" type="button" data-testid="matrix-member-add" disabled={!account || !deviceId}
         onClick={() => { setError(""); setConfirm(true); }}><UserPlus size={16} aria-hidden="true" />{t("profile.home.addFriend")}</button>}
   </article>;
 }
@@ -726,6 +748,29 @@ function matrixPinnedLabel(message: MatrixMessage) {
     message.media ? t("matrixconversations.media.file", { name: message.media.name }) : message.unsupportedAttachment ? t("matrixconversations.media.encryptedAttachment") : message.text || t("matrixconversations.media.pinnedMessage");
 }
 
+function GroupMessageSender({ account, name, onOpen, byline }: {
+  account: string; name: string; onOpen?(trigger: HTMLButtonElement): void; byline: ReactNode;
+}) {
+  useI18n();
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const server = memberServer(account);
+  const label = serverLabel(server);
+  return <div className="matrix-group-sender">
+    {onOpen ? <button type="button" className="matrix-chat-sender matrix-group-sender-contact" data-testid="matrix-group-sender-contact"
+      aria-haspopup="dialog" aria-label={t("matrixconversations.message.contactInfo", { name })}
+      onClick={event => onOpen(event.currentTarget)}>{name}</button> : byline}
+    <button type="button" className="matrix-group-account" data-testid="matrix-group-message-sender-toggle"
+      aria-expanded={expanded} aria-controls={id}
+      aria-label={[label, t("matrixconversations.message.senderAccount", { name })].filter(Boolean).join(" · ")}
+      onClick={() => setExpanded(value => !value)}>
+      {server && <bdi dir="ltr" className="group-sender-server" data-testid="group-sender-server" title={label === server ? undefined : server}>{label}</bdi>}
+      <ChevronRight size={12} aria-hidden="true" />
+    </button>
+    <p id={id} hidden={!expanded} dir="ltr" data-testid="matrix-group-message-sender-id">{account}</p>
+  </div>;
+}
+
 function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgent, reacting, original, mediaScope, act, onReact, onReply, onCopyStatus, onJump, onOpenContact, agentCardActions, sharedContact, pin, agentCallNotice }: {
   message: MatrixMessage; room?: MatrixRoomSummary; mxid?: string; ownName?: string; continued: boolean; failedAgent?: string; reacting: boolean;
   original?: MatrixMessage; mediaScope?: Parameters<typeof MatrixMediaMessage>[0]["scope"]; act: MatrixAction; onReact?(emoji: MatrixReactionEmoji | null): void; onReply?(): void;
@@ -765,8 +810,6 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
     id: `${message.sender}/${agent.name}`, kind: "agent" as const, name: agent.name, color: "teal",
     avatarAgent: agent.runtime, avatar: null,
   } : friendPersonPortrait(mine ? "self" : message.sender, senderName);
-  const server = isGroup ? memberServer(message.sender) : "";
-  const serverName = serverLabel(server);
   const byline = agent ? <span className="matrix-chat-agent-byline">
     <strong>{agent.name}</strong><small>{mine ? t("matrixconversations.agent.myAgent") : t("matrixconversations.agent.ofOwner", { name: senderName })}</small>
   </span> : <strong className="matrix-chat-sender">{senderName}</strong>;
@@ -801,14 +844,8 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
         aria-label={t("matrixconversations.message.contactInfo", { name: senderName })} aria-haspopup="dialog" onClick={event => onOpenContact(event.currentTarget)}><Avatar contact={portrait} size="small" /></button> :
       <Avatar contact={portrait} size="small" />}
     <div className="im-peer-message-body" data-testid={agent ? "matrix-agent-message" : undefined}>
-      {isGroup && !continued && (agent || !mine) ? <details className="matrix-group-sender">
-        <summary data-testid="matrix-group-message-sender-toggle">
-          {!agent && onOpenContact ? <button type="button" className="matrix-chat-sender matrix-group-sender-contact" data-testid="matrix-group-sender-contact"
-            aria-haspopup="dialog" aria-label={t("matrixconversations.message.contactInfo", { name: senderName })}
-            onClick={event => { event.preventDefault(); event.stopPropagation(); onOpenContact(event.currentTarget); }}>{senderName}</button> : byline}
-          {server && <bdi dir="ltr" className="group-sender-server" data-testid="group-sender-server" title={serverName === server ? undefined : server}>{serverName}</bdi>}<ChevronRight size={12} aria-hidden="true" /></summary>
-        <p dir="ltr" data-testid="matrix-group-message-sender-id">{message.sender}</p>
-      </details> : agent && byline}
+      {isGroup && !continued && (agent || !mine) ? <GroupMessageSender key={message.sender}
+        account={message.sender} name={senderName} onOpen={agent ? undefined : onOpenContact} byline={byline} /> : agent && byline}
       {message.replyTo && (original?.text != null ? <button type="button" className="im-reply-quote matrix-reply-quote"
         data-testid="matrix-message-quote" data-reply-to={message.replyTo} onClick={() => onJump?.(original.id)}>
         <span className="im-quote-text"><bdi className="im-quote-author">{original.agent?.name || original.senderName || t("matrixchat.reply.senderOriginal")}</bdi>{" "}{original.text}</span>
