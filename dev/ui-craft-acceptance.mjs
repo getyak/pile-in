@@ -166,7 +166,14 @@ try {
     await group.click();
     await expect(page.getByTestId('personal-service-instance').last()).toBeVisible();
     await shot('03b-settings-instances');
-    await page.getByTestId('personal-service-remove-craft-one').click();
+    const removeService = page.getByTestId('personal-service-remove-craft-one');
+    await removeService.click();
+    await expect(page.getByTestId('personal-removal-review')).toContainText('合成设计伙伴');
+    await page.getByTestId('personal-removal-cancel').click();
+    await expect(removeService).toBeFocused();
+    await expect(page.getByTestId('personal-service-instance')).toHaveCount(3);
+    await removeService.click();
+    await page.getByTestId('personal-removal-confirm').click();
     await expect(group).toHaveCount(0);
     await expect(page.getByTestId('personal-service-instance')).toHaveCount(2);
     await expect(page.getByTestId('personal-service-instance').last()).toBeVisible();
@@ -182,7 +189,10 @@ try {
     await page.getByTestId('personal-jump-servers').press('Enter');
     await expect(page.getByTestId('personal-connections-heading-remote')).toBeFocused();
     await page.getByTestId('personal-add-a2a').click();
-    await expect(page.getByTestId('personal-connection-name')).toBeFocused();
+    // A2A can supply its own display name. The address is the first required field.
+    await expect(page.getByTestId('personal-connection-url')).toBeFocused();
+    await expect(page.getByTestId('personal-connection-url')).toHaveJSProperty('required', true);
+    await expect(page.getByTestId('personal-connection-name')).toHaveJSProperty('required', false);
     await expect(page.getByTestId('personal-connection-type')).toHaveCount(0);
     await page.getByTestId('personal-connection-cancel').click();
     await expect(page.getByTestId('personal-add-a2a')).toBeFocused();
@@ -198,11 +208,13 @@ try {
     await expect(page.getByTestId('personal-nango-toggle')).toBeVisible();
     await expect(page.getByTestId('personal-mcp-access')).toBeVisible();
     check('agent directory, remote address and tool entry routes work with keyboard focus and scoped access');
-    await page.getByTestId('personal-tab-connections').focus();
-    await page.getByTestId('personal-tab-connections').press('ArrowDown');
-    await expect(page.getByTestId('personal-tab-account')).toBeFocused();
-    await page.getByTestId('personal-tab-account').press('ArrowDown');
-    await expect(page.getByTestId('personal-tab-im')).toBeFocused();
+    const settingsTab = id => page.getByTestId('personal-tab-' + id);
+    await settingsTab('connections').focus();
+    for (const id of ['web', 'language', 'directories', 'account', 'im']) {
+      await page.keyboard.press('ArrowDown');
+      await expect(settingsTab(id)).toBeFocused();
+      await expect(settingsTab(id)).toHaveAttribute('aria-selected', 'true');
+    }
     await expect(page.getByTestId('im-preferences')).toBeVisible();
     await page.getByTestId('personal-tab-im').press('End');
     await expect(page.getByTestId('personal-tab-testing')).toBeFocused();
@@ -270,7 +282,8 @@ try {
       const artifact = artifacts.create({ title: '合成阅读方案 · '.repeat(8), kind: 'document' }, actor);
       const stage = artifacts.stage(artifact.id, 'craft-library-seed', null, actor);
       artifacts.write(stage.id, { path: 'brief.md', text: '# 两种阅读方案\n\n| 方案 | 时间 |\n| --- | --- |\n| A | 20 分钟 |\n| B | 30 分钟 |', expectedHash: null }, actor);
-      artifacts.integrate(artifacts.submit(stage.id, actor).id, actor);
+      const { revision } = artifacts.integrate(artifacts.submit(stage.id, actor).id, actor);
+      artifacts.markDelivered(artifact.id, revision.id);
       artifactId = artifact.id;
     } finally { store.close(); }
     app = await launchDesktopTest(_electron, launchOptions);
@@ -287,7 +300,7 @@ try {
     await expect(page.getByTestId('library-clear-search')).toBeVisible();
     await page.getByTestId('library-clear-search').click();
     await page.getByTestId(`library-artifact-${artifactId}`).click();
-    await expect(page.getByTestId('artifact-workspace')).toContainText('两种阅读方案');
+    await expect(page.getByTestId('artifact-document-preview')).toContainText('两种阅读方案');
     await page.getByTestId('artifact-tab-files').click();
     await expect(page.getByTestId('artifact-file-content')).toContainText('20 分钟');
     await shot('10-library-files');

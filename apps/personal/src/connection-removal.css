@@ -1,0 +1,19 @@
+.im-app .icon-button.connection-remove,
+.im-app .im-dialog.connection-removal .modal-header .icon-button {
+  flex: none;
+  width: var(--pile-control-size);
+  height: var(--pile-control-size);
+}
+
+.im-app .im-dialog.modal.connection-removal { height: fit-content; width: min(390px, calc(100vw - 24px)); }
+.im-app .im-dialog.connection-removal > .modal-inner { height: auto; max-height: calc(100dvh - 64px); }
+.im-app .im-dialog.connection-removal .modal-header { padding: 8px 10px 8px 20px; }
+.connection-removal-review { display: flex; flex-direction: column; min-height: 0; text-align: start; }
+.connection-removal-copy { overflow: auto; overscroll-behavior: contain; padding: 16px 20px 4px; overflow-wrap: anywhere; }
+.connection-removal-copy bdi { font-size: 15px; font-weight: 600; color: var(--im-ink); }
+.im-app .connection-removal-copy p { font-size: 13px; line-height: 1.55; margin: 6px 0 0; padding: 0; color: var(--im-muted); }
+.im-app .connection-removal-copy .im-error { color: var(--danger); }
+.connection-removal-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 16px 20px 18px; }
+.connection-removal-actions .im-secondary { min-height: var(--pile-control-size); background: var(--im-well); color: var(--im-ink); }
+.connection-removal-actions .im-secondary:last-child { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--im-paper)); }
+.connection-removal-actions .im-secondary:hover:not(:disabled) { box-shadow: inset 0 0 0 1px currentColor; }
