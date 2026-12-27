@@ -417,6 +417,11 @@
 "Encrypted chats unavailable" = "加密聊天不可用";
 "Chat type" = "聊天类型";
 "Search chats" = "搜索聊天";
+"Clear search" = "清除搜索";
+"Clear search and filters" = "清空搜索和筛选";
+"Show matching conversations" = "显示匹配的会话";
+"No conversations match these filters" = "当前筛选下没有匹配的会话";
+"Nothing matches in the conversations loaded so far." = "已加载的会话中没有匹配项。";
 "No matching chats" = "没有匹配的聊天";
 "Clear filters" = "清除筛选";
 "Try a different search or filter." = "试试其他关键词或筛选条件。";
