@@ -2050,6 +2050,9 @@ export async function createPersonalServer(options = {}) {
     async prepareWorkspaceSwitch({ sameProfileUpdate = false } = {}) {
       await localRegistration.reconcile();
       if (switchPrepared || shuttingDown) throw new Error('Workspace is already switching');
+      // Approval polling can outlive the desktop handshake. Retry when idle
+      // instead of locking the renderer behind a slow connector request.
+      if (sameProfileUpdate && providerApprovals.pending) return { blockingRuns: 1 };
       const currentBlockers = workspaceBlockers(sameProfileUpdate);
       if (currentBlockers) return { blockingRuns: currentBlockers };
       const generation = ++switchGeneration;
@@ -2062,8 +2065,6 @@ export async function createPersonalServer(options = {}) {
         if (sameProfileUpdate) {
           worker.suspended = true;
           providerApprovals.suspended = true;
-          await providerApprovals.pending;
-          ensurePrepared();
         }
         await roomieTask;
         ensurePrepared();
