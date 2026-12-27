@@ -398,7 +398,8 @@
 | --- | --- | --- | --- | --- |
 | 创作 / 执行 / 协作 / 交流 | Creating / Doing / Teamwork / Talking | 創作 / 執行 / 協作 / 交流 | 作成 / 実行 / チームワーク / おしゃべり | 头像造型名；英文待确认 |
 | 等待核查 | Waiting to be checked | 等待核查 | 確認待ち | |
-| 允许此 Agent 使用连接的默认范围 | Allow this Agent the connection's default scope | 允許此 Agent 使用連線的預設範圍 | この Agent に接続の既定の範囲を許可する | |
+| 使用本地聊天的默认范围 | Use the default scope for local chats | 使用本機聊天的預設範圍 | ローカルチャットの既定の範囲を使う | |
+| 撤销此 Agent 对该连接的访问 | Revoke this Agent’s access to this connection | 撤銷此 Agent 對該連線的存取權 | この接続に対するこの Agent のアクセス権を取り消す | |
 | 共享中 | Sharing is on | 分享中 | 共有中 | 英文避开 iOS 的 Sharing |
 | 撤销 | Revoke the sharing | 撤銷 | 取り消す | 英文避开 iOS 的 Revoke |
 | 需要核查 | Needs verification | 需要查核 | 確認が必要 | |

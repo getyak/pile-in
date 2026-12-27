@@ -51,6 +51,12 @@ try {
   await api('/workspace/onboarding', { action: 'complete', name: 'Synthetic MCP QA' });
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage({ viewport: { width: 1100, height: 820 } });
+  async function checkTargets(...controls) {
+    for (const control of controls) {
+      const { width, height } = await control.evaluate(node => (node.labels?.[0] || node).getBoundingClientRect().toJSON());
+      assert.ok(width >= 44 && height >= 44, `${control} has a ${width} × ${height} target`);
+    }
+  }
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(origin);
   const preferences = async () => { await page.getByTestId('im-settings').click(); await page.getByTestId('personal-tab-connections').click(); };
@@ -74,6 +80,7 @@ try {
   const prefix = `personal-mcp-access-${connection.id}`;
   await page.getByTestId(`${prefix}-toggle`).click();
   await expect(page.getByTestId(`${prefix}-enabled`)).not.toBeChecked();
+  await checkTargets(page.getByTestId(`${prefix}-enabled`), page.getByTestId(`${prefix}-contact-${planner.id}`));
   await page.getByTestId(`${prefix}-enabled`).check();
   await page.getByTestId(`${prefix}-contact-${planner.id}`).check();
   await page.getByTestId(`${prefix}-contact-${otherPlanner.id}`).check();
@@ -134,6 +141,8 @@ try {
   await page.screenshot({ path: join(output, 'narrow.png') });
   await page.setViewportSize({ width: 1100, height: 820 });
   await page.getByTestId('personal-modal-close').click();
+  await api(`/mcp/access/${connection.id}`, { ...scoped, id: undefined, updatedAt: undefined,
+    toolNames: ['read_trip'], federatedContactIds: [planner.id, otherPlanner.id] });
   await page.getByTestId('im-profile').click();
   await page.getByTestId(`im-me-agent-${planner.id}`).click();
   let reads = 0, releaseRead;
@@ -159,13 +168,123 @@ try {
   check('manual refresh joins the initial tools request');
   await page.getByTestId(`${agentTool}-toggle`).click();
   await expect(page.getByTestId(`${agentTool}-chats`)).toContainText('合成创作群');
-  await page.getByTestId(`${agentTool}-default`).click();
+  const localDefault = page.getByTestId(`${agentTool}-default`);
+  await expect(page.getByTestId(`${agentTool}-matrix`)).toContainText('本地聊天与 Matrix');
+  await checkTargets(localDefault, refresh, page.getByTestId('im-agent-tools-open'));
+  let writes = 0, releaseSave;
+  const saveHeld = new Promise(resolve => { releaseSave = resolve; });
+  const endpoint = `**/api/mcp/access/${connection.id}/agent/${planner.id}`;
+  await page.route(endpoint, async route => { writes++; await saveHeld; await route.continue(); });
+  try {
+    await localDefault.click();
+    await expect.poll(() => writes).toBe(1);
+    await expect(localDefault).toBeFocused();
+    await expect(localDefault).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Space');
+    await expect(localDefault).toBeChecked();
+  } finally { releaseSave(); }
   await expect(page.getByTestId(`${agentTool}-notice`)).toContainText('默认权限已保存');
+  await expect(localDefault).toBeFocused();
+  assert.equal(writes, 1);
+  await page.unroute(endpoint);
   await expect(page.getByTestId(`${agentTool}-default`)).not.toBeChecked();
   const afterPlanner = (await api('/mcp/access')).connections.find(item => item.id === connection.id).access;
   assert.deepEqual(afterPlanner.contactIds, [otherPlanner.id]);
   assert.deepEqual(afterPlanner.threadContactIds, scoped.threadContactIds);
   assert.deepEqual(afterPlanner.threadIds, scoped.threadIds);
+  assert.deepEqual(afterPlanner.federatedContactIds, [planner.id, otherPlanner.id]);
+  const summary = page.getByTestId(`${agentTool}-toggle`);
+  const revoke = page.getByTestId(`${agentTool}-revoke`);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(summary).toContainText('Matrix');
+  await expect(page.getByTestId(`${agentTool}-matrix`)).toContainText('read_trip');
+  await expect(revoke).toHaveText('撤销此 Agent 对该连接的访问');
+  await checkTargets(summary, revoke, localDefault, refresh);
+  await revoke.scrollIntoViewIfNeeded();
+  assert.ok(await page.getByTestId('im-agent-tool-access').evaluate(node => node.scrollWidth <= node.clientWidth));
+  await page.screenshot({ path: join(output, 'matrix-only-dark.png') });
+  await api(`/mcp/access/${connection.id}`, { ...afterPlanner, id: undefined, updatedAt: undefined, enabled: false });
+  await page.keyboard.press('Escape');
+  await page.getByTestId(`im-me-agent-${planner.id}`).click();
+  await page.getByTestId('im-agent-tools-open').click();
+  await expect(summary).toContainText('连接访问关闭');
+  await expect(summary).toContainText('Matrix');
+  await summary.press('Enter');
+  await expect(revoke).toBeVisible();
+  const policy = async () => (await api('/mcp/access')).connections.find(item => item.id === connection.id).access;
+  const setMatrix = (current, enabled) => api(`/mcp/access/${connection.id}`, { ...current, id: undefined, updatedAt: undefined,
+    federatedContactIds: [planner.id, otherPlanner.id], enabled });
+  await page.route(endpoint, async route => {
+    const saved = await route.fetch();
+    assert.equal(saved.status(), 200);
+    await route.abort('failed');
+  }, { times: 1 });
+  await revoke.press('Enter');
+  await expect(page.getByTestId(`${agentTool}-error`)).toBeVisible();
+  const first = await policy();
+  assert.equal(first.enabled, false);
+  assert.deepEqual(first.federatedContactIds, [otherPlanner.id]);
+  await setMatrix(first, true);
+  const replay = page.waitForResponse(endpoint);
+  await revoke.press('Enter');
+  assert.equal((await replay).status(), 409);
+  await expect(page.getByTestId(`${agentTool}-error`)).toContainText('权限已在别处更改');
+  await expect(summary).not.toContainText('连接访问关闭');
+  await expect(summary).toContainText('Matrix');
+  await expect(page.getByTestId(`${agentTool}-notice`)).toHaveCount(0);
+  await expect(revoke).toBeFocused();
+  assert.deepEqual((await policy()).federatedContactIds, [planner.id, otherPlanner.id]);
+  check('a lost revoke receipt followed by a new Matrix grant cannot report a stale success');
+  let finishWrite, finishRead, written = false, read = false;
+  const pendingWrite = new Promise(resolve => { finishWrite = resolve; });
+  const pendingRead = new Promise(resolve => { finishRead = resolve; });
+  await page.route(endpoint, async route => {
+    const response = await route.fetch();
+    written = true;
+    await pendingWrite;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  const holdNewScope = async route => {
+    const response = await route.fetch();
+    read = true;
+    await pendingRead;
+    await route.fulfill({ response, headers: { ...response.headers(), 'x-scope-read': 'newer' } });
+  };
+  await page.route('**/api/mcp/access', holdNewScope);
+  try {
+    await revoke.press('Enter');
+    await expect.poll(() => written).toBe(true);
+    await setMatrix(await policy(), true);
+    await refresh.click();
+    await expect.poll(() => read).toBe(true);
+    finishWrite();
+    await expect(revoke).toHaveCount(0);
+    const newRead = page.waitForResponse(response => response.headers()['x-scope-read'] === 'newer');
+    finishRead();
+    await (await newRead).finished();
+  } finally { finishWrite(); finishRead(); }
+  await page.unroute('**/api/mcp/access', holdNewScope);
+  await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await expect(refresh).toBeFocused();
+  await expect(summary).toContainText('Matrix');
+  await expect(page.getByTestId(`${agentTool}-notice`)).toHaveCount(0);
+  check('a late Agent write does not discard a newer refresh or steal its focus');
+  await revoke.press('Enter');
+  await expect(page.getByTestId(`${agentTool}-notice`)).toContainText('已撤销');
+  await expect(summary).toBeFocused();
+  await expect(revoke).toHaveCount(0);
+  await expect(summary).not.toContainText('Matrix');
+  const revoked = (await api('/mcp/access')).connections.find(item => item.id === connection.id).access;
+  assert.deepEqual(revoked.federatedContactIds, [otherPlanner.id]);
+  assert.deepEqual(revoked.contactIds, afterPlanner.contactIds);
+  assert.deepEqual(revoked.threadContactIds, scoped.threadContactIds);
+  assert.deepEqual(revoked.toolNames, ['read_trip']);
+  assert.equal(revoked.enabled, true);
+  assert.equal(toolCalls, 0);
+  check('a Matrix-only assignment remains discoverable and revocable after removing the local default');
+  await page.setViewportSize({ width: 1100, height: 820 });
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.getByTestId('personal-modal-close').last().click();
   await page.getByTestId(`im-me-agent-${editor.id}`).click();
   await page.getByTestId('im-agent-tools-open').click();
@@ -175,10 +294,43 @@ try {
   await expect(page.getByTestId(`${agentTool}-notice`)).toContainText('已撤销');
   const afterEditor = (await api('/mcp/access')).connections.find(item => item.id === connection.id).access;
   assert.deepEqual(afterEditor.contactIds, [otherPlanner.id]);
+  assert.deepEqual(afterEditor.federatedContactIds, [otherPlanner.id]);
   assert.deepEqual(afterEditor.threadContactIds, { [chat.id]: [] });
   assert.deepEqual(afterEditor.threadIds, scoped.threadIds);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('im-me')).toBeVisible();
+  // A formerly local Agent may still have assignments. Delay an old refresh
+  // through its last revoke to make sure that it cannot restore the row.
+  let holdFormer = false, captured = false, releaseFormer;
+  const formerGate = new Promise(resolve => { releaseFormer = resolve; });
+  const withoutLocalBinding = async route => {
+    const json = await api('/mcp/access');
+    json.contacts = json.contacts.filter(contact => contact.id !== otherPlanner.id);
+    if (holdFormer) { captured = true; await formerGate; }
+    await route.fulfill({ json });
+  };
+  await page.route('**/api/mcp/access', withoutLocalBinding);
+  try {
+    await page.getByTestId(`im-me-agent-${otherPlanner.id}`).click();
+    await page.getByTestId('im-agent-tools-open').click();
+    await summary.click();
+    await expect(localDefault).toBeDisabled();
+    holdFormer = true;
+    await refresh.click();
+    await expect.poll(() => captured).toBe(true);
+    await revoke.press('Enter');
+    await expect(page.getByTestId('im-agent-tools-removed')).toContainText(connection.name);
+    await expect(refresh).toBeFocused();
+    await expect(summary).toHaveCount(0);
+  } finally { releaseFormer(); }
+  await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await expect(summary).toHaveCount(0);
+  await expect(page.getByTestId('im-agent-tools-removed')).toContainText('已撤销');
+  await page.unroute('**/api/mcp/access', withoutLocalBinding);
+  assert.deepEqual((await policy()).federatedContactIds, []);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('im-me')).toBeVisible();
+  check('an older refresh cannot restore a removed row and focus moves to refresh when a former Agent loses its last assignment');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('im-me')).toHaveCount(0);
   check('My Agents scopes tool changes to the selected Agent, including an explicit chat grant');

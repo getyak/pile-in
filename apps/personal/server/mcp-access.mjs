@@ -189,6 +189,9 @@ export class MCPAccess {
     const result = input.clientId
       ? this.store.idempotent(`mcp-access-agent:${connectionId}:${contactId}`, input.clientId, input, save)
       : this.store.transaction(save);
+    // A lost receipt can be replayed after a different window has changed the grant.
+    // Never use that receipt as the current policy, or repeat the original write.
+    if (input.clientId && this.policy(connectionId).version !== result.version) fail('version_conflict', t('serveractions.scopeRefresh'));
     this.options.notify?.();
     return publicPolicy(result);
   }

@@ -191,6 +191,19 @@ test('a federation-only tool policy requires explicit Agent and tool names and s
   assert.equal(f.access.federatedPolicy('trip', actor), null);
 });
 
+test('a repeated Agent removal cannot report a stale receipt after a new Matrix assignment', async t => {
+  const f = await fixture(t);
+  const grant = { contactIds: [], threadIds: [], federatedContactIds: ['planner'], toolNames: ['read_trip'] };
+  const initial = f.enable(grant);
+  const request = { version: initial.version, action: 'revoke', clientId: 'repeat-removal' };
+  const removed = f.access.saveAgent('trip', 'planner', request);
+  assert.deepEqual(f.access.saveAgent('trip', 'planner', request), removed);
+  const restored = f.enable(grant);
+  assert.throws(() => f.access.saveAgent('trip', 'planner', request), { code: 'version_conflict' });
+  assert.equal(f.access.policy('trip').version, restored.version);
+  assert.deepEqual(f.access.federatedPolicy('trip', 'planner').toolNames, ['read_trip']);
+});
+
 test('public group runs cannot discover or request private MCP tools', async t => {
   const f = await fixture(t); f.enable();
   f.store.updateThread('chat', thread => { thread.runs[0].sharedGroup = { id: 'public' }; });
