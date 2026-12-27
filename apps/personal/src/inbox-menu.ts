@@ -94,6 +94,7 @@ export function usePinPress() {
 // entirely. Restore only focus lost with that row, never a later user selection.
 export function useInboxRowFocus(inbox: RefObject<HTMLElement | null>, search: RefObject<HTMLInputElement | null>) {
   const current = useRef<HTMLAnchorElement | null>(null);
+  const keyboard = useRef(false);
   useLayoutEffect(() => {
     const previous = current.current;
     if (!previous || previous.isConnected) return;
@@ -101,10 +102,12 @@ export function useInboxRowFocus(inbox: RefObject<HTMLElement | null>, search: R
     if (document.activeElement !== document.body || !inbox.current) return;
     const links = inbox.current.querySelectorAll<HTMLAnchorElement>(".web-inbox-row > a[href]");
     const moved = Array.from(links).find(link => link.href === previous.href);
-    (moved ?? search.current)?.focus();
+    if (moved) moved.focus();
+    else if (keyboard.current) search.current?.focus();
   });
   return {
     onFocusCapture(event: FocusEvent<HTMLElement>) {
+      keyboard.current = event.target.matches(":focus-visible");
       current.current = event.target.closest(".web-inbox-row")?.querySelector<HTMLAnchorElement>(":scope > a[href]") ?? null;
     },
     onBlurCapture() {

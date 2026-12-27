@@ -268,7 +268,10 @@ try {
   await expect(pinnedRows(page)).toHaveCount(1);
   await expect(group(page)).toBeFocused();
   console.log('PASS manual pin order converges across two browser sessions');
-  await organize(page, group(page), 'archived');
+  await group(page).press('Shift+F10');
+  const archive = rowOptions(page, group(page)).getByTestId('web-chat-organization-archived');
+  await expect(archive).toBeVisible();
+  await archive.press('Enter');
   await expect(group(page)).toHaveCount(0);
   await expect(page.getByTestId('web-conversation-search')).toBeFocused();
   await focus(readerPage);
@@ -284,6 +287,7 @@ try {
   await readerPage.setViewportSize({ width: 1180, height: 680 });
   await organize(readerPage, group(readerPage), 'archived');
   await expect(group(readerPage)).toHaveCount(0);
+  await expect(readerPage.getByTestId('web-conversation-search')).not.toBeFocused();
   await expect(readerPage.getByTestId('web-chat-archive')).toBeHidden();
   await readerPage.getByTestId('web-chat-more').click();
   await readerPage.getByTestId('web-chat-archive').click();

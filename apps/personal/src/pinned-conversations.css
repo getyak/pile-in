@@ -124,6 +124,12 @@
   opacity: 0;
   pointer-events: none;
 }
+/* Leave the middle of the avatar available for its primary action. */
+.web-inbox-items .pin-grid .web-conversation-options summary {
+  width: 24px;
+  height: 24px;
+  margin: -5px -1px 0 0;
+}
 .pin-grid .im-chat-item .im-row-pin:focus-visible,
 .web-inbox-items .pin-grid .web-conversation-options summary:focus-visible { opacity: 1; pointer-events: auto; }
 @media (hover: hover) {
