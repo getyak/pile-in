@@ -51,11 +51,15 @@ struct RoomSyncParityTest {
         let cloudPage = try JSONDecoder().decode(RoomCloudPage.self, from: Data("""
         {"epoch":0,"hasMore":false,"hosted":{"providerLabel":"DeepSeek","version":"v1","remaining":3,"state":"ready"},
          "turns":[{"id":"first","text":"hello","createdAt":0,"status":"completed","reply":"hi","readVersion":1},
-                  {"id":"next","text":"again","createdAt":1,"status":"running"}]}
+                  {"id":"next","text":"again","outgoingClientId":"abc","createdAt":1,"status":"queued"}]}
         """.utf8))
         let entries = cloudPage.turns.flatMap { $0.messages(owner: "Me", agent: cloud.title) }
         precondition(entries.map(\.id) == ["first/question", "first/reply", "next/question"])
         precondition(entries[1].isAgent && entries[1].text == "hi" && cloudPage.turns[1].working)
+        var pending = RoomMessage(id: "ABC", text: "again", sender: "Me", isMine: true, time: nil, outgoingClientID: "ABC")
+        precondition(cloudPage.confirms(pending))
+        pending.outgoingClientID = "different"
+        precondition(!cloudPage.confirms(pending))
         let groupThread = RoomChat(id: "workspace/pile-in-account/g", title: "Project", summary: "", kind: .agent,
                                    time: nil, unreadCount: 0, avatarMembers: ["self", "AR-1"],
                                    accountKind: "group")

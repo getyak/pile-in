@@ -246,6 +246,7 @@ final class RoomStore {
         let text: String
         let accountBinding: String
         let createdAt: Date
+        var cloudProcessor: String? = nil
         var durable: Bool? = nil
         var accepted: Bool? = nil
         var terminal: Bool? = nil
@@ -729,6 +730,11 @@ final class RoomStore {
             cloudAvailability = page.hosted
             let timeline = cloudTurns.flatMap { $0.messages(owner: session?.name ?? "", agent: chat.title) }
             if messages[chat.id] != timeline { messages[chat.id] = timeline }
+            // A queued cloud turn is persisted even if the HTTP send acknowledgement was lost.
+            // pendingAgentMessage checks the active account before reconciling this exact receipt.
+            if let pending = pendingAgentMessage(in: chat), page.confirms(pending) {
+                finishReceipt("message/" + chat.id)
+            }
             return true
         } catch {
             if cloudRead == id, let failure = error as? RoomServerError, [401, 403, 404].contains(failure.status) {
@@ -768,6 +774,9 @@ final class RoomStore {
 
     private func sendCloudBot(_ text: String, receipt: String) async throws {
         guard let availability = cloudAvailability, cloudWrite == nil else { throw CancellationError() }
+        guard receipts["message/" + RoomChat.cloudBotID]?.agentText?.cloudProcessor == availability.version else {
+            throw RoomServerError(status: 409, message: String(localized: "The cloud provider changed. Discard the pending message and review the new provider before resending."))
+        }
         let write = UUID()
         cloudWrite = write
         cloudRead = nil
@@ -4361,6 +4370,7 @@ final class RoomStore {
             return nil
         }
         let submission = AgentTextSubmission(text: trimmed, accountBinding: friendsTextAccountBinding(account), createdAt: .now,
+                                             cloudProcessor: chat.id == RoomChat.cloudBotID ? cloudAvailability?.version : nil,
                                              durable: previous == nil && historyVersions[chat.id] != nil)
         let receipt = Receipt(fingerprint: fingerprint, requestId: previous?.requestId ?? UUID().uuidString, agentText: submission)
         var next = receipts

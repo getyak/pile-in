@@ -1017,3 +1017,4 @@
 "Delivery uncertain. Acknowledge before sending again." = "上次发送结果未知，点此确认后再发送";
 "Cloud chat is temporarily unavailable." = "云端对话暂时不可用。";
 "No reply received." = "没有收到回复。";
+"The cloud provider changed. Discard the pending message and review the new provider before resending." = "云端服务商已更换。请移除待发消息，确认新服务商后再发送。";

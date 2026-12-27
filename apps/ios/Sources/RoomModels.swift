@@ -1334,6 +1334,11 @@ struct RoomCloudPage: Decodable, Sendable {
     let turns: [Turn]
     let hasMore: Bool
     let epoch: Int
+
+    func confirms(_ pending: RoomMessage) -> Bool {
+        guard let clientID = pending.outgoingClientID else { return false }
+        return turns.contains { $0.outgoingClientId?.lowercased() == clientID.lowercased() && $0.text == pending.text }
+    }
 }
 
 struct FriendState: Decodable, Sendable {

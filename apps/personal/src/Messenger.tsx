@@ -2858,7 +2858,7 @@ function Messenger() {
       : screen === "chats" && activeFriend === cloudContact && friendsActorCode && cloudBot ?
         <div className="im-owned-workspace-chat im-owned-workspace-pane" data-testid="im-cloud-bot-chat">
           <WebAgentChat key={JSON.stringify([friendsState?.origin, friendsActorCode])}
-            agent={cloudBot} actorCode={friendsActorCode} onRead={refreshBot} onSessionChanged={refreshBot}
+            desktopOrigin={friendsState?.origin} agent={cloudBot} actorCode={friendsActorCode} onRead={refreshBot} onSessionChanged={refreshBot}
             onFeedback={botFeedback} toolbar={focusControl}
             onClose={() => { setFriendsChat(undefined); setMobileDetail(false); }} />
         </div>
