@@ -2,6 +2,7 @@ import { BotTemplate } from "./BotTemplate";
 import { ReplyPreview, type ReplyTarget } from "./MessageReply";
 import { quotedText, resolveQuotes } from "./agent-quote";
 import { useConversationPages } from "./FriendsAccount";
+import { agentPageKey } from "./friends-account-state";
 import type { TurnReactionCommand, TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
@@ -27,7 +28,7 @@ type Turn = TurnReactions & {
   id: string; text: string; outgoingClientId?: string; reply?: string | null; partial?: string | null; status: TurnStatus; createdAt: string;
   error?: string; needsReview?: boolean; canRecheck?: boolean; files?: AttachedFile[]; readVersion?: number; truncated?: boolean;
 };
-type History = { turns: Turn[]; hasMore: boolean; epoch?: number; hosted?: HostedWebAgent };
+type History = { turns: Turn[]; hasMore: boolean; epoch?: number; revision?: string; hosted?: HostedWebAgent };
 type SearchPage = { turns: Turn[]; nextBefore: string | null; epoch: number };
 type SearchError = { query: string; message: string; canRetry: boolean };
 type ReadReceipt = { id: string; version: number };
@@ -192,10 +193,14 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
   const { attempt, queued } = outbox;
   const [files, setFiles] = useState<Attachment[]>([]);
   const [readingFiles, setReadingFiles] = useState(false);
-  const [clearConfirm, setClearConfirm] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState<string>();
+  const [reviewRevision, setReviewRevision] = useState<string>();
+  const clearConfirm = Boolean(reviewRevision);
+  const clearButton = useRef<HTMLButtonElement>(null);
+  const reviewPanel = useRef<HTMLDivElement>(null);
   const [historyAction, setHistoryAction] = useState<"export" | "clear">();
   const chatPages = useConversationPages(actorCode);
-  const pageKey = "agent/" + JSON.stringify([agent.id, agent.hosted?.version]);
+  const pageKey = agentPageKey(agent.id, agent.hosted?.version);
   const [cached] = useState(() => chatPages?.peek<History>(pageKey));
   const [reply, setReply] = useState<ReplyTarget>();
   const [turns, setTurns] = useState<Turn[]>(() => cached?.turns ?? []);
@@ -225,6 +230,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
   const content = useRef<HTMLDivElement>(null);
   const attach = useRef(true);
   const firstPage = useRef(true);
+  const newestTurn = useRef<string | undefined>(undefined);
   const historyEpoch = useRef(cached?.epoch ?? 0);
   const historyActionInFlight = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -345,6 +351,8 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
   // reads, including a still-running same-epoch search or older history page.
   const denyRead = (error: unknown) => {
     accessVersion.current++;
+    setReviewRevision(undefined);
+    setHistoryRevision(undefined);
     if (exportRequest.current) {
       exportRequest.current.abort();
       exportRequest.current = null;
@@ -414,19 +422,28 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
         if (epoch < historyEpoch.current) return;
         const cleared = epoch !== historyEpoch.current;
         historyEpoch.current = epoch;
+        setHistoryRevision(page.revision);
         setReadDenied(false);
         setHistoryHosted(page.hosted);
         setCheckingHosted(false);
+        // A long background interval can skip more than a page. In that case
+        // the new page's cursor is the only way to reach the missing turns.
+        const gap = page.hasMore && !page.turns.some(turn => turn.id === newestTurn.current);
+        newestTurn.current = page.turns.at(-1)?.id;
+        if (cleared || gap) {
+          olderRequest.current?.abort();
+          olderRequest.current = null;
+          olderAnchor.current = null;
+          setReadingOlder(false);
+        }
         if (cleared) {
           setReply(undefined);
-          olderRequest.current?.abort();
-          setReadingOlder(false);
           readReceipts.current.clear();
           resetSearch();
         }
-        const replacePage = cleared || firstPage.current;
+        const replacePage = cleared || firstPage.current || gap;
         setTurns(current => replacePage ? page.turns : mergeTurns(current, page.turns));
-        if (firstPage.current || cleared) { setHasMore(page.hasMore); firstPage.current = false; }
+        if (replacePage) { setHasMore(page.hasMore); firstPage.current = false; }
         setLoaded(true);
         onConversationReady?.(`agent/${agent.id}`);
         setHistoryError("");
@@ -732,8 +749,46 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     } finally { setReadingFiles(false); }
   }
 
+  function applyClear(epoch: number) {
+    if (epoch <= historyEpoch.current || readDenied) return;
+    historyEpoch.current = epoch;
+    firstPage.current = true;
+    setHistoryRevision(undefined);
+    olderRequest.current?.abort();
+    olderRequest.current = null;
+    olderAnchor.current = null;
+    readReceipts.current.clear();
+    resetSearch();
+    onRead();
+    setReply(undefined);
+    setTurns([]);
+    setHasMore(false);
+    setReadingOlder(false);
+    setRefresh(current => current + 1);
+  }
+
+  useLayoutEffect(() => chatPages?.onAgentClear((id, epoch) => {
+    if (id === agent.id) applyClear(epoch);
+  }), [chatPages, agent.id, readDenied, onRead]);
+
+  useLayoutEffect(() => {
+    if (!reviewRevision || historyAction === "clear" || reviewRevision === historyRevision) return;
+    if (reviewPanel.current?.contains(document.activeElement)) {
+      if (clearButton.current && !clearButton.current.disabled) clearButton.current.focus();
+      else composerInput.current?.focus();
+    }
+    setReviewRevision(undefined);
+    setActionError(t("webchat.error.historyChanged"));
+  }, [historyAction, historyRevision, reviewRevision]);
+
+  function cancelClear() {
+    if (historyActionInFlight.current) return;
+    setReviewRevision(undefined);
+    clearButton.current?.focus();
+  }
+
   async function manageHistory(action: "export" | "clear") {
-    if (historyActionInFlight.current || (action === "clear" && (clearBlocked ||
+    if (historyActionInFlight.current || (action === "clear" && (clearBlocked || !reviewRevision || reviewRevision !== historyRevision ||
         requestInFlight.current || liveOutbox.current.queued.length || jobActionInFlight.current))) return;
     historyActionInFlight.current = true;
     const access = accessVersion.current;
@@ -743,19 +798,13 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     setActionError("");
     try {
       if (action === "clear") {
-        const { epoch } = await webAgentAction<{epoch: number}>(actorCode, "clear-history", { agentId: agent.id });
-        historyEpoch.current = epoch;
-        olderRequest.current?.abort();
-        readReceipts.current.clear();
-        resetSearch();
-        onRead();
         chatPages?.forget(pageKey);
-        setReply(undefined);
-        setTurns([]);
-        setHasMore(false);
-        setReadingOlder(false);
-        setClearConfirm(false);
-        setRefresh(current => current + 1);
+        const { epoch } = await webAgentAction<{ epoch: number }>(actorCode, "clear-history", { agentId: agent.id, revision: reviewRevision });
+        chatPages?.agentCleared(agent.id, epoch);
+        if (!mounted.current || access !== accessVersion.current) return;
+        setReviewRevision(undefined);
+        if (document.activeElement === document.body) composerInput.current?.focus();
+        if (!chatPages) applyClear(epoch);
         return;
       }
       const pages: ExportHistory["turns"][] = [];
@@ -776,7 +825,14 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     } catch (error) {
       if (!mounted.current || exporting?.signal.aborted || access !== accessVersion.current) return;
       if (webSessionChanged(error) || error instanceof RequestError && error.status === 403) return denyRead(error);
-      if (error instanceof RequestError && error.status === 404) setRefresh(current => current + 1);
+      if (action === "clear" && error instanceof RequestError && error.status === 404) return denyRead(error);
+      if (action === "clear" && error instanceof RequestError && error.status === 409) {
+        setReviewRevision(undefined);
+        if (document.activeElement === document.body) composerInput.current?.focus();
+        setHistoryRevision(undefined);
+        chatPages?.forget(pageKey);
+        setRefresh(current => current + 1);
+      } else if (error instanceof RequestError && error.status === 404) setRefresh(current => current + 1);
       setActionError(error instanceof RequestError ? error.message : t("webchat.error.history"));
     } finally {
       if (!exporting || exportRequest.current === exporting) {
@@ -825,7 +881,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
 
   const pendingProcessorChanged = Boolean(hosted && preview && preview.processorVersion !== hosted.version);
   const queueProcessorChanged = Boolean(hosted && queued[0] && queued[0].processorVersion !== hosted.version);
-  const clearBlocked = Boolean(historyAction || !turns.length || waitForReply || queued.length ||
+  const clearBlocked = Boolean(historyAction || !historyRevision || !turns.length || waitForReply || queued.length ||
     (attempt && !attempt.abandoned) || sending || jobAction);
 
   function approveProcessor(input: QueuedSend, source: "pending" | "queue") {
@@ -906,14 +962,23 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     searchInput={searchInput} search={search} setSearch={setSearch} query={query} setQuery={setQuery} actions={<>
       {hosted && <button type="button" className="web-icon-button" data-testid="web-bot-explore" aria-label={t("agentprofile.bot.explore")}
         title={t("agentprofile.bot.explore")} onClick={() => setShowTemplate(true)}><BookOpen size={19}/></button>}
-      <button type="button" className="web-icon-button" aria-label={t("webchat.chat.export")} title={t("webchat.chat.export")} data-testid="web-agent-export" disabled={Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
-      <button type="button" className="web-icon-button" aria-label={t("webchat.chat.clear")} data-testid="web-agent-clear" title={queued.length > 0 ? t("webchat.chat.clearBlocked") : t("webchat.chat.clear")} disabled={clearBlocked} onClick={() => setClearConfirm(true)}><Trash2 size={18} aria-hidden="true" /></button>
+      <button type="button" className="web-icon-button" aria-label={t("webchat.chat.export")} title={t("webchat.chat.export")} data-testid="web-agent-export" disabled={clearConfirm || Boolean(historyAction) || !turns.length} onClick={() => void manageHistory("export")}><Download size={19} aria-hidden="true" /></button>
+      <button type="button" ref={clearButton} className="web-icon-button" aria-label={t("webchat.chat.clear")} data-testid="web-agent-clear"
+        title={queued.length > 0 ? t("webchat.chat.clearBlocked") : t("webchat.chat.clear")} disabled={clearBlocked} aria-expanded={clearConfirm}
+        onClick={() => { setActionError(""); setReviewRevision(clearConfirm ? undefined : historyRevision); }}><Trash2 size={18} aria-hidden="true" /></button>
     </>}>
     {hosted && showTemplate && <BotTemplate onClose={() => setShowTemplate(false)} onFeedback={onFeedback}/>}
-    {clearConfirm && <div className="web-inline-status" role="group" aria-label={t("webchat.chat.clearConfirmLabel")}>
+    {clearConfirm && <div ref={reviewPanel} className="web-history-review" data-testid="web-agent-clear-review" role="group"
+      aria-label={t("webchat.chat.clearConfirmLabel")} aria-busy={historyAction === "clear" || undefined}
+      onKeyDown={event => {
+        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancelClear(); }
+      }}>
       <span>{t("webchat.chat.clearConfirm")}</span>
-      <button type="button" className="web-button" data-testid="web-agent-clear-confirm" disabled={clearBlocked} onClick={() => void manageHistory("clear")}>{t("webchat.chat.clearConfirmButton")}</button>
-      <button type="button" className="web-button" data-testid="web-agent-clear-cancel" disabled={Boolean(historyAction)} onClick={() => setClearConfirm(false)}>{t("webchat.chat.backButton")}</button>
+      <div>
+        <button type="button" className="web-button" data-testid="web-agent-clear-cancel" disabled={Boolean(historyAction)} autoFocus onClick={cancelClear}>{t("common.cancel")}</button>
+        <button type="button" className="web-button web-history-clear" data-testid="web-agent-clear-confirm" disabled={clearBlocked}
+          onClick={() => void manageHistory("clear")}>{historyAction === "clear" ? t("webchat.chat.clearing") : t("webchat.chat.clearConfirmButton")}</button>
+      </div>
     </div>}
     {searchActive && <section className="web-chat-scroll" aria-label={t("assistants.group.searchResults")} data-testid="web-agent-search-results">
       <div className="web-chat-content">

@@ -34,11 +34,30 @@ export function applyFriendDecision(state: FriendsState | null, actorCode: strin
   return { ...state, relationships: state.relationships.map(item => item === previous ? receipt : item) };
 }
 
+const agentPagePrefix = (agent: string) => "agent/" + JSON.stringify(agent) + "/";
+export const agentPageKey = (agent: string, version?: string | null) => agentPagePrefix(agent) + JSON.stringify(version ?? null);
+
 // Only the newest page lives here. This object belongs to one signed-in
 // Friends account and is discarded, including pending reads, at sign-out.
 export class ConversationPages {
   private pages = new Map<string, unknown>();
   private reads = new Map<string, Promise<unknown>>();
+  private clearListeners = new Set<(agent: string, epoch: number) => void>();
+
+  onAgentClear(listener: (agent: string, epoch: number) => void) {
+    this.clearListeners.add(listener);
+    return () => { this.clearListeners.delete(listener); };
+  }
+
+  // A clear belongs to the conversation even if the initiating pane has gone
+  // away or the hosted provider changed while the write was in flight.
+  agentCleared(agent: string, epoch: number) {
+    const prefix = agentPagePrefix(agent);
+    for (const key of new Set([...this.pages.keys(), ...this.reads.keys()])) {
+      if (key.startsWith(prefix) && (this.peek<{ epoch?: number }>(key)?.epoch ?? 0) < epoch) this.forget(key);
+    }
+    for (const listener of this.clearListeners) listener(agent, epoch);
+  }
 
   peek<T>(key: string) { return this.pages.get(key) as T | undefined; }
 
@@ -52,6 +71,7 @@ export class ConversationPages {
   clear() {
     this.pages.clear();
     this.reads.clear();
+    this.clearListeners.clear();
   }
 
   put<T>(key: string, value: T) {

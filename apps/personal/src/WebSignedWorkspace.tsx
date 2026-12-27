@@ -3,6 +3,7 @@ import { LocalGuide, useWelcomeRead } from "./WebGuide";
 import { BotTemplate } from "./BotTemplate";
 import { ConversationMore } from "./ConversationMore";
 import { useConversationPages, useWarmInbox } from "./FriendsAccount";
+import { agentPageKey } from "./friends-account-state";
 import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
 import "./pinned-conversations.css";
 import { InboxEmpty, type InboxRecovery } from "./InboxEmpty";
@@ -553,7 +554,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     void (async () => {
       for (const entry of JSON.parse(recentAgents) as [string, string | null][]) {
         if (stopped || document.hidden) return;
-        const key = "agent/" + JSON.stringify(entry);
+        const key = agentPageKey(...entry);
         if (!pages.peek(key)) await pages.read(key, () => webAgentAction(profile.code, "chat", { agentId: entry[0] })).catch(() => {});
       }
     })();

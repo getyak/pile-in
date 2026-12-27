@@ -861,7 +861,7 @@ Friends 域名上的 `/` 和 `/app` 服务独立 Web 工作区。`POST /api/web-
 | Action | 参数 | 返回 |
 | --- | --- | --- |
 | `list` | 无 | `{agents}`，每个 Agent 公开 `id`、`name`、可选 `description`、正数 `unreadCount` 和可选 `lastTurn {at,status,mine,text}`。`lastTurn` 是未被清空的最新一轮：回复优先，其次是已保存的进度，最后是问题；`mine` 表示这一行显示的是本人发的问题 |
-| `chat` | `agentId, before?` | `{turns,hasMore,epoch}`，页内按时间从旧到新，`before` 用最旧消息的 ID。未读的终态记录带 `readVersion`；回复超过 12000 字符被截断时带 `truncated:true` |
+| `chat` | `agentId, before?` | `{turns,hasMore,epoch,revision?}`，首页带 `revision`。页内按时间从旧到新，`before` 用最旧消息的 ID。未读的终态记录带 `readVersion`，回复超过 12000 字符被截断时带 `truncated:true` |
 | `search` | `agentId, query, before?, epoch?` | `{turns,hasMore,epoch,nextBefore}`，在完整历史的消息、回复和已保存的进度中查找文字。`query` 至多 100 字符，后续页复用原样的 `epoch` 和 `nextBefore` |
 | `read` | `agentId, epoch, receipts` | `{epoch,unreadCount}`，最多处理 35 个 `{id,version}`，只有同一历史版本的终态记录可以确认为已读 |
 | `send` | `agentId, clientId, text, files?` | `{jobId,cleared?}`，相同 ID 与输入重用原回执；文本附件为 `{name,text}` |
@@ -870,7 +870,9 @@ Friends 域名上的 `/` 和 `/app` 服务独立 Web 工作区。`POST /api/web-
 | `acknowledge` | `agentId, jobId` | 用户确认已从原服务核查，可以继续发送 |
 | `retry` | `agentId, jobId` | 只对失败轮次可用：用原问题与附件新建一轮并返回 `jobId`；同一失败轮次再次重试返回第一次重试创建的那一轮并带 `reused:true`，不会重复派发；结果未知或已完成的轮次返回 `409` |
 | `export` | `agentId, before?` | 同一分页结果，包含用户附件正文 |
-| `clear-history` | `agentId` | `{epoch}`，清除服务中的会话正文和附件，保留重试回执 |
+| `clear-history` | `agentId, revision` | `{epoch}`，清除服务中的会话正文和附件，保留重试回执 |
+
+清空前须使用打开确认时的 `chat` 首页版本。服务在清空事务内校验当前账号、Agent、清空批次及最新结果序号。即使只有较早一页的回复变化，旧版本也会失效。同步已读不会改变版本。缺少版本或版本过期时返回 `409 web_agent_history_changed`，客户端重新读取并让用户再次确认，不自动重试清空。旧客户端需要更新后才能清空。
 
 同一 Agent 同时只允许一轮在途。上一轮仍在排队或运行时，`send`、`retry` 与 `clear-history` 返回 `409 web_agent_busy`；上一轮结果未知且未核查时返回 `409 web_agent_result_unresolved`。Web 工作区在客户端排队：上一轮在途或待核查时新消息进入本地队列，等这一轮结束后按顺序逐条发出；其它客户端仍会收到这两个 409，Web 工作区在另一端已经发过消息或本地视图滞后时，排空队列的那一条也会收到。附件被拒返回 `400 web_agent_file`，文案指出原因，单个文件的问题会点名文件名：不是受支持的文本文件、空文件、超过单个文件 8 KB；合计超过 16 KB 或超过 3 个文件时不点名文件。失败轮次的 `error` 按远程结论区分执行失败、被拒绝、需要先授权和需要补充信息；首次派发与重试时，远程已经答复的错误都保留传输层的原始原因。`search` 与 `export` 复用 `chat` 的读取实现，同样返回 `truncated:true`，进行中的回复被截断时也带这个标记。`search` 的 `query` 为空、超过 100 个字符或含不可见控制字符时返回 `400 web_agent_search_query`，文案说明是搜索词的问题；`epoch` 不是非负整数时返回 `400 web_agent_input`。派发时带上的历史是最多 4 轮，问题截到 2000 字符、回复截到 2500 字符，截断不会把一个代理对从中间切开。
 
