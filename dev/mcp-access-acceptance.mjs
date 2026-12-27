@@ -212,6 +212,64 @@ try {
   await expect(summary).toContainText('Matrix');
   await summary.press('Enter');
   await expect(revoke).toBeVisible();
+  const policy = async () => (await api('/mcp/access')).connections.find(item => item.id === connection.id).access;
+  const setMatrix = (current, enabled) => api(`/mcp/access/${connection.id}`, { ...current, id: undefined, updatedAt: undefined,
+    federatedContactIds: [planner.id, otherPlanner.id], enabled });
+  await page.route(endpoint, async route => {
+    const saved = await route.fetch();
+    assert.equal(saved.status(), 200);
+    await route.abort('failed');
+  }, { times: 1 });
+  await revoke.press('Enter');
+  await expect(page.getByTestId(`${agentTool}-error`)).toBeVisible();
+  const first = await policy();
+  assert.equal(first.enabled, false);
+  assert.deepEqual(first.federatedContactIds, [otherPlanner.id]);
+  await setMatrix(first, true);
+  const replay = page.waitForResponse(endpoint);
+  await revoke.press('Enter');
+  assert.equal((await replay).status(), 409);
+  await expect(page.getByTestId(`${agentTool}-error`)).toContainText('权限已在别处更改');
+  await expect(summary).not.toContainText('连接访问关闭');
+  await expect(summary).toContainText('Matrix');
+  await expect(page.getByTestId(`${agentTool}-notice`)).toHaveCount(0);
+  await expect(revoke).toBeFocused();
+  assert.deepEqual((await policy()).federatedContactIds, [planner.id, otherPlanner.id]);
+  check('a lost revoke receipt followed by a new Matrix grant cannot report a stale success');
+  let finishWrite, finishRead, written = false, read = false;
+  const pendingWrite = new Promise(resolve => { finishWrite = resolve; });
+  const pendingRead = new Promise(resolve => { finishRead = resolve; });
+  await page.route(endpoint, async route => {
+    const response = await route.fetch();
+    written = true;
+    await pendingWrite;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  const holdNewScope = async route => {
+    const response = await route.fetch();
+    read = true;
+    await pendingRead;
+    await route.fulfill({ response, headers: { ...response.headers(), 'x-scope-read': 'newer' } });
+  };
+  await page.route('**/api/mcp/access', holdNewScope);
+  try {
+    await revoke.press('Enter');
+    await expect.poll(() => written).toBe(true);
+    await setMatrix(await policy(), true);
+    await refresh.click();
+    await expect.poll(() => read).toBe(true);
+    finishWrite();
+    await expect(revoke).toHaveCount(0);
+    const newRead = page.waitForResponse(response => response.headers()['x-scope-read'] === 'newer');
+    finishRead();
+    await (await newRead).finished();
+  } finally { finishWrite(); finishRead(); }
+  await page.unroute('**/api/mcp/access', holdNewScope);
+  await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await expect(refresh).toBeFocused();
+  await expect(summary).toContainText('Matrix');
+  await expect(page.getByTestId(`${agentTool}-notice`)).toHaveCount(0);
+  check('a late Agent write does not discard a newer refresh or steal its focus');
   await revoke.press('Enter');
   await expect(page.getByTestId(`${agentTool}-notice`)).toContainText('已撤销');
   await expect(summary).toBeFocused();
@@ -222,8 +280,7 @@ try {
   assert.deepEqual(revoked.contactIds, afterPlanner.contactIds);
   assert.deepEqual(revoked.threadContactIds, scoped.threadContactIds);
   assert.deepEqual(revoked.toolNames, ['read_trip']);
-  assert.equal(revoked.enabled, false);
-  await api(`/mcp/access/${connection.id}`, { ...revoked, id: undefined, updatedAt: undefined, enabled: true });
+  assert.equal(revoked.enabled, true);
   assert.equal(toolCalls, 0);
   check('a Matrix-only assignment remains discoverable and revocable after removing the local default');
   await page.setViewportSize({ width: 1100, height: 820 });
@@ -242,6 +299,38 @@ try {
   assert.deepEqual(afterEditor.threadIds, scoped.threadIds);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('im-me')).toBeVisible();
+  // A formerly local Agent may still have assignments. Delay an old refresh
+  // through its last revoke to make sure that it cannot restore the row.
+  let holdFormer = false, captured = false, releaseFormer;
+  const formerGate = new Promise(resolve => { releaseFormer = resolve; });
+  const withoutLocalBinding = async route => {
+    const json = await api('/mcp/access');
+    json.contacts = json.contacts.filter(contact => contact.id !== otherPlanner.id);
+    if (holdFormer) { captured = true; await formerGate; }
+    await route.fulfill({ json });
+  };
+  await page.route('**/api/mcp/access', withoutLocalBinding);
+  try {
+    await page.getByTestId(`im-me-agent-${otherPlanner.id}`).click();
+    await page.getByTestId('im-agent-tools-open').click();
+    await summary.click();
+    await expect(localDefault).toBeDisabled();
+    holdFormer = true;
+    await refresh.click();
+    await expect.poll(() => captured).toBe(true);
+    await revoke.press('Enter');
+    await expect(page.getByTestId('im-agent-tools-removed')).toContainText(connection.name);
+    await expect(refresh).toBeFocused();
+    await expect(summary).toHaveCount(0);
+  } finally { releaseFormer(); }
+  await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
+  await expect(summary).toHaveCount(0);
+  await expect(page.getByTestId('im-agent-tools-removed')).toContainText('已撤销');
+  await page.unroute('**/api/mcp/access', withoutLocalBinding);
+  assert.deepEqual((await policy()).federatedContactIds, []);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('im-me')).toBeVisible();
+  check('an older refresh cannot restore a removed row and focus moves to refresh when a former Agent loses its last assignment');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('im-me')).toHaveCount(0);
   check('My Agents scopes tool changes to the selected Agent, including an explicit chat grant');

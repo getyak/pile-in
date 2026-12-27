@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { t } from "@agentstudio/i18n";
-import { api, key } from "./api";
+import { api, key, RequestError } from "./api";
 import { useI18n } from "./use-i18n";
 import { usePendingAction } from "./use-pending-action";
 import type { Access, AccessConnection, Catalog } from "./MCPAccess";
@@ -15,11 +15,23 @@ function hasAssignment(access: Access, id: string) {
     Object.values(access.threadContactIds || {}).some(ids => ids.includes(id));
 }
 
-function ToolConnection({ connection, contact, catalog, onChange }: {
+// A refresh owns the list. For each surviving connection a save and a refresh
+// can arrive in either order, so keep the latest policy version independently.
+function mergeCatalog(current: Catalog | null, next: Catalog): Catalog {
+  if (!current) return next;
+  const saved = new Map(current.connections.map(item => [item.id, item.access]));
+  return { ...next, connections: next.connections.map(item => {
+    const access = saved.get(item.id);
+    return access && access.version > item.access.version ? { ...item, access } : item;
+  }) };
+}
+
+function ToolConnection({ connection, contact, catalog, onChange, reload }: {
   connection: AccessConnection;
   contact: Contact;
   catalog: Catalog;
   onChange: (access: Access, returnFocus: boolean) => void;
+  reload: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ version: number; message: string }>();
@@ -54,7 +66,13 @@ function ToolConnection({ connection, contact, catalog, onChange }: {
       if (returnFocus && eligible) summary.current?.focus();
       onChange(result, returnFocus && !eligible);
       setNotice({ version: result.version, message: action === "revoke" ? t("toolaccess.notice.revoked") : t("toolaccess.notice.defaultSaved") });
-    } catch (cause) { setError(explain(cause)); }
+    } catch (cause) {
+      if (cause instanceof RequestError && cause.code === "version_conflict") {
+        pending.current = null;
+        await reload();
+        setError(t("toolaccess.error.changed"));
+      } else setError(explain(cause));
+    }
     finally { setBusy(false); }
   };
   return <details className="mcp-access-item" data-testid={prefix}>
@@ -87,20 +105,20 @@ function ToolConnection({ connection, contact, catalog, onChange }: {
 
 export function AgentToolAccess({ contact }: { contact: Contact }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
-  const [removed, setRemoved] = useState("");
+  const [removed, setRemoved] = useState<Pick<Access, "id" | "version">>();
   const refreshButton = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
   const [refreshing, startRefresh] = usePendingAction();
   useI18n();
   const epoch = useRef(0);
   const pending = useRef<{ version: number; request: Promise<void> } | null>(null);
-  const refresh = useCallback(() => {
-    if (pending.current?.version === epoch.current) return pending.current.request;
+  const refresh = useCallback((force = false) => {
+    if (!force && pending.current?.version === epoch.current) return pending.current.request;
     const version = ++epoch.current;
     setError("");
-    setRemoved("");
+    setRemoved(undefined);
     const request = api<Catalog>("/mcp/access").then(next => {
-      if (version === epoch.current) setCatalog(next);
+      if (version === epoch.current) setCatalog(current => mergeCatalog(current, next));
     }).catch(cause => {
       if (version === epoch.current) setError(explain(cause));
     }).finally(() => {
@@ -112,9 +130,8 @@ export function AgentToolAccess({ contact }: { contact: Contact }) {
   useEffect(() => { void refresh(); return () => { epoch.current++; }; }, [refresh]);
   const eligible = catalog?.contacts.some(agent => agent.id === contact.id);
   function update(access: Access, returnFocus: boolean) {
-    ++epoch.current;
     if (!eligible && !hasAssignment(access, contact.id)) {
-      setRemoved(catalog?.connections.find(item => item.id === access.id)?.name || "");
+      setRemoved({ id: access.id, version: access.version });
       if (returnFocus) refreshButton.current?.focus();
     }
     setCatalog(current => current && ({
@@ -123,6 +140,7 @@ export function AgentToolAccess({ contact }: { contact: Contact }) {
     }));
   }
   const connections = catalog?.connections.filter(({ access }) => eligible || hasAssignment(access, contact.id));
+  const removedName = removed && catalog?.connections.find(item => item.id === removed.id && item.access.version === removed.version)?.name;
   return <section className="integration-section mcp-access im-agent-tool-access" data-testid="im-agent-tool-access">
     <div className="integration-section-heading">
       <h3>{t("agentprofile.action.toolAccess")}</h3>
@@ -131,10 +149,11 @@ export function AgentToolAccess({ contact }: { contact: Contact }) {
         onClick={() => startRefresh(refresh)}><RefreshCw size={14} className={refreshing ? "working" : undefined} />{t("quicktools.action.refresh")}</button>
     </div>
     <p className="field-help">{t("toolaccess.hint.priority")}</p>
-    {removed && <p role="status" className="integration-notice">{removed} · {t("toolaccess.notice.revoked")}</p>}
+    {removedName && <p role="status" className="integration-notice" data-testid="im-agent-tools-removed">{removedName} · {t("toolaccess.notice.revoked")}</p>}
     {error && <p role="alert" className="error-text">{error}</p>}
     {!catalog && !error && <p role="status" className="field-help">{t("toolaccess.status.loading")}</p>}
     {catalog && !connections?.length && <p className="field-help">{eligible ? t("toolaccess.empty.noTools") : contact.binding?.type === "connection" ? t("toolaccess.empty.serviceManaged") : t("toolaccess.empty.localUnsupported")}</p>}
-    {catalog && connections?.map(connection => <ToolConnection key={connection.id} connection={connection} contact={contact} catalog={catalog} onChange={update} />)}
+    {catalog && connections?.map(connection => <ToolConnection key={connection.id} connection={connection} contact={contact} catalog={catalog}
+      onChange={update} reload={() => refresh(true)} />)}
   </section>;
 }

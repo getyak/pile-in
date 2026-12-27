@@ -10,6 +10,7 @@ import type { NamespaceCatalogs } from "../types.js";
  * without a title.
  */
 const en = {
+  "error.changed": "Access changed elsewhere. Check the current scope before trying again.",
   "hint.priority": "Per-chat settings take priority over the default scope. Calling a tool still needs approval.",
   "status.loading": "Reading the tool access\u2026",
   "empty.noTools": "No MCP tools are connected yet.",
@@ -37,6 +38,7 @@ const en = {
 export default {
   en,
   "zh-Hans": {
+    "error.changed": "权限已在别处更改，请核对当前范围后再试。",
     "hint.priority": "聊天单独设置优先于默认范围。调用工具仍需审批。",
     "status.loading": "正在读取工具权限\u2026",
     "empty.noTools": "还没有连接 MCP 工具。",
@@ -61,6 +63,7 @@ export default {
     "status.saving": "正在保存权限\u2026",
   },
   "zh-Hant": {
+    "error.changed": "權限已在別處變更，請核對目前範圍後再試。",
     "hint.priority": "聊天單獨設定優先於預設範圍。呼叫工具仍需審批。",
     "status.loading": "正在讀取工具權限\u2026",
     "empty.noTools": "還沒有連線 MCP 工具。",
@@ -85,6 +88,7 @@ export default {
     "status.saving": "正在儲存權限\u2026",
   },
   ja: {
+    "error.changed": "別の場所で権限が変更されました。現在の範囲を確認してから再試行してください。",
     "hint.priority": "チャットごとの設定は既定の範囲より優先されます。ツールの呼び出しには依然として承認が必要です。",
     "status.loading": "ツールのアクセス権を読み込んでいます\u2026",
     "empty.noTools": "まだ MCP ツールは接続されていません。",

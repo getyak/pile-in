@@ -926,7 +926,7 @@ Mac 和 Web 的 Friends 私聊通过 `friends-chat-contact` 打开当前联系�
 
 侧栏头像使用 `im-profile`，可访问名称为「个人资料」加账号名。个人页使用 `im-me`，添加 Agent 使用 `im-me-add-agent`，Agent 行使用 `im-me-agent-<id>`，审批入口使用 `im-me-approvals`。Agent 设置使用 `im-agent-share`、`im-agent-tools-open`、`im-agent-tool-access` 和 `im-agent-approvals`。审批筛选使用 `im-approval-agent-scope` 和 `im-approval-clear-agent`。
 
-每个连接使用 `im-agent-tool-<connectionId>-toggle` 展开。后缀 `-default` 修改本地聊天默认范围，`-chats` 列出已授权聊天，`-matrix` 显示 Matrix 工具范围。仅有 Matrix 范围时仍可使用 `-revoke` 撤销当前 Agent 对这一个连接的访问。键盘撤销完成后，焦点回到该连接的摘要，连接行消失时回到刷新按钮。
+每个连接使用 `im-agent-tool-<connectionId>-toggle` 展开。后缀 `-default` 修改本地聊天默认范围，`-chats` 列出已授权聊天，`-matrix` 显示 Matrix 工具范围。仅有 Matrix 范围时仍可使用 `-revoke` 撤销当前 Agent 对这一个连接的访问。键盘撤销完成后，焦点回到该连接的摘要，连接行消失时回到刷新按钮并由 `im-agent-tools-removed` 显示回执。版本冲突时自动读回权限，`-error` 提示核对范围，旧的 `-notice` 随新版本清除。
 
 
 执行中可直接发 `/stop`。聊天页不显示停止按钮。逐次权限卡沿用 `im-inline-decision`，可用选项通过 `personal-decision-once-0` 等顺序键投影，拒绝使用 `personal-decision-reject`。
