@@ -93,8 +93,9 @@ const api: AgentStudioPersonal = {
   openExternal: (url) => ipcRenderer.invoke(PERSONAL_IPC.openExternal, url),
   locale: command => ipcRenderer.invoke(PERSONAL_IPC.locale, command),
   onChanged: (callback) => {
-    const listener = (_event: unknown, change?: { threadId?: string; agentCardInbox?: boolean; friendsAccountChanged?: boolean; openAgentCardApprovals?: boolean }) => callback(change && {
+    const listener = (_event: unknown, change?: { threadId?: string; progressOnly?: boolean; agentCardInbox?: boolean; friendsAccountChanged?: boolean; openAgentCardApprovals?: boolean }) => callback(change && {
       ...(typeof change.threadId === "string" && { threadId: change.threadId }),
+      ...(change.progressOnly === true && { progressOnly: true }),
       agentCardInbox: change.agentCardInbox === true, friendsAccountChanged: change.friendsAccountChanged === true, openAgentCardApprovals: change.openAgentCardApprovals === true,
     });
     ipcRenderer.on(PERSONAL_IPC.changed, listener);

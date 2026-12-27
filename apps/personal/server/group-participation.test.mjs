@@ -532,3 +532,49 @@ test('group agents can independently quote a peer or the user without changing r
   assert.equal(last.messages.at(-1).text, 'reviewer');
   assert.equal(last.messages.at(-1).replyTo, undefined);
 });
+
+test('concurrent group reply drafts are scoped, revocable, and never enter the stored transcript', { timeout: 12000 }, async t => {
+  const writers = new Map();
+  const ready = Promise.withResolvers(), release = Promise.withResolvers();
+  const f = await fixture(t, async (context, input) => {
+    const handle = context.agentIdentity.handle;
+    writers.set(handle, text => input.onEvent({ type: 'progress', phase: 'writing', text }));
+    writers.get(handle)('{"action":"reply","text":"' + handle);
+    if (writers.size === 2) ready.resolve();
+    await release.promise;
+    return { action: 'reply', text: 'finished ' + handle };
+  });
+  const a = await contact(f, 'river'), b = await contact(f, 'forest');
+  const room = await group(f, [a.id, b.id]);
+  const read = async () => (await f.api('/threads/' + room.id + '/progress')).body;
+  try {
+    await send(f, room, '@all 各自说说建议');
+    await ready.promise;
+    const before = await read();
+    const byId = (snapshot, id) => snapshot.runs.find(item => item.id === id)?.progress.text;
+    const active = f.app.store.require('thread', room.id);
+    const runId = active.runs.find(run => run.contactId === a.id).id;
+    assert.deepEqual(before.runs.map(item => item.progress.text).sort(), ['forest', 'river']);
+    assert.equal(active.messages.length, 1);
+    assert.ok(active.runs.every(run => run.progress.text === ''));
+    const allowed = f.app.worker.assertPublishable.bind(f.app.worker);
+    f.app.worker.assertPublishable = (id, run) => run !== runId && allowed(id, run);
+    const revoked = await read();
+    assert.equal(byId(revoked, runId), '');
+    assert.equal(revoked.runs.find(item => item.id !== runId).progress.text, 'forest');
+    f.app.worker.assertPublishable = allowed;
+    const changed = Promise.withResolvers();
+    const notify = f.app.worker.notify;
+    f.app.worker.notify = event => {
+      notify(event);
+      if (event.progressOnly && f.app.worker.active.get(runId)?.replyDraft === 'river tail') changed.resolve();
+    };
+    writers.get('river')('{"action":"reply","text":"river t');
+    writers.get('river')('{"action":"reply","text":"river tail');
+    await changed.promise;
+    assert.equal(byId(await read(), runId), 'river tail');
+  } finally { release.resolve(); }
+  await f.wait(room.id, thread => thread.runs.every(run => run.status === 'completed'));
+  assert.deepEqual((await read()).runs, []);
+  assert.ok(!JSON.stringify((await f.api('/threads/' + room.id)).body).includes('river tail'));
+});

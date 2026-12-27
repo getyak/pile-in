@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
-import { flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedOutboxChanged } from "./owned-workspace-outbox";
+import { flushOwnedWorkspaceSends, listOwnedWorkspaceSends, ownedOutboxChanged, ownedSendPump } from "./owned-workspace-outbox";
 import { ownedWorkspaceSendTransport } from "./web-agent-api";
 
 export function useOwnedWorkspaceSendWorker(actorCode?: string, origin?: string) {
   useEffect(() => {
     if (!actorCode) return;
     const controller = new AbortController();
-    let task: Promise<void> | undefined;
     let timer: number | undefined;
-    const wake = () => {
-      if (controller.signal.aborted || !navigator.onLine || task) return;
-      task = Promise.resolve().then(() => flushOwnedWorkspaceSends(actorCode, ownedWorkspaceSendTransport, controller.signal, undefined, origin));
-      void task.finally(() => { task = undefined; });
+    const pump = ownedSendPump(() => flushOwnedWorkspaceSends(actorCode, ownedWorkspaceSendTransport,
+      controller.signal, undefined, origin), controller.signal);
+    const wake = (event?: Event) => {
+      if (!navigator.onLine) return;
+      const newInput = event instanceof CustomEvent && event.detail?.submitted === true ||
+        event instanceof StorageEvent && event.oldValue === null && event.newValue !== null &&
+          (event.key?.startsWith("agentroom.owned-workspace-outbox.") || event.key?.startsWith("pile-in.directory-outbox.")) ||
+        event?.type === "online";
+      void pump(newInput)?.catch(() => { /* durable rows retry on the next wake */ });
     };
     const poll = () => {
       wake();

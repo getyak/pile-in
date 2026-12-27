@@ -1,3 +1,4 @@
+import { replyPreview } from './reply-preview.mjs';
 import { isLocalUI } from './local-ui-tools.mjs';
 import { isWebTool, deepseekProfile, webSettings } from './web-tools.mjs';
 import { acpChat, discoveryInstructions } from './chat-tool-transport.mjs';
@@ -646,20 +647,74 @@ export class PersonalWorker {
     return thread;
   }
 
+  // Progress events contain cumulative snapshots. Send the first paint and
+  // item boundaries immediately, and always deliver the last snapshot of a burst.
   progress(threadId, runId, event) {
     const job = this.active.get(runId);
     if (this.closed || job?.threadId !== threadId || job.controller.signal.aborted) return;
-    const at = Date.now();
-    const count = typeof event.text === 'string' && event.text.length <= 600 ? chatBubbles(event.text).length : 1;
     const last = job.lastProgress;
-    if (!event.boundary && !event.permissionDenied && last && last.count === count && at - last.at < 100 && last.phase === event.phase) return;
-    job.lastProgress = { at, phase: event.phase, count };
+    const count = typeof event.text === 'string' && event.text.length <= 600 ? chatBubbles(event.text).length : 1;
+    const remaining = last ? 80 - (Date.now() - last.at) : 0;
+    if (remaining > 0 && !event.boundary && !event.permissionDenied && last.count === count && last.phase === event.phase) {
+      job.pendingProgress = event;
+      job.progressTimer ??= setTimeout(() => {
+        if (this.active.get(runId) !== job) return;
+        const latest = job.pendingProgress;
+        this.clearProgressTimer(job);
+        // Just like the adapter observer, a late preview cannot fail a turn.
+        try { if (latest) this.progress(threadId, runId, latest); } catch { /* thread removed or closed */ }
+      }, remaining);
+      return;
+    }
+    // Phase-only transitions preserve the most recent text, including the
+    // unsampled tail. Explicit empty text is an intentional item reset.
+    if (!event.boundary && event.text === undefined && job.pendingProgress?.text !== undefined) {
+      event = { ...event, text: job.pendingProgress.text };
+    }
+    this.clearProgressTimer(job);
+    job.lastProgress = { at: Date.now(), phase: event.phase, count };
+    if (event.groupDraft) {
+      // Never persist group drafts in the thread, exports, or guest projections.
+      const text = event.phase === 'writing' ? replyPreview(event.text || '') : '';
+      const changed = job.replyDraft !== text;
+      job.replyDraft = text;
+      event = { ...event, text: '' };
+      if (!event.permissionDenied && last?.phase === event.phase) {
+        if (changed) this.notify({ threadId, progressOnly: true });
+        return;
+      }
+    }
     this.change(threadId, runId, (_thread, run) => {
       if (event.permissionDenied && run.executionSnapshot?.runtime?.protocol === 'acp') run.acpPermissionsDenied = (run.acpPermissionsDenied || 0) + 1;
       const text = typeof event.text === 'string' ? this.store.vault.redactString(event.text).slice(0, 200000) : run.progress?.text || '';
       const bubbles = conversational(_thread, run) ? chatBubbles(text) : [text];
       run.progress = { phase: event.phase, ...(bubbles.length > 1 && { bubbles }), text, updatedAt: now() };
-    }, true);
+    }, !event.permissionDenied);
+  }
+
+  clearProgressTimer(job) {
+    clearTimeout(job.progressTimer);
+    job.progressTimer = job.pendingProgress = undefined;
+  }
+
+  liveProgress(thread) {
+    return thread.runs.flatMap(run => {
+      if (!isProcessingRunStatus(run.status) || !run.progress || run.collaboration) return [];
+      const job = this.active.get(run.id);
+      let progress = run.progress;
+      if (thread.kind === 'group' && job?.threadId === thread.id && job.replyDraft &&
+          !job.controller.signal.aborted && run.status === 'running' && !run.cancelPending &&
+          !thread.purpose && !thread.federatedAgentScope && !thread.sharedAgent && !thread.taskTeam &&
+          !run.sharedGroup && !run.projectSnapshot && !run.agentSchedule && !run.workspaceTrigger &&
+          run.mode === 'codex' && thread.memberIds?.includes('self') && run.contactId) {
+        try {
+          if (this.assertPublishable(thread.id, run.id)) {
+            progress = { ...progress, text: this.store.vault.redactString(job.replyDraft) };
+          }
+        } catch { /* Changed permissions or membership: expose only the phase. */ }
+      }
+      return [{ id: run.id, startedAt: run.startedAt, progress }];
+    });
   }
 
   offerSteering(runId) {
@@ -671,6 +726,8 @@ export class PersonalWorker {
     if (this.closed || job?.threadId !== threadId || job.controller.signal.aborted) return;
     const body = this.store.vault.redactString(text).trim();
     if (!body || body.startsWith('{') || body.length > 200000 || !this.assertPublishable(threadId, runId)) return;
+    this.clearProgressTimer(job);
+    job.lastProgress = undefined;
     this.change(threadId, runId, (item, selected) => {
       if (selected.status !== 'running') return;
       item.messages.push({ id: id('msg'), role: 'assistant', runId, text: body, agentUpdate: true, createdAt: now(),
@@ -863,7 +920,7 @@ export class PersonalWorker {
         const job = { threadId: thread.id, runId: run.id, project: run.workingProject,
           writer: run.executionSnapshot?.runtime?.protocol === 'acp', controller: new AbortController(), lane: this.lane(thread, run), exclusive: this.exclusive(thread, run) };
         this.active.set(run.id, job);
-        job.promise = this.runOne(thread, run, job).finally(() => { this.active.delete(run.id); this.wake?.(); });
+        job.promise = this.runOne(thread, run, job).finally(() => { this.clearProgressTimer(job); this.active.delete(run.id); this.wake?.(); });
       }
       if (!this.active.size) return;
       await new Promise(resolve => { this.wake = resolve; });
@@ -882,6 +939,9 @@ export class PersonalWorker {
       if (thread.purpose !== matrixOwnAgentPurpose) this.notify({ threadId: thread.id });
       try { await this.execute(thread.id, run.id, job.controller.signal); }
       catch (error) {
+        if (job.pendingProgress && !job.controller.signal.aborted) {
+          this.progress(thread.id, run.id, { ...job.pendingProgress, boundary: true });
+        }
         if (thread.purpose === matrixOwnAgentPurpose) {
           this.change(thread.id, run.id, (item, selected) => {
             const uncertain = error.code === 'stop_unconfirmed' || error.stopUnconfirmed === true;
@@ -1199,7 +1259,14 @@ export class PersonalWorker {
     const acpTools = acpChat(thread, run) && run.contactSnapshot && run.mode === 'codex' && !this.options.codexArgs && this.options.chatTools;
     const useChatTools = acpTools || (!thread.purpose || thread.sharedAgent) && this.options.chatTools && localChat && isCliAgentId(run.localAgentId);
     const useMCPTools = sourceTools && this.options.mcpAccess && (acpTools || localChat && isCliAgentId(run.localAgentId));
-    const progress = event => this.progress(threadId, runId, thread.kind === 'group' || (hasIMPolicy(run) && event.text?.trimStart().startsWith('{')) || run.agentSchedule?.mode === 'autonomous' ? { ...event, text: '' } : event);
+    const progress = event => {
+      if (thread.kind === 'group') return this.progress(threadId, runId, { ...event, groupDraft: true });
+      if (run.agentSchedule?.mode === 'autonomous') return this.progress(threadId, runId, { ...event, text: '' });
+      if (hasIMPolicy(run) && event.text?.trimStart().startsWith('{')) {
+        return this.progress(threadId, runId, { ...event, text: replyPreview(event.text) });
+      }
+      this.progress(threadId, runId, event);
+    };
     try {
       if (run.artifactHandoff && !useTools) throw new APIError(409, 'artifact_handoff_unavailable', t('serverrun.run.artifactHandoffUnavailable'));
       if (run.agentSchedule?.allowTools) {

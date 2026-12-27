@@ -70,6 +70,15 @@ function NoteStatisticsCard({ stats }: { stats: NoteStatistics }) {
   </section>;
 }
 
+function visiblyWriting(run: Run) {
+  return run.status === "running" && run.progress?.phase === "writing" && Boolean(run.progress.text) &&
+    !run.cancelPending && !run.remoteReconnecting && !run.requiresReconciliation && !run.stopUnconfirmed && !run.error;
+}
+
+function TypingDots() {
+  return <span className="im-typing-dots" aria-hidden="true"><i /><i /><i /></span>;
+}
+
 export function ConversationTimeline({ planDrafts, onChatTools, directTitles, thread, directoryRecovery, directoryFailureIds, contacts, serviceAvatars, serviceImages = {}, limit, onMore, onReply, onContact, onSource, onOpenAttachment, onReadArtifact, onRun, onReaction, onError, busy, onDecide, originalAction, onOpenChat, onEditTaskTeam, viewerId = "self", ownerControls = true, onOpenGroup, onDraftToFriend, onTormieDraft, onReadTaskDelivery, onHandOffTaskDelivery, onPin, pinBusy, jumpRequest, orderedRows, pending, pendingContent, creation, preserveWindow, continueWithResult }: {
   planDrafts?: readonly import("./agent-control-types").AgentControl[];
   directTitles?: ReadonlyMap<string, string>;
@@ -176,6 +185,32 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
   for (const run of thread.runs) {
     if (workspaceMessages.has(run.messageId)) workspaceRuns.set(run.messageId, run.id);
   }
+  // A group member may react or stay silent. Until it has public text,
+  // summarize activity once at the question, without creating empty bubbles.
+  const participants = new Map<string, Run[]>();
+  if (thread.kind === "group") for (const run of thread.runs) {
+    if (run.groupTask || run.collaboration || run.progress?.text || run.remoteReconnecting ||
+        run.cancelPending || run.requiresReconciliation || run.stopUnconfirmed ||
+        !(isProcessingRunStatus(run.status) || run.status === "queued")) continue;
+    const peers = participants.get(run.messageId) ?? [];
+    peers.push(run);
+    participants.set(run.messageId, peers);
+  }
+  const groupActivity = (id: string) => {
+    const peers = participants.get(id);
+    if (!peers?.length) return null;
+    const labels = peers.map(run => {
+      const name = run.contactSnapshot?.name || contacts.find(c => c.id === run.contactId)?.name || t("timeline.run.assistant");
+      const phase = run.status === "queued" ? t("runs.activity.waitingAgent.label")
+        : run.status === "verifying" ? t("timeline.run.savingReply")
+        : run.progress?.phase === "thinking" ? t("timeline.run.thinking") : t("contacts.presence.working");
+      return `${name} · ${phase}`;
+    });
+    return <div className="im-group-activity" data-testid="im-group-activity" role="status">
+      {peers.some(run => isProcessingRunStatus(run.status)) && <TypingDots />}
+      <span title={labels.join("  /  ")}>{labels.slice(0, 3).join("  /  ")}{labels.length > 3 && `  +${labels.length - 3}`}</span>
+    </div>;
+  };
   const workspaceLoginCommand = workspaceAgent?.binding?.type === "local" && workspaceAgent.binding.localAgentId === "claude"
     ? "claude auth login" : undefined;
   const workspaceWaiting = (message: Message): AgentExecutionState | undefined => {
@@ -202,7 +237,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
     }
     const contact = run.contactSnapshot || (run.groupTask ? contacts.find(item => item.id === run.contactId) : undefined);
     const running = isProcessingRunStatus(run.status);
-    const activeStatus = run.groupTask ? run.cancelPending || run.remoteReconnecting || run.requiresReconciliation || run.stopUnconfirmed : running && run.remoteReconnecting;
+    const activeStatus = run.cancelPending || run.remoteReconnecting || run.requiresReconciliation || run.stopUnconfirmed;
     const text = activeStatus ? runLabel(run)
       : run.status === "queued" ? queuedRunLabel(run, thread.runs)
       : run.status === "running" && run.mode === "connection" && (run.deliveryState === "sending" || run.deliveryState === "delivered") ? t("timeline.run.waitingReply")
@@ -211,6 +246,9 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
       : run.status === "completed" ? t("timeline.run.completed") : runLabel(run);
     const label = [thread.kind === "group" && (contact?.name || (run.groupTask && t("timeline.run.assistant"))), groupStageLabel(run, thread.runs), text].filter(Boolean).join(" · ");
     const active = isActiveRunStatus(run.status);
+    if (visiblyWriting(run)) {
+      return <span className="sr-only" role="status" data-testid="im-run-status" data-run-id={run.id}>{label}</span>;
+    }
     const noteReview = ownerControls && viewerId === "self" && thread.kind === "direct" &&
       run.status === "blocked" && run.remoteStatus === "input-required" && run.tormieNoteReview;
     const canDismissNote = ownerControls && viewerId === "self" && thread.kind === "direct" &&
@@ -235,7 +273,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
     }
     return <div className={`im-reply-state ${canDismissNote || canContinue ? "im-reply-state-with-actions" : ""} ${running && !activeStatus ? "in-progress" : ""} ${run.status === "queued" ? "queued" : ""} ${attentionStatuses.includes(run.status) ? "attention" : ""}`} data-testid="im-run-status" data-run-id={run.id}>
       {thread.kind === "group" && !hasMessage && !run.progress?.text && <Avatar contact={contact ? { ...contact, avatar: contact.avatar ?? null, ...originalAvatar(run) } : undefined} size="small" />}
-      <div role="status" aria-live="polite"><span className="im-reply-label">{running && <span className="im-typing-dots" aria-hidden="true"><i /><i /><i /></span>}{label}</span>{run.error && <p>{run.error}</p>}</div>
+      <div role="status" aria-live="polite"><span className="im-reply-label">{running && !activeStatus && <TypingDots />}{label}</span>{run.error && <p>{run.error}</p>}</div>
       {noteReview && <a className="im-text-button im-note-action-link" href={noteReview.url} target="_blank"
         rel="noopener noreferrer" data-testid="im-tormie-note-review">{t("timeline.run.reviewInTormie")}</a>}
       {action && <button type="button" className="im-text-button" disabled={busy === run.id} data-testid={run.groupTask ? `im-group-task-${action.action}` : "im-run-recovery"} onClick={() => onRun(run, action.action)}>{action.label}</button>}
@@ -310,18 +348,21 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
     if (artifact && onReadArtifact) fileCards.push(<button type="button" className="im-attachment" key={artifact.id} data-testid="im-message-artifact"
       onClick={() => onReadArtifact(artifact)}><FileText size={18} aria-hidden="true" /><strong dir="auto">{artifact.title}.md</strong></button>);
     const fileOnly = !message.text.trim() && fileCards.length > 0;
-    const body = !fileCards.length && !reply && standaloneEmoji(message.text) ? <span className="chat-emoji">{message.text}</span> : <RichText text={message.text} onSource={sourceId => {
+    const writing = preview && run && visiblyWriting(run);
+    const body = !preview && !fileCards.length && !reply && standaloneEmoji(message.text) ? <span className="chat-emoji">{message.text}</span> : <RichText text={message.text} disableLinks={preview} onSource={sourceId => {
       const found = thread.messages.flatMap(item => item.attachments || []).find(source => source.id === sourceId);
       if (found) onSource(found);
       else onError(t("timeline.source.notFound"));
     }} />;
     return <><ChatBubble incoming={incoming} label={incoming ? t("timeline.bubble.replyOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourMessage")}
+      className={writing ? "im-writing" : ""}
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
       byline={group && incoming && <div className="group-message-sender">
         {sender?.id ? <button type="button" className="group-message-sender-contact" data-testid="group-message-sender-contact"
           onClick={() => onContact(sender.id)}>{sender.name || t("timeline.sender.friend")}</button>
           : sender?.name || t("timeline.sender.friend")}
-        <span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span></div>}
+        <span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span>
+        {writing && <TypingDots />}</div>}
       avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">
         <Avatar contact={contacts.find(person => person.id === viewerId) ?? sender ?? { id: viewerId, kind: "human", name: t("nav.me"), color: "teal" }} size="small" />
       </span> : <button type="button" className="im-message-avatar" aria-label={t("timeline.bubble.viewSender", { name: sender?.name || t("timeline.run.assistant") })} title={sender?.name || t("timeline.run.assistant")} data-testid="im-message-avatar" disabled={!sender} onClick={() => sender && onContact(sender.id)}><Avatar contact={sender ? { ...sender, id: message.contactId || sender.id } : undefined} size="small" /></button>)}
@@ -396,6 +437,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
         const origin = !row.message.replyTo && row.sourceMessageId !== latestQuestion ? row.sourceMessageId : undefined;
         return <>
           {bubble(row.message, row.run, false, origin)}
+          {groupActivity(row.message.id)}
           {state && <p role="status" className="im-append-state im-steering" data-testid="im-steering" data-state={state}>
             {state === "accepted" ? t("timeline.steer.accepted") : state === "sending" ? t("timeline.steer.sending") : t("timeline.steer.unknown")}
           </p>}
@@ -413,7 +455,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
         return <>
           {preview && (run.progress?.bubbles || [preview]).map((text, index) =>
             <Fragment key={index}>{bubble({ id: `preview-${run.id}-${index}`, text, role: "assistant",
-              createdAt: row.at || run.createdAt, contactId: run.contactId, contactSnapshot: run.contactSnapshot }, run, true)}</Fragment>)}
+              createdAt: row.at || run.createdAt, contactId: run.contactId, contactSnapshot: run.contactSnapshot }, run, true, index === 0 && row.sourceMessageId !== latestQuestion ? row.sourceMessageId : undefined)}</Fragment>)}
           {runStatus(run, false)}
         </>;
       }
@@ -451,7 +493,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
       if (content === null) return null;
       const next = rows[index + 1];
       const joined = row.type === "message" && row.run && next?.type === "message" && next.run?.id === row.run.id;
-      return <div key={row.key} className={joined ? "im-message-group im-joined" : "im-message-group"} data-timeline-key={row.key}
+      return <div key={run ? `response:${run.id}` : row.key} className={joined ? "im-message-group im-joined" : "im-message-group"} data-timeline-key={row.key}
         data-testid={run ? `im-response-${run.id}` : undefined} data-notification-run-id={run?.id}>
         {showDate && <div className="im-date"><span>{date(row.at!)}</span></div>}
         {content}

@@ -137,9 +137,14 @@ try {
   assert.ok(!(await request(`/threads/${other.id}`)).localTextSendClientIds.includes(receipt.clientId));
   await expect(pending).toHaveCount(0);
   await expect(messages(duplicate)).toHaveCount(2);
+  await expect(send).toBeEnabled();
+  await expect(input).toHaveValue(nextDraft);
+  await send.click();
+  await expect(messages(nextDraft)).toHaveCount(1);
+  await input.fill('在旧回执之后保留的草稿');
   releaseCommitted.resolve();
   await expect(page.getByTestId('im-send-recovery')).toHaveCount(0);
-  await expect(input).toHaveValue(nextDraft);
+  await expect(input).toHaveValue('在旧回执之后保留的草稿');
   await expect(send).toHaveAccessibleName('发送消息');
   console.log('PASS exact local history replaces a committed pending bubble while its response remains held, even with two equal texts');
 
