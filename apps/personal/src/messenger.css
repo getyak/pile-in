@@ -210,6 +210,7 @@
 .im-welcome h2 { font-size: clamp(22px, 2.2vw, 27px); font-weight: 550; letter-spacing: -.6px; margin-bottom: 12px; }
 .im-welcome > p { font-size: 14px; line-height: 1.9; color: var(--im-muted); max-width: 340px; margin-bottom: 26px; }
 .im-primary, .im-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 39px; border-radius: 8px; padding: 10px 20px; font-size: 12px; font-weight: 550; }
+.im-welcome > .im-primary { min-height: var(--pile-control-size); }
 .im-primary { background: var(--im-outgoing); color: white; }
 .im-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--im-outgoing) 86%, #000); }
 .im-secondary { background: var(--im-blue-soft); color: var(--im-blue); }
@@ -356,7 +357,7 @@
 .im-member-choice > select { width: 140px; font-size: 10px; min-height: 32px; padding: 4px; }
 .im-new-chat { padding: 12px 15px 16px; }
 .im-new-shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 2px 5px 12px; border-bottom: 1px solid var(--im-line); margin-bottom: 6px; }
-.im-new-shortcuts button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 6px; border-radius: 10px; background: var(--im-blue-soft); color: var(--im-blue); font-size: 13px; }
+.im-new-shortcuts button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--pile-control-size); padding: 6px; border-radius: 10px; background: var(--im-blue-soft); color: var(--im-blue); font-size: 13px; }
 @media (max-width: 480px) { .im-new-shortcuts button { flex-direction: column; font-size: 12px; gap: 4px; } }
 .im-new-shortcuts button:hover { background: var(--im-hover); }
 .im-new-action .im-action-symbol { flex: none; width: 36px; height: 36px; border-radius: 11px; }

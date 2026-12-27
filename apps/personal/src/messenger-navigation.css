@@ -62,13 +62,13 @@
 .im-chat-archive-toggle { margin: 4px 5px 8px; }
 .im-pinned:has(+ .im-chat-item) { padding-bottom: 5px; margin-bottom: 5px; border-bottom: 1px solid var(--im-line); }
 .im-chat-item { position: relative; }
-.im-chat-item .im-chat-row { min-height: 60px; padding: 8px 30px 8px 10px; gap: 9px; }
+.im-chat-item .im-chat-row { min-height: 60px; padding: 8px var(--pile-control-size) 8px 10px; gap: 9px; }
 .im-chat-item .im-row-title { gap: 6px; }
 .im-row-title .im-attention, .im-row-title .im-blue { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; flex: none; }
 .im-chat-item .im-row-title time { font-size: 11px; }
 .im-chat-item:has(.im-unread-badge, .friends-unread-dot) .im-row-title strong { font-weight: 700; }
 .im-chat-item:has(.im-unread-badge, .friends-unread-dot) .im-row-title time { color: var(--im-blue); }
-.im-row-pin { position: absolute; right: 5px; bottom: 9px; display: grid; place-items: center; width: 25px; height: 25px; min-width: 24px; min-height: 24px; border-radius: 7px; opacity: 0; color: var(--im-muted); }
+.im-row-pin { position: absolute; right: 0; top: 0; bottom: 0; margin-block: auto; display: grid; place-items: center; width: var(--pile-control-size); height: var(--pile-control-size); min-width: 24px; min-height: 24px; border-radius: 7px; opacity: 0; color: var(--im-muted); }
 .im-row-pin.is-pinned { opacity: .8; }
 .im-row-pin.is-pinned svg { fill: currentColor; }
 .im-chat-item:hover .im-row-pin, .im-chat-item:focus-within .im-row-pin { opacity: 1; }
@@ -103,7 +103,7 @@
 @media (pointer: coarse) {
   .im-filter-options button, .im-filter-applied button { min-height: var(--pile-control-size); }
 }
-@media (hover: none) { .im-row-pin { opacity: 1; width: 30px; height: 30px; } }
+@media (hover: none) { .im-row-pin { opacity: 1; } }
 
 /* Incoming messages use red badges; approval indicators keep their own color. */
 .im-chat-portrait { position: relative; display: inline-flex; flex: 0 0 36px; width: 36px; height: 36px; }

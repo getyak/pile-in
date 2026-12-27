@@ -202,7 +202,9 @@ try {
   await expect(setup).toHaveAttribute('open', '');
   await page.getByTestId('im-search').fill('');
   await expect(setup).not.toHaveAttribute('open', '');
-  await setup.getByTestId('im-agent-group-setup-toggle').click();
+  const setupToggle = setup.getByTestId('im-agent-group-setup-toggle');
+  expect((await setupToggle.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await setupToggle.click();
   if (!native) {
     await expect(page.getByTestId('im-contact-agent_pi')).toBeVisible();
     expect(server.store.get('contact', 'agent_pi').added).toBe(false);

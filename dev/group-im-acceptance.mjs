@@ -106,6 +106,10 @@ try {
   await content.hover();
   await expect(tools).toHaveCSS('opacity', '1');
   await expect(tools.getByTestId('im-message-copy')).toBeHidden();
+  for (const action of [tools.getByTestId('im-reply-message'), tools.getByTestId(`im-react-${messageId}`)]) {
+    const box = await action.boundingBox();
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
   await page.screenshot({ path: join(output, 'group-tools.png') });
   await page.getByTestId(`im-react-${messageId}`).click();
   await page.getByTestId(`im-react-choice-${messageId}-🎉`).click();

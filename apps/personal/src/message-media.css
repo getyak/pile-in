@@ -16,6 +16,15 @@
   border-radius: 15px;
   cursor: pointer;
 }
+/* Intrinsic image dimensions must not shrink the open action to a few pixels. */
+.chat-media-open:has(> img) {
+  display: grid;
+  place-items: center;
+  min-width: var(--pile-control-size, 44px);
+  min-height: var(--pile-control-size, 44px);
+  background: rgb(127 127 150 / 8%);
+}
+.chat-media-open > img { grid-area: 1 / 1; }
 .chat-media-name {
   position: absolute;
   width: 1px;

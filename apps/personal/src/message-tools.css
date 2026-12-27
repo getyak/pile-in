@@ -97,6 +97,8 @@ body:not(:has(.message-tools-panel:popover-open)) .im-message-actions:has(.im-re
 .message-tools-panel:popover-open > time { margin: 4px 10px; }
 
 /* The gap to a docked control also belongs to the message. */
+:is(.im-message, .im-peer-message) { --inline-action-size: var(--pile-control-size, 44px); }
+:is(.im-message, .im-peer-message) .im-message-actions { --tools-size: var(--inline-action-size); }
 .im-message.outgoing > .im-message-actions { order: -1; }
 :is(.web-message, .friends-message, .web-peer-stack) > .im-message-actions {
   position: absolute;
@@ -112,6 +114,15 @@ body:not(:has(.message-tools-panel:popover-open)) .im-message-actions:has(.im-re
 }
 .friends-message:has(> .im-message-actions) { position: relative; max-width: min(85%, calc(100% - 80px)); }
 .agent-conversation .web-message:has(> .im-message-actions) { max-width: min(680px, calc(100% - 80px)); }
+/* Web turns dock actions outside the bubble. Reserve their actual width,
+   including the gap to the message and the spacing between the buttons. */
+.agent-conversation .web-message.im-message:has(> .im-message-actions) {
+  --action-space: calc(var(--inline-action-size) + 3px);
+  max-width: min(680px, 86%, 100% - var(--action-space));
+}
+.agent-conversation .web-message.im-message:has(> .im-message-actions [data-reply]):has(> .im-message-actions .im-reaction-trigger) {
+  --action-space: calc(2 * var(--inline-action-size) + 2px + 3px);
+}
 .agent-conversation .web-owned-outgoing:has(.im-message-actions) { max-width: min(86%, calc(100% - 40px)); }
 .agent-conversation .web-owned-outgoing > .web-user-message:has(> .im-message-actions) { max-width: 100%; }
 .web-owned-chat-timeline .web-message.web-agent-reply:has(> .im-message-actions) { max-width: min(680px, calc(100% - 40px)); }

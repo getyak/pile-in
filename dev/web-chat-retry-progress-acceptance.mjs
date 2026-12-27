@@ -87,7 +87,9 @@ try {
         await olderGate;
         return route.fulfill({ json: { turns: [turn('old')], hasMore: false, epoch: 0 } });
       }
-      if (mode === 'paged') return route.fulfill({ json: { turns: [turn('recent')], hasMore: true, epoch: 0 } });
+      if (mode === 'paged') return route.fulfill({ json: { turns: [
+        { ...turn('recent'), text: '一段较长的问题。'.repeat(7), reply: '一段完整的回复。'.repeat(7) },
+      ], hasMore: true, epoch: 0 } });
       if (mode === 'forbidden') return route.fulfill({ ...chatFailure, status: 403 });
       if (mode === 'denied') return route.fulfill({ ...chatFailure, status: 404 });
       if (mode === 'hold') await chatGate;
@@ -256,6 +258,28 @@ try {
   await expect(older).toBeVisible();
   const turns = agentPage.getByTestId('web-agent-turn');
   await expect(turns).toHaveCount(1);
+  // Keep both inline actions on screen, including the left edge of outgoing
+  // messages, which is invisible to a document scrollWidth assertion.
+  const tools = turns.getByTestId('im-message-actions');
+  await expect(tools).toHaveCount(2);
+  for (const width of [320, 390, 1280]) {
+    await agentPage.setViewportSize({ width, height: 844 });
+    await expect.poll(() => tools.evaluateAll(nodes => nodes.every(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.width >= 88 && rect.left >= 0 && rect.right <= window.innerWidth;
+    }))).toBe(true);
+    const bounds = await turns.boundingBox();
+    for (const action of await tools.all()) {
+      const rect = await action.boundingBox();
+      expect(rect.x).toBeGreaterThanOrEqual(bounds.x - 0.5);
+      expect(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width + 0.5);
+    }
+    if (width === 390) {
+      await turns.getByTestId('im-message-content').last().hover();
+      await agentPage.screenshot({ path: join(output, 'narrow-reply-tools.png') });
+    }
+  }
+  console.log('PASS long incoming and outgoing messages keep both actions within the turn');
   const exportButton = agentPage.getByTestId('web-agent-export');
   await exportButton.click();
   await expect.poll(() => exportReads).toBe(2);

@@ -279,6 +279,10 @@ try {
   assert.equal(mediaResponse.status(), 200, (await mediaResponse.json()).error?.code);
   const album = page.getByTestId('friends-group-message').filter({ has: page.getByTestId('friends-media-open').filter({ hasText: 'First photo.png' }) });
   await expect(album.getByTestId('friends-media-open')).toHaveCount(3);
+  const firstPhoto = album.getByTestId('friends-media-open').first();
+  await expect(firstPhoto.getByTestId('chat-inline-image')).toBeVisible();
+  const imageButton = await firstPhoto.boundingBox();
+  expect(Math.min(imageButton.width, imageButton.height)).toBeGreaterThanOrEqual(44);
   const deliveredMedia = (await peerView()).messages.at(-1);
   assert.deepEqual(deliveredMedia.content.parts.map(part => part.name), ['First photo.png', 'Review notes.txt', 'Audio note.wav']);
   await album.getByTestId('friends-media-open').first().click();

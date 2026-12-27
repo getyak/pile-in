@@ -119,7 +119,10 @@ try {
   check('owner and navigation occupy a left rail; the list has no redundant heading');
   for (const chat of [first, group, direct]) {
     await page.getByTestId(`im-chat-${chat.id}`).hover();
-    await page.getByTestId(`im-pin-${chat.id}`).click();
+    const pinButton = page.getByTestId(`im-pin-${chat.id}`);
+    const rowPin = await pinButton.boundingBox();
+    expect(Math.min(rowPin.width, rowPin.height)).toBeGreaterThanOrEqual(44);
+    await pinButton.click();
     // Pinning restores row focus on the next animation frame. Settle that
     // documented transition before sending a key to a different shortcut.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
