@@ -33,7 +33,7 @@
 .im-local-name strong { font-size: 14px; line-height: 1.5; font-weight: 550; overflow-wrap: anywhere; }
 .im-local-name > span { font-size: 11px; color: var(--im-blue); }
 .im-local-copy small { font-size: 12px; line-height: 1.6; color: var(--im-muted); overflow-wrap: anywhere; }
-.im-local-candidate-main > button { flex-shrink: 0; padding: 9px 12px; gap: 4px; }
+.im-local-candidate-main > button { flex-shrink: 0; min-height: var(--pile-control-size); padding: 9px 12px; gap: 4px; }
 .im-local-candidate-main > button > svg { flex-shrink: 0; }
 .im-local-candidate > .im-error { margin: 12px 0 0; font-size: 12px; line-height: 1.7; }
 .im-local-version { margin: 8px 0 0 57px; font-size: 11px; color: var(--im-muted); }
@@ -67,7 +67,7 @@
   .im-local-content { padding: 14px 16px; max-height: none; }
   .im-local-picker footer { padding: 5px 16px; }
   .im-local-candidate-main { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
-  .im-local-candidate-main > button { grid-column: 2; justify-self: start; min-height: 40px; }
+  .im-local-candidate-main > button { grid-column: 2; justify-self: start; }
   .im-local-management { margin-left: 0; }
   .im-local-secondary > button { flex-direction: column; gap: 4px; padding: 6px 3px; font-size: 12px; }
 }
@@ -97,8 +97,23 @@
   .im-local-model-actions small { flex-basis: 100%; }
 }
 
+/* Landscape layouts can share one row across the setup actions and tabs. */
+@media (max-height: 600px) and (min-width: 720px) {
+  .im-app .im-dialog.modal:has(.im-local-picker),
+  .im-app .im-dialog:has(.im-local-picker) .modal-inner { max-height: calc(100dvh - 20px); }
+  .im-app .im-dialog:has(.im-local-picker) .modal-header { padding-block: 8px; }
+  .im-local-toolbar { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 8px 16px; padding-block: 8px; }
+  .im-local-secondary, .im-local-account { margin-bottom: 0; align-self: center; }
+  .im-local-tabs { gap: 10px; }
+  .im-local-search { grid-column: 1 / -1; margin-top: 0; }
+  .im-local-content { padding-block: 8px 12px; }
+  .im-local-picker .im-assistant-catalog-status { padding-top: 0; }
+  .im-local-picker .im-assistant-catalog-group { margin-top: 4px; }
+  .im-local-picker footer { padding-block: 2px; }
+}
+
 /* A short window needs one scrollable surface, including the search and setup actions. */
-@media (max-height: 400px) {
+@media (max-height: 440px), (max-height: 540px) and (max-width: 719px) {
   .im-local-picker { overflow-y: auto; }
   .im-local-content { flex: none; overflow: visible; max-height: none; }
 }

@@ -25,7 +25,7 @@ const remoteCard = remoteOrigin + '/agent-card.json';
 const remoteToken = 'fixture-directory-access-key';
 const remote = {
   source: { status: 'fresh', checkedAt: now },
-  entries: [{ id: 'a2a_research', kind: 'a2a', name: '远端研究助手', description: '汇总公开资料和出处。', featured: true,
+  entries: [{ id: 'a2a_research', kind: 'a2a', name: '远端研究助手 · InterdisciplinaryResearchAssistant', description: '汇总公开资料和出处。', featured: true,
     url: remoteCard, requiresAuth: true, skills: [{ name: '论文摘要', description: '归纳要点并列出出处。' }] }],
 };
 const catalog = { remote, checkedAt: now, source: { status: 'fresh', checkedAt: now }, entries: [
@@ -87,6 +87,12 @@ try {
   const addedContactIds = () => host.store.list('contact')
     .filter(contact => contact.added === true && contact.id !== 'self').map(contact => contact.id).sort();
   const contactsBeforeInstall = addedContactIds();
+  async function expectActionTarget(testid) {
+    const target = page.getByTestId(testid);
+    await expect(target).toBeVisible();
+    const { width, height } = await target.boundingBox();
+    assert.ok(Math.min(width, height) >= 44, testid + ' has a ' + width + ' by ' + height + ' target');
+  }
   const open = async () => { await page.getByTestId('im-new').click(); await page.getByTestId('im-new-agent').click(); await expect(page.getByTestId('im-local-picker')).toBeVisible(); };
   await open();
   await expect(page.getByTestId('im-local-action-codex')).toContainText('验证并添加');
@@ -106,11 +112,43 @@ try {
   await expect(newlyFeatured).toContainText('Fixture Team');
   await expect(newlyFeatured).toContainText('Apache-2.0');
   await newlyFeatured.getByTestId('im-assistant-details-acp_fixture').click();
+  const searchField = page.getByTestId('im-local-search');
+  const changeSource = page.getByTestId('im-directory-show-matches');
+  const clearQuery = page.getByTestId('im-directory-clear-search');
   await page.getByTestId('im-directory-filter-remote').click();
   await expect(page.getByTestId('im-assistant-entry-acp_fixture')).toHaveCount(0);
-  await page.getByTestId('im-local-search').fill('论文摘要');
+  await searchField.fill('Gemini CLI');
+  await expect(changeSource).toContainText('本机');
+  await expect(clearQuery).toHaveCount(0);
+  await changeSource.focus();
+  await page.keyboard.press('Enter');
+  await expect(searchField).toBeFocused();
+  await expect(searchField).toHaveValue('Gemini CLI');
+  await expect(page.getByTestId('im-directory-filter-local')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('im-assistant-entry-gemini')).toBeVisible();
+  await searchField.fill('论文摘要');
+  await expect(changeSource).toContainText('远端');
+  await changeSource.click();
+  await expect(searchField).toBeFocused();
+  await expect(searchField).toHaveValue('论文摘要');
+  await expect(page.getByTestId('im-directory-filter-remote')).toHaveAttribute('aria-pressed', 'true');
+  await expect(changeSource).toHaveCount(0);
   await expect(page.getByTestId('im-assistant-entry-a2a_research')).toBeVisible();
-  await page.getByTestId('im-local-search-clear').click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  const remoteCardEntry = page.getByTestId('im-assistant-entry-a2a_research');
+  await expectActionTarget('im-directory-remote-a2a_research');
+  assert.ok(await remoteCardEntry.evaluate(card => card.scrollWidth <= card.clientWidth + 1));
+  await page.screenshot({ path: join(output, '01-discover-long-name.png') });
+  await page.setViewportSize({ width: 1200, height: 850 });
+  await searchField.fill('不存在的伙伴');
+  await expect(changeSource).toHaveCount(0);
+  await clearQuery.click();
+  await expect(searchField).toBeFocused();
+  await expect(searchField).toHaveValue('');
+  await expect(page.getByTestId('im-directory-filter-remote')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('im-assistant-entry-a2a_research')).toBeVisible();
+  assert.equal(bodies.length, 0);
+  check('cross-source recovery keeps the query, clearing a miss keeps the source, and neither starts an installation');
   await page.getByTestId('im-directory-filter-all').click();
   assert.deepEqual(remoteReads, [], 'Showing directory cards must not verify, connect or dispatch to a service');
   const antigravityCatalogAvatar = page.getByTestId(`im-assistant-entry-${antigravityId}`).getByTestId('im-avatar');
@@ -136,6 +174,7 @@ try {
   await page.screenshot({ path: join(output, '01-discover-desktop.png') });
   check('local/discover tabs, keyboard navigation and search expose a catalog without installing');
 
+  await expectActionTarget('im-assistant-install-action-acp_fixture');
   await page.getByTestId('im-assistant-install-action-acp_fixture').click();
   await expect(page.getByTestId('im-assistant-retry-acp_fixture')).toHaveText('核对原请求');
   catalog.entries.find(item => item.id === 'acp_fixture').latestVersion = '4.0.0';
@@ -187,6 +226,11 @@ try {
     assert.ok(await page.getByTestId('im-local-picker').evaluate(element => element.scrollWidth <= element.clientWidth + 1));
     await page.screenshot({ path: join(output, `02-layout-${width}-${height}-${mode}.png`) });
   }
+  const match = page.getByTestId('im-assistant-entry-gemini');
+  await expect(match).toBeInViewport({ ratio: 0.4 });
+  const details = page.getByTestId('im-assistant-details-gemini');
+  await details.focus();
+  await expect(details).toBeInViewport({ ratio: 0.95 });
   await page.setViewportSize({ width: 390, height: 360 });
   const settings = page.getByTestId('im-local-connect');
   await settings.focus();
@@ -227,6 +271,7 @@ try {
   await expect(page.getByTestId('im-assistant-entry-gemini')).toHaveCount(0);
   await page.getByTestId('im-local-tab-local').click();
   await page.getByTestId('im-local-search-clear').click();
+  await expectActionTarget('im-local-action-gemini');
   await page.getByTestId('im-local-action-gemini').click();
   await expect(page.getByTestId('im-chat-info')).toContainText('Gemini CLI');
   await page.getByTestId('im-chat-info').click();
@@ -238,6 +283,7 @@ try {
   assert.equal(bodies.length, count, 'Viewing the successor never installs an agent');
   assert.equal(host.store.require('contact', 'agent_gemini').binding.localAgentId, 'gemini');
   assert.equal(host.store.require('contact', 'agent_' + antigravityId).added, false);
+  await expectActionTarget(`im-assistant-open-${antigravityId}`);
   await page.getByTestId(`im-assistant-open-${antigravityId}`).click();
   check('Gemini keeps its binding while personal users choose Antigravity explicitly');
   const antigravityChat = page.getByTestId('im-chat-info').getByTestId('im-avatar');
@@ -264,6 +310,7 @@ try {
   await page.getByTestId('im-directory-connect-url').fill('https://other-service.example');
   await expect(page.getByTestId('im-directory-connect-token')).toHaveValue('');
   await page.getByTestId('im-directory-connect-close').click();
+  await expectActionTarget('im-directory-remote-a2a_research');
   await page.getByTestId('im-directory-remote-a2a_research').click();
   await expect(page.getByTestId('im-directory-connect-url')).toHaveValue(remoteCard);
   await page.getByTestId('im-directory-connect-token').fill(remoteToken);

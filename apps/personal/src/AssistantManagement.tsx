@@ -219,8 +219,9 @@ function RemoteDetails({ entry }: { entry: RemoteAgentEntry }) {
   </details>;
 }
 
-export function AssistantManagement({ management, localChoices, query, onLocal, onOpen, onOpenRemote, blocked = false }: {
-  management: AssistantManagementState; localChoices: readonly LocalAgentChoice[]; query: string; onLocal: () => void;
+export function AssistantManagement({ management, localChoices, query, onRecoverSearch, onLocal, onOpen, onOpenRemote, blocked = false }: {
+  management: AssistantManagementState; localChoices: readonly LocalAgentChoice[]; query: string;
+  onRecoverSearch: (value: string) => void; onLocal: () => void;
   onOpen?: (localAgentId: string) => void; onOpenRemote: (id: string, current: () => boolean) => Promise<void>; blocked?: boolean;
 }) {
   useI18n();
@@ -270,8 +271,12 @@ export function AssistantManagement({ management, localChoices, query, onLocal, 
       description={entry.description} details={<RemoteDetails entry={entry} />}
       action={<button type="button" className="im-secondary im-directory-remote-action" onClick={() => setConnect(entry)} data-testid={`im-directory-remote-${entry.id}`}>{t("connections.connect")}<ArrowUpRight size={13} /></button>} />
   }));
-  const entries = [...local, ...remote].filter(item => (filter === "all" || item.location === filter) && (!search || item.keywords.join(" ").toLocaleLowerCase().includes(search)))
-    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id));
+  // Search only the catalog already on screen. Switching sources must never
+  // probe a remote endpoint or start an installation.
+  const matches = [...local, ...remote].filter(item => !search || item.keywords.join(" ").toLocaleLowerCase().includes(search));
+  const entries = matches.filter(item => filter === "all" || item.location === filter)
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, activeLocale()) || a.id.localeCompare(b.id));
+  const otherSource = search && !entries.length ? matches[0]?.location : undefined;
   const recommended = search ? [] : entries.filter(item => item.recommended)
     .sort((a, b) => (b.seenAt || 0) - (a.seenAt || 0));
   const firstRemote = recommended.find(item => item.location === "remote");
@@ -295,7 +300,15 @@ export function AssistantManagement({ management, localChoices, query, onLocal, 
     {connect && <RemoteAgentSetup key={connect === "manual" ? "manual" : connect.id} entry={connect === "manual" ? undefined : connect} onClose={() => setConnect(null)} onOpen={onOpenRemote} />}
     <AssistantCatalogStatus management={management} />
     {!loading && !catalog?.source.refreshing && !catalog?.remote?.source.refreshing && !error && !showSetup && entries.length === 0 &&
-      <div className="im-assistant-empty" data-testid="im-assistant-catalog-empty"><strong>{search ? t("assistants.empty.noMatch") : filter === "remote" ? t("assistants.empty.noRemote") : t("assistants.empty.noInstallable")}</strong></div>}
+      <div className="im-assistant-empty" data-testid="im-assistant-catalog-empty">
+        <strong role="status">{otherSource ? t("assistants.empty.filtered") : search ? t("assistants.empty.noMatch")
+          : filter === "remote" ? t("assistants.empty.noRemote") : t("assistants.empty.noInstallable")}</strong>
+        {otherSource ? <button type="button" className="im-text-button" data-testid="im-directory-show-matches"
+          onClick={() => { setFilter(otherSource); onRecoverSearch(query); }}>
+          {otherSource === "local" ? t("assistants.action.showLocalMatches") : t("assistants.action.showRemoteMatches")}
+        </button> : search && <button type="button" className="im-text-button" data-testid="im-directory-clear-search"
+          onClick={() => onRecoverSearch("")}>{t("library.action.clearSearch")}</button>}
+      </div>}
     {showSetup &&
       <a className="im-text-button" href="https://antigravity.google/docs/install/?tab=cli" target="_blank" rel="noopener noreferrer" data-testid="im-antigravity-setup">
         Google Antigravity · {t("assistants.action.projectSetup")}<ArrowUpRight size={13} aria-hidden="true" />
