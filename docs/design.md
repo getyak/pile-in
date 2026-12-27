@@ -288,6 +288,8 @@ The explicit New group command can start an invitation with one accepted friend.
 
 Use the same reading order for local, synced, Friends and encrypted conversations. Incoming messages have a portrait, sender and text. Outgoing messages align to the opposite edge. Grouping adjacent messages must preserve attribution. Attachments, verification, room membership and delivery stay with the service that owns them. The source Mac can supply its own group member picker for a synced conversation. A remote client must not infer identity from a name.
 
+本机私聊根据会话栏可用宽度排列操作。优先保留姓名、搜索和当前模型入口。空间足够时，分享 Agent、临时组队、从私聊创建群聊及查看聊天记录与成果可直接点选。窄栏把这些操作放进「更多」，只列出当前会话可用的操作。菜单内用方向键选择，Esc 关闭并回到「更多」。
+
 ### 联系人名片和好友申请
 
 Mac 与 Web 的好友私聊将单独发送的本服务公开名片链接显示为头像和好友码，会话列表显示「联系人名片」。账号同步的 Agent 会话也可以在提问末尾保留一张可点开的名片。复制消息仍能拿到原始地址。邀请凭据和其他服务的链接沿用原来的链接样式。

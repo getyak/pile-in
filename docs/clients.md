@@ -14,6 +14,10 @@ Run `pnpm --filter @agentstudio/personal exec vite --config vite.demo.config.mjs
 - Open `demo-share` or `demo-share-icon`, then `demo-close` or `demo-preview`. The share field is `demo-share-link`.
 - Try `demo-outside` for `demo-denied` or `demo-invited` to send `demo-message` with `demo-send` and read `demo-log`. Switch with `demo-switch` or return with `demo-back` or `demo-home`.
 
+## Local direct chat header
+
+`im-chat-info` and `chat-history-open` remain available beside the model switcher (`dsh-switch` when supported). In compact panes open `im-direct-more` to reach `im-chat-agent-share`, `im-task-team-open`, `im-promote-group` and `im-results`. The same actions appear directly in wider panes. The set depends on the original conversation permissions. Arrow keys navigate the compact list. Escape restores focus to its trigger.
+
 ## Group conversations
 
 On desktop and Web, a group keeps its portrait and title on the left, with history search and an ellipsis on the right. Select the title for the roster or the relevant group details. Each transport supplies its own actions. An encryption label requires an encrypted Matrix room. Synced workspace history never receives Matrix plaintext or keys.

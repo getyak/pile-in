@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./group-conversation.css";
 import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Laptop, Mail, MailOpen, Pin, PinOff, ShieldCheck, Users } from "lucide-react";
 import type { ConversationOrganization, ConversationPreferenceField } from "./conversation-preferences";
@@ -13,10 +13,52 @@ function closeMenu(button: HTMLButtonElement) {
   details.querySelector("summary")?.focus();
 }
 
-export type GroupAction = { id: string; label: string; icon: ReactNode; open(): void };
+export type ConversationAction = { id: string; label: string; icon: ReactNode; open(): void };
+export type GroupAction = ConversationAction;
 
-export function WebConversationOptions({ organization, groupActions, requests, conversation, title, inHeader = false, openLocal, manageGroup, approvalHistory, reading, earlier, later }: {
-  groupActions?: GroupAction[]; requests?: number;
+export function DirectChatActions({ title, actions, model }: {
+  title: string; actions: ConversationAction[]; model?: ReactNode;
+}) {
+  const container = useRef<HTMLDivElement>(null);
+  const restore = useRef(false);
+  const [compact, setCompact] = useState(false);
+  const [lastAction, setLastAction] = useState<string>();
+  const target = actions.find(action => action.id === lastAction) ?? actions[0];
+  // Measure the chat pane itself. The sidebar can be hidden without resizing the window.
+  const minimumWidth = model ? 640 : 480;
+  useLayoutEffect(() => {
+    const element = container.current;
+    const header = element?.closest("header");
+    if (!element || !header) return;
+    if (restore.current) {
+      element.querySelector<HTMLElement>("[data-dialog-return]")?.focus({ preventScroll: true });
+      restore.current = false;
+    }
+    function measure() {
+      const width = header?.clientWidth;
+      if (!width || compact === (width < minimumWidth)) return;
+      restore.current = !!element?.contains(document.activeElement);
+      setCompact(width < minimumWidth);
+    }
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    return () => observer.disconnect();
+  }, [compact, minimumWidth]);
+  return <>{model}<div className="im-direct-actions" ref={container} data-dialog-focus-group=""
+    onFocusCapture={event => {
+      if (event.target.dataset.command) setLastAction(event.target.dataset.command);
+    }}>
+    {compact ? <WebConversationOptions inHeader title={title} directActions={actions} />
+      : actions.map(action => <button key={action.id} type="button" data-testid={action.id} className="im-icon"
+        data-command={action.id} data-dialog-return={target === action ? "" : undefined}
+        title={action.label} aria-label={action.label} aria-haspopup="dialog"
+        onClick={event => { event.currentTarget.focus(); action.open(); }}>{action.icon}</button>)}
+  </div></>;
+}
+
+export function WebConversationOptions({ organization, groupActions, directActions, requests, conversation, title, inHeader = false, openLocal, manageGroup, approvalHistory, reading, earlier, later }: {
+  groupActions?: GroupAction[]; directActions?: ConversationAction[]; requests?: number;
   organization?: ConversationOrganization; conversation?: string; title: string; inHeader?: boolean;
   manageGroup?: () => void;
   openLocal?: () => void;
@@ -26,8 +68,9 @@ export function WebConversationOptions({ organization, groupActions, requests, c
 }) {
   useI18n();
   const onToggle = useInboxMenu();
+  const commands = directActions ?? groupActions;
   const key = organization?.available(conversation) ? conversation : undefined;
-  if (!key && !groupActions?.length && !reading && !openLocal && !manageGroup && !approvalHistory) return null;
+  if (!key && !commands?.length && !reading && !openLocal && !manageGroup && !approvalHistory) return null;
   const preference = key ? organization?.preferences?.get(key) : undefined;
   const pending = Boolean(key && organization?.pending.has(key));
   const actions: [ConversationPreferenceField, string, typeof Pin][] = key ? [
@@ -36,12 +79,14 @@ export function WebConversationOptions({ organization, groupActions, requests, c
   ] : [];
   if (key && organization?.canMute(key)) actions.push(["muted", preference?.muted ? t("chatlist.menu.unmute") : t("chatlist.menu.mute"), preference?.muted ? Bell : BellOff]);
   return <details className={`web-conversation-options${inHeader ? " web-conversation-options-header" : ""}`}
-    data-group-menu={groupActions ? true : undefined} onToggle={onToggle}
+    data-chat-menu={commands ? true : undefined} onToggle={onToggle}
     onKeyDown={event => {
       closeRosterOnEscape(event);
       if (event.key !== "Escape") navigateFilters(event);
     }}>
-    <summary className="web-icon-button" aria-label={t("chatmedia.options.menu.label", { title })} data-testid={groupActions && !organization ? "im-group-more" : "web-chat-organization-menu"}>
+    <summary className="web-icon-button" aria-label={t("chatmedia.options.menu.label", { title })}
+      data-dialog-return={directActions ? "" : undefined}
+      data-testid={directActions ? "im-direct-more" : groupActions && !organization ? "im-group-more" : "web-chat-organization-menu"}>
       <Ellipsis size={20} aria-hidden="true" />
       {Boolean(requests) && <small>{requests}</small>}
     </summary>
@@ -50,8 +95,13 @@ export function WebConversationOptions({ organization, groupActions, requests, c
         aria-haspopup="dialog" onClick={event => { closeMenu(event.currentTarget); manageGroup(); }}>
         <Users size={16} aria-hidden="true" />{t("contacts.group.titleManage")}
       </button>}
-      {groupActions?.map(action => <button key={action.id} type="button" className="web-button" data-testid={action.id}
-        aria-haspopup="dialog" onClick={event => { closeMenu(event.currentTarget); action.open(); }}>
+      {commands?.map(action => <button key={action.id} type="button" className="web-button" data-testid={action.id}
+        data-command={directActions ? action.id : undefined} aria-haspopup="dialog"
+        onClick={event => {
+          if (directActions) event.currentTarget.focus();
+          closeMenu(event.currentTarget);
+          action.open();
+        }}>
         {action.icon}{action.label}
       </button>)}
       {approvalHistory && <button type="button" className="web-button" data-testid="im-chat-approval-history-open"
