@@ -944,7 +944,9 @@ test('partial registry failure preserves catalog freshness and backs off backgro
     });
     assert.equal(s.source.status, 'cached');
     assert.equal(s.source.checkedAt, before);
-    assert.ok(s.source.error);
+    assert.equal(s.source.error, '部分官方版本暂未更新，已保留上次信息');
+    const english = await withRequestLocale({ 'accept-language': 'en' }, () => f.manager.snapshot({ background: false }));
+    assert.equal(english.source.error, 'Some official versions were not updated; the previous information is kept');
     assert.ok(s.entries.some(item => item.id === 'acp_qwen'));
     const prior = calls;
     await f.manager.snapshot();

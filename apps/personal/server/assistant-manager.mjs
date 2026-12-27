@@ -269,7 +269,7 @@ export class AssistantManager {
       this.source = {
         status: 'unavailable',
         checkedAt: null,
-        error: t('serverrun.assistant.storageUnavailable')
+        get error() { return t('serverrun.assistant.storageUnavailable'); }
       };
     });
     this.timer = setInterval(() => {
@@ -354,7 +354,7 @@ export class AssistantManager {
         this.source = {
           status: 'unavailable',
           checkedAt: null,
-          error: t('serverrun.assistant.cacheUnavailable')
+          get error() { return t('serverrun.assistant.cacheUnavailable'); }
         };
       }
     }
@@ -549,7 +549,7 @@ export class AssistantManager {
   recordStateError() {
     this.source = {
       ...this.source,
-      error: t('serverrun.assistant.stateNotSaved')
+      get error() { return t('serverrun.assistant.stateNotSaved'); }
     };
     this.notify();
   }
@@ -669,15 +669,13 @@ export class AssistantManager {
         this.source = {
           status: failed ? 'cached' : 'fresh',
           checkedAt: next.checkedAt,
-          ...(failed ? {
-            error: t('serverrun.assistant.partialVersionsStale')
-          } : {})
+          get error() { return failed ? t('serverrun.assistant.partialVersionsStale') : undefined; }
         };
         await this.persist();
       } else this.source = {
         status: this.state.catalog.checkedAt ? 'cached' : 'unavailable',
         checkedAt: this.state.catalog.checkedAt,
-        error: t('serverrun.assistant.catalogRefreshFailed')
+        get error() { return t('serverrun.assistant.catalogRefreshFailed'); }
       };
     })().finally(() => {
       clearTimeout(timeout);

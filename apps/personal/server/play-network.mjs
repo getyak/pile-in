@@ -7,7 +7,7 @@ import { APIError } from './store.mjs';
 /** Owns only this workspace's narrow guest tunnel; never exposes the personal listener. */
 export class PlayNetwork {
   constructor(rooms, options = {}) { this.rooms = rooms; this.options = options; this.state = 'off'; this.generation = 0; }
-  status() { return { state: this.state, url: this.rooms.publicOrigin || null, error: this.error || null, temporary: true }; }
+  status() { return { state: this.state, url: this.rooms.publicOrigin || null, error: this.errorKey ? t(this.errorKey) : null, temporary: true }; }
   start() {
     if (this.pending) return this.pending;
     if (this.child && ['online', 'starting'].includes(this.state)) return Promise.resolve(this.status());
@@ -17,7 +17,7 @@ export class PlayNetwork {
     if (this.stopping) await this.stopping;
     const generation = this.generation;
     await this.rooms.listen(); if (generation !== this.generation) return this.status();
-    this.state = 'starting'; this.error = null; this.options.notify?.();
+    this.state = 'starting'; this.errorKey = null; this.options.notify?.();
     const origin = `http://127.0.0.1:${this.rooms.server.address().port}`;
     try {
       await new Promise((resolve, reject) => {
@@ -41,7 +41,7 @@ export class PlayNetwork {
         child.stdout.on('data', read); child.stderr.on('data', read);
         child.once('error', () => done(new Error('tunnel_unavailable')));
         child.once('exit', () => {
-          if (this.child === child) { this.child = null; this.rooms.publicOrigin = null; if (this.state !== 'off') { this.state = 'failed'; this.error = t('serverfriends.playnetwork.disconnected'); this.options.notify?.(); } }
+          if (this.child === child) { this.child = null; this.rooms.publicOrigin = null; if (this.state !== 'off') { this.state = 'failed'; this.errorKey = 'serverfriends.playnetwork.disconnected'; this.options.notify?.(); } }
           done(new Error('tunnel_exited'));
         });
       });
@@ -51,14 +51,14 @@ export class PlayNetwork {
       const child = this.child; this.child = null; this.rooms.publicOrigin = null;
       await this.stopChild(child); if (generation !== this.generation) return this.status();
       this.state = 'failed';
-      this.error = t('serverfriends.playnetwork.unavailable'); this.options.notify?.();
-      throw new APIError(503, 'tunnel_unavailable', this.error);
+      this.errorKey = 'serverfriends.playnetwork.unavailable'; this.options.notify?.();
+      throw new APIError(503, 'tunnel_unavailable', t(this.errorKey));
     }
   }
   stop() {
     if (this.stopping) return this.stopping;
     this.generation++;
-    this.state = 'off'; this.error = null; this.rooms.publicOrigin = null;
+    this.state = 'off'; this.errorKey = null; this.rooms.publicOrigin = null;
     const child = this.child; this.child = null;
     this.stopping = this.stopChild(child).finally(() => { this.stopping = null; this.options.notify?.(); });
     return this.stopping;
