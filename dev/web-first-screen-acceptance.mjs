@@ -454,6 +454,7 @@ async function hostedFirstScreen() {
     let seen = false;
     let eligible = true;
     let legacyReservedAgent = false;
+    const remoteSends = [];
     let linkedRuntime = true;
     let rotateOnSend = false;
     let holdNextTurn = false;
@@ -491,6 +492,10 @@ async function hostedFirstScreen() {
           return response({ accepted: false });
         case 'send': {
           assert.equal(body.agentId, 'pile-in-ai');
+          if (legacyReservedAgent) {
+            remoteSends.push(body);
+            return route.fulfill({ status: 503, json: { error: { code: 'unconfirmed', message: '未确认送达' } } });
+          }
           assert.equal(body.files, undefined);
           submitted.push({ text: body.text, version: body.processorVersion });
           if (receiptGate) await receiptGate;
@@ -776,6 +781,29 @@ async function hostedFirstScreen() {
     await expect(input).toHaveValue('只移除第二份附件');
     assert.equal(messages.length, 4);
     console.log('PASS text attachment removal preserves focus and drafts, and invalid selections name the file');
+    assert.deepEqual(remoteSends, []);
+    await picker.setInputFiles([file('keep.md', '这份保留'), file('remove.md', '不要发送')]);
+    await expect(remove).toHaveCount(2);
+    await remove.last().click();
+    await send.click();
+    await expect(fileError).toContainText('未确认送达');
+    assert.equal(remoteSends.length, 1);
+    assert.equal(remoteSends[0].processorVersion, undefined);
+    assert.deepEqual(remoteSends[0].files, [{ name: 'keep.md', text: '这份保留' }]);
+    await expect(input).toHaveValue('');
+    await picker.setInputFiles(file('new.md', '下一条消息'));
+    await expect(remove).toHaveCount(1);
+    await input.press('Enter');
+    await expect(page.getByTestId('web-agent-needs-text')).toContainText('先输入消息');
+    await expect(send).toBeDisabled();
+    await expect(remove).toHaveAccessibleName('移除 new.md');
+    assert.equal(remoteSends.length, 1);
+    await remove.click();
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect.poll(() => remoteSends.length).toBe(2);
+    assert.deepEqual(remoteSends[1], remoteSends[0]);
+    console.log('PASS an unsent attachment cannot retry an older message and an explicit retry preserves its exact payload');
     assert.equal(claims, 1);
     assert.deepEqual(errors, []);
     console.log('PASS hosted AI: new-account auto-open, two replies, alias, changed provider and pause preserve draft');

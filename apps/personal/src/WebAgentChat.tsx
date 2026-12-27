@@ -604,6 +604,10 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     }
   }
 
+  const pendingProcessorChanged = Boolean(hosted && preview && preview.processorVersion !== hosted.version);
+  const needsMessage = Boolean(files.length || reply);
+  const canRetryPending = preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob;
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (readingFiles || historyActionInFlight.current || clearConfirm) return;
@@ -612,8 +616,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     const current = liveOutbox.current;
     const pending = current.attempt && !current.attempt.abandoned ? current.attempt : null;
     if (!text) {
-      if (pending && !pending.cleared && !requestInFlight.current && !confirmedJob && !matched &&
-          !hostedUnavailable && !pendingProcessorChanged) await dispatch(pending);
+      if (pending && canRetryPending && !needsMessage && !requestInFlight.current && !hostedUnavailable) await dispatch(pending);
       return;
     }
     if (!loaded || hasControlCharacters(liveDraft.current) || hostedUnavailable) return;
@@ -816,7 +819,6 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     : needsReview ? (hosted ? t("webchat.blocked.needsReviewHosted") : t("webchat.blocked.needsReview"))
     : "";
 
-  const pendingProcessorChanged = Boolean(hosted && preview && preview.processorVersion !== hosted.version);
   const queueProcessorChanged = Boolean(hosted && queued[0] && queued[0].processorVersion !== hosted.version);
   const clearBlocked = Boolean(historyAction || !turns.length || waitForReply || queued.length ||
     (attempt && !attempt.abandoned) || sending || jobAction);
@@ -1004,7 +1006,8 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
           updateDraft(stripControlCharacters(draft));
           composerInput.current?.focus();
         }}>{t("friends.chat.cleanControl")}</button></p>}
-      {preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">{t("webchat.hint.unconfirmed")}</p>}
+      {needsMessage && !draft.trim() ? <p className="web-attempt-hint" role="status" data-testid="web-agent-needs-text">{t("webchat.hint.addText")}</p>
+        : canRetryPending && <p className="web-attempt-hint" role="status">{t("webchat.hint.unconfirmed")}</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         {t("webchat.hint.abandonedNote")}</p>}
       {diverged && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-changed">
@@ -1021,7 +1024,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
           data-testid="web-agent-attach" disabled={routing || readingFiles} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
-      </>} send={preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && !draft.trim()
+      </>} send={canRetryPending && !needsMessage && !draft.trim()
         ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
         : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={routing || readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending && !draft.trim()} />} />

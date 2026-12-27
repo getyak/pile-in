@@ -1055,7 +1055,7 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 
 远程会话的文本附件使用 `web-agent-attach` 和 `web-agent-file-input`。记录导出使用 `web-agent-export`，单条完成的回复用 `web-agent-download-reply` 下载 Markdown。清空和确认使用 `web-agent-clear`、`web-agent-clear-confirm`，取消清空使用 `web-agent-clear-cancel`，回到最新消息使用 `web-agent-jump-latest`。
 
-`web-agent-heading` 在窄屏保留会话名称和状态。草稿中的每个附件有独立的 `web-agent-remove-file`，可访问名称包含完整文件名。移除后先聚焦下一份，移除末项则回到上一份，全部移除后焦点回到输入框。非法选择由 `web-agent-error` 说明，之前已选的附件和正文保留。
+`web-agent-heading` 在窄屏保留会话名称和状态。草稿中的每个附件有独立的 `web-agent-remove-file`，可访问名称包含完整文件名。移除后先聚焦下一份，移除末项则回到上一份，全部移除后焦点回到输入框。非法选择由 `web-agent-error` 说明，之前已选的附件和正文保留。只有新附件或引用但缺少正文时，`web-agent-needs-text` 提示输入消息。此时按 Enter 不会重试上一条未确认消息。
 
 ### 临时组队
 
