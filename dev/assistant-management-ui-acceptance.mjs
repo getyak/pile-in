@@ -241,7 +241,9 @@ try {
   await expect(searchField).toBeFocused();
   pollFailure = false;
   catalog.source = freshSource;
-  await page.getByTestId('im-assistant-catalog-refresh').click();
+  const retryRefresh = page.getByTestId('im-assistant-catalog-refresh');
+  await retryRefresh.click();
+  await expect(retryRefresh).toBeEnabled();
   await expect(page.getByTestId('im-assistant-catalog-error')).toHaveCount(0);
   await expect(searchField).toHaveValue('Gemini CLI');
   check('a failed background poll releases cached search and a manual retry clears the error');
