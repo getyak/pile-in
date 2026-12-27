@@ -115,6 +115,12 @@ try {
   for (const [width, height, mode] of [[1200,800,'dark'], [560,800,'light'], [390,680,'light'], [320,480,'dark'], [820,480,'light']]) {
     await page.setViewportSize({ width, height }); await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
     await bounds(); await capture(`02-layout-${width}-${height}-${mode}`);
+    const closeFits = await page.getByTestId('personal-modal-close').evaluate(button => {
+      const header = button.closest('header').getBoundingClientRect();
+      const rect = button.getBoundingClientRect();
+      return rect.top >= header.top && rect.bottom <= header.bottom && rect.left >= header.left && rect.right <= header.right;
+    });
+    assert.ok(closeFits, 'the entire close button must fit in its header at ' + width);
     await page.getByTestId('im-group-settings-toggle').click();
     await expect(page.getByTestId('im-group-silence')).toBeInViewport({ ratio: 0.95 });
     await expect(page.getByTestId('im-group-silence')).toHaveAccessibleName('Agent 回复要求');

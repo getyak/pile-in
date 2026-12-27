@@ -1,7 +1,7 @@
 .im-app .im-dialog.im-group-dialog.modal { width: min(820px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); }
 .im-app .im-dialog.im-group-dialog .modal-inner { height: min(680px, calc(100dvh - 48px)); max-height: none; overflow: hidden; }
 .im-app .im-dialog.im-group-dialog .modal-header { padding: 11px 17px 11px 24px; }
-.im-app .im-group-dialog .modal-header .icon-button { min-width: 44px; min-height: 44px; }
+.im-app .im-group-dialog .modal-header .icon-button { min-width: 44px; min-height: 44px; margin: 0; }
 .im-group-form { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .im-group-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 310px; flex: 1; min-height: 0; min-width: 0; padding: 0; margin: 0; border: 0; }
 .im-picker-directory, .im-picker-review { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
