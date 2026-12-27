@@ -97,8 +97,8 @@ body:not(:has(.message-tools-panel:popover-open)) .im-message-actions:has(.im-re
 .message-tools-panel:popover-open > time { margin: 4px 10px; }
 
 /* The gap to a docked control also belongs to the message. */
-.im-message { --inline-action-size: var(--pile-control-size, 44px); }
-.im-message > .im-message-actions { --tools-size: var(--inline-action-size); }
+:is(.im-message, .im-peer-message) { --inline-action-size: var(--pile-control-size, 44px); }
+:is(.im-message, .im-peer-message) .im-message-actions { --tools-size: var(--inline-action-size); }
 .im-message.outgoing > .im-message-actions { order: -1; }
 :is(.web-message, .friends-message, .web-peer-stack) > .im-message-actions {
   position: absolute;
