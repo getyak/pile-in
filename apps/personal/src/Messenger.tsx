@@ -1,3 +1,4 @@
+import { EmptyList } from "./InboxEmpty";
 import { WorkspaceNotices } from "./WorkspaceNotices";
 import { noticeText, workspaceIssue, type WorkspaceIssue } from "./workspace-feedback";
 import { ConversationMore } from "./ConversationMore";
@@ -680,6 +681,14 @@ function Messenger() {
   useEffect(() => desktop?.onNotificationOpen?.(target => notificationOpen.current?.(target)), [desktop]);
   const [newMessages, setNewMessages] = useState(false), [messageLimit, setMessageLimit] = useState(80);
   const timeline = useRef<HTMLDivElement>(null), nearBottom = useRef(true), input = useRef<HTMLTextAreaElement>(null), searchInput = useRef<HTMLInputElement>(null);
+  const clearListSearch = () => {
+    if (showingWork) setWorkSearch("");
+    else {
+      if (screen === "approvals") clearApprovalSelection();
+      setSearch("");
+    }
+    searchInput.current?.focus();
+  };
   // A local retry can replace the timeline without changing the selected thread.
   // Give the read observers a new target and run the scroll layout on that mount.
   const [readTimeline, setReadTimeline] = useState<{ current: HTMLDivElement | null }>({ current: null });
@@ -2613,9 +2622,17 @@ function Messenger() {
         </div>}
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
-        {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
+        {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={clearListSearch} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
         {screen === "chats" && <ConversationList sourceId={sourceFilter.id} localSourceId={friendsState?.localOwnedWorkspaceId} directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => !localAccountThreads.has(item.id) && (search.trim() || !item.taskTeam?.finishedAt))} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
-          search={search} filter={filter} pendingPreviews={localPendingPreviews} selected={matrixRoomId || matrixAgent || activeFriend || activeGroupId || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
+          search={search} filter={filter} pendingPreviews={localPendingPreviews} selected={matrixRoomId || matrixAgent || activeFriend || activeGroupId || ownedWorkspaceChat ? null : selected}
+          loading={loading || receivedIndex.loading || ownedThreadIndex.loading || Boolean(receivedIndex.error || ownedThreadIndex.error)}
+          hasMore={receivedIndex.hasMore || ownedThreadIndex.hasMore}
+          onRecover={action => {
+            sourceFilter.select();
+            setFilter("all");
+            if (action === "reset") { setSearch(""); setShowArchive(false); }
+            searchInput.current?.focus();
+          }} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
           devices={history => <DeviceChats key={ownedWorkspaceAccount} peers={friendsState?.devicePeers} open={openFriendChat}>{history}</DeviceChats>}
           onOpen={async id => {
             pendingReadOpen.current = undefined;
@@ -2683,17 +2700,21 @@ function Messenger() {
         {directoryPage && accountRows}
         {agentPage && !localSource && agentGroup("offline", translate("contacts.directory.offline"), inactive)}
         {agentPage && !localSource && agentGroup("setup", translate("contacts.directory.setup"), setup)}
-        {showingWork && <AgentWorkPanel allRows={agentWorkRowList} search={workSearch}
+        {showingWork && <AgentWorkPanel allRows={agentWorkRowList} search={workSearch} onClearSearch={clearListSearch}
           loading={agentWork.loading} error={agentWork.error} onOpen={openAgentWork} onRead={readAgentWork} />}
         {screen === "approvals" && approvalMode !== "work" && shownApprovals.map(item => <ApprovalInboxRow key={item.key} entry={item}
           selected={selectedInboxItem?.key === item.key} select={() => { clearApprovalSelection(); setApprovalKey(item.key); setMobileDetail(true); }} />)}
         {screen === "approvals" && outgoingRequestsActor &&
           <SentAgentRequests key={outgoingRequestsActor} actorCode={outgoingRequestsActor} revision={friendsState?.revision} />}
         {!loading && screen === "approvals" && approvalMode !== "work" && !outgoingRequestsActor && shownApprovals.length === 0 &&
-          <div className="im-list-empty" data-testid="im-approval-empty">{approvalEmptyText(approvalMode, filter !== "all" || Boolean(search.trim()))}</div>}
+          <EmptyList testId="im-approval-empty" onClear={search.trim() ? clearListSearch : undefined}>
+            {approvalEmptyText(approvalMode, filter !== "all" || Boolean(search.trim()))}
+          </EmptyList>}
         {!loading && directoryPage && people.length + remotePeople.length + matchingFriends.length + taggedMatrixAgents.size === 0 &&
-          <div className="im-list-empty"><span>{search || hasLabelFilter ? translate("chatlist.empty.search") : translate(agentPage ? "messenger.list.noAgents" : "messenger.list.noSuchContacts")}</span>
-            {!search && !hasLabelFilter && <button type="button" onClick={newAction}>{newLabel}</button>}</div>}
+          <EmptyList testId="im-directory-empty" onClear={search.trim() ? clearListSearch : undefined}
+            action={!hasLabelFilter && <button type="button" data-testid="im-directory-create" onClick={newAction}>{newLabel}</button>}>
+            {search.trim() || hasLabelFilter ? translate("chatlist.empty.search") : translate(agentPage ? "messenger.list.noAgents" : "messenger.list.noSuchContacts")}
+          </EmptyList>}
       </div>
       </>}</PanelBoundary>
     </aside>

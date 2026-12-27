@@ -1408,7 +1408,7 @@ export function Friends({ browser = false, agentsOnly = false, receivedAgentResu
     error={failure?.error ?? accountFailure ?? friendsUnconfigured()} step={t(failure?.step ?? "friends.step.readAccount")}
     origin={state?.origin || (browser ? location.origin : undefined)} retry={retryFailure}
     retryLabel={t(!failure || retryShare || retrySearch ? "common.retry" : "sharing.links.refresh")}
-    testId={visibleError ? "friends-error" : "friends-unconfigured"} />;
+    unconfigured={!visibleError} />;
   const contactLists = () => <>
       {webDirectory && <div className="web-directory-tools">
         <label className="web-search">

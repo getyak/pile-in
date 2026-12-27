@@ -30,7 +30,7 @@
 }
 .material-library-scopes button {
   flex: 1;
-  min-height: 30px;
+  min-height: var(--pile-control-size);
   border-radius: 7px;
   color: var(--im-muted);
   font-size: 12px;
@@ -76,7 +76,7 @@
 .material-filter select {
   appearance: none;
   box-sizing: border-box;
-  height: 32px;
+  height: var(--pile-control-size);
   width: 100%;
   min-width: 0;
   border: 0;
@@ -364,7 +364,7 @@
   font-size: 12px;
 }
 .material-library-state button {
-  min-height: 32px;
+  min-height: var(--pile-control-size);
   margin-inline: 2px;
   padding-inline: 8px;
 }
@@ -403,7 +403,7 @@
   background: var(--im-blue-soft);
 }
 @media (max-width: 760px) {
-  .material-library-scopes button, .material-filter select, .material-row-favorite {
+  .material-row-favorite {
     min-height: 38px;
   }
   .material-row-favorite {

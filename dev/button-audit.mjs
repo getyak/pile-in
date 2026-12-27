@@ -259,7 +259,9 @@ const canActivate = async locator => {
   return label !== null && !BLOCKED.test(label);
 };
 const enter = async state => {
-  await page.goto(base + (state.path || '/'), { waitUntil: 'domcontentloaded' });
+  // Replaying from the last opened fixture restores that thread and hides the
+  // welcome action. Start each path with an explicit empty selection instead.
+  await page.goto(base + (state.path || '/?thread='), { waitUntil: 'domcontentloaded' });
   await page.getByTestId('im-app').waitFor({ timeout: 20_000 });
   for (const step of state.steps) {
     if (!reviewed(step.testid)) return false;

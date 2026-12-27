@@ -3,7 +3,8 @@ import { dateTimeFormat } from "@agentstudio/i18n";
 import { createPortal } from "react-dom";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Bot, CalendarClock, Check, CloudSync, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
 import "./pinned-conversations.css";
-import { useInboxMenu, usePinPress } from "./inbox-menu";
+import { InboxEmpty, type InboxRecovery } from "./InboxEmpty";
+import { navigateFilters, useInboxMenu, usePinPress } from "./inbox-menu";
 import { contactPresenceBadge } from "./contact-presence";
 import { AgentPairAvatar, agentPair, pairTitle } from "./AgentDirect";
 import { Avatar, groupAvatarMembers, type AvatarContact } from "./ContactAvatar";
@@ -144,24 +145,6 @@ export function navigateList(event: ReactKeyboardEvent<HTMLElement>) {
   next?.focus();
 }
 
-function navigateFilters(event: ReactKeyboardEvent<HTMLDetailsElement>) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const { currentTarget: menu, key } = event;
-  if (key === "Escape" && menu.open) {
-    event.preventDefault();
-    menu.open = false;
-    menu.querySelector("summary")?.focus();
-    return;
-  }
-  if (key !== "ArrowDown" && key !== "ArrowUp") return;
-  event.preventDefault();
-  menu.open = true;
-  const options = [...menu.querySelectorAll("button")];
-  const index = options.findIndex(button => button === event.target);
-  const start = key === "ArrowDown" ? 0 : options.length - 1;
-  options[index < 0 ? start : (index + (key === "ArrowDown" ? 1 : -1) + options.length) % options.length]?.focus();
-}
-
 function AccountSyncStatus() {
   const { t } = useI18n();
   const description = useId();
@@ -195,7 +178,7 @@ export function ListToolbar({ sourceFilter, screen, archived, onArchive, work, s
   };
   const canFilter = (screen === "chats" || screen === "approvals") && !work;
   const addLabel = screen === "agents" ? t("profile.agents.add") : screen === "contacts" ? t("chatlist.newContact") : t("chatlist.newChat");
-  const placeholder = work ? t("chatlist.search.agentWork") : screen === "chats" ? t("chatlist.search.chats") : screen === "agents" ? t("messenger.list.searchAgents") : screen === "contacts" ? t("chatlist.search.contacts") : screen === "library" ? t("chatlist.search.library") : t("chatlist.search.approvals");
+  const placeholder = work ? t("chatlist.search.agentWork") : viewingArchive ? t("webworkspace.inbox.searchArchived") : screen === "chats" ? t("chatlist.search.chats") : screen === "agents" ? t("messenger.list.searchAgents") : screen === "contacts" ? t("chatlist.search.contacts") : screen === "library" ? t("chatlist.search.library") : t("chatlist.search.approvals");
   useEffect(() => { if (disclosure.current) disclosure.current.open = false; }, [screen, work]);
   return <div className="im-list-toolbar" data-testid="im-list-toolbar">
     <div className="im-search-group" data-testid="im-search-group">
@@ -265,7 +248,8 @@ function conversationPreviewSource(text: string) {
   // If the limit cuts through a URL, show the link label or image alt text.
   return prefix.replace(/!?\[([^\]\r\n]*)\]\(<?https?:\/\/[^\s)`]*$/i, "$1");
 }
-export function ConversationList({ sourceId, localSourceId, directTitles, showArchive = false, threads, contacts, otherConversations = [], pendingPreviews, search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId, accountDirectory, devices }: {
+export function ConversationList({ hasMore, onRecover, sourceId, localSourceId, directTitles, showArchive = false, threads, contacts, otherConversations = [], pendingPreviews, search, filter, selected, loading, onOpen, onNew, notifications, organization, reading, localReading, detailOpen = true, defaultPinnedId, accountDirectory, devices }: {
+  hasMore: boolean; onRecover: (action: InboxRecovery) => void;
   sourceId?: string; localSourceId?: string;
   directTitles?: ReadonlyMap<string, string>; showArchive?: boolean; threads: ThreadSummary[]; contacts: Contact[]; otherConversations?: ConversationEntry[];
   pendingPreviews?: ReadonlyMap<string, string>;
@@ -347,10 +331,11 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
     : (b.updatedAt || 0) - (a.updatedAt || 0);
   const query = search.trim().toLowerCase();
   const grid = !sourceId && !query && !showArchive && filter === "all";
+  const matchesSearch = (chat: ConversationEntry) => showArchive === Boolean(preference(chat)?.archived) &&
+    (!query || `${chat.title} ${chat.searchTerms || ""}`.toLowerCase().includes(query));
   const filtered = allConversations.filter(chat => {
     if (sourceId && chat.sourceId !== sourceId) return false;
-    if (showArchive !== Boolean(preference(chat)?.archived)) return false;
-    if (!`${chat.title} ${chat.searchTerms || ""}`.toLowerCase().includes(query)) return false;
+    if (!matchesSearch(chat)) return false;
     switch (filter) {
       case "unread": return chatHasUnread(chat);
       case "pinned": return pinnedIds.has(chat.id);
@@ -603,7 +588,9 @@ export function ConversationList({ sourceId, localSourceId, directTitles, showAr
       <h3 className="im-attention-heading">{label}</h3>
       {items.map(chat => renderRow(chat, pinnedIds.has(chat.id)))}
     </section>) : recent.filter(chat => !inDevices(chat)).map(chat => renderRow(chat, false))}
-    {!loading && chats.length === 0 && <div className="im-list-empty"><span>{search ? t("chatlist.empty.search") : showArchive ? t("chatlist.empty.archive") : filter === "unread" ? t("chatlist.empty.unread") : filter === "pinned" ? t("chatlist.empty.pinned") : filter === "attention" ? t("chatlist.empty.attention") : filter === "group" ? t("chatlist.empty.group") : t("chatlist.empty.chats")}</span>{filter === "pinned" && !search && !showArchive && <small>{t("chatlist.empty.pinnedHint")}</small>}{filter === "all" && !sourceId && !search && !showArchive && <button type="button" onClick={onNew}>{t("chatlist.empty.startFirst")}</button>}</div>}
+    {!loading && chats.length === 0 && <InboxEmpty prefix="im" query={query} archived={showArchive}
+      filter={filter} device={sourceId} hasMore={hasMore} hasWiderMatch={() => allConversations.some(matchesSearch)}
+      onRecover={onRecover} onNew={onNew} />}
     {menu && menuChat && createPortal(<div ref={menuRef} className="im-conversation-menu" role="menu" tabIndex={-1} aria-label={t("chatlist.menu.label")} data-testid="im-conversation-menu" style={{ left: menu.x, top: menu.y, maxHeight: Math.max(96, innerHeight - menu.y - 8), overflowY: "auto" }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }} onKeyDown={e => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
       e.preventDefault(); const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]; const index = buttons.indexOf(document.activeElement as HTMLButtonElement);

@@ -51,7 +51,7 @@ export function WebWorkspace() {
       </section>
       <section className="friends-panel web-entry-account" aria-label={t("profile.home.accountTitle")}>
         {failureMessage && <FriendsFailure message={failureMessage} error={failure ?? friendsUnconfigured()}
-          step={t("friends.step.readAccount")} origin={location.origin} retry={refreshAccount} testId={error ? "friends-error" : "friends-unconfigured"} />}
+          step={t("friends.step.readAccount")} origin={location.origin} retry={refreshAccount} unconfigured={!error} />}
         {state?.enabled && <>
           {state.sessionExpired && <p role="status" data-testid="web-session-expired">{t("chatmedia.workspace.account.expired")}</p>}
           <FriendsSignIn<FriendsState> available={state.enabled && state.auth?.available === true} providers={state.auth?.providers} onSignedIn={setState} />

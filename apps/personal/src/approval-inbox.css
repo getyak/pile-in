@@ -13,7 +13,7 @@
   display: flex;
   justify-content: center;
   align-items: center;
-  min-height: 34px;
+  min-height: var(--pile-control-size);
   gap: 5px;
   padding: 4px 2px;
   border-radius: 7px;
@@ -78,7 +78,6 @@
 
 @media (max-width: 760px) {
   .im-approval-modes { margin-inline: 10px; }
-  .im-app .im-approval-modes button { min-height: 44px; }
 }
 @media (forced-colors: active) {
   .im-approval-modes button[aria-pressed="true"] { outline: 1px solid Highlight; }

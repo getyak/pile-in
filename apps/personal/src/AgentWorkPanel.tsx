@@ -1,3 +1,4 @@
+import { EmptyList } from "./InboxEmpty";
 import { useCallback, useEffect, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { api } from "./api";
@@ -34,7 +35,8 @@ export function useAgentWork(refreshToken?: unknown) {
   return { ...data, error, loading, reload, markSeen };
 }
 
-export function AgentWorkPanel({ allRows, search, loading, error, onOpen, onRead }: {
+export function AgentWorkPanel({ allRows, search, loading, error, onOpen, onRead, onClearSearch }: {
+  onClearSearch: () => void;
   allRows: readonly AgentWorkRow[];
   search: string;
   loading: boolean;
@@ -53,9 +55,9 @@ export function AgentWorkPanel({ allRows, search, loading, error, onOpen, onRead
   };
   if (error) return <p className="im-list-empty" role="alert" data-testid="im-agent-work-error">{error}</p>;
   if (loading && allRows.length === 0) return <p className="im-list-empty" role="status">{t("task.work.loading")}</p>;
-  if (rows.length === 0) return <p className="im-list-empty" role="status" data-testid="im-agent-work-empty">
+  if (rows.length === 0) return <EmptyList testId="im-agent-work-empty" onClear={search.trim() ? onClearSearch : undefined}>
     {search.trim() ? t("task.work.emptySearch") : t("task.work.empty")}
-  </p>;
+  </EmptyList>;
   return <div className="im-agent-work" data-testid="im-agent-work">
     {agentWorkGroups.map(([group, labelId]) => {
       const items = rows.filter(row => row.group === group);
