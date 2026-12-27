@@ -1,7 +1,7 @@
 import { noticeText } from "./workspace-feedback";
 import { Modal } from "./Modal";
 export { Modal } from "./Modal";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Download, FileText, Loader2, ShieldCheck, Trash2 } from "lucide-react";
 import { api, key } from "./api";
 import { desktopBridge } from "./native";
@@ -386,29 +386,39 @@ export function Preferences({
 const longValueLimit = 240;
 function DecisionValue({ value }: { value: unknown }) {
   useI18n();
-  const [open, setOpen] = useState(false);
   const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
-  if (text.length <= longValueLimit) return <dd>{text}</dd>;
+  return text.length <= longValueLimit ? <dd>{text}</dd> : <LongDecisionValue text={text} />;
+}
+
+function LongDecisionValue({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const valueId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = toggle.current;
+    if (button?.matches(":focus-visible")) {
+      button.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
+  }, [open]);
   const head = text.slice(0, longValueLimit).replace(/[\uD800-\uDBFF]$/, "");
-  const toggle = (
-    <button
-      type="button"
-      className="decision-value-toggle"
-      aria-expanded={open}
-      data-testid={`personal-decision-value-${open ? "collapse" : "expand"}`}
-      onClick={() => setOpen(current => !current)}
-    >
-      {open ? translate("approvals.value.collapse") : translate("approvals.value.expand")}
-    </button>
-  );
-  // A collapsed value never scrolls, so its count and toggle cannot hide
-  // below a fold. Once open, the toggle sticks to the top of the scroll box
-  // while the owner reads the rest of the value.
+  // Keep one button mounted across both states so keyboard focus survives.
+  // The preview precedes the button visually until the full value is open.
   return (
     <dd className={open ? "decision-value-open" : "decision-value-collapsed"}>
-      {open && toggle}
-      {open ? text : translate("approvals.value.collapsed", { head, count: numberFormat(activeLocale()).format(text.length) })}
-      {!open && toggle}
+      <button
+        type="button"
+        ref={toggle}
+        className="decision-value-toggle"
+        aria-expanded={open}
+        aria-controls={valueId}
+        data-testid={`personal-decision-value-${open ? "collapse" : "expand"}`}
+        onClick={() => setOpen(current => !current)}
+      >
+        {open ? translate("approvals.value.collapse") : translate("approvals.value.expand")}
+      </button>
+      <span id={valueId}>
+        {open ? text : translate("approvals.value.collapsed", { head, count: numberFormat(activeLocale()).format(text.length) })}
+      </span>
     </dd>
   );
 }

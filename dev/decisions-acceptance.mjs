@@ -46,6 +46,12 @@ try {
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
   page.on('pageerror', error => errors.push(error.message));
+  async function expectReviewTarget(id) {
+    const target = page.getByTestId(id);
+    await expect(target).toBeVisible();
+    const rect = await target.boundingBox();
+    assert.ok(rect && Math.min(rect.height, rect.width) >= 44, id + ' must be at least 44px in both directions');
+  }
   const openChat = () => page.goto(`${base}/?thread=${first.id}`);
   const inline = () => page.getByTestId('im-inline-decision').filter({ has: page.getByTestId('personal-decision').filter({ has: page.getByTestId('personal-decision-approve') }) });
   await openChat();
@@ -55,6 +61,17 @@ try {
   await page.getByTestId('im-nav-approvals').click();
   await page.getByTestId(`im-approval-${firstId}`).click();
   await expect(page.getByTestId('personal-decision')).toHaveAttribute('data-decision-id', firstId);
+  for (const id of ['im-approval-open-chat', 'im-approval-source-chat', 'personal-decision-preview-open',
+    'personal-decision-approve', 'personal-decision-reject', 'personal-decision-reuse-summary']) {
+    await expectReviewTarget(id);
+  }
+  const previewToggle = page.getByTestId('personal-decision-preview-open');
+  await previewToggle.press('Enter');
+  await expect(page.getByTestId('personal-decision-preview')).toBeVisible();
+  await previewToggle.press('Space');
+  await expect(page.getByTestId('personal-decision-preview')).toBeHidden();
+  await expect(previewToggle).toBeFocused();
+  assert.equal(calls.length, 0);
   await page.getByTestId('im-approval-open-chat').click();
   check('chat and inbox expose the same durable request before any dispatch');
   await expect(page.getByTestId('personal-decision-tool')).toContainText('write_note');
@@ -77,11 +94,42 @@ try {
   await expect(longScope).toContainText(`共 ${longText.length.toLocaleString('en-US')} 个字符`);
   await expect(longScope).not.toContainText('结尾标记');
   await page.screenshot({ path: join(output, 'long-argument-collapsed.png') });
-  await longScope.getByTestId('personal-decision-value-expand').click();
-  await expect(longScope).toContainText('结尾标记');
-  await page.screenshot({ path: join(output, 'long-argument-expanded.png') });
-  await longScope.getByTestId('personal-decision-value-collapse').click();
-  await expect(longScope).not.toContainText('结尾标记');
+  const expandValue = longScope.getByTestId('personal-decision-value-expand');
+  const collapseValue = longScope.getByTestId('personal-decision-value-collapse');
+  await expectReviewTarget('personal-decision-value-expand');
+  const valueId = await expandValue.getAttribute('aria-controls');
+  assert.ok(valueId);
+  for (const [width, height] of [[1200, 850], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await expandValue.focus();
+    await expandValue.press('Enter');
+    await expect(collapseValue).toBeFocused();
+    await expect(collapseValue).toHaveAttribute('aria-controls', valueId);
+    await expectReviewTarget('personal-decision-value-collapse');
+    await expect(collapseValue).toHaveAttribute('aria-expanded', 'true');
+    await expect(longScope).toContainText('结尾标记');
+    await expect(collapseValue).toBeInViewport({ ratio: 0.99 });
+    await collapseValue.press('End');
+    await expect.poll(() => collapseValue.evaluate(button => {
+      const viewport = button.parentElement;
+      return viewport.scrollTop > 0 && viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 2;
+    })).toBe(true);
+    await expect(collapseValue).toBeFocused();
+    await expect(collapseValue).toBeInViewport({ ratio: 0.99 });
+    assert.ok(await collapseValue.evaluate(button => {
+      const style = getComputedStyle(button);
+      const focusEdge = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      return button.offsetWidth >= button.parentElement.clientWidth - 1 &&
+        style.outlineStyle !== 'none' && focusEdge <= 0;
+    }), 'the full sticky row and keyboard focus ring must fit inside the scroller');
+    await page.screenshot({ path: join(output, width === 390 ? 'long-argument-narrow.png' : 'long-argument-expanded.png') });
+    await collapseValue.press('Space');
+    await expect(expandValue).toBeFocused();
+    await expect(expandValue).toHaveAttribute('aria-expanded', 'false');
+    await expect(expandValue).toBeInViewport();
+    await expect(longScope).not.toContainText('结尾标记');
+  }
+  await page.setViewportSize({ width: 1200, height: 850 });
   await page.getByTestId('personal-decision-reject').click();
   await expect.poll(async () => (await api(`/threads/${long.id}`)).decisions[0].state).not.toBe('pending');
   assert.equal(calls.length, 0);

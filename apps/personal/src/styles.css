@@ -965,7 +965,7 @@ kbd {
   color: var(--secondary);
 }
 .decision details {
-  margin: 15px 0;
+  margin: 6px 0;
   font-size: 11px;
   color: var(--secondary);
 }
@@ -992,16 +992,38 @@ kbd {
   overflow: auto;
 }
 .decision-scope dd.decision-value-open {
+  overscroll-behavior: contain;
   max-height: 320px;
 }
 /* A collapsed value must never look like a complete one, so nothing in it may
    hide below a fold: only an expanded value scrolls. */
 .decision-scope dd.decision-value-collapsed {
+  display: flex;
+  flex-direction: column;
   max-height: none;
   overflow: visible;
 }
+.decision-value-collapsed > .decision-value-toggle {
+  order: 1;
+  align-self: flex-start;
+}
+/* Cover a whole line when the text scrolls beneath the sticky control.
+   A short label alone would hide only the beginning of the line. */
+.decision-value-open > .decision-value-toggle {
+  width: 100%;
+  margin-top: 0;
+  padding-inline: 6px;
+  border-bottom: 1px solid var(--im-line, #dedee5);
+}
+.decision-value-open > .decision-value-toggle:focus-visible {
+  outline-offset: -2px;
+}
 .decision-value-toggle {
   display: block;
+  scroll-margin-block: 5px;
+  min-width: var(--pile-control-size, 44px);
+  min-height: var(--pile-control-size, 44px);
+  text-align: start;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -1016,10 +1038,14 @@ summary {
   cursor: pointer;
 }
 /* Keep the native disclosure marker in both regular and high-contrast themes. */
-.decision-preview-toggle {
+.decision-preview-toggle,
+.decision-grant-option > summary {
   display: list-item;
-  line-height: 24px;
-  min-height: 24px;
+  min-height: var(--pile-control-size, 44px);
+  padding-block: 11px;
+  font-size: 12px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
 }
 .decision-preview {
   max-height: 260px;
@@ -1031,6 +1057,11 @@ summary {
   background: #f5f1e8;
   border-radius: 6px;
 }
+.decision-actions > button,
+.decision-grant-option > button,
+.decision-grant > button {
+  min-height: var(--pile-control-size, 44px);
+}
 .decision-actions {
   display: flex;
   gap: 9px;
@@ -1041,7 +1072,7 @@ summary {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 18px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--secondary);
   line-height: 1.6;
 }

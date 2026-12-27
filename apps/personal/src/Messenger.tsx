@@ -176,6 +176,12 @@ const validCachedBootstrap = (value: unknown): Bootstrap | null => validBootstra
 const validCachedContacts = (value: unknown): Contact[] | null => validContactsCache(value) ? value : null;
 // Keep only the replay identity. A response can be lost after the task has already removed the entry.
 type Withdrawal = { threadId: string; messageId: string; clientId: string };
+// New rows and late layout updates should not push a focused disclosure out
+// of view while the reader is inspecting a long approval argument.
+function shouldFollowTimeline(node: HTMLElement, nearBottom: boolean) {
+  return nearBottom && !node.querySelector(".decision-value-toggle:focus-visible");
+}
+
 function pendingWithdrawal(storageKey: string) {
   const value = read<Withdrawal | null>(storageKey, null);
   return value && typeof value.threadId === "string" && /^thr_[\w-]+$/.test(value.threadId) &&
@@ -1279,15 +1285,16 @@ function Messenger() {
   useLayoutEffect(() => {
     const node = timeline.current;
     if (!node || screen !== "chats" || notificationRouting) return;
+    const follow = shouldFollowTimeline(node, nearBottom.current);
     if (orderedThread) {
       const previous = seenPublication.current?.threadId === orderedThread.id ? seenPublication.current : undefined;
       const latest = latestConversationPublication(orderedRows);
       const advanced = latest && (!previous?.row ||
         (previous.row.key !== latest.key && compareConversationRows(latest, previous.row) > 0));
       if (!previous || advanced) seenPublication.current = { threadId: orderedThread.id, row: latest };
-      if (previous && advanced && !nearBottom.current) setNewMessages(true);
+      if (previous && advanced && !follow) setNewMessages(true);
     }
-    if (nearBottom.current) node.scrollTop = node.scrollHeight;
+    if (follow) node.scrollTop = node.scrollHeight;
   }, [readTimeline, orderedThread, orderedRows, notificationRouting, screen, mobileDetail, visiblePendingText?.clientId]);
 
   useEffect(() => {
@@ -1299,7 +1306,9 @@ function Messenger() {
   useLayoutEffect(() => {
     const node = readTimeline.current;
     if (!node || notificationRouting || screen !== "chats") return;
-    const follow = () => { if (nearBottom.current) node.scrollTop = node.scrollHeight; };
+    const follow = () => {
+      if (shouldFollowTimeline(node, nearBottom.current)) node.scrollTop = node.scrollHeight;
+    };
     node.addEventListener("pile-plan-layout", follow);
     return () => node.removeEventListener("pile-plan-layout", follow);
   }, [readTimeline, notificationRouting, screen]);

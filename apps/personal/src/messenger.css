@@ -296,6 +296,7 @@
 .im-execution-record summary { cursor: pointer; padding: 4px 0; }
 .im-execution-record details p { line-height: 1.9; overflow-wrap: anywhere; margin: 8px 0; }
 .im-execution-record pre { max-width: 100%; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: 8px; background: var(--im-bg); }
+.im-header:has(+ .im-approval-content) > .im-text-button { min-height: var(--pile-control-size, 44px); }
 .im-approval-content { flex: 1; overflow: auto; padding: 28px clamp(20px, 5vw, 70px); }
 .im-approval-content h2 { font-size: 22px; font-weight: 550; margin: 16px 0 12px; }
 .im-approval-content > p { color: var(--im-muted); font-size: 12px; line-height: 1.9; margin-bottom: 28px; max-width: 460px; }
@@ -312,7 +313,8 @@
 .im-approval-source dt { color: var(--im-muted); }
 .im-approval-source dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .im-approval-source dd small { display: block; font-size: 11px; color: var(--im-muted); }
-.im-approval-source dd .im-text-button { padding: 0; min-height: 24px; text-align: left; white-space: normal; }
+.im-approval-source dl > div:has(.im-text-button) { align-items: baseline; }
+.im-approval-source dd .im-text-button { padding: 0; min-height: var(--pile-control-size, 44px); text-align: left; white-space: normal; }
 .im-approval-source dd .im-text-button svg { flex-shrink: 0; }
 .im-approval-request { margin: 0; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .im-approval-request.expanded { display: block; overflow: visible; -webkit-line-clamp: unset; }
@@ -678,7 +680,6 @@
 .im-inline-decision-source { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--im-muted); font-size: 12px; }
 .im-inline-decision .decision { padding: 18px; border: 1px solid var(--im-line); border-radius: 12px; background: var(--im-paper); overflow-wrap: anywhere; }
 .decision-grant-option, .decision-grant, .decision-original { margin-top: 12px; font-size: 12px; line-height: 1.7; color: var(--im-muted); }
-.decision-grant-option summary { cursor: pointer; min-height: 24px; line-height: 24px; }
 .decision-grant-option p, .decision-grant p { margin: 8px 0; }
 .decision-grant-option button, .decision-grant button { margin-top: 6px; }
 @media (max-width: 560px) { .im-inline-decision .decision { padding: 14px; } }
