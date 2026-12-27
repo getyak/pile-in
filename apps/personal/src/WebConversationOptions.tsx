@@ -22,6 +22,8 @@ export function DirectChatActions({ title, actions, model }: {
   const container = useRef<HTMLDivElement>(null);
   const restore = useRef(false);
   const [compact, setCompact] = useState(false);
+  const [lastAction, setLastAction] = useState<string>();
+  const target = actions.find(action => action.id === lastAction) ?? actions[0];
   // Measure the chat pane itself. The sidebar can be hidden without resizing the window.
   const minimumWidth = model ? 640 : 480;
   useLayoutEffect(() => {
@@ -29,7 +31,7 @@ export function DirectChatActions({ title, actions, model }: {
     const header = element?.closest("header");
     if (!element || !header) return;
     if (restore.current) {
-      element.querySelector<HTMLElement>("summary, button")?.focus({ preventScroll: true });
+      element.querySelector<HTMLElement>("[data-dialog-return]")?.focus({ preventScroll: true });
       restore.current = false;
     }
     function measure() {
@@ -43,10 +45,15 @@ export function DirectChatActions({ title, actions, model }: {
     observer.observe(header);
     return () => observer.disconnect();
   }, [compact, minimumWidth]);
-  return <>{model}<div className="im-direct-actions" ref={container}>
+  return <>{model}<div className="im-direct-actions" ref={container} data-dialog-focus-group=""
+    onFocusCapture={event => {
+      if (event.target.dataset.command) setLastAction(event.target.dataset.command);
+    }}>
     {compact ? <WebConversationOptions inHeader title={title} directActions={actions} />
       : actions.map(action => <button key={action.id} type="button" data-testid={action.id} className="im-icon"
-        title={action.label} aria-label={action.label} aria-haspopup="dialog" onClick={action.open}>{action.icon}</button>)}
+        data-command={action.id} data-dialog-return={target === action ? "" : undefined}
+        title={action.label} aria-label={action.label} aria-haspopup="dialog"
+        onClick={event => { event.currentTarget.focus(); action.open(); }}>{action.icon}</button>)}
   </div></>;
 }
 
@@ -78,6 +85,7 @@ export function WebConversationOptions({ organization, groupActions, directActio
       if (event.key !== "Escape") navigateFilters(event);
     }}>
     <summary className="web-icon-button" aria-label={t("chatmedia.options.menu.label", { title })}
+      data-dialog-return={directActions ? "" : undefined}
       data-testid={directActions ? "im-direct-more" : groupActions && !organization ? "im-group-more" : "web-chat-organization-menu"}>
       <Ellipsis size={20} aria-hidden="true" />
       {Boolean(requests) && <small>{requests}</small>}
@@ -88,7 +96,12 @@ export function WebConversationOptions({ organization, groupActions, directActio
         <Users size={16} aria-hidden="true" />{t("contacts.group.titleManage")}
       </button>}
       {commands?.map(action => <button key={action.id} type="button" className="web-button" data-testid={action.id}
-        aria-haspopup="dialog" onClick={event => { closeMenu(event.currentTarget); action.open(); }}>
+        data-command={directActions ? action.id : undefined} aria-haspopup="dialog"
+        onClick={event => {
+          if (directActions) event.currentTarget.focus();
+          closeMenu(event.currentTarget);
+          action.open();
+        }}>
         {action.icon}{action.label}
       </button>)}
       {approvalHistory && <button type="button" className="web-button" data-testid="im-chat-approval-history-open"

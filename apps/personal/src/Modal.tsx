@@ -27,6 +27,8 @@ export function Modal({
     const dialog = ref.current;
     if (!dialog) return;
     const previous = anchor ?? (document.activeElement as HTMLElement | null);
+    // A responsive toolbar can replace its trigger while a modal is open.
+    const focusGroup = previous?.closest("[data-dialog-focus-group]");
     dialog.showModal();
 
     const place = () => {
@@ -55,7 +57,8 @@ export function Modal({
       observer?.disconnect();
       if (anchor) window.removeEventListener("resize", place);
       dialog.close();
-      previous?.focus({ preventScroll: true });
+      const target = previous?.isConnected ? previous : focusGroup?.querySelector<HTMLElement>("[data-dialog-return]");
+      target?.focus({ preventScroll: true });
     };
   }, [anchor]);
   return (
