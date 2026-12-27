@@ -325,6 +325,7 @@ try {
   await reply.click();
   await expect(page.getByTestId('im-reply-preview')).toBeVisible();
   await page.getByTestId('im-cancel-reply').click();
+  await expect(page.getByTestId('im-message-input')).toBeFocused();
   await firstBody.click({ button: 'right' });
   await expect(select).toBeVisible();
   await messages.last().hover();
@@ -422,8 +423,12 @@ try {
       await expect(message.getByTestId('im-message-actions')).toHaveCSS('pointer-events', 'auto');
       await message.getByTestId('im-reply-message').tap();
       await expect(touch.getByTestId('im-reply-preview')).toBeVisible();
+      const cancelBounds = await touch.getByTestId('im-cancel-reply').boundingBox();
+      expect(cancelBounds?.width).toBeGreaterThanOrEqual(44);
+      expect(cancelBounds?.height).toBeGreaterThanOrEqual(44);
       await touch.getByTestId('im-cancel-reply').tap();
       await expect(touch.getByTestId('im-reply-preview')).toBeHidden();
+      await expect(touch.getByTestId('im-message-input')).toBeFocused();
     }
     const held = touch.getByTestId('im-message').first();
     const pointer = { isPrimary: true, pointerType: 'touch', clientX: 120, clientY: 160 };

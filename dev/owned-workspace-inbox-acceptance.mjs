@@ -413,7 +413,10 @@ try {
   }
   await answer.getByTestId('im-reply-message').click();
   await expect(composer).toBeFocused();
+  const beforeCancel = await composer.inputValue();
   await pane.getByTestId('im-cancel-reply').click();
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue(beforeCancel);
   await expect.poll(() => page.evaluate(() => window.completedReplySubmissions.length)).toBeGreaterThanOrEqual(2);
   const replySubmissions = await page.evaluate(() => window.completedReplySubmissions.slice(0, 2));
   assert.equal(replySubmissions[1], replySubmissions[0], 'Recover the relay admission with the same client ID');
