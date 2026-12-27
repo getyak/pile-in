@@ -976,12 +976,15 @@ function configureUpdates() {
       const contents = mainWindow?.webContents;
       if (!rendererReady || !contents || contents.isDestroyed() || !isOwnUrl(contents.getURL())) return "busy";
       const token = randomUUID();
-      switchingWorkspace = updatePreparing = true;
-      let stopped = false;
+      // Ask before blocking attachment IPC. A recording may finish while the
+      // host drains, and its File must still be uploadable until input freezes.
+      let reserved = false, stopped = false;
       try {
-        if (!await host.tryPrepareWorkspaceSwitch("update") || signal.aborted || nativeBusy()) return "busy";
-        if (!await prepareUpdateRenderer(contents, token) || signal.aborted || nativeBusy() || !rendererReady ||
-            contents.isDestroyed() || mainWindow?.webContents !== contents) return "busy";
+        if (!await prepareUpdateRenderer(contents, token) || signal.aborted || nativeBusy() || switchingWorkspace ||
+            quitting || !rendererReady || contents.isDestroyed() || mainWindow?.webContents !== contents) return "busy";
+        reserved = switchingWorkspace = updatePreparing = true;
+        if (!await host.tryPrepareWorkspaceSwitch("update") || signal.aborted || nativeBusy() ||
+            !rendererReady || contents.isDestroyed() || mainWindow?.webContents !== contents) return "busy";
         preparing();
         contents.session.flushStorageData();
         await host.stop(true, "graceful");
@@ -1000,14 +1003,16 @@ function configureUpdates() {
         catch { autoUpdater.off("error", reopen); reopen(); }
         return "installing";
       } finally {
-        if (!quitting) {
-          host.cancelWorkspaceSwitch();
-          if (stopped) await host.restart().catch(() => {});
-          if (!contents.isDestroyed()) contents.send(PERSONAL_IPC.cancelPrepareUpdate, token);
+        if (reserved) {
+          if (!quitting) {
+            host.cancelWorkspaceSwitch();
+            if (stopped) await host.restart().catch(() => {});
+          }
+          switchingWorkspace = updatePreparing = false;
+          if (quitRequestedDuringUpdate && !quitting) app.quit();
+          quitRequestedDuringUpdate = false;
         }
-        switchingWorkspace = updatePreparing = false;
-        if (quitRequestedDuringUpdate && !quitting) app.quit();
-        quitRequestedDuringUpdate = false;
+        if (!quitting && !contents.isDestroyed()) contents.send(PERSONAL_IPC.cancelPrepareUpdate, token);
       }
     },
   });
