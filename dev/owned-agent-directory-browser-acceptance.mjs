@@ -478,6 +478,18 @@ try {
   await independent.getByTestId('web-chat-more').click();
   await independent.getByTestId('web-chat-archive').click();
   await expect(threadLink(independent)).toBeVisible();
+  const archivedSearch = independent.getByTestId('web-conversation-search');
+  await archivedSearch.fill(source.name);
+  await expect(threadLink(independent)).toBeVisible();
+  await independent.getByTestId('web-chat-more').click();
+  await independent.getByTestId('web-filter-group').click();
+  await expect(threadLink(independent)).toHaveCount(0);
+  await independent.getByTestId('web-chat-expand-search').click();
+  await expect(archivedSearch).toBeFocused();
+  await expect(archivedSearch).toHaveValue(source.name);
+  await expect(threadLink(independent)).toBeVisible();
+  await expect(independent.getByTestId('web-conversations')).not.toHaveAttribute('data-detail', 'true');
+  await archivedSearch.fill('');
   await independent.screenshot({ path: join(AGENTROOM_EVIDENCE_DIR, 'owned-workspace-archive-390.png') });
   const openedRequest = (tab, threadId) => tab.waitForRequest(request => {
     if (request.url() !== endpoint || request.method() !== 'POST') return false;

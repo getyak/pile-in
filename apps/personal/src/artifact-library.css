@@ -410,6 +410,11 @@
     width: 38px;
   }
 }
+/* A short window cannot fit wrapped date filters above a separate results pane. */
+@media (max-height: 560px) {
+  .material-library { overflow-y: auto; overscroll-behavior: contain; }
+  .material-library-body { flex: none; overflow: visible; }
+}
 @media (prefers-reduced-motion: reduce) {
   .material-library-spinner {
     animation: none;

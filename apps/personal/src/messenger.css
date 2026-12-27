@@ -528,7 +528,7 @@
 .im-chat-identity { flex: 1; }
 .im-conversation-header { position: relative; min-height: 82px; border-bottom: 1px solid var(--im-line); gap: 18px; }
 .im-native .im-conversation-header { min-height: 86px; }
-.im-conversation-header .im-chat-identity { gap: 12px; flex: 1; min-width: 0; }
+.im-conversation-header .im-chat-identity { gap: 12px; flex: 1; min-width: 0; min-height: var(--pile-control-size); }
 .im-conversation-header .im-chat-contact-trigger {
   flex: 0 1 auto;
   gap: 8px;
@@ -543,6 +543,12 @@
 .im-conversation-header .im-chat-identity strong > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .im-conversation-header .im-chat-identity strong > svg { flex-shrink: 0; color: var(--im-muted); }
 .im-header-presence:empty { display: none; }
+/* Keep space for the title in Agent chats with extra tools. */
+.im-conversation-header > .im-icon,
+.im-conversation-header .im-header-actions:not(:has(> :nth-child(4))) > .im-icon {
+  width: var(--pile-control-size);
+  height: var(--pile-control-size);
+}
 .im-conversation-header .im-header-actions { margin-left: auto; }
 .im-message-avatar { align-self: flex-start; padding: 4px 0 0; border-radius: 10px; }
 .im-message.outgoing .prose, .im-message.outgoing .prose a { color: #fff; }

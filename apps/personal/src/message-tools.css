@@ -1,6 +1,6 @@
 /* One slot, with a second circle only when the chat supports both actions. */
 .im-message-actions {
-  --tools-size: 26px;
+  --tools-size: 36px;
   --tools-ink: var(--im-muted, var(--web-muted, #697080));
   flex: none;
   align-self: center;
@@ -13,9 +13,6 @@
 }
 .im-message-actions:not(:has(.message-tools-panel > button)) { display: none; }
 .im-message-actions:has([data-reply]):has(.im-reaction-trigger) { width: calc(2 * var(--tools-size) + 2px); }
-@media (pointer: coarse) {
-  .im-message-actions { --tools-size: 36px; }
-}
 
 /* An open menu or picker owns the row, then touch/keyboard, then hover. */
 body:not(:has(.message-tools-panel:popover-open, .im-reaction-trigger[data-state="open"], .im-message-actions:is([data-keyboard], [data-tapped])))

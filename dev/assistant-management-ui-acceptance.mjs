@@ -187,6 +187,13 @@ try {
     assert.ok(await page.getByTestId('im-local-picker').evaluate(element => element.scrollWidth <= element.clientWidth + 1));
     await page.screenshot({ path: join(output, `02-layout-${width}-${height}-${mode}.png`) });
   }
+  await page.setViewportSize({ width: 390, height: 360 });
+  const settings = page.getByTestId('im-local-connect');
+  await settings.focus();
+  await expect(settings).toBeInViewport({ ratio: 0.95 });
+  await page.getByTestId('im-local-search').focus();
+  await expect(page.getByTestId('im-local-search')).toBeInViewport({ ratio: 0.95 });
+  check('keyboard focus can move between connection settings and search in a short window');
   const count = bodies.length;
   await page.getByTestId('personal-modal-close').click();
   await page.setViewportSize({ width: 1200, height: 850 }); await open();
