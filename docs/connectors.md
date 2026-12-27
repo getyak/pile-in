@@ -7,7 +7,7 @@ The public Mac workflow builds **Core**. It omits the native Grok Bot, Muse, Cha
 | Build | Command | Update assets |
 | --- | --- | --- |
 | Core | `pnpm package:mac:core` | `Pile-In-Core-…` |
-| Local compatibility | `pnpm package:mac` or `pnpm dev:desktop` with the default environment | historical `AgentRoom-…` and `Pile-In-…` only |
+| Local compatibility | `pnpm package:mac` or `pnpm dev:desktop` with the default environment | historical `AgentRoom-…` and `Pile-In-…`, or [privately staged compatibility builds](../apps/desktop/README.md#private-compatibility-updates) on enrolled Macs |
 
 **Switching to Core is manual.** Keep your previous app available and quit it before opening Core. Existing installations do not pick up Core ZIPs through the updater. Core cannot install compatibility updates either. The executable and bundle identities stay unchanged. No compatibility ZIP is published by this workflow.
 

@@ -154,11 +154,27 @@ Group sharing now uses ordinary Messenger threads and the normal worker ledger. 
 
 ## macOS updates
 
-Packaged personal mode checks the canonical GitHub Releases in the background after launch, every four hours, and on resume with a 30-minute interval between automatic checks. The Pile In menu can check immediately. A newer release with a ZIP for the running architecture and connector profile appears above Refresh in the lower-left rail. Hover or focus shows the current and target versions. Clicking downloads the selected ZIP and verifies GitHub's SHA-256 and size. For in-app installation, Pile In also checks the bundle identity, version, architecture and minimum macOS version. Electron's native updater verifies the app's designated code-signing requirement before installation.
+Packaged personal mode checks the canonical GitHub Releases in the background on launch, roughly every 30 minutes, and when the main window regains focus or the Mac wakes (at most once per five minutes on focus or wake). A failed request is retried in one to two minutes. The Pile In menu can check immediately. A newer release with a ZIP for the running architecture and connector profile shows a blue **Update** button above Refresh in the lower-left rail. The button shows transfer progress after a click. Hover or focus shows the current and target versions. Clicking downloads the selected ZIP and verifies GitHub's SHA-256 and size. For in-app installation, Pile In also checks the bundle identity, version, architecture and minimum macOS version. Electron's native updater verifies the app's designated code-signing requirement before installation.
 
 Pile In keeps running during the download. Slow transfers can continue as long as bytes arrive. A stalled transfer times out after two minutes and can be retried. Before restarting it checks the owned workspace and native services for pending work. If blocked, it shows an inline reminder and retries in the background. **稍后更新** cancels the scheduled restart. Once idle, the app freezes new mutations, flushes local draft storage and waits for the owned utility to exit gracefully. An idle update restarts without a confirmation dialog and reopens the current conversation when available.
 
-For existing ad-hoc or development-signed packages and read-only installs, the button saves the verified ZIP to Downloads for manual installation. The first Developer ID release must be installed manually. Source builds, the isolated test workspace and automation instances skip release checks.
+For public downloads on existing ad-hoc or development-signed packages and read-only installs, the button saves the verified ZIP to Downloads for manual installation. The first Developer ID release must be installed manually. Source builds, the isolated test workspace and automation instances skip release checks.
+
+### Private compatibility updates
+
+A maintainer can provision a development-signed compatibility installation with a private inbox. This is separate from public Core distribution. Build with the same pinned Apple Development identity each time. The first install must already contain inbox support and use the same identity. Never replace an ad-hoc app through the native updater.
+
+```sh
+pnpm package:mac
+node dev/stage-local-mac-update.mjs \
+  "apps/desktop/dist/AgentRoom-darwin-$(node -p process.arch)/AgentRoom.app" \
+  "$HOME/Library/Application Support/AgentStudio/compatibility-updates"
+```
+
+Use a private directory (mode 0700) under the normal profile. For another Mac, deliver the ZIP named by its SHA-256 first, then atomically replace `current.json` in that directory. Restart once when enrolling the installation. While enrolled, Pile In checks only this inbox at launch and every minute. The operator must stage each new signed compatibility release. For an unenrolled machine, GitHub is still the only source. Core never reads the private inbox.
+
+A click verifies the size, checksum, connector profile and Mac bundle metadata. Electron then enforces the running app’s designated signing requirement. The renderer cannot supply a path, URL or signing identity. Keep the inbox and installed app outside any shared directory. To leave the private channel, move the index out of the inbox while Pile In is closed.
+
 
 The [macOS release workflow](../../.github/workflows/macos-release.yml) runs when you push a `v<version>` tag to `getyak/pile-in`. Tag a commit on `main` whose desktop package version matches the tag. For example, with desktop version `0.2.0-alpha.7`, push `v0.2.0-alpha.7`. The workflow checks the Core build before signing, builds for Apple Silicon, signs with Hardened Runtime, notarizes and staples the app, and verifies the bundle and ZIP. It uploads the update ZIP, `SHA256SUMS.txt` and `release.json` to a draft. GitHub's asset digests must match before the release becomes public. The workflow then reads the public metadata with the same archive selector used by the desktop client. For a transient failure, rerun the failed jobs in Actions. If release tooling changed, open **Publish macOS release** in Actions and dispatch it on `main` with the original tag. The build still uses the original tagged commit.
 

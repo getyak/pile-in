@@ -87,7 +87,7 @@ pnpm start:personal
 
 ## 文档与检查
 
-- [macOS 自动更新](../../apps/desktop/README.md#macos-updates)从 GitHub Releases 检查新版本。兼容版本会在左下角提示。首次手动安装经过公证的 Developer ID 版本后即可在应用内安装后续更新。
+- [macOS 自动更新](../../apps/desktop/README.md#macos-updates)从 GitHub Releases 检查新版本。有同渠道新版时，左下角刷新按钮上方会出现「更新」。点击一次即可下载、校验并在任务结束后重启。公开 Core 首次需安装公证版。保留连接器的本地版本可以[配置私有签名更新](../../apps/desktop/README.md#private-compatibility-updates)。
 - [设计裁决](design.md)
 - [Mac 决策记录](macos-decision.md)
 - [macOS 原生验收](macos-acceptance.md)
