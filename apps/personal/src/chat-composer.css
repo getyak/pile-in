@@ -167,3 +167,5 @@
   .chat-composer .im-send { border: 1px solid ButtonText; }
   .chat-composer .im-send:disabled { border-color: GrayText; color: GrayText; }
 }
+
+.im-composer-reconnect { padding: 4px 0 8px; font-size: 12px; line-height: 1.5; color: var(--im-muted); }

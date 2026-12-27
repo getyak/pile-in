@@ -1634,7 +1634,18 @@ function Messenger() {
       appendClaim.current = undefined; setAppendInFlight(false); sendingRef.current = false; setSendingScope(undefined);
     }
   };
-  const submitComposer = () => (appendTarget && appendMode !== "reply" ? sendAppend() : send());
+  // A restored draft can be edited before bootstrap finishes. An early Enter
+  // requests feedback only. Never replay a send when the connection returns.
+  const [interruptedSubmit, setInterruptedSubmit] = useState(false);
+  useEffect(() => { setInterruptedSubmit(false); }, [localChatId, friendsChat, composerText, draft.revision]);
+  const submitComposer = () => {
+    if (!connected) {
+      if (!draft.pending && (composerText.trim() || draft.attachments.length)) setInterruptedSubmit(true);
+      return;
+    }
+    setInterruptedSubmit(false);
+    return appendTarget && appendMode !== "reply" ? sendAppend() : send();
+  };
   const withdrawFeedback = useActionFeedback();
   const [withdrawingId, setWithdrawingId] = useState("");
   // Wait for the signed-in identity rather than orphaning a receipt under the local-only key.
@@ -3062,6 +3073,9 @@ function Messenger() {
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
             disabled={!connected || sending || Boolean(draft.pending)} onChange={workspaceFiles => editDraft({ workspaceFiles })} />}
+          {interruptedSubmit && !draft.pending && <div className="im-composer-reconnect" data-testid="im-composer-reconnect" role="status">
+            {translate(connected ? "messenger.composer.reconnected" : "messenger.composer.notSentOffline")}
+          </div>}
           {draft.pending && !rejectedSend && !confirmedText && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">{translate("messenger.composer.retryHint")}</div>}
           {mentions.picker}
           {!retryRun && !rejectedSend && directoryRecovery}
