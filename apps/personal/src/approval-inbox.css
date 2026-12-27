@@ -72,7 +72,7 @@
 .im-approval-entry-meta > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .im-approval-entry-meta time { margin-inline-start: auto; flex: none; font-variant-numeric: tabular-nums; }
 .im-approval-technical { margin-top: 7px; font-size: 12px; color: var(--im-muted); overflow-wrap: anywhere; }
-.im-approval-technical summary { cursor: pointer; }
+.im-approval-technical summary { cursor: pointer; min-height: var(--pile-control-size, 44px); padding-block: 11px; line-height: 22px; }
 .im-approval-receipt > span { flex: 1; min-width: 0; }
 .im-approval-receipt > button { flex: none; }
 

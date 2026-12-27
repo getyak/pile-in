@@ -405,7 +405,7 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Decision / approve / reject | `personal-decision`, `personal-decision-approve`, `personal-decision-reject` |
 | Exact tool or message preview | `personal-decision-preview-open`, `personal-decision-preview` |
 | Readable MCP tool name / readback plan | `personal-decision-tool`, `personal-decision-readback` |
-| Readable argument list / long argument value: expand / collapse (one pair per value longer than 240 characters) | `personal-decision-scope`, `personal-decision-value-expand`, `personal-decision-value-collapse` |
+| Readable arguments. Each value longer than 240 characters has one toggle that keeps focus and its `aria-controls` target when expanding or collapsing | `personal-decision-scope`, `personal-decision-value-expand`, `personal-decision-value-collapse` |
 | Inline decision (same `data-decision-id` as inbox) | `im-inline-decision` |
 | Repeat authorization disclosure | `personal-decision-reuse-summary` |
 | Exact conversation authorization / status / revoke | `personal-decision-approve-conversation`, `personal-decision-grant`, `personal-decision-revoke` |
