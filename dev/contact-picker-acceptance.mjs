@@ -91,20 +91,47 @@ try {
   await expect(page.getByTestId('im-member-design')).toHaveCount(0);
   await page.getByTestId('im-group-search').press('Enter');
   await expect(page.getByTestId('im-group-editor')).toBeVisible();
-  await page.getByTestId('im-group-search-clear').click();
+  const search = page.getByTestId('im-group-search');
+  const reviewChoice = page.getByTestId('im-member-review');
+  await search.press('ArrowDown');
+  await expect(reviewChoice).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(reviewChoice).not.toBeChecked();
+  await expect(page.getByTestId('im-group-editor')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(reviewChoice).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('Claude Code');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(page.getByTestId('im-member-offline')).toBeHidden();
+  await expect(page.getByTestId('im-group-selection-count')).toHaveText('4');
   await page.getByTestId('im-member-design').focus(); await page.keyboard.press('Space');
   await expect(page.getByTestId('im-selected-design')).toHaveCount(0);
   await page.keyboard.press('Space'); await expect(page.getByTestId('im-selected-design')).toBeVisible();
   check('search, categories, empty states and keyboard toggles retain selection without reordering');
 
-  for (const [width, height, mode] of [[1200,800,'dark'], [560,800,'light'], [390,680,'light'], [820,480,'light']]) {
+  for (const [width, height, mode] of [[1200,800,'dark'], [560,800,'light'], [390,680,'light'], [320,480,'dark'], [820,480,'light']]) {
     await page.setViewportSize({ width, height }); await page.emulateMedia({ colorScheme: mode, reducedMotion: 'reduce' });
     await bounds(); await capture(`02-layout-${width}-${height}-${mode}`);
     await page.getByTestId('im-group-settings-toggle').click();
-    await expect(page.getByTestId('im-group-silence')).toBeVisible();
+    await expect(page.getByTestId('im-group-silence')).toBeInViewport({ ratio: 0.95 });
+    await expect(page.getByTestId('im-group-silence')).toHaveAccessibleName('Agent 回复要求');
+    await expect.poll(async () => {
+      const summary = await page.getByTestId('im-group-settings-toggle').boundingBox();
+      const label = await page.getByTestId('im-group-reply-label').boundingBox();
+      return label.y - summary.y - summary.height;
+    }).toBeGreaterThanOrEqual(-1);
+    for (const id of ['personal-modal-close', 'im-group-filter-human', 'im-member-remove-review', 'im-group-save', 'im-group-cancel', 'im-group-settings-toggle']) {
+      const rect = await page.getByTestId(id).boundingBox();
+      assert.ok(rect.height >= 44 && rect.width >= 44, id + ' at ' + width);
+    }
     await expect(page.getByTestId('im-policy-design')).toHaveAttribute('aria-label', '产品品味官 @design的响应策略');
     await expect(page.getByTestId('im-policy-review')).toHaveAttribute('aria-label', '产品品味官 @review的响应策略');
     await bounds(); await capture(`03-settings-${width}-${height}-${mode}`);
+    await page.getByTestId('im-member-remove-review').focus();
+    await expect(page.getByTestId('im-member-remove-review')).toBeInViewport({ ratio: 0.95 });
     await page.getByTestId('im-group-settings-toggle').click();
   }
   check('long directory, dark mode, reduced motion and narrow/short layouts keep controls reachable');
@@ -127,6 +154,7 @@ try {
 
   await open();
   await page.getByTestId('im-member-remove-design').click();
+  await expect(page.getByTestId('im-member-remove-review')).toBeFocused();
   await page.getByTestId('im-group-cancel').click();
   await open(); await expect(page.getByTestId('im-selected-design')).toBeVisible();
   await page.keyboard.press('Escape');
