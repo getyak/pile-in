@@ -441,7 +441,8 @@ try {
   await expect(page.getByTestId('im-group-editor')).toHaveCount(0);
   await page.getByTestId('im-message-input').fill('@pi 请回复'); await page.getByTestId('im-send').click();
   await expect(page.getByTestId('im-message-input')).toHaveValue('@pi 请回复');
-  await expect(page.getByTestId('im-main')).toContainText('暂时不能回复');
+  await expect(page.getByTestId('im-error')).toBeInViewport();
+  await expect(page.getByTestId('im-error')).toContainText('暂时不能回复');
   await page.getByTestId('im-message-input').fill('@research 改发给可用的伙伴'); await page.getByTestId('im-send').click();
   await waitThread(groupId, t => t.messages.some(m => m.text === '@research 改发给可用的伙伴') && t.runs.at(-1)?.status === 'completed');
   check('a rejected message can be corrected without replaying the rejected target');
