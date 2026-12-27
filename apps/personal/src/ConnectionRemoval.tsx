@@ -40,7 +40,7 @@ export function ConnectionRemoval({ target, name, testId, busy, remove }: {
       <Icon size={16} aria-hidden="true" />
     </button>
     {open && <Modal className="im-dialog connection-removal" title={t(preset ? "connections.removal.disconnectTitle" : "connections.removal.title")}
-      onClose={() => setOpen(false)}>
+      dismissDisabled={busy} onClose={() => setOpen(false)}>
       <div className="connection-removal-review" data-testid="personal-removal-review">
         <div className="connection-removal-copy">
           <bdi>{name}</bdi>

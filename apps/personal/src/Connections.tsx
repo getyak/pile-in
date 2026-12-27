@@ -617,6 +617,7 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     const tokenPreset = preset.auth === "token";
     const stale = Boolean(preset.authorization);
     const connectionName = data.connections.find(item => item.id === preset.connectionId)?.name;
+    const removalName = connectionName || preset.name;
     const connected = Boolean(preset.connectionId) && !stale;
     const website = webLink(preset.website);
     const linkLabel = tokenPreset ? t("connections.preset.howToGetToken") : t("connections.preset.learnMore");
@@ -637,9 +638,9 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
             setPresetTokens({});
           }}>{tokenForm === preset.id ? t("common.cancel") : t("catalog.byToken")}</button>
         : <button type="button" className="integration-button" data-testid={`personal-preset-connect-${preset.id}`} disabled={Boolean(busy)} onClick={() => void perform(`preset-${preset.id}`, async () => { await api("/integrations/connect", bodyFor(`preset-${preset.id}`, { presetId: preset.id })); requestBodies.current.delete(`preset-${preset.id}`); })}>{busy === `preset-${preset.id}` ? t("connections.preset.checking") : t("connections.connect")}</button>}
-        {preset.connectionId && <ConnectionRemoval key={preset.connectionId} target="preset" name={connectionName || preset.name} busy={Boolean(busy)}
+        {preset.connectionId && <ConnectionRemoval key={preset.connectionId} target="preset" name={removalName} busy={Boolean(busy)}
           testId={`personal-preset-disconnect-${preset.id}`}
-          remove={removal(`disconnect-${preset.id}`, () => removeConnection({ id: preset.connectionId!, name: preset.name }))} />}</>}>
+          remove={removal(`disconnect-${preset.id}`, () => removeConnection({ id: preset.connectionId!, name: removalName }))} />}</>}>
       {tokenPreset && !preset.connectionId && (!pluginSearch || tokenForm === preset.id) && <form className="connection-form integration-address-form" onSubmit={event => {
         event.preventDefault();
         void perform(`preset-${preset.id}`, async () => {

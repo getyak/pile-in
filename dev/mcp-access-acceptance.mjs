@@ -214,12 +214,22 @@ try {
     check('review and cancel leave local access and the remote grant untouched');
     await page.emulateMedia({ colorScheme: 'light' });
     await page.setViewportSize({ width: 1100, height: 820 });
-    await page.route('**/api/connections/' + connection.id, route => {
+    let releaseRemoval;
+    const holdRemoval = new Promise(resolve => { releaseRemoval = resolve; });
+    await page.route('**/api/connections/' + connection.id, async route => {
       assert.equal(route.request().method(), 'DELETE');
+      await holdRemoval;
       return route.fulfill({ status: 409, json: { error: { code: 'connection_in_use', message: '合成任务仍在使用此连接。' } } });
     }, { times: 1 });
     await remove.click();
     await confirm.click();
+    try {
+      await expect(confirm).toHaveAttribute('aria-busy', 'true');
+      await page.keyboard.press('Escape');
+      await expect(confirmation).toBeVisible();
+      await expect(reviewDialog.getByTestId('personal-modal-close')).toBeDisabled();
+      await expect(cancel).toBeDisabled();
+    } finally { releaseRemoval(); }
     await expect(confirmation).toContainText('合成任务仍在使用此连接。');
     await expect(cancel).toBeFocused();
     assert.equal(revocations.length, beforeRevocations);

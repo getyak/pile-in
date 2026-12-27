@@ -8,12 +8,14 @@ export function Modal({
   title,
   children,
   onClose,
+  dismissDisabled = false,
   className = "",
   anchor,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  dismissDisabled?: boolean;
   className?: string;
   anchor?: HTMLElement;
 }) {
@@ -66,10 +68,10 @@ export function Modal({
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        closeRef.current();
+        if (!dismissDisabled) closeRef.current();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) closeRef.current();
+        if (!dismissDisabled && event.target === event.currentTarget) closeRef.current();
       }}
     >
       <div className="modal-inner">
@@ -79,6 +81,7 @@ export function Modal({
             className="icon-button"
             type="button"
             data-testid="personal-modal-close"
+            disabled={dismissDisabled}
             aria-label={translate("common.close")}
             title={translate("common.close")}
             onClick={onClose}
