@@ -20,6 +20,16 @@ let onboardingComplete = true;
 let publishedInvite = null;
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
 
+async function expectPlanToggleExposed(page) {
+  const toggle = page.getByTestId('im-agent-runs-open');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(() => toggle.evaluate(button => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    return [4, height / 2, height - 4].every(offset =>
+      button.contains(document.elementFromPoint(x + width / 2, y + offset)));
+  }), { message: 'The profile header must leave the entire plan toggle reachable' }).toBe(true);
+}
+
 async function importSoulMarkdown(page) {
   const editor = page.getByTestId('im-agent-soul-text');
   await page.evaluate(() => {
@@ -320,6 +330,7 @@ try {
   assert.equal(controls.researcher.plans[0].scheduler.allowTools, true);
   await page.getByTestId('im-agent-runs-open').evaluate(el => el.scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: join(output, 'plans.png') });
+  await expectPlanToggleExposed(page);
   await page.getByTestId('im-plan-default').click();
   await expect(page.getByTestId('im-agent-goal')).toHaveValue(originalGoal);
   check('independent plan selection keeps time and background permissions separate');
@@ -384,8 +395,12 @@ try {
   await expect(page.getByTestId('im-plan-open-researcher-plan_morning')).toHaveCount(0);
   await page.getByTestId('im-plan-filter-all').click();
   await page.getByTestId('im-plan-search').fill('整理阅读笔记');
+  await page.setViewportSize({ width: 320, height: 568 });
   await page.getByTestId('im-plan-open-researcher-plan_morning').click();
   await expect(page.getByTestId('im-plan-title')).toHaveValue('整理阅读笔记');
+  await page.screenshot({ path: join(output, 'review-plan-narrow.png') });
+  await expectPlanToggleExposed(page);
+  await page.setViewportSize(originalSize);
   const slot = morning.nextRunAt;
   await page.getByTestId('im-plan-preview').click();
   await expect(page.getByTestId('im-agent-history')).toContainText('试运行');
@@ -398,6 +413,7 @@ try {
   await page.getByTestId('im-plan-review').first().click();
   await expect(page.getByTestId('im-agent-runs-open')).toContainText('1 份待确认');
   await expect(page.getByTestId('im-agent-goal')).toHaveValue(draft.goal.text);
+  await expectPlanToggleExposed(page);
   await expect(page.getByTestId('im-plan-tools')).not.toBeChecked();
   await page.getByTestId('im-agent-goal').fill('每周整理阅读笔记，附上原文链接。');
   await page.getByTestId('im-plan-enable').click();

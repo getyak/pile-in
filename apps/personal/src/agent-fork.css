@@ -1,7 +1,12 @@
 .im-app .im-dialog.im-agent-dialog.modal { width: min(504px, calc(100vw - 24px)); }
-.im-app .im-dialog.im-agent-dialog .modal-header { padding: 13px 20px; position: sticky; top: 0; z-index: 3; }
+.im-app .im-dialog.im-agent-dialog .modal-header { padding: 13px 20px; }
 .im-app .im-dialog.im-agent-dialog .modal-header h2 { font-size: 15px; font-weight: 620; }
-.im-agent-dialog .im-agent-profile { padding: 0 clamp(16px, 4vw, 24px) 22px; }
+.im-agent-dialog .im-agent-profile {
+  min-height: 0;
+  overflow-y: auto;
+  scroll-padding-block: 6px;
+  padding: 0 clamp(16px, 4vw, 24px) 22px;
+}
 .im-agent-dialog .im-agent-profile-identity {
   grid-template-columns: auto minmax(0, 1fr);
   gap: 18px;
@@ -124,7 +129,7 @@
 }
 
 .im-app .im-dialog.im-agent-dialog.modal { height: fit-content; }
-.im-app .im-dialog.im-agent-dialog .modal-inner { height: auto; }
+.im-app .im-dialog.im-agent-dialog .modal-inner { height: auto; overflow: hidden; }
 @media (prefers-color-scheme: dark) {
   .im-agent-dialog .profile-card-surface { --profile-accent: #acb4ff; }
   .im-agent-dialog .profile-quick-actions .profile-fork { background: #414ac6; }
