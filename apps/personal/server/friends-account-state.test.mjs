@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { contactPreferenceRequest, createFriendsAccountState, hasSyncedContactLabels } from '../src/friends-account-state.ts';
+import { agentPageKey, contactPreferenceRequest, ConversationPages, createFriendsAccountState, hasSyncedContactLabels } from '../src/friends-account-state.ts';
 
 const origin = 'https://friends.example';
 const signedOut = { enabled: true, profile: null, relationships: [], invitation: null, auth: { required: true, available: true, signedIn: false } };
@@ -11,6 +11,33 @@ function deferred() {
   const promise = new Promise((accept, fail) => { resolve = accept; reject = fail; });
   return { promise, resolve, reject };
 }
+
+test('a clear reaches reopened Agent views without removing newer replies or another account', async () => {
+  const pages = new ConversationPages();
+  const other = new ConversationPages();
+  const pending = deferred();
+  const old = agentPageKey('agent', 'v1');
+  const current = agentPageKey('agent', 'v2');
+  const visible = agentPageKey('agent-new');
+  pages.put(old, { epoch: 1 });
+  other.put(old, { epoch: 1 });
+  pages.put(current, { epoch: 2 });
+  pages.put(visible, { epoch: 1 });
+  const stale = pages.read(old, () => pending.promise);
+  const history = [];
+  const unsubscribe = pages.onAgentClear((agent, epoch) => history.push([agent, epoch]));
+  pages.agentCleared('agent', 2);
+  pending.resolve({ epoch: 1 });
+  await assert.rejects(stale, { name: 'AbortError' });
+  assert.equal(pages.peek(old), undefined);
+  assert.equal(other.peek(old).epoch, 1);
+  assert.equal(pages.peek(current).epoch, 2);
+  assert.equal(pages.peek(visible).epoch, 1);
+  unsubscribe();
+  pages.agentCleared('agent', 1);
+  assert.equal(pages.peek(current).epoch, 2);
+  assert.deepEqual(history, [['agent', 2]]);
+});
 
 test('explicitly cleared contact labels survive both account response shapes', () => {
   const state = signedIn('Alice');

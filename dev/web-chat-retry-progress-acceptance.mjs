@@ -72,6 +72,8 @@ try {
   const clears = [];
   let finishClear;
   const clearGate = new Promise(done => { finishClear = done; });
+  let finishAway;
+  const awayGate = new Promise(done => { finishAway = done; });
   let searchReads = 0;
   let searchMode = 'fail';
   let searchOutcome = 'fail';
@@ -86,6 +88,12 @@ try {
     }
     if (body.action === 'clear-history') {
       clears.push(body.revision);
+      if (clears.length === 3) {
+        await awayGate;
+        epoch++;
+        return route.fulfill({ json: { epoch } });
+      }
+      if (clears.length > 3) return route.fulfill({ ...chatFailure, status: 404 });
       if (clears.length === 1) {
         revision = 'newer';
         return route.fulfill({ status: 409, json: { error: { code: 'web_agent_history_changed', message: '聊天记录有更新，未清空。' } } });
@@ -98,6 +106,9 @@ try {
     if (body.action === 'chat') {
       chatReads++;
       const mode = chatMode;
+      if (mode === 'gap') {
+        return route.fulfill({ json: { turns: [turn(body.before ? 'missed' : 'newest')], hasMore: !body.before, epoch, revision: 'newest' } });
+      }
       if (body.before) {
         olderStarted = true;
         await olderGate;
@@ -361,10 +372,12 @@ try {
   await expect(turns.last()).toContainText('new');
   await expect(confirmClear).toHaveCount(0);
   await expect(agentPage.getByTestId('web-agent-error')).toContainText('未清空');
+  await expect(clearButton).toBeFocused();
   expect(clears).toEqual([]);
   await clearButton.click();
   await confirmClear.click();
   await expect(turns.last()).toContainText('newer');
+  await expect(draft).toBeFocused();
   await expect(confirmClear).toHaveCount(0);
   await expect(draft).toHaveValue('保留草稿');
   expect(clears).toEqual(['new']);
@@ -389,6 +402,49 @@ try {
   await expect(confirmClear).toHaveCount(0);
   await expect(clearButton).toBeDisabled();
   expect(clears).toEqual(['new', 'newer']);
+
+  // Clearing outlives its original view. Reopening before a late receipt may
+  // already have read the old page. A failing next read cannot restore it.
+  chatMode = 'paged';
+  await historyRetry.click();
+  await expect(clearButton).toBeEnabled();
+  await clearButton.click();
+  await confirmClear.click();
+  await expect.poll(() => clears.length).toBe(3);
+  const back = agentPage.getByTestId('web-chat-back');
+  const reopen = agentPage.getByTestId('web-agent-conversation');
+  await back.click();
+  await reopen.click();
+  await expect(clearButton).toBeEnabled();
+  await expect(turns).toHaveCount(1);
+  chatMode = 'fail';
+  finishAway();
+  await expect(turns).toHaveCount(0);
+  await expect(historyRetry).toBeVisible();
+  await back.click();
+  await reopen.click();
+  await expect(historyRetry).toBeVisible();
+  await expect(turns).toHaveCount(0);
+  await expect(draft).toHaveValue('保留草稿');
+  console.log('PASS a clear receipt reaches a reopened view and evicts old cached history on a failed read');
+
+  chatMode = 'paged';
+  revision = 'returned';
+  await historyRetry.click();
+  await expect(turns.last()).toContainText('returned');
+  chatMode = 'gap';
+  await agentPage.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(turns.last()).toContainText('newest');
+  await older.click();
+  await expect(turns.first()).toContainText('missed');
+  await expect(turns).toHaveCount(2);
+  await clearButton.click();
+  chatMode = 'fail';
+  await confirmClear.click();
+  await expect(historyRetry).toBeVisible();
+  await expect(turns).toHaveCount(0);
+  await expect(confirmClear).toHaveCount(0);
+  console.log('PASS disjoint pages retain a cursor and a refused clear immediately revokes the old history');
 
   // Owned workspace chat retry: its read opens through the workspace relay, so the
   // acceptance answers that submit/result pair instead of a studio backend.

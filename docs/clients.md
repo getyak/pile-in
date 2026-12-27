@@ -1057,6 +1057,8 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 
 `web-agent-clear` 展开 `web-agent-clear-review`，焦点先到 `web-agent-clear-cancel`。取消或按 Esc 将焦点还给清空入口。提交 `web-agent-clear-confirm` 时，确认区标记 `aria-busy`。聊天记录更新使旧确认失效，`web-agent-error` 提示重新查看，保留草稿。失去读取权限时同时收起确认区。
 
+切换会话后收到的清空回执仍会更新原账号、原 Agent 的缓存和重新打开的会话，保留清空后到达的新内容。回到很久未打开的会话时，如果当前首页与已载入消息没有交集且还有更早的消息，从新首页恢复 `web-agent-older` 入口。
+
 ### 临时组队
 
 | 页面元素 | `data-testid` |
