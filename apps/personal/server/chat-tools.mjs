@@ -92,6 +92,10 @@ export class ChatTools {
     return digest(canonical({ kind: c.kind, binding: c.binding || null, chatBackend: c.chatBackend || null, configuration: c.configuration || {},
       connection: connection ? connectionIdentity(connection) : null, adopted: this.adopted(c) }));
   }
+  activeMemberships(thread) {
+    const present = new Set(this.messenger.rosterContacts(thread).map(member => member.id));
+    return membership(thread).filter(member => present.has(member.contactId));
+  }
   context({ threadId, runId }, { publishOnly = false } = {}) {
     const thread = this.store.require('thread', threadId), run = thread.runs.find(r => r.id === runId), contact = this.store.get('contact', run?.contactId);
     if (run?.sharedGroup || this.options.creation?.options?.groupSharing?.current(thread.id)?.state === 'published' || !['direct', 'group'].includes(thread.kind) || (!publishOnly && thread.purpose && !thread.sharedAgent) || !run || !isProcessingRunStatus(run.status) || (!publishOnly && (run.collaboration || run.agentSchedule))
@@ -105,9 +109,7 @@ export class ChatTools {
       const { id: _id, ...identity } = accepted || {};
       if (binding?.type !== 'connection' || binding.connectionId !== run.connectionId || connection?.type !== 'a2a' || !accepted || !same(identity, connectionIdentity(connection))) fail('chat_scope_changed', t('serverchat.chattools.remoteIdentityChanged'));
     } else fail('inactive_chat_tool', t('serverchat.chattools.channelUnsupported'));
-    const present = new Set(this.messenger.rosterContacts(thread).map(member => member.id));
-    const activeMemberships = membership(thread).filter(member => present.has(member.contactId));
-    if (!run.participantMemberships || !same(activeMemberships, membership({ members: run.participantMemberships }))) fail('chat_scope_changed', t('serverchat.chattools.participantIdentityChanged'));
+    if (!run.participantMemberships || !same(this.activeMemberships(thread), membership({ members: run.participantMemberships }))) fail('chat_scope_changed', t('serverchat.chattools.participantIdentityChanged'));
     this.assertReads(run.chatToolReads);
     const audienceIds = run.participantMemberships.map(m => m.contactId);
     if (!this.canReadMessage({ chatToolReads: run.chatToolReads }, audienceIds)) fail('chat_scope_changed', t('serverchat.chattools.readAudienceChanged'));
@@ -455,7 +457,7 @@ export class ChatTools {
     let receipt, preview, wroteTargetSummary = false;
     if (command.choice === 'approve') {
       this.assertSnapshot(action.source); this.assertReads(action.reads);
-      if (action.artifactReads.length && !this.options.creation?.readDependenciesAllowed(action.source.roomId, action.artifactReads, action.source.members.map(m => m.contactId))) fail('artifact_scope_changed', t('serverchat.chattools.artifactScopeChangedNotExecuted'));
+      if (action.artifactReads.length && !this.options.creation?.readDependenciesAllowed(action.source.roomId, action.artifactReads, this.activeMemberships(thread).map(m => m.contactId))) fail('artifact_scope_changed', t('serverchat.chattools.artifactScopeChangedNotExecuted'));
       const sourceRun = thread.runs.find(run => run.id === action.sourceRunId);
       if (!sourceRun || ['cancelled', 'failed', 'unknown'].includes(sourceRun.status) || sourceRun.stopUnconfirmed) fail('inactive_decision', t('serverchat.chattools.sourceRunInactive'), 409);
       let deliveryReads = action.artifactReads;

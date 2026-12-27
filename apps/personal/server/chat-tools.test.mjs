@@ -834,14 +834,19 @@ test('retained membership without a contact does not stop a new run using room t
 
 test('identical artifact audience at proposal, approval and delivery despite an absent historical member', t => {
   const f = fixture(t);
+  f.store.updateThread(f.thread.id, source => {
+    source.kind = 'group';
+    source.memberIds.push('former-source');
+    source.members.push({ contactId: 'former-source', membershipId: 'previous-source' });
+  });
   const target = f.messenger.createChat({ kind: 'group', title: '查看作品', memberIds: ['planner', 'writer'] });
   target.memberIds.push('former-agent');
   target.members.push({ contactId: 'former-agent', membershipId: 'previous' });
   f.store.put('thread', target);
   const checked = [];
   f.tools.options.creation = { readDependenciesAllowed: (_thread, _reads, audience) => {
-    if (audience.includes('writer')) checked.push(audience);
-    return !audience.includes('former-agent');
+    checked.push([...audience].sort());
+    return !audience.some(id => id.startsWith('former-'));
   } };
   f.store.updateThread(f.thread.id, thread => {
     thread.runs[0].artifactReads = [{ artifactId: 'sample', revisionId: 'rev-1', paths: ['notes.md'] }];
@@ -850,5 +855,6 @@ test('identical artifact audience at proposal, approval and delivery despite an 
   f.approve(pending);
   const sent = f.store.require('thread', target.id).messages.at(-1);
   assert.deepEqual(sent.recipientIds, ['self', 'planner', 'writer']);
-  assert.deepEqual(checked, [sent.recipientIds, sent.recipientIds]);
+  const source = ['planner', 'self'], recipients = [...sent.recipientIds].sort();
+  assert.deepEqual(checked, [source, recipients, source, recipients]);
 });
