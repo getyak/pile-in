@@ -149,7 +149,10 @@ try {
   // A cached chat can reconnect before its execution directory finishes loading.
   const workspace = Promise.withResolvers(), directory = Promise.withResolvers();
   const holdWorkspace = async route => { await workspace.promise; await route.continue(); };
-  const holdDirectory = async route => { await directory.promise; await route.continue(); };
+  const holdDirectory = async route => {
+    await directory.promise;
+    await route.fulfill({ status: 503, json: { error: { message: 'Directory temporarily unavailable' } } });
+  };
   await page.route('**/api/bootstrap*', holdWorkspace);
   await page.route(directoryUrl, holdDirectory);
   const editor = ui('message-input'), hint = ui('composer-reconnect');
@@ -170,6 +173,12 @@ try {
     await page.unroute('**/api/bootstrap*', holdWorkspace);
     await page.unroute(directoryUrl, holdDirectory);
   }
+  await expect(hint).toContainText('无法检查工作目录');
+  await expect(ui('send')).toBeDisabled();
+  await editor.press('Enter');
+  await expect(hint).toContainText('未发送');
+  await ui('composer-directory-retry').click();
+  await expect(editor).toBeFocused();
   await expect(ui('send')).toBeEnabled();
   await expect(hint).toContainText('已连接');
   await expect(editor).toHaveValue('Wait for the directory');

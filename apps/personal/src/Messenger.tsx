@@ -78,7 +78,7 @@ import { ArtifactAgentHandoff } from "./ArtifactAgentHandoff";
 import { ArtifactWorkspace } from "./ArtifactWorkspace";
 import { CommittedMaterialActions, LibraryMaterialView } from "./LibraryMaterialView";
 import "./artifacts.css";
-import { ChatComposer } from "./ChatComposer";
+import { ChatComposer, ComposerReconnectHint } from "./ChatComposer";
 import { ChatBubble, ChatSendButton } from "./ChatMessage";
 import { ChatPins, threadPinEntries } from "./ChatPins";
 import { useLiveReplies } from "./use-live-replies";
@@ -1642,10 +1642,6 @@ function Messenger() {
     !connected || workingDirectoryPending || (needsDirectory && (!appendTarget || appendMode === "reply")) ||
     Boolean(draft.recoveryError) || (selected !== "new" && thread?.id !== selected) || controlDraft ||
     (!draft.pending && !composerText.trim() && !draft.attachments.length);
-  const reconnectHint = !interruptedSubmit || draft.pending ? null
-    : !connected ? "messenger.composer.notSentOffline"
-    : workingDirectoryPending && workingDirectory.state.status !== "error" ? "messenger.composer.checkingDirectory"
-    : !composerDisabled ? "messenger.composer.reconnected" : null;
   const submitComposer = () => {
     if (!connected || workingDirectoryPending) {
       if (!draft.pending && (composerText.trim() || draft.attachments.length)) setInterruptedSubmit(true);
@@ -3082,9 +3078,9 @@ function Messenger() {
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}
             disabled={!connected || sending || Boolean(draft.pending)} onChange={workspaceFiles => editDraft({ workspaceFiles })} />}
-          {reconnectHint && <div className="im-composer-reconnect" data-testid="im-composer-reconnect" role="status">
-            {translate(reconnectHint)}
-          </div>}
+          {interruptedSubmit && !draft.pending && <ComposerReconnectHint connected={connected} disabled={composerDisabled}
+            directoryPending={workingDirectoryPending} directoryFailed={workingDirectory.state.status === "error"}
+            onCheckDirectory={() => { input.current?.focus(); workingDirectory.reload(); }} />}
           {draft.pending && !rejectedSend && !confirmedText && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">{translate("messenger.composer.retryHint")}</div>}
           {mentions.picker}
           {!retryRun && !rejectedSend && directoryRecovery}
