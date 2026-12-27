@@ -36,6 +36,21 @@ type ExportHistory = { turns: (Omit<Turn, "files"> & {files?: Attachment[]})[]; 
 type QueuedSend = { clientId: string; text: string; files?: Attachment[]; processorVersion?: string };
 type SendAttempt = QueuedSend & { jobId?: string; abandoned?: boolean; cleared?: boolean };
 type Outbox = { attempt: SendAttempt | null; queued: QueuedSend[] };
+
+function OutboxMessage({ state, item, status, children }: {
+  state: "pending" | "queued" | "abandoned"; item: QueuedSend; status?: string; children?: import("react").ReactNode;
+}) {
+  return <div className="web-outbox-message" data-testid={`web-agent-${state}-message`} data-author="user">
+    <div className={`web-message web-user-message${state === "abandoned" ? " web-abandoned-message" : ""}`}>
+      <p dir="auto">{item.text}</p>
+      <AgentFileList files={item.files} />
+    </div>
+    {status && <div className="web-outbox-status">
+      <small role="status">{status}</small>
+      {children}
+    </div>}
+  </div>;
+}
 const queueLimit = 10;
 type JobAction = "recheck" | "acknowledge" | "retry";
 
@@ -829,10 +844,14 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     if (source === "queue") {
       if (current.queued[0]?.clientId !== input.clientId) return;
       const queued = [{ ...input, processorVersion: hosted.version }, ...current.queued.slice(1)];
-      if (!saveOutbox({ ...current, queued })) setActionError(storageError);
+      if (saveOutbox({ ...current, queued })) composerInput.current?.focus();
+      else setActionError(storageError);
     } else if (current.attempt?.clientId === input.clientId) {
       const attempt = { ...current.attempt, processorVersion: hosted.version };
-      if (updateAttempt(attempt)) void dispatch(attempt);
+      if (updateAttempt(attempt)) {
+        composerInput.current?.focus();
+        void dispatch(attempt);
+      }
       else setActionError(storageError);
     }
   }
@@ -942,12 +961,10 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
           </div>}
         </div> : <p className="web-empty-line">{t("webchat.empty.start")}</p>)}
         {turns.map(turn => renderTurn(turn, true))}
-        {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
-          <p>{preview.text}</p>
-          <AgentFileList files={preview.files} />
-          {!sending && !confirmedJob && <small role="status">{preview.cleared ? t("webchat.pending.cleared")
-            : pendingProcessorChanged ? t("webchat.pending.processorChanged") : t("card.pending.unconfirmed")}</small>}
-          {!sending && !confirmedJob && !preview.cleared && pendingProcessorChanged &&
+        {preview && <OutboxMessage state="pending" item={preview} status={sending || confirmedJob ? undefined
+          : preview.cleared ? t("webchat.pending.cleared")
+          : pendingProcessorChanged ? t("webchat.pending.processorChanged") : t("card.pending.unconfirmed")}>
+          {!preview.cleared && pendingProcessorChanged &&
             <button className="web-button" type="button" data-testid="web-agent-pending-approve"
               disabled={hostedUnavailable || clearConfirm || Boolean(historyAction || jobAction)}
               onClick={() => approveProcessor(preview, "pending")}>{t("webchat.pending.approve")}</button>}
@@ -957,23 +974,19 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
               if (!updateDraft(preview.text) || !updateAttempt(null)) { setActionError(storageError); return; }
               setFiles(preview.files ?? []);
               setActionError("");
+              composerInput.current?.focus();
             }}>{t("webchat.pending.restore")}</button>}
-          {!sending && !confirmedJob && <button className="web-button" type="button" data-testid="web-agent-pending-discard" onClick={() => {
+          <button className="web-button" type="button" data-testid="web-agent-pending-discard" onClick={() => {
             // The message may already have been dispatched, so its client id stays stored for an identical retry.
             const saved = updateAttempt(preview.cleared ? null : { ...preview, abandoned: true });
             setActionError(saved ? "" : storageError);
-          }}>{t("card.pending.discard")}</button>}
-        </div>}
-        {attempt?.abandoned && !matched && <div className="web-message web-user-message web-abandoned-message" data-testid="web-agent-abandoned-message">
-          <p>{attempt.text}</p>
-          <AgentFileList files={attempt.files} />
-          <small role="status">{t("card.pending.abandonedNotice")}</small>
-        </div>}
-        {queued.map((item, index) => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message" data-author="user">
-          <p dir="auto">{item.text}</p>
-          <AgentFileList files={item.files} />
-          <small role="status">{index === 0 && queueProcessorChanged ? t("webchat.pending.processorChanged")
-            : preview ? t("webchat.queued.blocked") : t("webchat.queued.waiting")}</small>
+            if (saved) composerInput.current?.focus();
+          }}>{t("card.pending.discard")}</button>
+        </OutboxMessage>}
+        {attempt?.abandoned && !matched && <OutboxMessage state="abandoned" item={attempt} status={t("card.pending.abandonedNotice")} />}
+        {queued.map((item, index) => <OutboxMessage key={item.clientId} state="queued" item={item}
+          status={index === 0 && queueProcessorChanged ? t("webchat.pending.processorChanged")
+            : preview ? t("webchat.queued.blocked") : t("webchat.queued.waiting")}>
           {index === 0 && queueProcessorChanged && <button className="web-button" type="button"
             data-testid="web-agent-queued-approve" disabled={hostedUnavailable}
             onClick={() => approveProcessor(item, "queue")}>{t("webchat.pending.approve")}</button>}
@@ -982,9 +995,9 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
               const current = liveOutbox.current;
               if (!saveOutbox({ ...current, queued: current.queued.filter(entry => entry.clientId !== item.clientId) })) {
                 setActionError(storageError);
-              }
+              } else composerInput.current?.focus();
             }}>{t("webchat.turn.cancelQueue")}</button>
-        </div>)}
+        </OutboxMessage>)}
     </AgentMessageList>
     {!atBottom && !searchActive && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> {t("webchat.jump.latest")}</button>}
     <form className="web-composer" onSubmit={send}>
@@ -1007,7 +1020,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
           composerInput.current?.focus();
         }}>{t("friends.chat.cleanControl")}</button></p>}
       {needsMessage && !draft.trim() ? <p className="web-attempt-hint" role="status" data-testid="web-agent-needs-text">{t("webchat.hint.addText")}</p>
-        : canRetryPending && <p className="web-attempt-hint" role="status">{t("webchat.hint.unconfirmed")}</p>}
+        : canRetryPending && draft.trim() && <p className="web-attempt-hint" role="status">{t("webchat.hint.unconfirmed")}</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         {t("webchat.hint.abandonedNote")}</p>}
       {diverged && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-changed">

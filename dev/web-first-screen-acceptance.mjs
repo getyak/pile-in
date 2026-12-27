@@ -608,8 +608,13 @@ async function hostedFirstScreen() {
     await page.reload();
     const reopenedQueue = page.getByTestId('web-agent-queued-message');
     await expect(reopenedQueue).toContainText('重新打开后排队');
-    await reopenedQueue.getByTestId('web-agent-queued-discard').click();
+    await page.screenshot({ path: join(evidence, 'queue-reopened.png') });
+    const queuedBox = await reopenedQueue.boundingBox();
+    const lastTurn = await page.getByTestId('web-agent-turn').last().boundingBox();
+    assert.ok(Math.abs(queuedBox.x + queuedBox.width - lastTurn.x - lastTurn.width) < 2, 'queued message aligns with the sender');
+    await reopenedQueue.getByTestId('web-agent-queued-discard').press('Enter');
     await expect(reopenedQueue).toHaveCount(0);
+    await expect(input).toBeFocused();
     await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
     holdNextTurn = false;
     await page.evaluate(() => {
@@ -646,9 +651,11 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('已更新的处理方');
     const approve = page.getByTestId('web-agent-queued-approve');
     await expect(approve).toBeVisible();
+    await page.screenshot({ path: join(evidence, 'queue-provider.png') });
     assert.equal(submitted.some(entry => entry.text === '/draft 原处理方下排队'), false);
     await approve.click();
     await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(0);
+    await expect(input).toBeFocused();
     await expect(page.getByTestId('web-agent-message')).toHaveCount(8);
     await expect(input).toHaveValue('后来编辑的草稿');
     assert.deepEqual(submitted.filter(entry => entry.text === '/draft 原处理方下排队'),
@@ -674,8 +681,9 @@ async function hostedFirstScreen() {
     await (await clearedReceipt).finished();
     await expect(page.getByTestId('web-agent-pending-message')).toContainText('聊天记录已清空');
     await expect(page.getByTestId('web-agent-error')).toContainText('记录已被清空');
-    await page.getByTestId('web-agent-pending-discard').click();
+    await page.getByTestId('web-agent-pending-discard').press('Enter');
     await expect(page.getByTestId('web-agent-pending-message')).toHaveCount(0);
+    await expect(input).toBeFocused();
 
     // A write of this copy has to keep a receipt the stored attempt already carries. The outbox is put in place
     // here, so the receipt and the write happen in one task and no adoption can run between them.
@@ -787,6 +795,14 @@ async function hostedFirstScreen() {
     await remove.last().click();
     await send.click();
     await expect(fileError).toContainText('未确认送达');
+    await page.screenshot({ path: join(evidence, 'pending-320-dark.png') });
+    const pendingDiscard = page.getByTestId('web-agent-pending-discard');
+    const pendingBox = await pendingDiscard.boundingBox();
+    assert.ok(pendingBox.height >= 44 && pendingBox.x >= 0 && pendingBox.x + pendingBox.width <= 320);
+    await expect(page.getByTestId('web-agent-chat')).not.toContainText('这条消息将排队');
+    await input.fill('草稿');
+    await expect(page.getByTestId('web-agent-chat')).toContainText('这条消息将排队');
+    await input.fill('');
     assert.equal(remoteSends.length, 1);
     assert.equal(remoteSends[0].processorVersion, undefined);
     assert.deepEqual(remoteSends[0].files, [{ name: 'keep.md', text: '这份保留' }]);
@@ -803,6 +819,12 @@ async function hostedFirstScreen() {
     await send.click();
     await expect.poll(() => remoteSends.length).toBe(2);
     assert.deepEqual(remoteSends[1], remoteSends[0]);
+    await expect(pendingDiscard).toBeVisible();
+    await pendingDiscard.press('Enter');
+    await expect(input).toBeFocused();
+    await expect(page.getByTestId('web-agent-abandoned-message')).toContainText('keep.md');
+    await expect(page.getByTestId('web-agent-abandoned-message')).toContainText('只移除第二份附件');
+    assert.equal(remoteSends.length, 2);
     console.log('PASS an unsent attachment cannot retry an older message and an explicit retry preserves its exact payload');
     assert.equal(claims, 1);
     assert.deepEqual(errors, []);
