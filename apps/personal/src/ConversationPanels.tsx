@@ -1,3 +1,4 @@
+import { noticeText } from "./workspace-feedback";
 import { Modal } from "./Modal";
 export { Modal } from "./Modal";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -22,7 +23,7 @@ import "./preferences.css";
 
 type PreferenceTab = "web" | "directories" | "connections" | "account" | "im" | "language" | "notifications" | "memory" | "about" | "testing";
 
-const errorText = (error: unknown) => error instanceof Error ? error.message : translate("preferences.connectionError");
+const errorText = (error: unknown) => noticeText(error, translate("preferences.connectionError"));
 const storage = {
   get<T>(name: string, fallback: T): T {
     try { return JSON.parse(localStorage.getItem(`agentstudio.personal.${name}`) || "null") ?? fallback; } catch { return fallback; }

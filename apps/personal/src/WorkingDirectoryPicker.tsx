@@ -1,3 +1,4 @@
+import { noticeText } from "./workspace-feedback";
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "@agentstudio/i18n";
@@ -72,7 +73,7 @@ export function useWorkingDirectory(path: string | undefined, executionBinding: 
       if (scope.current !== current || (chosenId && directory.effectiveProject?.id !== chosenId)) return false;
       return directory;
     } catch (error) {
-      apply({ status: "error", value: current.directory, message: error instanceof Error ? error.message : t("workdirs.picker.readFailed") });
+      apply({ status: "error", value: current.directory, message: noticeText(error, t("workdirs.picker.readFailed")) });
       return false;
     } finally {
       current.busy = false;

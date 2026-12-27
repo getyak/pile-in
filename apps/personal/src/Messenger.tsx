@@ -1,3 +1,5 @@
+import { WorkspaceNotices } from "./WorkspaceNotices";
+import { noticeText, workspaceIssue, type WorkspaceIssue } from "./workspace-feedback";
 import { ConversationMore } from "./ConversationMore";
 import { ChatPlan } from "./PlanUI";
 import type { PlanDraft } from "./approval-inbox";
@@ -39,7 +41,7 @@ import { contactDescription, contactPresenceBadge, contactStatus } from "./conta
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { WebPermissions } from "./WebPermissions";
-import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, WifiOff, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, CloudOff, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -184,9 +186,7 @@ const selectedId = () => new URL(location.href).searchParams.get("thread") || (l
 const remoteTextFileLimit = 8 * 1024;
 const remoteTextMessageLimit = 16 * 1024;
 const remoteTextPayloadLimit = 24 * 1024;
-const errorText = (e: unknown) => e instanceof Error ? /fetch|network|timeout/i.test(`${e.name} ${e.message}`) ? t("messenger.error.network.dropped") : e.message : t("nodes.connect.error");
-const workspaceConnectionFailed = (error: unknown) => !(error instanceof RequestError) ||
-  error.code === "personal_runtime_unavailable" || error.code === "native_restore_failed";
+const errorText = (e: unknown) => e instanceof Error ? /fetch|network|timeout/i.test(`${e.name} ${e.message}`) ? t("messenger.error.network.dropped") : noticeText(e.message) : t("nodes.connect.error");
 const time = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 const date = (value: string) => new Date(value).toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
 
@@ -293,7 +293,10 @@ function Messenger() {
   const [serviceAvatars, setServiceAvatars] = useState<Record<string, PersonalServiceId>>({});
   const [serviceImages, setServiceImages] = useState<Record<string, string>>({});
   const [serviceOpeners, setServiceOpeners] = useState<Record<string, string>>({});
-  const [connected, setConnected] = useState(false), [loading, setLoading] = useState(true);
+  const [issue, setIssue] = useState<WorkspaceIssue | undefined>("offline");
+  const [loading, setLoading] = useState(true);
+  const connected = !issue;
+  const reconnecting = useActionFeedback(2400, { keepFailure: true, scope: issue });
   const officialWelcome = useOfficialWelcome(connected && data?.workspace?.guide?.communityWelcome === true, matrix.snapshot, matrix.act);
   const [inventoryRevision, setInventoryRevision] = useState<string | null>(null);
   const [contactsObserved, setContactsObserved] = useState(false);
@@ -794,8 +797,10 @@ function Messenger() {
     let failed = false;
     const reportRefreshError = (error: unknown) => {
       failed = true;
-      if (current() && !workspaceConnectionFailed(error)) {
-        setBanner({ message: errorText(error), refresh: true });
+      if (current() && !workspaceIssue(error)) {
+        // A background refresh must not replace an action the user needs to resolve.
+        const message = errorText(error);
+        setBanner(current => current.message && !current.refresh ? current : { message, refresh: true });
       }
     };
     // Decorative provider identity must never hold up conversations or approvals.
@@ -812,12 +817,12 @@ function Messenger() {
       if (localFirstRef.current?.available) void saveLocalCache("bootstrap", value).then(saved => {
         if (!saved && !savedLocal && current()) localFirstRef.current?.warn(translate("chatlist.note.localSaveFailed"));
       });
-      setConnected(true);
+      setIssue(undefined);
       setLoading(false);
       return true;
     }, error => {
       if (current()) {
-        setConnected(!workspaceConnectionFailed(error));
+        setIssue(workspaceIssue(error));
         setLoading(false);
         reportRefreshError(error);
       }
@@ -851,14 +856,15 @@ function Messenger() {
         setCollaborationApprovals(collaboration ?? []);
       }, reportRefreshError),
     ]);
-    if (waitForDetails) await details;
-    else {
-      void details.catch(reportRefreshError);
-      await workspace;
-      return "idle";
-    }
-    if (!current()) return "idle";
-    return failed ? "failed" : "done";
+    const settled = details.then((): "idle" | "done" | "failed" => {
+      if (!current()) return "idle";
+      if (!failed) setBanner(current => current.refresh ? { message: "", refresh: false } : current);
+      return failed ? "failed" : "done";
+    });
+    if (waitForDetails) return settled;
+    void settled.catch(reportRefreshError);
+    const refreshed = await workspace;
+    return !current() ? "idle" : refreshed ? "done" : "failed";
   }, [desktop, loadThread]);
   const refresh = useCallback(async (waitForDetails = true) => {
     await refreshWorkspace(waitForDetails);
@@ -1143,7 +1149,7 @@ function Messenger() {
         const id = currentId.current;
         if (id && id !== "new" && Date.now() - lastFullRefresh.current < 1000) {
           void loadThread(id).catch(error => {
-            if (mounted.current && currentId.current === id && !workspaceConnectionFailed(error)) setError(errorText(error));
+            if (mounted.current && currentId.current === id && !workspaceIssue(error)) setError(errorText(error));
           });
           if (!fullTimer) fullTimer = setTimeout(() => {
             fullTimer = undefined;
@@ -1168,7 +1174,7 @@ function Messenger() {
         catch { /* A workspace invalidation can carry no metadata. */ }
       });
       events.onopen = () => { invalidate(); refreshVisitorInbox.current(); };
-      events.onerror = () => setConnected(false);
+      events.onerror = () => setIssue("offline");
     }
     const interval = desktop ? setInterval(invalidate, 10000) : undefined;
     const visible = () => {
@@ -1177,7 +1183,7 @@ function Messenger() {
       invalidate();
     };
     document.addEventListener("visibilitychange", visible); window.addEventListener("focus", visible); window.addEventListener("online", invalidate);
-    const offline = () => setConnected(false);
+    const offline = () => setIssue("offline");
     if (!desktop) window.addEventListener("offline", offline);
     return () => { mounted.current = false; clearTimeout(timer); clearTimeout(fullTimer); clearInterval(interval); events?.close(); unsubscribe?.(); document.removeEventListener("visibilitychange", visible); window.removeEventListener("focus", visible); window.removeEventListener("online", invalidate); window.removeEventListener("offline", offline); };
   }, [desktop, refreshSafely, loadThread, refreshLibrary]);
@@ -1782,25 +1788,25 @@ function Messenger() {
         return result;
       });
     } catch (e) {
-      setBanner({ message: errorText(e), refresh: true });
+      const failure = workspaceIssue(e);
+      if (failure) setIssue(failure);
+      else setBanner({ message: errorText(e), refresh: true });
     }
   };
   const startNotes = () => { setNewChat(false); openThread("new"); requestAnimationFrame(() => input.current?.focus()); };
-  const reconnect = async () => {
-    setBusy("reconnect");
-    setError("");
-    try {
-      if (desktop) {
-        try {
-          await api("/health");
-        } catch (error) {
-          if (workspaceConnectionFailed(error)) await desktop.restart();
-        }
+  const reconnect = () => void reconnecting.run(async () => {
+    if (desktop) {
+      try { await api("/health"); }
+      catch (error) {
+        // Re-read the authoritative bootstrap even when restart rejects. Its
+        // recovery hint is safe to display and can change between attempts.
+        if (workspaceIssue(error)) await desktop.restart().catch(() => {});
       }
-      await refresh(false);
-    } catch (error) { setError(errorText(error)); }
-    finally { setBusy(""); }
-  };
+    }
+    const result = await refreshWorkspace(false);
+    if (result === "done" && getFriendsSnapshot().error) void refreshFriends({ fresh: true });
+    return result;
+  }).catch(() => {});
   const pair = agentPair(thread);
   const directTitles = useMemo(() => {
     const titles = new Map<string, string>();
@@ -2506,6 +2512,10 @@ function Messenger() {
         .map(room => ({ key: "matrix/" + room.id, title: "Matrix · " + matrixRoomName(room, true, isOfficialMatrixRoom(room.id)), open: () => { setFriendsOpen(false); openMatrixRoom(room.id); } })),
     ]}><div className={`im-app ${desktop ? "im-native" : ""} ${screen === "discover" || screen === "plugins" ? "im-discovery" : ""} ${mobileDetail ? "im-show-detail" : ""} ${listHidden ? "im-focused" : ""}`} data-testid="im-app">
     {desktop && <div className="im-window-drag" data-testid="im-window-drag" aria-hidden="true" />}
+    <WorkspaceNotices issue={loading ? undefined : issue} desktop={Boolean(desktop)}
+      reconnecting={reconnecting.state === "busy"} retryFailed={reconnecting.state === "failed"} onReconnect={reconnect}
+      error={issue && banner.refresh ? "" : error} onDismiss={() => setError("")}
+      warning={localFirst?.warning} onDismissWarning={() => localFirst?.clearWarning()} />
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
     <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
 
@@ -2540,26 +2550,27 @@ function Messenger() {
         }} work={showingWork} search={showingWork ? workSearch : search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
         onSearch={showingWork ? setWorkSearch : value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
         onFilter={value => { if (screen === "approvals") clearApprovalSelection(); setFilter(value); }} onNew={newAction}
-        syncFailed={Boolean(accountState?.accountSyncFailed)} />
+        syncFailed={connected && !friendsOffline && Boolean(accountState?.accountSyncFailed)} />
       {directoryPage && <ContactLabelFilters />}
       {screen === "approvals" && approvalMode !== "work" && approvalAgentId && <div className="im-approval-scope" data-testid="im-approval-agent-scope">
         <span>{approvalAgent?.name || translate("messenger.list.currentAgent")}</span>
         <button className="im-text-button" type="button" data-testid="im-approval-clear-agent" onClick={() => { setApprovalAgentId(null); clearApprovalSelection(); setMobileDetail(false); }}>{translate("messenger.list.allApprovals")}</button>
       </div>}
+      {connected && (directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
+        <div className="im-sync-note" role="status" data-testid="im-account-sync">
+          {friendsOffline && accountRetry.state !== "busy" ? <CloudOff size={15} aria-hidden="true" /> : <Loader2 size={15} className="working" aria-hidden="true" />}
+          <span>{translate(friendsOffline && accountRetry.state !== "busy" ? "contacts.desktop.offline" : "contacts.desktop.syncing")}</span>
+          {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
+            aria-busy={accountRetry.state === "busy" || undefined} aria-disabled={accountRetry.state === "busy" || undefined}
+            onClick={() => void accountRetry.run(async () => {
+              // The account read reports a failure in its snapshot instead of rejecting.
+              await refreshFriends({ fresh: true });
+              return getFriendsSnapshot().error ? "failed" : "done";
+            }).catch(() => {})}>{translate("contacts.desktop.retry")}</button>}
+        </div>}
       <div className="im-list-scroll" key={screen} data-testid="im-list-scroll">
         {loading && !data && <p className="im-list-note"><Loader2 size={16} className="working" />{translate("connections.services.opening")}</p>}
         {screen === "library" && <ArtifactLibrary selected={materialId || artifactId} query={search} onOpen={openLibraryMaterial} onClearSearch={() => { setSearch(""); searchInput.current?.focus(); }} onCreate={() => setGroupEditor("new")} refreshKey={libraryRefreshKey} onResultsChange={setLibraryHasItems} />}
-        {(directoryPage || screen === "chats") && data?.friendsAccountReady && (friendsOffline || !accountState) &&
-          <div className="im-list-note" role="status" data-testid="im-account-sync">
-            {translate(friendsOffline && accountRetry.state !== "busy" ? "contacts.desktop.offline" : "contacts.desktop.syncing")}
-            {friendsOffline && <button type="button" className="im-text-button" data-testid="im-account-retry"
-              aria-busy={accountRetry.state === "busy" || undefined} aria-disabled={accountRetry.state === "busy" || undefined}
-              onClick={() => void accountRetry.run(async () => {
-                // The account read reports a failure in its snapshot instead of rejecting.
-                await refreshFriends({ fresh: true });
-                return getFriendsSnapshot().error ? "failed" : "done";
-              }).catch(() => {})}>{translate("contacts.desktop.retry")}</button>}
-          </div>}
         {screen === "chats" && <ConversationList sourceId={sourceFilter.id} localSourceId={friendsState?.localOwnedWorkspaceId} directTitles={directTitles} showArchive={showArchive} threads={localThreads.filter(item => !localAccountThreads.has(item.id) && (search.trim() || !item.taskTeam?.finishedAt))} contacts={contacts} otherConversations={[...matrixConversations, ...serviceChats, ...deviceConversations, ...socialConversations, ...friendsGroups, ...receivedConversations, ...ownedConversations, ...otherDesktopChats]}
           search={search} filter={filter} pendingPreviews={localPendingPreviews} selected={matrixRoomId || matrixAgent || activeFriend || activeGroupId || ownedWorkspaceChat ? null : selected} loading={loading} defaultPinnedId={accountScout ? JSON.stringify(["owned-workspace", ownedWorkspaceAccount, accountScout.sourceId, accountScout.id]) : guideThreadId} accountDirectory={Boolean(localSource)}
           devices={history => <DeviceChats key={ownedWorkspaceAccount} peers={friendsState?.devicePeers} open={openFriendChat}>{history}</DeviceChats>}
@@ -2572,12 +2583,12 @@ function Messenger() {
             modes: notificationPrefs.modes,
             setMode: (threadId, value) => changeNotificationSettings({ kind: "mode", threadId, value }),
           }} />}
-        {screen === "chats" && receivedIndex.error && <p className="im-list-note" role="alert">{receivedIndex.error}</p>}
+        {screen === "chats" && receivedIndex.error && <p className="im-list-note" role="alert">{noticeText(receivedIndex.error)}</p>}
         {screen === "chats" && <ConversationMore className="im-secondary im-chat-archive-toggle"
           testId="im-shared-conversations-more" hasMore={receivedIndex.hasMore} loading={receivedIndex.loading}
           fallback={searchInput} rowSelector='[data-testid^="im-received-chat-"]'
           onMore={receivedIndex.loadMore}>{translate("webworkspace.more.shared")}</ConversationMore>}
-        {screen === "chats" && ownedThreadIndex.error && <p className="im-list-note" role="alert">{ownedThreadIndex.error}</p>}
+        {screen === "chats" && ownedThreadIndex.error && <p className="im-list-note" role="alert">{noticeText(ownedThreadIndex.error)}</p>}
         {screen === "chats" && <ConversationMore className="im-secondary im-chat-archive-toggle"
           testId="im-owned-conversations-more" hasMore={ownedThreadIndex.hasMore} loading={ownedThreadIndex.loading}
           fallback={searchInput} rowSelector='[data-testid^="im-owned-chat-"]'
@@ -2593,7 +2604,7 @@ function Messenger() {
           <ChevronRight size={16} className="im-muted" />
         </button>}
         {agentPage && !localSource && pinnedGuide && !directoryPin(pinnedGuide)?.pinned && contactRow(pinnedGuide)}
-        {directoryPage && conversationOrganization.error && <p role="alert">{conversationOrganization.error}</p>}
+        {directoryPage && conversationOrganization.error && <p className="im-list-note" role="alert">{noticeText(conversationOrganization.error)}</p>}
         {directoryPage && pinnedDirectory.map(item => item.row)}
         {agentPage && !localSource && available.map(contactRow)}
         {screen === "contacts" && !search && !hasLabelFilter && <button type="button" className="im-chat-row" data-testid="im-friends-open" onClick={() => openDirectory(true)}>
@@ -2649,9 +2660,6 @@ function Messenger() {
           ownedWorkspaceChat?.threadId, currentAgentActivity?.conversationId, materialId, artifactId, contactSelection?.id, approvalKey])}
         onShowList={listHidden || mobileDetail ? () => { setListHidden(false); setMobileDetail(false); } : undefined}>
       {() => <>
-      {(!connected && !loading) && <div className="im-connection-warning" role="status" data-testid="im-connection-warning"><WifiOff size={16} aria-hidden="true" /><span>{desktop ? translate("messenger.connection.localUnavailable") : translate("messenger.connection.dropped")}</span><button type="button" data-testid="im-reconnect" disabled={busy === "reconnect"} onClick={() => void reconnect()}>{busy === "reconnect" ? translate("messenger.connection.restoring") : translate("connections.services.reconnect")}</button></div>}
-      {localFirst?.warning && <div className="im-error-banner" role="status" data-testid="im-local-save-warning">{localFirst.warning}<IconButton label={translate("messenger.banner.dismiss")} testId="im-dismiss-local-warning" onClick={() => localFirst.clearWarning()}><X size={16} /></IconButton></div>}
-      {error && <div className="im-error-banner" role="alert" data-testid="im-error">{error}<IconButton label={translate("messenger.banner.dismiss")} testId="im-dismiss-error" onClick={() => setError("")}><X size={16} /></IconButton></div>}
       {screen === "approvals" && approvalNotice && <div className="im-approval-receipt">
         <span role="status" data-testid="im-approval-receipt">{approvalNotice.message}</span>
         {approvalMode !== "history" && receiptItem?.mode === "history" && <button type="button" className="im-text-button" data-testid="im-approval-receipt-history" onClick={openApprovalHistory}>{translate("messenger.receipt.history")}<ChevronRight size={15} /></button>}

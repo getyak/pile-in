@@ -681,6 +681,10 @@ Grok `waiting` native progress may include `link:{label,url}` and `expiresAt` fo
 The response contains `{node,connections}` without credentials. Repeated enrollment reuses stable connections. A new scoped desktop invitation can replace a credential for the same verified origin and node after old tasks finish or are reconciled. Other credential or node identity changes require re-enrollment. `POST /api/nodes/{nodeId}/check` accepts `{}` and updates timestamped availability. `GET /api/integrations` includes `nodes`. Individual agents use guarded connection deletion. These fixed routes are also available through desktop IPC. [Setup, task lifecycle and token revocation](personal/remote-nodes.md)
 
 
+## Personal workspace recovery
+
+A blocked native service restore returns HTTP-style status 503 on personal requests with error code `native_restore_failed`. The optional `hint` is `credentials_unavailable` when secure storage is unavailable and `restore_failed` for other restoration failures. The renderer reads the bootstrap result again after a restart attempt. Concurrent recovery attempts share service restoration, host restart, idempotent registration and catalog sync. Recovery does not repeat sign-ins or resend tasks.
+
 ## Personal desktop device sharing
 
 `GET /api/sharing` returns `{enabled,name,host,addresses,url,state,error,contacts,requests,trustedPeerAddresses,grants}` without credentials. Each grant lists its ID, recipient address and shared Agent IDs. `POST /api/sharing` accepts `{enabled:false}` or `{enabled:true,name,host,contactIds,trustedPeerAddresses?}`. The listener binds only an actual local Tailscale IPv4 address. The contact and trusted-address fields preserve legacy invitation settings. Scoped invitations carry a separate allowlist for each recipient. Their authenticated `agentroom-node/1` manifest has `kind:desktop`, `scopedInvitation:true`, opaque contact IDs and same-origin `/agents/{id}` endpoints. The manifest reports `deviceAccess:chat|tools|source` for each contact. Imported nodes are excluded from the directory.

@@ -52,6 +52,7 @@ function fixture(outcomes = ['success'], service = 'cue') {
     t, localeStore: { readSettings: () => ({}), writeSettings() {} },
     readDesktopLocalePreference: value => value, setDesktopLocalePreference() {},
     personalStartup: Promise.resolve(), personalStartupFailed: false, quitting: false, switchingWorkspace: false, nativeOperations: 0,
+    CredentialStorageUnavailable: class extends Error {}, matrixHost: undefined, matrixDiscoveryOrigin: undefined,
     createHash, localLogin: {}, mainWindow: { webContents: { send() {} } },
     personalServices: {
       accountInfo: () => undefined,
@@ -96,10 +97,40 @@ function fixture(outcomes = ['success'], service = 'cue') {
   return {
     context, instance, connections, receipts, postBodies, deletes, nativeSources,
     invoke: action => handlers.get(channel)({}, action),
+    restart: () => handlers.get(vm.runInContext('PERSONAL_IPC.restart', context))({}),
+    health: () => handlers.get(vm.runInContext('PERSONAL_IPC.request', context))({}, { path: '/api/health', method: 'GET' }),
     postStarted: postStarted.promise, releasePost: releasePost.resolve,
     present: () => present, providerLogins: () => providerLogins, providerSends: () => providerSends,
   };
 }
+
+test('workspace retry reports a safe recovery hint and restores the native catalog exactly once', async () => {
+  const f = fixture();
+  const { context } = f;
+  context.personalStartupFailed = 'restore_failed';
+  context.personalServices.restore = async () => { throw new context.CredentialStorageUnavailable('private diagnostic'); };
+  await assert.rejects(f.restart(), error => !error.message.includes('private diagnostic'));
+  const failed = await f.health();
+  assert.equal(failed.status, 503);
+  assert.equal(failed.body.error.code, 'native_restore_failed');
+  assert.equal(failed.body.error.hint, 'credentials_unavailable');
+  assert.equal(failed.body.error.message, t('messenger.connection.credentials'));
+  assert.equal(f.postBodies.length, 0);
+
+  const calls = [], gate = deferred();
+  context.personalServices.restore = async () => { calls.push('restore'); await gate.promise; return true; };
+  context.personalHost.restart = async () => { calls.push('restart'); };
+  context.personalHost.updateWorkspaceMatrixConnection = () => { calls.push('matrix'); };
+  context.personalHost.syncNativeServices = async () => { calls.push('catalog'); };
+  const first = f.restart(), second = f.restart();
+  gate.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(calls, ['restore', 'restart', 'matrix', 'catalog']);
+  assert.equal(f.postBodies.length, 1);
+  assert.equal(f.providerLogins(), 0);
+  assert.equal(f.providerSends(), 0);
+  assert.equal(context.personalStartupFailed, false);
+});
 
 test('native reconnect rejects unknown IDs without registering anything', async () => {
   const f = fixture();

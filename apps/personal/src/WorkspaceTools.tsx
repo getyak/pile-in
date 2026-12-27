@@ -1,3 +1,4 @@
+import { noticeText } from "./workspace-feedback";
 import { useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -28,7 +29,7 @@ export function WorkspaceWelcome({ data, contacts, friends, friendsOffline, onCo
     const displayName = name.trim() || "你";
     if (pending.current?.name !== displayName) pending.current = { name: displayName, clientId: key() };
     try { await api("/workspace/onboarding", { action: "complete", ...pending.current }); if (contact) await onStartContact(contact); else await onContinue(next); }
-    catch (e) { setError(e instanceof Error ? e.message : t("workdirs.onboarding.saveFailed")); }
+    catch (e) { setError(noticeText(e, t("workdirs.onboarding.saveFailed"))); }
     finally { setBusy(false); }
   };
   return <section className="workspace-welcome" data-testid="workspace-welcome">
@@ -71,7 +72,7 @@ export function WorkspaceTools({ onRefresh, onWelcome }: { onRefresh: () => Prom
   const perform = async (work: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true); setError("");
-    try { await work(); } catch (e) { setError(e instanceof Error ? e.message : t("workdirs.tools.actionFailed")); }
+    try { await work(); } catch (e) { setError(noticeText(e, t("workdirs.tools.actionFailed"))); }
     finally { setBusy(false); }
   };
   return <div className="workspace-tools" data-testid="workspace-tools">

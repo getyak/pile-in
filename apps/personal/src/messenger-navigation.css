@@ -207,3 +207,33 @@
 .rail-options label { width: 40px; justify-content: center; }
 .rail-options input { width: 16px; height: 16px; accent-color: var(--im-blue); cursor: pointer; }
 .rail-options :is(button, label):hover { background: var(--im-hover); }
+
+/* Keep the Mac title bar draggable outside the notice, including either side
+   of the controls. Browser windows reserve one compact row above both panes. */
+.im-app:not(.im-native):has(> .im-notices) { grid-template-rows: 40px minmax(0, 1fr); }
+.im-notices {
+  grid-area: 1 / 1 / 2 / -1; min-width: 0; z-index: 12; align-self: start; justify-self: center;
+  margin-top: 5px; max-width: min(680px, calc(100% - 16px)); -webkit-app-region: no-drag;
+}
+.im-native .im-notices { max-width: min(680px, calc(100% - 224px)); }
+.im-notice-surface {
+  display: flex; align-items: flex-start; border-radius: 12px;
+  background: var(--im-paper); box-shadow: var(--im-row-shadow); color: var(--im-ink); font-size: 12px;
+}
+.im-notice-items { min-width: 0; flex: 1; }
+.im-notice { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 5px 2px 11px; }
+.im-notice-icon { display: flex; flex: none; color: var(--attention); }
+.im-notice[role="alert"] .im-notice-icon { color: var(--danger); }
+.im-notice-copy { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.im-notices button:is(.im-notice-more, .im-notice-close) {
+  color: var(--im-muted); display: inline-flex; gap: 3px; align-items: center; justify-content: center;
+  border-radius: 7px; min-width: 28px; height: 28px; padding-inline: 5px; flex: none;
+}
+.im-notice-more { margin: 2px 4px 2px 0; font-size: 12px; }
+.im-notice-more[aria-expanded=true] svg { transform: rotate(180deg); }
+.im-notice-surface[data-open=true] { width: min(540px, 95vw); max-width: 100%; box-shadow: 0 6px 24px rgb(20 40 60 / 16%), inset 0 0 0 1px var(--im-line); }
+.im-notice-surface[data-open=true] .im-notice-items { max-height: 45dvh; overflow: auto; }
+.im-notice-surface[data-open=true] .im-notice { padding-block: 6px; }
+.im-notice-surface[data-open=true] .im-notice-copy { white-space: normal; overflow-wrap: anywhere; }
+.im-notice + .im-notice { border-top: 1px solid var(--im-line); }
+.im-notices :focus-visible { outline-offset: -1px; }

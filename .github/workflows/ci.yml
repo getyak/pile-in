@@ -106,6 +106,7 @@ jobs:
           node dev/material-library-acceptance.mjs
           node dev/artifact-file-actions-acceptance.mjs
           node dev/messenger-retry-progress-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/workspace-feedback" node dev/workspace-feedback-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/playrooms-progress" node dev/playrooms-progress-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-refresh" node dev/friends-refresh-progress-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/group-collab-progress" node dev/group-collab-progress-acceptance.mjs

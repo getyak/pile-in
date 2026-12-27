@@ -41,7 +41,7 @@ import { DesktopStorage } from "./storage";
 import { ConnectorManager, connectorsEnvFromProcess, nativeConnectorsEnabled } from "./connectors/manager";
 import { buildDiagnostics, writeDiagnostics } from "./diagnostics";
 import { FederatedAgentBridgeError, PersonalHost, type MobilePairingPrompt } from "./personal-host";
-import { PersonalServices } from "./personal-services";
+import { CredentialStorageUnavailable, PersonalServices } from "./personal-services";
 import { LocalLoginHost, localExecutionEnv } from "./local-login";
 import { systemProxyEnv } from "./system-proxy";
 import { coreProfile, resolveWorkspaceProfile, testWorkspaceArgs, type TestWorkspaceAction } from "./workspace-profile";
@@ -135,8 +135,9 @@ let personalServices: PersonalServices | undefined;
 let localLogin: LocalLoginHost | undefined;
 let artifactPreviewChecker: ArtifactPreviewChecker | undefined;
 let personalStartup = Promise.resolve();
-let personalStartupFailed = false;
+let personalStartupFailed: false | "credentials_unavailable" | "restore_failed" = false;
 const nativeConnections = new Map<string, string>();
+let personalRecovery: Promise<void> | undefined;
 const nativeRegistrations = new Map<string, Promise<string>>();
 const nativeInstanceRegistration = new Map<string, Promise<string>>();
 // Keep the original idempotent registration until removal is confirmed. A lost
@@ -653,7 +654,9 @@ function registerPersonalIpc() {
   ipcMain.handle(PERSONAL_IPC.request, async (event, input: unknown) => {
     if (!fromPersonal(event) || !personalHost || switchingWorkspace) throw new Error("forbidden");
     await personalStartup;
-    if (personalStartupFailed) return { status: 503, body: { error: { code: "native_restore_failed", message: t("desktopstatus.services.savedNotRestored") } } };
+    if (personalStartupFailed) return { status: 503, body: { error: { code: "native_restore_failed",
+      hint: personalStartupFailed, message: t(personalStartupFailed === "credentials_unavailable"
+        ? "messenger.connection.credentials" : "desktopstatus.services.savedNotRestored") } } };
     const request = readPersonalRequest(input);
     const host = personalHost;
     const body = request.body;
@@ -710,11 +713,14 @@ function registerPersonalIpc() {
   });
   ipcMain.handle(PERSONAL_IPC.restart, async (event) => {
     if (!fromPersonal(event) || !personalHost || switchingWorkspace) throw new Error("forbidden");
-    if (personalStartupFailed) {
-      await personalServices?.restore();
-      personalStartupFailed = false;
-    }
-    await personalHost.restart();
+    if (personalRecovery) return personalRecovery;
+    if (!personalStartupFailed) return personalHost.restart();
+    // Keep requests behind the same registration and catalog barrier as startup.
+    personalRecovery = startPersonalWorkspace(true).then(() => {
+      if (personalStartupFailed) throw new Error(t("desktopstatus.services.notRestored"));
+    }).finally(() => { personalRecovery = undefined; });
+    personalStartup = personalRecovery.catch(() => {});
+    return personalRecovery;
   });
   ipcMain.handle(PERSONAL_IPC.testWorkspace, async (event, action: unknown) => {
     if (!fromPersonal(event)) throw new Error("forbidden");
@@ -735,6 +741,8 @@ function registerPersonalIpc() {
         return { state: "failed", message: t("desktopstatus.connection.incomplete") };
       }
       if (action.kind === "services") {
+        if (personalStartupFailed) return { state: "failed", message: t(personalStartupFailed === "credentials_unavailable"
+          ? "messenger.connection.credentials" : "desktopstatus.services.savedNotRestored") };
         const instances = await personalServices.list();
         const saved = await personalHost.syncNativeServices(await personalServices.snapshot(instances));
         const live = instances.map(instance => ({ id: instance.id, service: instance.service, name: instance.name, status: instance.status,
@@ -810,6 +818,27 @@ function registerPersonalIpc() {
       return { state: "failed", ...("flowId" in action ? { flowId: action.flowId } : {}), message: t("desktopstatus.connection.incomplete") };
     } finally { nativeOperations--; }
   });
+}
+
+async function startPersonalWorkspace(restart = false) {
+  let restored: boolean;
+  try { restored = await personalServices!.restore(); }
+  catch (error) {
+    personalStartupFailed = error instanceof CredentialStorageUnavailable ? "credentials_unavailable" : "restore_failed";
+    return;
+  }
+  if (quitting || switchingWorkspace) throw new Error(t("desktopstatus.workspace.restartCancelled"));
+  if (restart) {
+    // Credential access succeeded. Do not keep asking for it if the next step fails.
+    personalStartupFailed = "restore_failed";
+    await personalHost!.restart();
+  } else await personalHost!.start();
+  personalHost!.updateWorkspaceMatrixConnection(matrixHost?.workspaceMatrixConnection(matrixDiscoveryOrigin));
+  if (restored) {
+    for (const instance of await personalServices!.registrations()) await registerNativeInstance(instance, "restore");
+    await personalHost!.syncNativeServices(await personalServices!.snapshot());
+  }
+  personalStartupFailed = false;
 }
 
 async function registerNativeInstance(instance: { instanceId: string; name: string; url: string; token: string; service?: string }, mode: "connect" | "restore" | "remove" = "connect"): Promise<string> {
@@ -1244,15 +1273,7 @@ if (!gotLock) {
     registerIpc();
     if (personalMode) configureUpdates();
     registerPersonalIpc(); installMenu();
-    if (personalMode) personalStartup = (async () => {
-      let restored = false;
-      try { restored = await personalServices!.restore(); }
-      catch { personalStartupFailed = true; return; }
-      await personalHost?.start();
-      personalHost?.updateWorkspaceMatrixConnection(matrixHost?.workspaceMatrixConnection(matrixDiscoveryOrigin));
-      if (restored) for (const instance of await personalServices!.registrations()) await registerNativeInstance(instance, "restore");
-      if (restored) await personalHost!.syncNativeServices(await personalServices!.snapshot());
-    })().catch(() => { /* request() exposes runtime errors without exposing provider diagnostics */ });
+    if (personalMode) personalStartup = startPersonalWorkspace().catch(() => { /* request() exposes runtime errors without exposing provider diagnostics */ });
     else if (nativeConnectorsEnabled) void connectors.start().catch(() => console.error("[agentstudio] connectors failed to start"));
     createWindow();
     if (waitingAgentCard) { openAgentCardWindow(waitingAgentCard); waitingAgentCard = null; }
