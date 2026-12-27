@@ -189,6 +189,13 @@ try {
   const bar = await webNotices.boundingBox();
   expect((await skip.boundingBox()).y).toBeGreaterThanOrEqual(bar.y + bar.height);
   await web.screenshot({ path: join(output, '10-skip.png') });
+  await web.keyboard.press('Enter');
+  await expect(list).toBeFocused();
+  await web.setViewportSize({ width: 960, height: 650 });
+  await expect(skip).toHaveAttribute('href', '#im-main');
+  await skip.focus();
+  await web.keyboard.press('Enter');
+  await expect(web.getByTestId('im-main')).toBeFocused();
   await web.unroute('**/api/bootstrap');
   await web.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(webNotices).toHaveCount(0);

@@ -448,6 +448,15 @@ function Messenger() {
   const agentWorkRowList = agentWorkRows(agentWork.tasks, contacts, agentWork.seen);
   const agentWorkNeedsYou = agentWorkCounts(agentWorkRowList).needsYou;
   const [mobileDetail, setMobileDetail] = useState(() => Boolean(selectedId() || new URL(location.href).searchParams.get("artifact")));
+  const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const viewport = window.matchMedia("(max-width: 760px)");
+    const update = () => setCompact(viewport.matches);
+    viewport.addEventListener("change", update);
+    update();
+    return () => viewport.removeEventListener("change", update);
+  }, []);
+  const skipToList = compact && !mobileDetail && screen !== "discover" && screen !== "plugins";
   useEffect(() => {
     if (agentActivity && !currentAgentActivity) {
       setAgentActivity(undefined);
@@ -2525,7 +2534,9 @@ function Messenger() {
       error={issue && banner.refresh ? "" : error} onDismiss={() => setError("")}
       warning={localFirst?.warning} onDismissWarning={() => localFirst?.clearWarning()} />
     <span className="workspace-mode-indicator" data-testid="workspace-mode" data-test-mode={desktop?.testMode || false} hidden={!desktop?.testMode} role="status">{translate("messenger.layout.testMode")}</span>
-    <a className="skip-link" data-testid="im-skip" href="#im-main">{translate("messenger.layout.skipToChat")}</a>
+    <a className="skip-link" data-testid="im-skip" href={skipToList ? "#im-list" : "#im-main"}>
+      {translate(skipToList ? "messenger.layout.skipToList" : "messenger.layout.skipToChat")}
+    </a>
 
     {/* The live region stays mounted and only carries text while there is something to say:
         a region that appears together with its first message may not be announced. */}
@@ -2549,7 +2560,7 @@ function Messenger() {
       setDraftWarning(true);
       return false;
     }} />} />
-    <aside className={`im-list-panel${directoryPage ? " im-contact-list" : ""}`} id="im-list" data-testid="im-list-panel" onKeyDown={navigateList}
+    <aside className={`im-list-panel${directoryPage ? " im-contact-list" : ""}`} id="im-list" data-testid="im-list-panel" tabIndex={-1} onKeyDown={navigateList}
       aria-label={screen === "chats" ? translate("card.inbox.label") : agentPage ? translate("nav.agents") : screen === "contacts" ? translate("messenger.list.contacts") : screen === "library" ? translate("messenger.list.library") : approvalMode === "work" ? translate("messenger.list.agentWork") : translate("messenger.list.approvals")}>
       <PanelBoundary testId="im-list-error" resetKey={screen}>{() => <>
       {screen === "approvals" && <ApprovalModes mode={approvalMode} pending={scopedPending} work={agentWorkNeedsYou} onChange={changeApprovalMode} />}
@@ -2662,7 +2673,7 @@ function Messenger() {
       </div>
       </>}</PanelBoundary>
     </aside>
-    <main className="im-main" id="im-main" data-testid="im-main" tabIndex={screen === "approvals" ? -1 : undefined}>
+    <main className="im-main" id="im-main" data-testid="im-main" tabIndex={-1}>
       <PanelBoundary testId="im-detail-error"
         resetKey={JSON.stringify([screen, localChatId, activeFriend?.code, activeGroupId, matrixRoomId, matrixAgent?.targetKey, matrixAgent?.roomId,
           ownedWorkspaceChat?.threadId, currentAgentActivity?.conversationId, materialId, artifactId, contactSelection?.id, approvalKey])}

@@ -73,7 +73,13 @@ async (page, until) => {
   await until(async () => (await get(`/threads/${blockedId}`)).status === "blocked");
   verify((await get(`/threads/${blockedId}`)).artifacts.length === 0, "missing executor never creates successful output");
   await page.screenshot({ path: `${shot}/qa-blocked-desktop.png` });
+  // Finish restoring the view before simulating the outage. Interrupting this
+  // write would correctly put the local save warning before connection status.
+  const restoredView = page.waitForResponse(response =>
+    response.url() === `${base}/api/local-first/ui` && response.ok() &&
+    response.request().postDataJSON()?.ui?.selected === threadId);
   await page.goto(`${base}/?workspace=tasks&thread=${threadId}`);
+  await restoredView;
   await testId("im-message-input").fill("网络中断时仍保留的草稿。"); await page.context().setOffline(true);
   const offline = testId("im-connection-warning");
   await offline.waitFor({ state: "visible" });
