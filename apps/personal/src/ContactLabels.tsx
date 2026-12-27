@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, Plus, Tag, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
-import { api } from "./api";
+import { api, RequestError } from "./api";
 import { useFriendsAccount } from "./FriendsAccount";
 import { usePendingAction } from "./use-pending-action";
 import { useI18n } from "./use-i18n";
@@ -13,8 +13,8 @@ type LabelSnapshot = { revision: number; labels: Label[]; assignments: Record<st
 type LabelAction =
   | { action: "assign"; target: string; name: string }
   | { action: "unassign"; target: string; labelId: string }
-  | { action: "rename"; labelId: string; name: string }
-  | { action: "delete"; labelId: string };
+  | { action: "rename"; labelId: string; name: string; expectedRevision: number }
+  | { action: "delete"; labelId: string; expectedRevision: number };
 
 type MatrixLabelNames = { scope: string; names: string[] };
 const empty: LabelSnapshot = { revision: -1, labels: [], assignments: {} };
@@ -106,9 +106,14 @@ export function ContactLabelsProvider({ children }: { children: ReactNode }) {
   }, [reload]);
 
   const change = useCallback(async (action: LabelAction) => {
-    accept(await api<LabelSnapshot>("/contact-labels", action));
+    try {
+      accept(await api<LabelSnapshot>("/contact-labels", action));
+    } catch (error) {
+      if (error instanceof RequestError && error.code === "contact_label_changed") void reload();
+      throw error;
+    }
     if (action.action === "delete") setSelected(current => current.filter(id => id !== action.labelId));
-  }, [accept]);
+  }, [accept, reload]);
   const labelsByName = new Map(snapshot.labels.map(label => [contactLabelNameKey(label.name), label]));
   if (friends?.auth?.signedIn) {
     const contacts = new Set([
@@ -255,7 +260,7 @@ export function ContactLabels({ target, synced, agents = false }: {
   </div>;
 }
 
-type LabelEdit = { action: "rename" | "delete"; label: Label };
+type LabelEdit = { action: "rename" | "delete"; label: Label; expectedRevision: number };
 
 function LabelEditor({ edit, snapshot, change, close }: {
   edit: LabelEdit;
@@ -263,21 +268,22 @@ function LabelEditor({ edit, snapshot, change, close }: {
   change: (action: LabelAction) => Promise<void>;
   close: () => void;
 }) {
-  const { label, action } = edit;
+  const { label, action, expectedRevision } = edit;
+  const stale = expectedRevision !== snapshot.revision;
   const [name, setName] = useState(label.name);
   const nameField = useRef<HTMLInputElement>(null);
   const confirmationId = useId();
   useLayoutEffect(() => { nameField.current?.select(); }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const valid = action === "delete" || !!contactLabelNameKey(name);
+  const valid = !stale && (action === "delete" || !!contactLabelNameKey(name));
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!valid || busy) return;
     setBusy(true);
     setError("");
     try {
-      await change(action === "rename" ? { action, labelId: label.id, name } : { action, labelId: label.id });
+      await change(action === "rename" ? { action, labelId: label.id, expectedRevision, name } : { action, labelId: label.id, expectedRevision });
       close();
     } catch (error) {
       setError(message(error));
@@ -298,7 +304,9 @@ function LabelEditor({ edit, snapshot, change, close }: {
     </label> : <p id={confirmationId}>{t("contactprefs.labels.deleteConfirm", {
       name: label.name, count: Object.values(snapshot.assignments).filter(ids => ids.includes(label.id)).length,
     })}</p>}
-    {error && <p role="alert" className="contact-label-error" data-testid="contact-label-save-error">{error}</p>}
+    {!busy && (stale || error) && <p role="alert" className="contact-label-error" data-testid="contact-label-save-error">
+      {stale ? t("contactprefs.labels.changed") : error}
+    </p>}
     <button type="button" autoFocus={action === "delete"} aria-describedby={action === "delete" ? confirmationId : undefined}
       className="contact-label-edit" onClick={close}
       disabled={busy} data-testid="contact-label-cancel">{t("common.cancel")}</button>
@@ -311,7 +319,7 @@ function LabelEditor({ edit, snapshot, change, close }: {
 
 export function ContactLabelFilters() {
   const context = useContactLabels();
-  const [manage, setManage] = useState(false);
+  const [managing, setManage] = useState(false);
   const [edit, setEdit] = useState<LabelEdit>();
   const origin = useRef<HTMLButtonElement | null>(null);
   const toggleRef = useRef<HTMLElement>(null);
@@ -328,10 +336,11 @@ export function ContactLabelFilters() {
   }, [edit]);
   if (!context) return null;
   const { snapshot, filterLabels, active, change, toggle, clear, loadError } = context;
+  const manage = managing && snapshot.labels.length > 0;
   const visibleLabels = manage ? snapshot.labels : filterLabels;
   const begin = (button: HTMLButtonElement, action: LabelEdit["action"], label: Label) => {
     origin.current = button;
-    setEdit({ action, label });
+    setEdit({ action, label, expectedRevision: snapshot.revision });
   };
 
   return <div className="contact-label-filters">
@@ -362,9 +371,9 @@ export function ContactLabelFilters() {
       </div>
     </details>
     {active.length > 0 && <div className="contact-label-row" aria-label={t("contactprefs.labels.activeFilter")}>
+      {active.length > 1 && <button className="contact-label-edit" type="button" data-testid="contact-label-clear" onClick={() => { clear(); toggleRef.current?.focus(); }}>{t("library.action.clearFilters")}</button>}
       {filterLabels.filter(label => active.includes(label.id)).map(label => <button type="button" className="contact-label-chip"
         key={label.id} aria-label={t("contactprefs.labels.removeFilter", { name: label.name })} onClick={() => toggle(label.id)}>{label.name}<X size={11} aria-hidden="true" /></button>)}
-      {active.length > 1 && <button className="contact-label-edit" type="button" onClick={clear}>{t("library.action.clearFilters")}</button>}
     </div>}
   </div>;
 }

@@ -10,6 +10,7 @@ import type { NamespaceCatalogs } from "../types.js";
  * library.action.clearFilters and chatlist.pin.unpin.
  */
 const en = {
+  "labels.changed": "Labels changed. Cancel and check the current labels before trying again.",
   "labels.saveFailed": "The label could not be saved; try again",
   "labels.loadFailed": "The labels could not be read",
   "labels.container": "My labels",
@@ -56,6 +57,7 @@ const en = {
 export default {
   en,
   "zh-Hans": {
+    "labels.changed": "标签已更新，请取消后核对最新标签再操作。",
     "labels.saveFailed": "标签暂时无法保存，请重试。",
     "labels.loadFailed": "暂时无法读取标签",
     "labels.container": "我的标签",
@@ -99,6 +101,7 @@ export default {
     "matrix.duplicateLabel": "标签名称重复",
   },
   "zh-Hant": {
+    "labels.changed": "標籤已更新，請取消後確認最新標籤再操作。",
     "labels.saveFailed": "標籤暫時無法儲存，請重試。",
     "labels.loadFailed": "暫時無法讀取標籤",
     "labels.container": "我的標籤",
@@ -142,6 +145,7 @@ export default {
     "matrix.duplicateLabel": "標籤名稱重複",
   },
   ja: {
+    "labels.changed": "ラベルが更新されました。キャンセルして最新のラベルを確認してください。",
     "labels.saveFailed": "タグを保存できませんでした。もう一度お試しください",
     "labels.loadFailed": "タグを読み取れませんでした",
     "labels.container": "マイタグ",

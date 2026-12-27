@@ -22,7 +22,7 @@ const server = createServer(async (request, response) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 
-const room = { id: '!friend:example.test', title: 'Neo', kind: 'contact', membership: 'join', accepted: true, encrypted: true,
+const room = { contactPreferences: { labels: ['步行'] }, id: '!friend:example.test', title: 'Neo', kind: 'contact', membership: 'join', accepted: true, encrypted: true,
   peerMxid: '@neo:example.test', peerMembership: 'join', updatedAt: Date.now() };
 const feedbackMxid = '@ar_48b3daf2e36a1f85c0b6246d37f7aec14c0ad5893cb992858c9d63a7943ba47b:agentroom-matrix.roamorrow.com';
 const group = { id: '!group:example.test', title: '周末计划', kind: 'group', membership: 'join', encrypted: true, updatedAt: room.updatedAt };
@@ -145,15 +145,17 @@ try {
     const localAgent = { id: 'local-codex-test', name: '周末顾问', handle: 'weekend', kind: 'agent', color: 'teal', availability: 'ready',
       binding: { type: 'local', localAgentId: 'codex' }, profile: { agentId: 'codex' }, execution: { agentId: 'codex' } };
     window.refreshRoster = () => listeners.forEach(listener => listener());
+    let labels = { revision: 1, labels: [{ id: 'local', name: '本机' }], assignments: {} };
     window.agentStudioPersonal = {
       platform: 'darwin',
       version: 'fixture',
       matrix: command => window.fixtureMatrix(command),
-      request: async ({ path }) => ({ status: 200, body: path === '/api/bootstrap?discover=0'
+      request: async ({ path, body }) => ({ status: 200, body: path === '/api/bootstrap?discover=0'
         ? { threads: [], connections: [], memories: [], settings: { defaultMode: 'local' }, workspace: { onboardingCompleted: true } }
         : path === '/api/contacts' ? { contacts: [localAgent] } : path === '/api/approvals' ? { approvals: [] }
           : path === '/api/agent-work' ? { tasks: [], seen: [] }
-          : path === '/api/contact-labels' ? { revision: 0, labels: [], assignments: {} } : { enabled: false, relationships: [] } }),
+          : path === '/api/contact-labels' ? (body?.action === 'delete' ? (labels = { revision: 2, labels: [], assignments: {} }) : labels)
+            : { enabled: false, relationships: [] } }),
       onCommand: () => () => {},
       onChanged: () => () => {},
       onMatrixChanged: listener => { listeners.add(listener); return () => listeners.delete(listener); },
@@ -161,6 +163,17 @@ try {
   });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByTestId('im-nav-contacts').click();
+  // Removing the last local label must bring back account-synced filters.
+  const labelsMenu = page.getByTestId('contact-label-filter-toggle');
+  await labelsMenu.click();
+  const scope = JSON.stringify([snapshot.account.mxid, snapshot.account.deviceId]);
+  const syncedFilter = page.getByTestId('contact-label-filter-matrix-label/' + scope + '/步行');
+  await expect(syncedFilter).toBeVisible();
+  await page.getByTestId('contact-label-manage').click();
+  await page.getByTestId('contact-label-delete-local').click();
+  await page.getByTestId('contact-label-confirm-delete').click();
+  await expect(syncedFilter).toBeVisible();
+  await labelsMenu.click();
   await page.getByTestId('matrix-contact-row').click();
   const card = page.getByTestId('matrix-contact-card');
   const received = card.getByTestId('matrix-contact-agents-received');

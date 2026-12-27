@@ -49,18 +49,28 @@ await page.route(url => new URL(url).pathname === '/api/contact-labels', async r
     if (writes === 1) return route.fulfill({ status: 503, json: { error: { code: 'retry', message: '稍后再试' } } });
     if (writes === 3) {
       await laterSave.promise;
-      expect(route.request().postDataJSON()).toEqual({ action: 'rename', labelId: 'label-1', name: '后来' });
+      expect(route.request().postDataJSON()).toEqual({ action: 'rename', labelId: 'label-1', expectedRevision: 2, name: '后来' });
       return route.fulfill({ json: { revision: 3, labels: [{ id: 'label-1', name: '后来' }], assignments: {} } });
     }
+    if (writes === 5) {
+      expect(route.request().postDataJSON()).toEqual({ action: 'delete', labelId: 'many-0', expectedRevision: 5 });
+      return route.fulfill({ status: 409, json: { error: { code: 'contact_label_changed', message: '标签已更新' } } });
+    }
     if (writes === 4) {
-      expect(route.request().postDataJSON()).toEqual({ action: 'delete', labelId: 'label-1' });
+      expect(route.request().postDataJSON()).toEqual({ action: 'delete', labelId: 'label-1', expectedRevision: 3 });
       return route.fulfill({ json: { revision: 4, labels: [], assignments: {} } });
     }
     await save.promise;
-    expect(route.request().postDataJSON()).toEqual({ action: 'rename', labelId: 'label-1', name: '改名' });
+    expect(route.request().postDataJSON()).toEqual({ action: 'rename', labelId: 'label-1', expectedRevision: 1, name: '改名' });
     return route.fulfill({ json: { revision: 2, labels: [{ id: 'label-1', name: '改名' }], assignments: {} } });
   }
   reads++;
+  if (writes >= 4) {
+    const labels = Array.from({ length: 12 }, (_, index) => ({
+      id: 'many-' + index, name: writes === 5 && !index ? '另一窗口改名' : '周六的徒步活动和摄影计划' + index,
+    }));
+    return route.fulfill({ json: { revision: writes + 1, labels, assignments: {} } });
+  }
   const gate = nextRead;
   nextRead = undefined;
   if (hold) {
@@ -209,6 +219,34 @@ try {
   await expect(manage).toHaveCount(0);
   await expect(page.getByTestId('contact-label-filter-toggle')).toBeFocused();
   expect(writes).toBe(4);
+
+  // Never repeat a destructive operation against a newer snapshot. A long
+  // filter selection must still leave the directory usable on compact screens.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const many = page.getByTestId('contact-label-delete-many-0');
+  await expect(manage).toBeVisible();
+  if (await page.getByTestId('contact-label-filter-many-0').isVisible()) await manage.click();
+  await many.click();
+  const confirm = page.getByTestId('contact-label-confirm-delete');
+  await confirm.click();
+  await expect(confirm).toBeDisabled();
+  await expect(page.getByTestId('contact-label-save-error')).toContainText('标签已更新');
+  await cancel.click();
+  await many.click();
+  await expect(page.getByTestId('contact-label-delete-confirm')).toContainText('另一窗口改名');
+  await cancel.click();
+  await manage.click();
+  for (let i = 0; i < 12; i++) await page.getByTestId('contact-label-filter-many-' + i).check();
+  const results = page.getByTestId('im-list-scroll');
+  await expect(results).toBeInViewport();
+  expect((await results.boundingBox()).height).toBeGreaterThan(100);
+  await page.screenshot({ path: join(output, 'active-labels-narrow.png') });
+  const clear = page.getByTestId('contact-label-clear');
+  await expect(clear).toBeInViewport({ ratio: 1 });
+  await clear.click();
+  await expect(clear).toHaveCount(0);
+  await expect(page.getByTestId('contact-label-filter-toggle')).toBeFocused();
+  expect(writes).toBe(5);
   expect(errors).toEqual([]);
   console.log('PASS contact label retry progress follows the read: ' + output);
 } finally {
