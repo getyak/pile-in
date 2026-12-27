@@ -94,6 +94,9 @@ try {
   const search = page.getByTestId('web-settings-search');
   const save = page.getByTestId('web-settings-save');
   await search.selectOption('auto');
+  for (const field of [search, page.getByTestId('web-settings-fetch')]) {
+    expect((await field.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  }
   await save.click();
   await expect(reload).toBeVisible();
   try {

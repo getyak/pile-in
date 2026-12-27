@@ -47,7 +47,41 @@ try {
   await source.getByTestId('device-sharing-save').click();
   await expect(source.getByTestId('device-sharing-state')).toHaveText('共享中');
   const invitation = { url: await source.getByTestId('device-sharing-url').inputValue(), token: await source.getByTestId('device-sharing-token').inputValue() };
+  const audience = source.getByTestId('device-sharing-audience');
+  await expect(audience).toBeFocused();
+  await expect(audience).toContainText('127.0.0.1');
+  await expect(audience).toBeInViewport({ ratio: 0.99 });
+  await source.getByTestId('device-sharing-name').fill('调整中的设备');
+  await expect(source.getByTestId('device-sharing-invite')).toHaveCount(0);
+  await source.getByTestId('device-sharing-name').fill('工作室 Mac mini');
+  await source.getByTestId('device-sharing-recipient').fill('127.0.0.2');
+  const reveal = source.getByTestId('device-sharing-reveal');
+  await reveal.click();
+  await expect(audience).toBeFocused();
+  await expect(audience).toContainText('127.0.0.1');
+  await expect(source.getByTestId('device-sharing-recipient')).toHaveValue('127.0.0.2');
   await source.getByTestId('device-sharing-hide-invite').click();
+  await expect(reveal).toBeFocused();
+  checks.push('editing hides the previous invite and reopening identifies the saved recipient independently of the draft');
+  // The listener can go offline on the readback after opening a saved invite.
+  await source.route('**/api/sharing', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), state: 'waiting' } });
+  }, { times: 1 });
+  await source.setViewportSize({ width: 390, height: 680 });
+  await reveal.click();
+  await expect(audience).toBeFocused();
+  await expect(audience).toBeInViewport({ ratio: 0.99 });
+  await expect(source.getByTestId('device-sharing-state')).not.toHaveText('共享中');
+  await expect(reveal).toBeDisabled();
+  await source.getByTestId('device-sharing-hide-invite').click();
+  await expect(source.getByTestId('device-sharing-recipient')).toBeFocused();
+  await expect(source.getByTestId('device-sharing-recipient')).toHaveValue('127.0.0.2');
+  checks.push('hiding an invite returns to the draft if the original action is unavailable');
+  await source.getByTestId('personal-modal-close').click();
+  await source.setViewportSize({ width: 1280, height: 900 });
+  await settings(source);
+  await expect(reveal).toBeEnabled();
   await source.getByTestId('device-sharing').screenshot({ path: join(output, 'sharing-desktop.png') });
   checks.push('sharing is opt-in and selected contacts have an explicit private invitation');
   await target.goto(`http://127.0.0.1:${peer.address().port}`); await settings(target);
@@ -102,7 +136,29 @@ try {
   expect(await target.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await target.screenshot({ path: join(output, 'peer-offline-narrow-dark.png') });
   await source.getByTestId('personal-modal-close').click(); await settings(source);
-  await source.getByTestId('device-sharing-edit-grant').click();
+  await source.setViewportSize({ width: 390, height: 680 });
+  const edit = source.getByTestId('device-sharing-edit-grant');
+  await edit.scrollIntoViewIfNeeded();
+  await source.screenshot({ path: join(output, 'grants-narrow.png') });
+  for (const id of ['device-sharing-recipient', 'device-sharing-edit-grant', 'device-sharing-reveal', 'device-sharing-revoke']) {
+    const box = await source.getByTestId(id).boundingBox();
+    expect(Math.min(box.width, box.height), id).toBeGreaterThanOrEqual(44);
+  }
+  const option = source.getByTestId(`device-share-${contact.id}`);
+  expect(await option.evaluate(input => input.labels[0].getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+  expect(await source.getByTestId('device-sharing').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await edit.focus();
+  await source.keyboard.press('Enter');
+  const recipientField = source.getByTestId('device-sharing-recipient');
+  await expect(recipientField).toBeFocused();
+  await expect(recipientField).toBeInViewport({ ratio: 0.99 });
+  await expect(recipientField).toHaveValue('127.0.0.1');
+  await expect.poll(() => recipientField.evaluate(input => {
+    const label = input.labels[0], rect = label.getBoundingClientRect();
+    return label.contains(document.elementFromPoint(rect.left + 5, rect.top + 5));
+  })).toBe(true);
+  await source.screenshot({ path: join(output, 'edit-narrow.png') });
+  checks.push('narrow grant editing returns focus to the correct recipient with separate actions and full-size check labels');
   await expect(source.getByTestId('device-share-agent_pi')).not.toBeChecked();
   await expect(source.getByTestId(`device-share-${contact.id}`)).toBeChecked();
   await source.getByTestId('device-sharing-resume').click(); await expect(source.getByTestId('device-sharing-state')).toHaveText('共享中');
