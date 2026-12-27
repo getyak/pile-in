@@ -299,7 +299,7 @@ export function AssistantManagement({ management, localChoices, query, onRecover
     </div>
     {connect && <RemoteAgentSetup key={connect === "manual" ? "manual" : connect.id} entry={connect === "manual" ? undefined : connect} onClose={() => setConnect(null)} onOpen={onOpenRemote} />}
     <AssistantCatalogStatus management={management} />
-    {!loading && !catalog?.source.refreshing && !catalog?.remote?.source.refreshing && !error && !showSetup && entries.length === 0 &&
+    {!loading && !catalog?.source.refreshing && !catalog?.remote?.source.refreshing && (!error || Boolean(catalog)) && !showSetup && entries.length === 0 &&
       <div className="im-assistant-empty" data-testid="im-assistant-catalog-empty">
         <strong role="status">{otherSource ? t("assistants.empty.filtered") : search ? t("assistants.empty.noMatch")
           : filter === "remote" ? t("assistants.empty.noRemote") : t("assistants.empty.noInstallable")}</strong>

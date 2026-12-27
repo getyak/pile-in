@@ -44,22 +44,22 @@ const remoteReads = [];
 // The browser evidence directory is uploaded by CI. Keep the disposable
 // workspace (including local credential storage) out of the report.
 const dataDir = await mkdtemp(join(tmpdir(), 'pile-assistant-discovery-'));
-const host = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir, port: 0,
-  staticDir: resolve(process.env.AGENTROOM_PERSONAL_UI_DIST || 'apps/personal/dist'), autoGroupNetwork: false, discoverLocalAgents: async () => inventory,
-  integrationFetch: async (href, init) => {
-    if (href !== remoteCard) throw new Error('Unexpected fixture route');
-    const auth = new Headers(init.headers).get('authorization');
-    remoteReads.push(auth === 'Bearer ' + remoteToken);
-    if (auth !== 'Bearer ' + remoteToken) return new Response(null, { status: 401 });
-    return Response.json({ name: '远端研究助手', description: '汇总公开资料和出处。', url: remoteOrigin + '/rpc',
-      protocolVersion: '0.3', skills: remote.entries[0].skills,
-      securitySchemes: { bearer: { type: 'http', scheme: 'Bearer' } }, security: [{ bearer: [] }] });
-  } });
-let browser, page;
+let browser, page, host;
 const bodies = [], errors = [], checks = [];
 const check = name => { checks.push(name); console.log(`PASS ${name}`); };
 let status = 'failed', concealFirstReceipt = true, lostJob, refreshFailure = false, versionConflict = true, catalogReads = 0;
 try {
+  host = await createPersonalServer({ executeLocalProbe: syntheticLocalProbe, dataDir, port: 0,
+    staticDir: resolve(process.env.AGENTROOM_PERSONAL_UI_DIST || 'apps/personal/dist'), autoGroupNetwork: false, discoverLocalAgents: async () => inventory,
+    integrationFetch: async (href, init) => {
+      if (href !== remoteCard) throw new Error('Unexpected fixture route');
+      const auth = new Headers(init.headers).get('authorization');
+      remoteReads.push(auth === 'Bearer ' + remoteToken);
+      if (auth !== 'Bearer ' + remoteToken) return new Response(null, { status: 401 });
+      return Response.json({ name: '远端研究助手', description: '汇总公开资料和出处。', url: remoteOrigin + '/rpc',
+        protocolVersion: '0.3', skills: remote.entries[0].skills,
+        securitySchemes: { bearer: { type: 'http', scheme: 'Bearer' } }, security: [{ bearer: [] }] });
+    } });
   host.store.put('setting', { id: 'workspace-onboarding', completed: true });
   await host.listen();
   browser = await chromium.launch({ headless: true });
@@ -210,9 +210,22 @@ try {
   await page.getByTestId('im-assistant-catalog-refresh').click();
   await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成网络');
   await expect(page.getByTestId('im-local-action-codex')).toBeEnabled();
-  refreshFailure = false;
   await page.getByTestId('im-local-tab-discover').click();
-  await page.getByTestId('im-local-search').fill('Gemini CLI');
+  await page.getByTestId('im-directory-filter-remote').click();
+  await searchField.fill('Gemini CLI');
+  await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成网络');
+  await expect(changeSource).toContainText('本机');
+  await changeSource.click();
+  await expect(searchField).toBeFocused();
+  await expect(searchField).toHaveValue('Gemini CLI');
+  await expect(page.getByTestId('im-assistant-install-action-gemini')).toBeVisible();
+  await searchField.fill('不存在的伙伴');
+  await clearQuery.click();
+  await expect(searchField).toHaveValue('');
+  await expect(page.getByTestId('im-assistant-catalog-error')).toContainText('合成网络');
+  check('failed refresh preserves cached matches, source recovery and clearing alongside the error');
+  refreshFailure = false;
+  await searchField.fill('Gemini CLI');
   await page.getByTestId('im-assistant-install-action-gemini').click();
   await expect(page.getByTestId('im-assistant-error-gemini')).toContainText('版本已变化');
   await expect(page.getByTestId('im-assistant-install-action-gemini')).toContainText('2.0.1');
@@ -339,8 +352,8 @@ finally {
   } finally {
     try { await browser?.close(); }
     finally {
-      await host.close();
-      await rm(dataDir, { recursive: true, force: true });
+      try { await host?.close(); }
+      finally { await rm(dataDir, { recursive: true, force: true }); }
     }
   }
 }
