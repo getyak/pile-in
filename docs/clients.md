@@ -6,6 +6,14 @@
 
 [Native API Agents · DSH, model connections, tool scopes and verification](personal/dsh.md)
 
+## Local Agent card demo
+
+Run `pnpm --filter @agentstudio/personal exec vite --config vite.demo.config.mjs` and open `/demo.html` at the loopback address Vite prints. This standalone Chinese preview uses synthetic contacts, local quota refreshes and in-memory replies. The URL selects a sample Agent and view. It grants no access. The standard personal build excludes this page.
+
+- Find a contact with `demo-search` and `demo-contact-<id>` on `demo-page`. Refresh with `im-agent-card-refresh` or open `demo-chat`.
+- Open `demo-share` or `demo-share-icon`, then `demo-close` or `demo-preview`. The share field is `demo-share-link`.
+- Try `demo-outside` for `demo-denied` or `demo-invited` to send `demo-message` with `demo-send` and read `demo-log`. Switch with `demo-switch` or return with `demo-back` or `demo-home`.
+
 ## Group conversations
 
 On desktop and Web, a group keeps its portrait and title on the left, with history search and an ellipsis on the right. Select the title for the roster or the relevant group details. Each transport supplies its own actions. An encryption label requires an encrypted Matrix room. Synced workspace history never receives Matrix plaintext or keys.
