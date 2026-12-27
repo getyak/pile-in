@@ -86,7 +86,8 @@ export function AgentTurn({ turn, writing, name, desktop, interactive, saveReact
     </TurnTools>;
   }
   const question = { id: turn.id + "/question", name: you, text: quote?.body ?? turn.text };
-  const streaming = Boolean(writing && turn.partial && !turn.reply);
+  const partial = Boolean(turn.partial && !turn.reply);
+  const streaming = Boolean(writing && partial);
   const answer = { id: turn.id + "/reply", name, text: turn.reply ?? "" };
   return <>
     <ChatBubble incoming={false} label={you} testId={testId} author="user" messageId={question.id}
@@ -98,7 +99,7 @@ export function AgentTurn({ turn, writing, name, desktop, interactive, saveReact
       streaming={streaming} actions={actions(answer, replyActions)}
       className={`${desktop ? "" : "web-message web-agent-reply"}${streaming ? " im-writing" : ""}`}>
       <div data-read-id={readId} data-read-version={readVersion}>
-        <RichText text={turn.reply || turn.partial || ""} disableLinks={disableLinks || streaming} />{note}
+        <RichText text={turn.reply || turn.partial || ""} disableLinks={disableLinks || partial} />{note}
       </div>
     </ChatBubble>}
   </>;

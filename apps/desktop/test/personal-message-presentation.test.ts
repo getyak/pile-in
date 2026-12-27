@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { AgentTurn } from "../../personal/src/AgentConversation";
 import { Avatar } from "../../personal/src/ContactAvatar";
 import { ConversationTimeline } from "../../personal/src/ConversationTimeline";
 import { ConversationList } from "../../personal/src/MessengerNavigation";
@@ -124,4 +125,16 @@ it("retains the provider mark on pre-avatar historical snapshots after upgrade",
     onMore() {}, onReply() {}, onContact() {}, onSource() {}, onRun() {}, onReaction() {}, onError() {}, busy: "" }));
   expect(html).toContain('data-avatar-source="codex"');
   expect(html).not.toContain('data-avatar-source="bottts"');
+});
+
+it("keeps links in tentative Web replies inert through disconnect and search", () => {
+  const text = "[route](https://example.org/trail)";
+  const show = (interactive: boolean, writing: boolean, reply?: string) => renderToStaticMarkup(createElement(AgentTurn, {
+    name: "Guide", interactive, writing, turn: { id: "walk", text: "directions", partial: text, reply },
+  }));
+  for (const html of [show(true, true), show(true, false), show(false, false)]) {
+    expect(html).toContain("route");
+    expect(html).not.toContain("https://example.org/trail");
+  }
+  expect(show(true, false, text)).toContain('href="https://example.org/trail"');
 });

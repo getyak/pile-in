@@ -8,46 +8,45 @@ type Snapshot = { threadId: string; runs: Progress[] };
 
 // Keep tentative replies outside the thread cache, unread counts, and contact
 // list. A complete read owns lifecycle changes, including retries and stops.
-export function useLiveReplies(thread: Thread | null) {
+export function useLiveReplies(thread: Thread | null, enabled: boolean) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const refresh = useRef<((id: string) => void) | undefined>(undefined);
   const onProgress = useCallback((id: string) => refresh.current?.(id), []);
   useLayoutEffect(() => {
-    if (!thread?.runs.some(run => isProcessingRunStatus(run.status))) {
-      setSnapshot(undefined);
-      return;
-    }
+    // Every new thread read may reflect a different audience. Even the same
+    // running attempt must revalidate before an in-memory draft can reappear.
+    setSnapshot(undefined);
+    if (!enabled || !thread?.runs.some(run => isProcessingRunStatus(run.status))) return;
     const id = thread.id;
     const controller = new AbortController();
     let reading = false, dirty = false, frame = 0;
+    const read = async () => {
+      frame = 0;
+      reading = true;
+      try {
+        const next = await api<Snapshot>(`/threads/${id}/progress`, undefined, "GET", controller.signal);
+        if (!controller.signal.aborted && next.threadId === id) setSnapshot(next);
+      } catch {
+        if (!controller.signal.aborted) setSnapshot(undefined);
+      } finally {
+        reading = false;
+        if (dirty) { dirty = false; schedule(id); }
+      }
+    };
     const schedule = (key: string) => {
       if (id !== key || controller.signal.aborted) return;
       if (reading) { dirty = true; return; }
-      if (frame) return;
-      frame = requestAnimationFrame(async () => {
-        frame = 0;
-        reading = true;
-        try {
-          const next = await api<Snapshot>(`/threads/${id}/progress`, undefined, "GET", controller.signal);
-          if (!controller.signal.aborted && next.threadId === id) setSnapshot(next);
-        } catch {
-          if (!controller.signal.aborted) setSnapshot(undefined);
-        } finally {
-          reading = false;
-          if (dirty) { dirty = false; schedule(id); }
-        }
-      });
+      if (!frame) frame = requestAnimationFrame(read);
     };
     refresh.current = schedule;
-    // Includes switching back after the last delta, or a delta arriving
-    // before the initial running state has reached this window.
-    schedule(id);
+    // Also covers a delta arriving before the initial running state.
+    void read();
     return () => {
       refresh.current = undefined;
       controller.abort();
       cancelAnimationFrame(frame);
     };
-  }, [thread]);
+  }, [thread, enabled]);
 
   const liveThread = useMemo(() => {
     if (!thread || !snapshot || snapshot.threadId !== thread.id) return thread;

@@ -102,6 +102,25 @@ try {
   await expect(slot(1)).toBeInViewport();
   assert.ok(await timeline.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
   await page.screenshot({ path: join(output, 'narrow.png') });
+  // A full invalidation can reflect a membership change. Old drafts must
+  // disappear before the next authorized read, even if its response stalls.
+  const resumeRead = Promise.withResolvers();
+  let reading = false;
+  const progressPath = '**/api/threads/' + room.id + '/progress';
+  await page.route(progressPath, async request => {
+    reading = true;
+    await resumeRead.promise;
+    await request.continue();
+  });
+  try {
+    server.worker.notify({ threadId: room.id });
+    await expect.poll(() => reading).toBe(true);
+    await expect(timeline.getByTestId('im-streaming-message')).toHaveCount(0);
+    await expect(input).toHaveValue('还想带上相机');
+  } finally { resumeRead.resolve(); }
+  await expect(slot(0)).toContainText(route);
+  await expect(slot(1)).toContainText(weather);
+  await page.unroute(progressPath);
   gates.weather.resolve({ action: 'reply', text: weather });
   gates.quiet.resolve({ action: 'silence', reason: '无需补充' });
   await expect(timeline.getByTestId('im-message').filter({ hasText: weather })).toHaveCount(1);

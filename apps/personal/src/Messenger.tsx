@@ -720,7 +720,8 @@ function Messenger() {
   const confirmedText = Boolean(pendingText && Array.isArray(thread?.localTextSendClientIds) &&
     thread.localTextSendClientIds.includes(pendingText.clientId));
   const visiblePendingText = confirmedText ? undefined : pendingText;
-  const { liveThread, onProgress } = useLiveReplies(thread);
+  const { liveThread, onProgress } = useLiveReplies(thread,
+    localChatId === thread?.id && !friendsChat && !friendsOpen && !roomieOpen && !preferences);
   const orderedThread = useMemo(() => {
     const thread = liveThread;
     if (!thread) return undefined;
