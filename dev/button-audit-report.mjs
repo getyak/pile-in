@@ -63,10 +63,10 @@ export function createAuditReport(input, scoreTarget) {
   }
   if (duplicates.length) {
     markdown.push('', '## 同一界面再次到达（未重复审计）', '', '| 界面 | 与哪一页相同 |', '|---|---|');
-    for (const duplicate of duplicates) markdown.push('| ' + duplicate.label + ' | ' + duplicate.duplicateOf + ' |');
+    for (const duplicate of duplicates) markdown.push('| ' + cell(duplicate.label) + ' | ' + cell(duplicate.duplicateOf) + ' |');
   }
   markdown.push('', '## 问题清单（按严重度）', '', '| 级别 | 类型 | 界面 | 控件 | 详情 |', '|---|---|---|---|---|');
-  for (const issue of [...issues].sort((a, b) => b.severity - a.severity)) markdown.push('| ' + issue.severity + ' | ' + issue.kind + ' | ' + issue.state + ' | ' + issue.name + ' | ' + issue.detail + ' |');
+  for (const issue of [...issues].sort((a, b) => b.severity - a.severity)) markdown.push('| ' + [issue.severity, issue.kind, issue.state, issue.name, issue.detail].map(cell).join(' | ') + ' |');
   if (summary.pageErrors.length) markdown.push('', '## 页面异常', '', ...summary.pageErrors.map(error => '- ' + error));
 
 

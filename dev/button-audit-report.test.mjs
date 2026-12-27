@@ -45,3 +45,12 @@ test('the review target is a whole score below 100 and cannot change scoring', (
   assert.equal(parseScoreTarget('98'), 98);
   for (const target of [true, '', '99.9', '-1', '100', 'NaN', ' ']) assert.throws(() => parseScoreTarget(target));
 });
+
+test('names and details cannot split duplicate and issue table rows', () => {
+  const input = run([]).report;
+  input.duplicates = [{ label: 'Room|agent\nlist', duplicateOf: 'List|1' }];
+  input.issues = [{ severity: 1, kind: 'label', state: 'List|1', name: '<Exit>', detail: 'One|two\r\nthree' }];
+  const { markdown } = createAuditReport(input, 96);
+  assert.ok(markdown.includes('| Room\\|agent list | List\\|1 |'));
+  assert.ok(markdown.includes('| 1 | label | List\\|1 | &lt;Exit&gt; | One\\|two three |'));
+});
