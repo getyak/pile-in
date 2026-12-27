@@ -101,7 +101,7 @@ try {
   await saved.promise;
   await ui('new').click();
   await ui('new-contact').click();
-  await ui('local-add-friend').click();
+  await expect(page.getByTestId('personal-modal')).toBeVisible();
   await expect(button).toHaveCount(0);
   const delivered = page.waitForResponse(directoryUrl);
   release.resolve();
@@ -146,6 +146,40 @@ try {
   await expect(ui('directory-recovery')).toHaveCount(0);
   assert.deepEqual(calls, [second.root, third.root]);
   assert.deepEqual(latest().messages.filter(m => m.role === 'user').map(m => m.text), ['First message', 'Separate draft']);
+  // A cached chat can reconnect before its execution directory finishes loading.
+  const workspace = Promise.withResolvers(), directory = Promise.withResolvers();
+  const holdWorkspace = async route => { await workspace.promise; await route.continue(); };
+  const holdDirectory = async route => { await directory.promise; await route.continue(); };
+  await page.route('**/api/bootstrap*', holdWorkspace);
+  await page.route(directoryUrl, holdDirectory);
+  const editor = ui('message-input'), hint = ui('composer-reconnect');
+  try {
+    await page.reload();
+    await expect(editor).toBeVisible();
+    await editor.fill('Wait for the directory');
+    await editor.press('Enter');
+    await expect(hint).toContainText('未发送');
+    workspace.resolve();
+    await expect(hint).toContainText('工作目录');
+    await expect(ui('send')).toBeDisabled();
+    await editor.press('Enter');
+    await expect(hint).toContainText('工作目录');
+  } finally {
+    workspace.resolve();
+    directory.resolve();
+    await page.unroute('**/api/bootstrap*', holdWorkspace);
+    await page.unroute(directoryUrl, holdDirectory);
+  }
+  await expect(ui('send')).toBeEnabled();
+  await expect(hint).toContainText('已连接');
+  await expect(editor).toHaveValue('Wait for the directory');
+  await page.setViewportSize({ width: 390, height: 720 });
+  await ui('back').click();
+  await ui('chat-' + thread.id).click();
+  await expect(hint).toHaveCount(0);
+  await expect(editor).toHaveValue('Wait for the directory');
+  assert.deepEqual(calls, [second.root, third.root]);
+  console.log('PASS reconnect waits for the directory without replaying Enter');
   console.log('PASS inline working directory recovery');
 } finally {
   await browser?.close();
