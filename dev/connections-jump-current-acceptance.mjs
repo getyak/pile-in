@@ -86,6 +86,42 @@ try {
   await expect(mac).toHaveAttribute('aria-current', 'location');
   expect(await servers.getAttribute('aria-current')).toBeNull();
   await expect(page.getByTestId('personal-local-runtime-heading')).toBeFocused();
+  const checkLocalJump = async width => {
+    const heading = page.getByTestId('personal-local-runtime-heading');
+    await expect(heading).toBeFocused();
+    const navBottom = await jumps.evaluate(element => element.getBoundingClientRect().bottom);
+    await page.screenshot({ path: join(output, 'jump-local-' + width + '.png') });
+    const options = width === 1440
+      ? [page.getByTestId('personal-add-agent-local'), page.getByTestId('personal-add-agent-directory'), servers]
+      : [];
+    for (const link of [...options, mac, services, heading]) {
+      if (link === services && !await link.count()) continue;
+      const visible = await link.evaluate((node, top) => {
+        const box = node.getBoundingClientRect();
+        return box.top >= top && node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      }, navBottom);
+      expect(visible, 'Local jump should leave its shortcuts and heading visible at ' + width).toBe(true);
+    }
+  };
+  await checkLocalJump(1440);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await agents.click();
+  await mac.press('Enter');
+  await checkLocalJump(320);
+  // In a short window the heading and next keyboard action take priority over the shortcuts.
+  await page.setViewportSize({ width: 320, height: 360 });
+  await agents.click();
+  await mac.press('Enter');
+  for (const id of ['personal-local-runtime-heading', 'personal-integrations-refresh']) {
+    const control = page.getByTestId(id);
+    if (id === 'personal-integrations-refresh') await page.keyboard.press('Tab');
+    await expect(control).toBeFocused();
+    await expect(control).toBeInViewport({ ratio: 1 });
+    const navBottom = await jumps.evaluate(element => element.getBoundingClientRect().bottom);
+    expect(await control.evaluate(node => node.getBoundingClientRect().top)).toBeGreaterThanOrEqual(navBottom);
+  }
+  await page.screenshot({ path: join(output, 'jump-short.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
   if (await services.count()) {
     await services.click();
     await expect(services).toHaveAttribute('aria-current', 'location');

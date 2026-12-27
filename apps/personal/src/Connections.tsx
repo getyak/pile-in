@@ -222,7 +222,15 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
     const heading = panel?.querySelector<HTMLElement>(`#${headingId}`);
     if (!panel || !heading) return;
     const offset = jumpOffset(panel, panel.querySelector(".integration-jumps"));
-    panel.scrollTop += heading.getBoundingClientRect().top - panel.getBoundingClientRect().top - offset;
+    // Keep the source group together when it fits above a nearby destination.
+    // On smaller panels keep just the shortcuts, then prioritize the heading.
+    const destination = heading.getBoundingClientRect();
+    const shortcuts = source.closest(".integration-shortcuts");
+    const available = panel.clientHeight - offset;
+    const top = [shortcuts?.closest(".integration-section"), shortcuts]
+      .map(element => element?.getBoundingClientRect().top)
+      .find(start => start != null && destination.bottom - start <= available / 2) ?? destination.top;
+    panel.scrollTop += top - panel.getBoundingClientRect().top - offset;
     heading.focus({ preventScroll: true });
     setCurrentJump(headingId);
     // The target is often already in view, which makes the jump read as a dead click.
@@ -731,8 +739,10 @@ export function Connections({ data, runs, onRefresh, onOpenAgentPicker, pendingA
         <button type="button" data-testid="personal-add-agent-directory" onClick={() => onOpenAgentPicker("discover")}><LibraryBig size={17} aria-hidden="true" />{t("connections.entry.directory")}<ChevronRight size={14} aria-hidden="true" /></button>
         <button type="button" data-testid="personal-jump-servers" aria-current={currentJump === "connections-servers-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-servers-title")}><Link2 size={17} aria-hidden="true" />{t("connections.entry.address")}<ChevronRight size={14} aria-hidden="true" /></button>
       </div>
-      <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-mac" aria-current={currentJump === "connections-mac-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-mac-title")}>{t("connections.entry.manageLocal")}</button>
-      {showNativeProviders && <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-services" aria-current={currentJump === "connections-agents-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-agents-title")}>{t("connections.entry.connectServices")}</button>}
+      <div className="integration-shortcuts">
+        <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-mac" aria-current={currentJump === "connections-mac-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-mac-title")}>{t("connections.entry.manageLocal")}</button>
+        {showNativeProviders && <button type="button" className="text-button integration-entry-link" data-testid="personal-jump-services" aria-current={currentJump === "connections-agents-title" ? "location" : undefined} onClick={event => jumpTo(event.currentTarget, "connections-agents-title")}>{t("connections.entry.connectServices")}</button>}
+      </div>
     </section>
     <section className="integration-section" aria-labelledby="connections-mac-title">
       <div className="integration-section-heading"><h3 id="connections-mac-title" tabIndex={-1} data-testid="personal-local-runtime-heading">{t("runs.details.assistantName")}</h3><button type="button" className="text-button" data-testid="personal-integrations-refresh" disabled={Boolean(busy)} onClick={() => void perform("refresh", () => reload(true), false)}><RefreshCw size={14} className={busy === "refresh" ? "working" : ""} />{t("sharing.connection.retry")}</button></div>
