@@ -86,6 +86,26 @@ try {
   await expect(mac).toHaveAttribute('aria-current', 'location');
   expect(await servers.getAttribute('aria-current')).toBeNull();
   await expect(page.getByTestId('personal-local-runtime-heading')).toBeFocused();
+  const checkLocalJump = async width => {
+    const heading = page.getByTestId('personal-local-runtime-heading');
+    await expect(heading).toBeFocused();
+    const navBottom = await jumps.evaluate(element => element.getBoundingClientRect().bottom);
+    await page.screenshot({ path: join(output, 'jump-local-' + width + '.png') });
+    for (const link of [mac, services, heading]) {
+      if (!await link.count()) continue;
+      const visible = await link.evaluate((node, top) => {
+        const box = node.getBoundingClientRect();
+        return box.top >= top && node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      }, navBottom);
+      expect(visible, 'Local jump should leave its shortcuts and heading visible at ' + width).toBe(true);
+    }
+  };
+  await checkLocalJump(1440);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await agents.click();
+  await mac.press('Enter');
+  await checkLocalJump(320);
+  await page.setViewportSize({ width: 1440, height: 900 });
   if (await services.count()) {
     await services.click();
     await expect(services).toHaveAttribute('aria-current', 'location');
