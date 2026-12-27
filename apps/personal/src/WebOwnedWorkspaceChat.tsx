@@ -676,7 +676,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
       {thread && directoryUnavailable && <p role="alert">{t("webworkspace.chat.directory.unavailable")}</p>}
       {thread && <ForwardDraft destination={`workspace/${sourceId}/${thread.id}`} draft={draft} change={setDraft}
         limit={10000} locked={draftBlocked || !!pending} />}
-      {replyTarget && <ReplyPreview {...replyTarget} cancel={() => setReplyTarget(undefined)} />}
+      {replyTarget && <ReplyPreview editor={composerInput} {...replyTarget} cancel={() => setReplyTarget(undefined)} />}
       {mentions.picker}
       <ChatComposer tools={<>{mentions.button}<ComposerEmojiButton input={composerInput} onChange={mentions.insertEmoji} disabled={draftBlocked} />
         {localControls?.permissions}

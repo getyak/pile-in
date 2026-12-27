@@ -1023,7 +1023,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
         </li>)}
       </ul>}
       <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />
-      {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
+      {reply && <ReplyPreview editor={composerInput} {...reply} cancel={() => setReply(undefined)} />}
       <AgentComposer name={agent.name} input={composerInput} draft={draft} change={updateDraft} routing={routing}
         onPaste={routing ? undefined : paste.onPaste} tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden

@@ -183,10 +183,6 @@
 .im-composer-hint { text-align: center; color: var(--im-muted); font-size: 9px; padding-top: 8px; }
 .im-composer-reply { display: flex; align-items: center; gap: 11px; padding: 10px 10px 14px; color: var(--im-blue); }
 .im-composer-reply > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.im-composer-reply.is-quote { padding: 6px 8px; color: var(--im-muted); }
-.im-composer-reply.is-quote > span { padding-inline-start: 8px; border-inline-start: 2px solid color-mix(in srgb, var(--im-blue) 48%, transparent); overflow: hidden; overflow-wrap: anywhere; }
-.im-composer-reply.is-quote strong { color: var(--im-blue); font-size: 12px; }
-.im-composer-reply.is-quote small { font-size: 13px; }
 .im-composer-reply strong { font-size: 11px; font-weight: 600; }
 .im-composer-reply small { display: block; font-size: 11px; color: var(--im-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .im-draft-files { display: flex; flex-wrap: wrap; gap: 8px; max-height: min(180px, 30vh); overflow-y: auto; padding: 3px 0 9px; }

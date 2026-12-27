@@ -34,19 +34,16 @@
 .agent-tool-card button:disabled { opacity: .55; cursor: default; }
 .agent-tool-card a { color: var(--im-blue, var(--web-accent)); }
 .agent-conversation .web-message { position: relative; }
-.agent-conversation .im-composer-reply { display: flex; align-items: center; padding: 6px 8px; }
-.agent-conversation .im-composer-reply span { flex: 1; min-width: 0; }
-.agent-conversation .im-composer-reply span, .agent-conversation .im-reply-quote {
+.agent-conversation .im-reply-quote {
   display: grid; gap: 2px; border: 0; border-inline-start: 2px solid currentColor;
   padding-inline-start: 8px; text-align: start; font: inherit; font-size: 13px;
   color: var(--web-accent); background: transparent; max-width: 100%;
 }
 .agent-conversation .im-reply-quote { margin-block-end: 5px; color: inherit; opacity: .86; }
 .agent-conversation .im-quote-author { font-weight: 600; }
-.agent-conversation .im-composer-reply small, .agent-conversation .im-quote-text {
+.agent-conversation .im-quote-text {
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px;
 }
-.agent-conversation .im-composer-reply .im-icon { background: transparent; color: var(--web-muted); border: 0; }
 
 /* The last plain bubble carries the live marker for local and Web turns. */
 .im-writing .im-bubble { position: relative; }

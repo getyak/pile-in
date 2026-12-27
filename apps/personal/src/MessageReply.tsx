@@ -1,5 +1,7 @@
 import { Reply, X } from "lucide-react";
+import type { RefObject } from "react";
 import { useI18n } from "./use-i18n";
+import "./reply-preview.css";
 
 export type ReplyTarget = { id: string; name: string; text: string };
 
@@ -9,12 +11,19 @@ export function ReplyAction({ onReply }: { onReply(): void }) {
     title={t("timeline.action.reply")} data-reply data-testid="im-reply-message" onClick={onReply}><Reply size={15} /></button>;
 }
 
-export function ReplyPreview({ name, text, cancel }: { name: string; text: string; cancel(): void }) {
+export function ReplyPreview({ name, text, editor, matrixEventId, cancel }: {
+  name: string; text: string; editor: RefObject<HTMLTextAreaElement | null>; matrixEventId?: string; cancel(): void;
+}) {
   const { t } = useI18n();
-  return <div className="im-composer-reply is-quote" data-testid="im-reply-preview">
-    <span><strong>{t("matrixchat.reply.label", { name })}</strong><small>{text.slice(0, 90)}</small></span>
-    <button type="button" className="im-icon" data-testid="im-cancel-reply" aria-label={t("matrixchat.reply.cancel")} title={t("matrixchat.reply.cancel")}
-      onClick={cancel}><X size={16} /></button>
+  const label = t("matrixchat.reply.cancel");
+  return <div className="im-composer-reply is-quote" data-testid={matrixEventId ? "matrix-composer-quote" : "im-reply-preview"}
+    data-reply-to={matrixEventId}>
+    <span><strong>{t("matrixchat.reply.label", { name })}</strong><small dir="auto">{text.slice(0, matrixEventId ? 120 : 90)}</small></span>
+    <button type="button" className="im-icon" data-testid={matrixEventId ? "matrix-cancel-reply" : "im-cancel-reply"}
+      aria-label={label} title={label} onClick={() => {
+        cancel();
+        editor.current?.focus();
+      }}><X size={16} aria-hidden="true" /></button>
   </div>;
 }
 
