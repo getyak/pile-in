@@ -992,6 +992,7 @@ kbd {
   overflow: auto;
 }
 .decision-scope dd.decision-value-open {
+  overscroll-behavior: contain;
   max-height: 320px;
 }
 /* A collapsed value must never look like a complete one, so nothing in it may
@@ -1006,8 +1007,20 @@ kbd {
   order: 1;
   align-self: flex-start;
 }
+/* Cover a whole line when the text scrolls beneath the sticky control.
+   A short label alone would hide only the beginning of the line. */
+.decision-value-open > .decision-value-toggle {
+  width: 100%;
+  margin-top: 0;
+  padding-inline: 6px;
+  border-bottom: 1px solid var(--im-line, #dedee5);
+}
+.decision-value-open > .decision-value-toggle:focus-visible {
+  outline-offset: -2px;
+}
 .decision-value-toggle {
   display: block;
+  scroll-margin-block: 5px;
   min-width: var(--pile-control-size, 44px);
   min-height: var(--pile-control-size, 44px);
   text-align: start;

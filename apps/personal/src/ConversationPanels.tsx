@@ -1,7 +1,7 @@
 import { noticeText } from "./workspace-feedback";
 import { Modal } from "./Modal";
 export { Modal } from "./Modal";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Download, FileText, Loader2, ShieldCheck, Trash2 } from "lucide-react";
 import { api, key } from "./api";
 import { desktopBridge } from "./native";
@@ -386,10 +386,20 @@ export function Preferences({
 const longValueLimit = 240;
 function DecisionValue({ value }: { value: unknown }) {
   useI18n();
+  const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
+  return text.length <= longValueLimit ? <dd>{text}</dd> : <LongDecisionValue text={text} />;
+}
+
+function LongDecisionValue({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const valueId = useId();
-  const text = typeof value === "string" ? value : JSON.stringify(value) ?? "";
-  if (text.length <= longValueLimit) return <dd>{text}</dd>;
+  const toggle = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = toggle.current;
+    if (button?.matches(":focus-visible")) {
+      button.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
+  }, [open]);
   const head = text.slice(0, longValueLimit).replace(/[\uD800-\uDBFF]$/, "");
   // Keep one button mounted across both states so keyboard focus survives.
   // The preview precedes the button visually until the full value is open.
@@ -397,6 +407,7 @@ function DecisionValue({ value }: { value: unknown }) {
     <dd className={open ? "decision-value-open" : "decision-value-collapsed"}>
       <button
         type="button"
+        ref={toggle}
         className="decision-value-toggle"
         aria-expanded={open}
         aria-controls={valueId}
