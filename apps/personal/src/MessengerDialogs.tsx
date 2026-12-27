@@ -319,7 +319,7 @@ export function GroupEditor({ thread, latestThread, contacts, initialMembers = [
             <div className="im-picker-selected-row im-picker-self">{contacts.find(contact => contact.id === "self") ? <Avatar contact={contacts.find(contact => contact.id === "self")} size="small" /> : <span className="im-picker-owner-icon"><Users size={17} /></span>}<span className="im-picker-contact-copy"><strong>{t("timeline.sender.you")}</strong><small>{t("contacts.group.autoJoin")}</small></span><Check size={15} aria-hidden="true" /></div>
             {recipients.map(friend => <div className="im-picker-selected-row" key={friendKey(friend)} data-testid={`im-selected-${friend.kind}-${friend.id}`}>
               {friendCopy(friend)}
-              <button type="button" className="im-picker-small-button im-picker-remove" aria-label={t("contacts.group.removeMember", { name: friend.name, handle: friend.id })}
+              <button type="button" className="im-picker-small-button im-picker-remove" aria-label={t("contacts.group.removeMember", { name: `${friend.name} ${friend.id}` })}
                 data-testid={`im-member-remove-${friend.kind}-${friend.id}`} onClick={event => { focusAfterRemoval(event.currentTarget, searchInput.current); removeFriend(friendKey(friend)); }}><X size={15} /></button>
             </div>)}
             {members.map(id => { const contact = contacts.find(person => person.id === id); return <div className="im-picker-selected-row" key={id} data-testid={`im-selected-${id}`}>

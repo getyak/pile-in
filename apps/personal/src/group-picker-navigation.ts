@@ -3,22 +3,23 @@ import type { KeyboardEvent } from "react";
 // Leave focus on the native checkbox or invitation button so its label,
 // checked state and normal Tab order remain available to assistive technology.
 export function navigateGroupPicker(event: KeyboardEvent<HTMLElement>, search: HTMLInputElement | null, clear: () => void) {
-  if (!search || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
-      event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+  if (!search || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
   const target = event.target;
   const inSearch = target === search;
   if (!(target instanceof HTMLElement) || (!inSearch && !target.closest(".im-picker-results"))) return;
+  const modified = event.ctrlKey || event.altKey || event.metaKey || event.shiftKey;
+  if (event.key === "Enter" && target instanceof HTMLInputElement) {
+    event.preventDefault();
+    if (!modified && target.type === "checkbox" && !event.repeat) target.click();
+    return;
+  }
+  if (modified) return;
   if (event.key === "Escape") {
     if (inSearch && !search.value) return;
     event.preventDefault();
     event.stopPropagation();
     if (inSearch) clear();
     else search.focus();
-    return;
-  }
-  if (event.key === "Enter" && target instanceof HTMLInputElement) {
-    event.preventDefault();
-    if (target.type === "checkbox" && !event.repeat) target.click();
     return;
   }
   if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;

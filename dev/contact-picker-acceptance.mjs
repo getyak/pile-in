@@ -92,6 +92,11 @@ try {
   await page.getByTestId('im-group-search').press('Enter');
   await expect(page.getByTestId('im-group-editor')).toBeVisible();
   const search = page.getByTestId('im-group-search');
+  for (const key of ['Shift+Enter', 'Control+Enter', 'Meta+Enter', 'Alt+Enter']) {
+    await search.press(key);
+    await expect(page.getByTestId('im-group-editor')).toBeVisible();
+  }
+  assert.equal(host.store.require('thread', thread.id).version, original.version, 'search must never save the form');
   const reviewChoice = page.getByTestId('im-member-review');
   await search.press('ArrowDown');
   await expect(reviewChoice).toBeFocused();
@@ -187,15 +192,26 @@ try {
   check('cancel discards changes; one contact starts a DM and two create a named group');
 
   const group = host.store.list('thread').find(item => item.title === '新的讨论室');
-  host.store.put('thread', { ...group, memberIds: [...group.memberIds, 'historical_missing'] });
+  host.store.put('thread', { ...group, memberIds: [...group.memberIds, 'historical_missing'],
+    responsePolicies: { ...group.responsePolicies, historical_missing: 'manual' } });
   await page.reload(); await open();
   await expect(page.getByTestId('im-selected-historical_missing')).toContainText('未找到的成员');
   await page.getByTestId('im-group-filter-human').click();
   await expect(page.getByTestId('im-selected-historical_missing')).toBeVisible();
+  await name.fill('保留历史成员');
+  await page.getByTestId('im-group-save').click();
+  await expect(page.getByTestId('im-group-editor')).toHaveCount(0);
+  const preserved = host.store.require('thread', group.id);
+  assert.equal(preserved.title, '保留历史成员');
+  assert.ok(preserved.memberIds.includes('historical_missing'));
+  assert.equal(preserved.responsePolicies.historical_missing, 'manual');
+  await open();
   await page.getByTestId('im-member-remove-historical_missing').click();
   await expect(page.getByTestId('im-selected-historical_missing')).toHaveCount(0);
-  check('missing historical contacts stay represented until explicitly removed');
-  await page.getByTestId('im-group-cancel').click();
+  await page.getByTestId('im-group-save').click();
+  await expect(page.getByTestId('im-group-editor')).toHaveCount(0);
+  assert.ok(!host.store.require('thread', group.id).memberIds.includes('historical_missing'));
+  check('renaming retains missing historical contacts and their policies until explicit removal');
   await page.getByTestId('im-new').click();
   await page.getByTestId('im-new-group').click();
   await page.getByTestId('im-member-human').check();

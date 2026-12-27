@@ -720,6 +720,33 @@ test('preparing group invitations does not grant membership, share a chat or reu
   assert.equal((await f.api('/chats', { kind: 'direct', memberIds: [], prepareInvites: true, clientId: key() })).status, 400);
 });
 
+test('group editing can retain or remove a missing contact but cannot enroll or retarget one', async t => {
+  const f = await fixture(t);
+  const chat = await legacyGroup(f, { kind: 'group', title: '旧群', memberIds: ['agent_codex'], clientId: key() });
+  const current = f.store.require('thread', chat.id);
+  const missing = 'former-agent';
+  const memberIds = [...current.memberIds, missing];
+  const responsePolicies = { ...current.responsePolicies, [missing]: 'manual' };
+  f.store.put('thread', { ...current, memberIds, responsePolicies });
+  const edit = fields => f.api(`/chats/${chat.id}`, { version: current.version, memberIds, clientId: key(), ...fields });
+  assert.equal((await edit({ memberIds: [...memberIds, 'unknown'] })).status, 404);
+  assert.equal((await edit({ responsePolicies: { [missing]: 'always' } })).status, 400);
+  const changed = await edit({ title: '保留历史成员', responsePolicies });
+  assert.equal(changed.status, 200);
+  assert.deepEqual(changed.body.memberIds, memberIds);
+  assert.equal(changed.body.responsePolicies[missing], 'manual');
+  assert.deepEqual(changed.body.members, current.members, 'no synthetic membership for a missing ID');
+  const removed = await edit({ version: changed.body.version, memberIds: current.memberIds });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.responsePolicies[missing], undefined);
+  assert.equal((await edit({ version: removed.body.version, memberIds })).status, 404);
+  const withoutAgent = await edit({ version: removed.body.version, memberIds: current.memberIds.filter(id => id !== 'agent_codex') });
+  assert.equal(withoutAgent.status, 200);
+  const rejoined = await edit({ version: withoutAgent.body.version, memberIds: current.memberIds });
+  assert.equal(rejoined.status, 200);
+  assert.equal(rejoined.body.responsePolicies.agent_codex, 'mention');
+});
+
 test('new groups need three distinct members while a pair reuses its direct chat', async t => {
   const f = await fixture(t);
   const a = (await f.api('/contacts', { kind: 'human', name: '朋友甲', handle: 'pair-a', clientId: key() })).body;

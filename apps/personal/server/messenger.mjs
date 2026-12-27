@@ -313,10 +313,15 @@ export class Messenger {
     });
   }
 
-  members(values, threadId) {
+  members(values, thread) {
     if (!Array.isArray(values) || values.length < 1 || values.length > 30 || values.some(v => typeof v !== 'string')) fail(t('serverchat.group.memberCount'));
     const ids = [...new Set([SELF, ...values])];
-    for (const memberId of ids) { const contact = this.store.require('contact', memberId); if (contact.externalGuest && (!threadId || contact.groupId !== threadId)) fail(t('serverchat.group.guestScope'), 403, 'guest_scope'); }
+    for (const memberId of ids) {
+      // A missing historical ID can stay in its own roster. Never admit it as a new member.
+      const existing = memberId !== SELF && thread?.memberIds.includes(memberId);
+      const contact = existing ? this.store.get('contact', memberId) : this.store.require('contact', memberId);
+      if (contact?.externalGuest && (!thread || contact.groupId !== thread.id)) fail(t('serverchat.group.guestScope'), 403, 'guest_scope');
+    }
     if (ids.length < 2) fail(t('serverchat.group.needOtherContact'));
     return ids;
   }
@@ -517,18 +522,30 @@ export class Messenger {
   updateChat(threadId, body) {
     const thread = this.store.require('thread', threadId);
     if (thread.kind !== 'group' || agentPair(thread, this.store)) fail(t('serverchat.group.membersOnly'));
-    if (thread.taskTeam?.finishedAt || (thread.taskTeam && body.memberIds && !isDeepStrictEqual(this.members(body.memberIds, threadId).sort(), [...thread.memberIds].sort()))) {
+    if (thread.taskTeam?.finishedAt || (thread.taskTeam && body.memberIds && !isDeepStrictEqual(this.members(body.memberIds, thread).sort(), [...thread.memberIds].sort()))) {
       fail(t('serverchat.team.membersLocked'), 409, 'task_team_scope');
     }
     if (body.version !== thread.version) fail(t('serverchat.group.updated'), 409, 'version_conflict');
-    const memberIds = body.memberIds === undefined ? thread.memberIds : this.members(body.memberIds, threadId);
+    const memberIds = body.memberIds === undefined ? thread.memberIds : this.members(body.memberIds, thread);
     // Ordinary accepted replies retain snapshots; artifact grants are rechecked below.
-    const members = memberIds.map(contactId => thread.members.find(m => m.contactId === contactId) || { contactId, membershipId: id('membership'), visibleAfterMessageId: thread.messages.at(-1)?.id || null });
+    const members = memberIds.flatMap(contactId => {
+      const prior = thread.members.find(member => member.contactId === contactId);
+      if (prior) return [prior];
+      if (thread.memberIds.includes(contactId) && !this.store.get('contact', contactId)) return [];
+      return [{ contactId, membershipId: id('membership'), visibleAfterMessageId: thread.messages.at(-1)?.id || null }];
+    });
     const responsePolicies = { ...thread.responsePolicies };
+    // Keep established preferences for known Agents when they leave and rejoin.
+    for (const prior of thread.memberIds) {
+      if (!memberIds.includes(prior) && !this.store.get('contact', prior)) delete responsePolicies[prior];
+    }
     if (body.responsePolicies !== undefined) {
       if (!body.responsePolicies || typeof body.responsePolicies !== 'object' || Array.isArray(body.responsePolicies)) fail(t('serverchat.group.responsePoliciesObject'));
       for (const [contactId, policy] of Object.entries(body.responsePolicies)) {
-        if (!memberIds.includes(contactId) || this.store.require('contact', contactId).kind !== 'agent' || !policies.includes(policy)) fail(t('serverchat.group.responsePoliciesScope'));
+        if (!memberIds.includes(contactId) || !policies.includes(policy)) fail(t('serverchat.group.responsePoliciesScope'));
+        const contact = this.store.get('contact', contactId);
+        if (!contact && responsePolicies[contactId] === policy) continue;
+        if (contact?.kind !== 'agent') fail(t('serverchat.group.responsePoliciesScope'));
         responsePolicies[contactId] = policy;
       }
     }
