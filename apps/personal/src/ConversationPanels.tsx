@@ -221,8 +221,9 @@ export function Preferences({
   const { t } = useI18n();
   const [tab, setTab] = useState<PreferenceTab>(initialTab);
   const [memory, setMemory] = useState("");
+  const memoryRequest = useRef<string | undefined>(undefined);
   const [allowSilence, setAllowSilence] = useState(data.settings.im?.allowSilence ?? true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ tab: PreferenceTab; message: string; clientId?: string }>();
   const [busy, setBusy] = useState(false);
   const [verticalTabs, setVerticalTabs] = useState(() => window.matchMedia("(min-width: 641px)").matches);
   useEffect(() => {
@@ -231,17 +232,30 @@ export function Preferences({
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const mutate = async (work: () => Promise<unknown>) => {
+  const mutate = async (work: () => Promise<unknown>, clientId?: string) => {
     setBusy(true);
-    setError("");
+    setError(undefined);
     try {
       await work();
       await onRefresh();
-      setMemory("");
+      return true;
     } catch (e) {
-      setError(errorText(e));
+      setError({ tab, message: errorText(e), clientId });
+      return false;
     } finally {
       setBusy(false);
+    }
+  };
+  const retryMemory = error?.clientId && memoryRequest.current === error.clientId;
+  const saveMemory = async () => {
+    if (busy || !memory.trim()) return;
+    // Reuse the original request after an uncertain receipt. Even retyping the
+    // same text creates a new draft that an earlier save must not clear.
+    const clientId = memoryRequest.current ??= key();
+    const saved = await mutate(() => api("/memories", { text: memory, clientId }), clientId);
+    if (saved && memoryRequest.current === clientId) {
+      memoryRequest.current = undefined;
+      setMemory("");
     }
   };
   return (
@@ -278,10 +292,7 @@ export function Preferences({
             aria-controls="preference-panel"
             aria-selected={tab === id}
             tabIndex={tab === id ? 0 : -1}
-            onClick={() => {
-              setTab(id);
-              setError("");
-            }}
+            onClick={() => setTab(id)}
           >
             {label}
           </button>
@@ -307,9 +318,11 @@ export function Preferences({
             )}
             {data.memories.map((item) => (
               <div key={item.id} className="memory-row">
-                <p>{item.text}</p>
+                <p id={`memory-${item.id}`} dir="auto">{item.text}</p>
                 <button type="button"
                   className="icon-button"
+                  aria-describedby={`memory-${item.id}`}
+                  data-testid={`personal-memory-remove-${item.id}`}
                   aria-label={t("preferences.memoryRemove")}
                   title={t("preferences.memoryRemove")}
                   disabled={busy}
@@ -323,20 +336,20 @@ export function Preferences({
                 </button>
               </div>
             ))}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void mutate(() =>
-                  api("/memories", { text: memory, clientId: key() }),
-                );
-              }}
-            >
+            <form className="memory-form" onSubmit={event => {
+              event.preventDefault();
+              void saveMemory();
+            }}>
               <label className="sr-only" htmlFor="memory-input">{t("preferences.memoryInputLabel")}</label>
               <textarea
                 id="memory-input"
                 data-testid="personal-memory-input"
                 value={memory}
-                onChange={(e) => setMemory(e.target.value)}
+                onChange={event => {
+                  if (retryMemory) setError(undefined);
+                  memoryRequest.current = undefined;
+                  setMemory(event.target.value);
+                }}
                 placeholder={t("preferences.memoryPlaceholder")}
                 rows={3}
                 required
@@ -349,7 +362,7 @@ export function Preferences({
                   data-testid="personal-memory-save"
                   disabled={busy || !memory.trim()}
                 >
-                  {t("preferences.memorySave")}
+                  {retryMemory ? t("common.retry") : t("preferences.memorySave")}
                 </button>
               </div>
             </form>
@@ -369,9 +382,9 @@ export function Preferences({
             <p>{t("preferences.aboutResultBody")}</p>
           </div>
         )}
-        {error && (
-          <p className="error-text" role="alert">
-            {error}
+        {error?.tab === tab && (
+          <p className="error-text" role="alert" data-testid={tab === "memory" ? "personal-memory-error" : undefined}>
+            {error.message}
           </p>
         )}
         </>}</PanelBoundary>

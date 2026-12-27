@@ -153,9 +153,78 @@ try {
   await page.getByTestId('im-settings').click();
   await expect(page.getByTestId('im-app')).toBeVisible();
   await page.getByTestId('personal-tab-memory').click();
-  await page.getByTestId('personal-memory-input').fill('合成偏好：结果保留来源');
-  await page.getByTestId('personal-memory-save').click();
-  await expect(page.getByTestId('personal-modal')).toContainText('合成偏好：结果保留来源');
+  const memory = page.getByTestId('personal-memory-input');
+  const save = page.getByTestId('personal-memory-save');
+  const firstMemory = '合成偏好：结果保留来源';
+  await memory.fill(firstMemory);
+  await save.click();
+  await expect(memory).toHaveValue('');
+  await expect(page.getByTestId('personal-modal')).toContainText(firstMemory);
+  if (!native) {
+    let pending = false;
+    const release = Promise.withResolvers();
+    const writes = [];
+    const endpoint = '**/api/memories';
+    const second = '合成偏好：第二条独立记录';
+    const draft = '下一条尚未提交的记忆';
+    await page.route(endpoint, async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      writes.push(route.request().postDataJSON().clientId);
+      const response = await route.fetch();
+      if (writes.length === 1) {
+        pending = true;
+        await release.promise;
+      }
+      // The service already accepted this write. Only the response is lost.
+      if (writes.length === 2) return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: '稍后重试' } } });
+      return route.fulfill({ response });
+    });
+    try {
+      await memory.fill(second);
+      await save.click();
+      await expect.poll(() => pending).toBe(true);
+      await memory.fill(draft);
+      release.resolve();
+      await expect(save).toBeEnabled();
+      await expect(memory).toHaveValue(draft);
+      await page.getByTestId('personal-tab-im').click();
+      const silence = page.getByTestId('im-allow-silence');
+      await silence.click();
+      await expect(silence).toBeEnabled();
+      await page.getByTestId('personal-tab-memory').click();
+      await expect(memory).toHaveValue(draft);
+
+      const records = async () => (await request('/memories')).memories;
+      const old = (await records()).find(item => item.text === firstMemory);
+      const remove = page.getByTestId('personal-memory-remove-' + old.id);
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const action of [remove, save]) {
+        const bounds = await action.boundingBox();
+        expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(44);
+      }
+      await remove.click();
+      await expect(remove).toHaveCount(0);
+      await expect(save).toBeEnabled();
+      await expect(memory).toHaveValue(draft);
+      await save.click();
+      await expect(page.getByTestId('personal-memory-error')).toBeVisible();
+      await expect(save).toHaveText('重试');
+      await expect(memory).toHaveValue(draft);
+      await page.screenshot({ path: join(output, 'memory-retry.png') });
+      await save.click();
+      await expect(memory).toHaveValue('');
+      await expect(save).not.toHaveText('重试');
+      expect(writes).toHaveLength(3);
+      expect(writes[1]).toBeTruthy();
+      expect(writes[1]).not.toBe(writes[0]);
+      expect(writes[2]).toBe(writes[1]);
+      expect((await records()).filter(item => item.text === draft)).toHaveLength(1);
+      check('memory drafts survive late saves, other settings and deletion. Lost receipts retry one original write');
+    } finally {
+      release.resolve();
+      await page.unroute(endpoint);
+    }
+  }
   await page.screenshot({ path: join(output, 'settings.png') });
   await page.getByTestId('personal-modal-close').click();
   check('settings and memory open and close inside the same messenger');
