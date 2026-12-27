@@ -1,6 +1,5 @@
-// The language picker and the silence toggle must reach a 24px hit area, measured the
-// way the button audit measures them: an input or select through its label, and the
-// control itself.
+// Measure preference targets through their labels, as the button audit does.
+// A native checkbox keeps its smaller visible glyph inside the full target.
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -49,10 +48,26 @@ try {
   await expectAtLeast('language select', 'personal-language-select', 'control', 24);
   await expectAtLeast('language select label', 'personal-language-select', 'label', 24);
 
-  await page.getByTestId('personal-tab-im').click();
-  await expect(page.getByTestId('im-preferences')).toBeVisible();
-  await expectAtLeast('silence toggle label', 'im-allow-silence', 'label', 24);
-  await expectAtLeast('silence checkbox', 'im-allow-silence', 'control', 16);
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.getByTestId('personal-tab-im').click();
+    await expect(page.getByTestId('im-preferences')).toBeVisible();
+    await expectAtLeast('silence toggle label', 'im-allow-silence', 'label', 44);
+    await expectAtLeast('silence checkbox', 'im-allow-silence', 'control', 16);
+    await page.getByTestId('personal-tab-memory').click();
+    await expectAtLeast('save memory', 'personal-memory-save', 'control', 44);
+    await page.getByTestId('personal-tab-testing').click();
+    await expectAtLeast('reopen guide', 'workspace-reopen-welcome', 'control', 44);
+    await page.getByTestId('personal-tab-connections').click();
+    await page.getByTestId('personal-add-mcp').click();
+    const save = page.getByTestId('personal-connection-save');
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await expectAtLeast('save MCP tool', 'personal-connection-save', 'control', 44);
+    await page.screenshot({ path: join(output, 'mcp-' + width + '.png') });
+    await page.getByTestId('personal-connection-cancel').click();
+    await expect(save).toHaveCount(0);
+  }
 
   expect(errors).toEqual([]);
   console.log('PASS settings hit area acceptance: ' + output);

@@ -3,7 +3,7 @@ import { Modal } from "./Modal";
 export { Modal } from "./Modal";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Download, FileText, Loader2, ShieldCheck, Trash2 } from "lucide-react";
-import { api, key } from "./api";
+import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { RichText } from "./Markdown";
 import { WorkingDirectories } from "./WorkingDirectories";
@@ -220,9 +220,9 @@ export function Preferences({
 }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<PreferenceTab>(initialTab);
-  const [memory, setMemory] = useState("");
+  const [memory, setMemory] = useState<{ text: string; clientId?: string; error?: string }>({ text: "" });
   const [allowSilence, setAllowSilence] = useState(data.settings.im?.allowSilence ?? true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ tab: PreferenceTab; message: string }>();
   const [busy, setBusy] = useState(false);
   const [verticalTabs, setVerticalTabs] = useState(() => window.matchMedia("(min-width: 641px)").matches);
   useEffect(() => {
@@ -231,18 +231,31 @@ export function Preferences({
     media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const mutate = async (work: () => Promise<unknown>) => {
+  const mutate = async (work: () => Promise<unknown>, save?: { draft: typeof memory; clientId: string }) => {
     setBusy(true);
-    setError("");
+    setError(undefined);
     try {
       await work();
       await onRefresh();
-      setMemory("");
+      // Compare the draft object, not its text. Retyping identical input
+      // starts a new draft while an earlier request can still be in flight.
+      if (save) setMemory(current => current === save.draft ? { text: "" } : current);
     } catch (e) {
-      setError(errorText(e));
+      if (save) {
+        const removed = e instanceof RequestError && e.code === "memory_removed";
+        const message = errorText(e);
+        setMemory(current => current === save.draft
+          ? { text: current.text, error: message, clientId: removed ? undefined : save.clientId }
+          : current);
+      } else setError({ tab, message: errorText(e) });
     } finally {
       setBusy(false);
     }
+  };
+  const saveMemory = () => {
+    if (busy || !memory.text.trim()) return;
+    const clientId = memory.clientId ?? key();
+    void mutate(() => api("/memories", { text: memory.text, clientId }), { draft: memory, clientId });
   };
   return (
     <Modal title={t("preferences.title")} onClose={onClose} className="preferences-modal">
@@ -278,10 +291,7 @@ export function Preferences({
             aria-controls="preference-panel"
             aria-selected={tab === id}
             tabIndex={tab === id ? 0 : -1}
-            onClick={() => {
-              setTab(id);
-              setError("");
-            }}
+            onClick={() => setTab(id)}
           >
             {label}
           </button>
@@ -307,9 +317,11 @@ export function Preferences({
             )}
             {data.memories.map((item) => (
               <div key={item.id} className="memory-row">
-                <p>{item.text}</p>
+                <p id={`memory-${item.id}`} dir="auto">{item.text}</p>
                 <button type="button"
                   className="icon-button"
+                  aria-describedby={`memory-${item.id}`}
+                  data-testid={`personal-memory-remove-${item.id}`}
                   aria-label={t("preferences.memoryRemove")}
                   title={t("preferences.memoryRemove")}
                   disabled={busy}
@@ -323,20 +335,16 @@ export function Preferences({
                 </button>
               </div>
             ))}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void mutate(() =>
-                  api("/memories", { text: memory, clientId: key() }),
-                );
-              }}
-            >
+            <form onSubmit={event => {
+              event.preventDefault();
+              saveMemory();
+            }}>
               <label className="sr-only" htmlFor="memory-input">{t("preferences.memoryInputLabel")}</label>
               <textarea
                 id="memory-input"
                 data-testid="personal-memory-input"
-                value={memory}
-                onChange={(e) => setMemory(e.target.value)}
+                value={memory.text}
+                onChange={event => setMemory({ text: event.target.value })}
                 placeholder={t("preferences.memoryPlaceholder")}
                 rows={3}
                 required
@@ -347,11 +355,12 @@ export function Preferences({
                   type="submit"
                   className="primary-button"
                   data-testid="personal-memory-save"
-                  disabled={busy || !memory.trim()}
+                  disabled={busy || !memory.text.trim()}
                 >
-                  {t("preferences.memorySave")}
+                  {memory.clientId ? t("common.retry") : t("preferences.memorySave")}
                 </button>
               </div>
+              {memory.error && <p className="error-text" role="alert" data-testid="personal-memory-error">{memory.error}</p>}
             </form>
           </>
         )}
@@ -369,9 +378,9 @@ export function Preferences({
             <p>{t("preferences.aboutResultBody")}</p>
           </div>
         )}
-        {error && (
+        {error?.tab === tab && (
           <p className="error-text" role="alert">
-            {error}
+            {error.message}
           </p>
         )}
         </>}</PanelBoundary>

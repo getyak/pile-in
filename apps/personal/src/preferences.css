@@ -96,9 +96,19 @@
 .im-notification-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
 
 
+.preferences-layout .memory-row .icon-button {
+  flex: none;
+  width: var(--pile-control-size, 44px);
+  height: var(--pile-control-size, 44px);
+}
+.preferences-layout .memory-row { align-items: center; }
+.preferences-layout .memory-row p { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.preferences-layout :is(.primary-button, .secondary-button) { min-height: var(--pile-control-size, 44px); }
+
 /* Leave the native checkbox small. The entire named row toggles it. */
 .preferences-layout .connections :is(.text-button, .integration-button, .icon-button, summary),
 .preferences-layout .connections .connection-form :is(input:not([type="checkbox"], [type="radio"]), select),
+.preferences-layout .im-silence-toggle,
 .preferences-layout .device-sharing-contact {
   min-height: var(--pile-control-size, 44px);
 }

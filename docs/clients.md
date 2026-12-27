@@ -424,7 +424,9 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Native service groups / management | `personal-service-instances-<service>`, `personal-service-instances-toggle-<service>` (more than two instances), `personal-service-remove-<instanceId>` |
 | Advanced entry / address fields and actions | `personal-add-connection`, `personal-connection-name`, `personal-connection-type` (advanced only), `personal-connection-url`, `personal-connection-save`, `personal-connection-cancel` |
 | Optional Bearer disclosure / password field | `personal-connection-auth-toggle`, `personal-connection-token` |
-| Memory / save | `personal-memory-input`, `personal-memory-save` |
+| Memory drafts and saved entries | `personal-memory-input`, `personal-memory-save`, `personal-memory-remove-<id>`, `personal-memory-error` |
+
+An unconfirmed memory save retries with the same client ID while its input stays unchanged. Editing starts a new draft, even if the user types the same text again. Only a successful save of the current draft clears it. A removed entry cannot be restored by retrying an old receipt. A new save requires a separate user action. Deleting a saved entry and changing chat preferences preserve the draft within the open settings window.
 
 `node dev/messenger-acceptance.mjs` tests contacts and direct/group replies, including remote chat without per-message approvals. `node dev/conversation-acceptance.mjs` tests legacy links, exact pending-request migration, creation-response races and historical tools. Both accept `--native` after desktop build, use isolated profiles and synthetic data; the history fixture uses the existing mock keychain switch only for its fresh test profile. `node dev/personal-connect-synthetic.mjs --synthetic` also exercises two direct Muse chat turns through the real native connector against the existing fake service, while retaining an explicit Cue task approval. The complete reading/connection/browser edge checks use the same Messenger IDs.
 
