@@ -166,6 +166,8 @@ node dev/agentroom-acceptance.mjs --native
 
 评分规则单独放在 `dev/button-audit-score.mjs`，由 `dev/button-audit.mjs` 引用，`node --test dev/button-audit-score.test.mjs` 覆盖。尺寸、命中、名称、键盘与反馈按权重计分，没有数据的维度不参与加权。可读名称来自 `aria-label`/`aria-labelledby`、关联 `<label>` 或控件自身文本时计满分，`alt`、`title`、`placeholder`、`value` 只是兜底，低一档；没有名称计 1 分，只有一个字符计 2 分。名称按引用顺序合并 `aria-labelledby` 指定的文本，仅认可浏览器实际关联的标签。按钮型输入框可使用显示值，草稿、选择项和复选框默认值不算控件名称。已禁用且无法聚焦的控件不计键盘维度，问题清单也不把它算作不可聚焦；仍然可聚焦的 `aria-disabled` 控件照常计键盘分。
 
+报告按每个界面上的每次控件观察统计，同一个按钮出现在多个界面时会分别计入。默认将得分不超过 96 的记录列为优先复查项，可用 `--score-target=90` 等 0 到 99 之间的整数调整复查范围。这个参数只影响报告，点击范围、评分权重和退出状态保持不变。HTML 中的复查链接会定位到具体控件。JSON 的 `summary` 和每个界面的 `scores` 都保留未取整的 `averageScore`、`minimumScore`、`atOrBelowTarget`、`scoreTarget`、`scoredControls` 与 `feedbackScored`。没有可评分记录时，均分和最低分为 `null`。只有包含反馈分的观察才计入 `feedbackScored`。这些结果只描述已观察的控件，完整任务能否完成、视觉质量和其他端的体验需要单独验收。用 `node --test dev/button-audit-report.test.mjs` 验证报告。
+
 脚本输出 `report.json`、`report.md` 和带截图的 `index.html`。默认目录为 `output/playwright/button-audit/`。可设置 `AGENTROOM_EVIDENCE_DIR`，或使用 `--dir=<路径>`。用 `--max-states=2 --max-clicks=3 --max-controls=50 --depth=1 --viewport=1440x900` 限制采样范围。
 
 默认视口只覆盖分栏布局：手机视口会渲染桌面视口不渲染的控件（例如会话详情的返回按钮 `im-back`），反过来桌面视口也会测到手机视口到不了的控件，因此单一视口的报告不能代表全部界面。用 `--viewport=390x844` 再跑一次即可覆盖单栏布局。`node dev/audit-mobile-coverage-acceptance.mjs` 在两种视口下各跑一遍受限预算的审计，核对两端报告的视口和同一夹具会话的 `im-timeline`，要求手机会话内的 `im-back` 可用且命中清晰、桌面视口无可见返回按钮、两次都没有死点击与页面、控制台、接口错误，并且手机视口测到了桌面视口到不了的控件。

@@ -11,6 +11,7 @@ import { installAuditHit } from './audit-hit.mjs';
 import { measureFocusRings } from './focus-ring.mjs';
 import { armFeedbackProbe, feedbackProbeSettled, installFeedbackProbe, readFeedbackProbe } from './feedback-probe.mjs';
 import { surfaceKey } from './audit-surface.mjs';
+import { createAuditReport, parseScoreTarget } from './button-audit-report.mjs';
 import { scoreControl } from './button-audit-score.mjs';
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
@@ -18,6 +19,7 @@ const { chromium } = require('@playwright/test');
 
 const args = Object.fromEntries(process.argv.slice(2).map(arg => { const [key, value] = arg.replace(/^--/, '').split('='); return [key, value ?? true]; }));
 const [viewportWidth, viewportHeight] = String(args.viewport || '1440x900').split('x').map(Number);
+const scoreTarget = parseScoreTarget(args['score-target']);
 const maxStates = Number(args['max-states'] || 24);
 const maxDepth = Number(args.depth || 2);
 const maxClicksPerState = Number(args['max-clicks'] || 20);
@@ -507,50 +509,16 @@ await new Promise(done => remote.close(done));
 
 const all = states.flatMap(state => state.controls);
 const clicked = all.filter(control => control.clicked);
-const averageScore = items => {
-  const scored = items.filter(control => Number.isFinite(control.score));
-  return scored.length ? Math.round(scored.reduce((sum, item) => sum + item.score, 0) / scored.length) : 0;
-};
 const summary = {
   output, feedbackWindow, viewport: viewportWidth + 'x' + viewportHeight, states: states.length, duplicates: duplicates.length, controls: all.length, clicked: clicked.length,
   deadClicks: clicked.filter(control => control.outcome === 'none' && !control.noopExpected).length,
   expectedNoops: clicked.filter(control => control.outcome === 'none' && control.noopExpected).length,
   offscreen: all.filter(control => control.hit === 'offscreen').length,
   focusRevealed: all.filter(control => control.hit === 'focus-revealed').length,
-  averageScore: averageScore(all),
   pageErrors, consoleErrors: [...new Set(consoleErrors)].slice(0, 20), apiErrors: [...new Set(apiErrors.map(item => item.status + ' ' + item.url))].slice(0, 20),
 };
-await writeFile(join(output, 'report.json'), JSON.stringify({ summary, states, duplicates, issues }, null, 2));
-
-const markdown = [];
-markdown.push('# 按钮审计报告', '', '生成时间：' + new Date().toISOString(), '', '视口：' + summary.viewport + ' · 界面 ' + summary.states + ' 个 · 控件 ' + summary.controls + ' 个 · 实际点击 ' + summary.clicked + ' 个 · 无反馈点击 ' + summary.deadClicks + ' 个 · 已是当前项的重复点击 ' + summary.expectedNoops + ' 个（不计入反馈评分） · 滚动后仍不可见 ' + summary.offscreen + ' 个 · 聚焦后才显现 ' + summary.focusRevealed + ' 个 · 平均分 ' + summary.averageScore + '/100', '');
-markdown.push('| 界面 | 控件 | 点击 | 无反馈 | 平均分 |', '|---|---|---|---|---|');
-for (const state of states) {
-  const items = state.controls; const clickedItems = items.filter(control => control.clicked);
-  const average = averageScore(items);
-  markdown.push('| ' + state.index + ' ' + state.label + ' | ' + items.length + ' | ' + clickedItems.length + ' | ' + clickedItems.filter(control => control.outcome === 'none' && !control.noopExpected).length + ' | ' + average + ' |');
-}
-if (duplicates.length) {
-  markdown.push('', '## 同一界面再次到达（未重复审计）', '', '| 界面 | 与哪一页相同 |', '|---|---|');
-  for (const duplicate of duplicates) markdown.push('| ' + duplicate.label + ' | ' + duplicate.duplicateOf + ' |');
-}
-markdown.push('', '## 问题清单（按严重度）', '', '| 级别 | 类型 | 界面 | 控件 | 详情 |', '|---|---|---|---|---|');
-for (const issue of issues.sort((a, b) => b.severity - a.severity)) markdown.push('| ' + issue.severity + ' | ' + issue.kind + ' | ' + issue.state + ' | ' + issue.name + ' | ' + issue.detail + ' |');
-if (pageErrors.length) markdown.push('', '## 页面异常', '', ...pageErrors.map(error => '- ' + error));
-await writeFile(join(output, 'report.md'), markdown.join('\n'));
-
-const escapeHtml = value => String(value ?? '').replace(/[&<>"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]));
-const html = ['<!doctype html><meta charset="utf-8"><title>按钮审计</title>', '<style>body{font:14px/1.5 -apple-system,"PingFang SC",sans-serif;margin:24px;color:#1c1c1e}img{max-width:100%;border:1px solid #d9d9de;border-radius:6px}table{border-collapse:collapse;width:100%;margin:8px 0 32px}td,th{border-bottom:1px solid #ececef;padding:6px 8px;vertical-align:top;text-align:left}th{background:#f7f7f9}.crop{max-height:56px;border:none}.bad{color:#c62f2f}.tag{display:inline-block;background:#eef;padding:0 6px;border-radius:4px;margin-right:4px}</style>'];
-html.push('<h1>按钮审计报告</h1><p>视口 ' + summary.viewport + ' · 界面 ' + summary.states + ' · 控件 ' + summary.controls + ' · 点击 ' + summary.clicked + ' · 无反馈 ' + summary.deadClicks + ' · 平均分 ' + summary.averageScore + '/100</p>');
-for (const state of states) {
-  html.push('<h2>' + state.index + ' · ' + escapeHtml(state.label) + '</h2>');
-  html.push('<img src="' + escapeHtml(state.file) + '" alt="' + escapeHtml(state.label) + '">');
-  html.push('<table><tr><th>#</th><th>截图</th><th>名称</th><th>类型</th><th>尺寸</th><th>命中</th><th>键盘</th><th>反馈</th><th>分数</th></tr>');
-  for (const control of state.controls) {
-    const feedback = control.clicked ? (control.outcome === 'none' ? (control.noopExpected ? '已是当前项' : '<span class="bad">无变化</span>') : escapeHtml(control.outcome) + (control.latency === null ? '' : ' · 首次 DOM 变化 ' + control.latency + 'ms') + (control.preClick > 100 ? ' <small>（点击前等待 ' + control.preClick + 'ms）</small>' : '')) : '<span class="tag">' + escapeHtml(control.risk) + '</span>';
-    html.push('<tr><td>' + control.index + '</td><td>' + (control.crop ? '<img class="crop" src="' + escapeHtml(control.crop) + '">' : '') + '</td><td>' + escapeHtml(control.accessibleName || control.testid || '(无名称)') + '<br><small>' + escapeHtml(control.testid) + '</small></td><td>' + escapeHtml(control.kind) + '</td><td>' + Math.round(control.rect.width) + '×' + Math.round(control.rect.height) + '</td><td>' + escapeHtml(control.hit) + '</td><td>' + (control.disabled && !control.focusable ? '已禁用' : control.focusable ? (control.focusRing === false ? '<span class="bad">可聚焦·无焦点环</span>' : control.focusRing ? '可聚焦·有焦点环' : '可聚焦·未测量') : '<span class="bad">不可聚焦</span>') + '</td><td>' + feedback + '</td><td>' + (control.score ?? '') + '</td></tr>');
-  }
-  html.push('</table>');
-}
-await writeFile(join(output, 'index.html'), html.join('\n'));
-console.log(JSON.stringify(summary, null, 2));
+const { report, markdown, html } = createAuditReport({ summary, states, duplicates, issues }, scoreTarget);
+await writeFile(join(output, 'report.json'), JSON.stringify(report, null, 2));
+await writeFile(join(output, 'report.md'), markdown);
+await writeFile(join(output, 'index.html'), html);
+console.log(JSON.stringify(report.summary, null, 2));
