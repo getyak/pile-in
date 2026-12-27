@@ -339,6 +339,19 @@ export function MatrixMemberCard({ peer, name, relationship, account, deviceId, 
     else if (wasConfirming.current) addButton.current?.focus();
     wasConfirming.current = confirm;
   }, [confirm]);
+  useLayoutEffect(() => {
+    if (!confirm || sending) return;
+    // The dialog's close button is a sibling of the card and can also receive Escape.
+    const dialog = cancelButton.current?.closest("dialog");
+    function cancelPreview(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setConfirm(false);
+    }
+    dialog?.addEventListener("keydown", cancelPreview);
+    return () => dialog?.removeEventListener("keydown", cancelPreview);
+  }, [confirm, sending]);
   async function add() {
     if (!account || !deviceId || request.current) return;
     request.current = true;
@@ -355,14 +368,7 @@ export function MatrixMemberCard({ peer, name, relationship, account, deviceId, 
       setSending(false);
     }
   }
-  return <article className="matrix-contact-card matrix-member-card profile-card-surface" data-testid="matrix-member-card"
-    onKeyDown={event => {
-      if (confirm && !sending && event.key === "Escape" && !event.nativeEvent.isComposing) {
-        event.preventDefault();
-        event.stopPropagation();
-        setConfirm(false);
-      }
-    }}>
+  return <article className="matrix-contact-card matrix-member-card profile-card-surface" data-testid="matrix-member-card">
     <button type="button" className="im-icon matrix-member-more" data-testid="matrix-member-account-toggle"
       aria-expanded={showAccount} aria-label={t("contacts.editor.moreInfo")} title={t("contacts.editor.moreInfo")}
       onClick={() => setShowAccount(open => !open)}><Ellipsis size={18} aria-hidden="true" /></button>
@@ -755,7 +761,8 @@ function GroupMessageSender({ account, name, onOpen, byline }: {
       aria-haspopup="dialog" aria-label={t("matrixconversations.message.contactInfo", { name })}
       onClick={event => onOpen(event.currentTarget)}>{name}</button> : byline}
     <button type="button" className="matrix-group-account" data-testid="matrix-group-message-sender-toggle"
-      aria-expanded={expanded} aria-controls={id} aria-label={t("matrixconversations.message.senderAccount", { name })}
+      aria-expanded={expanded} aria-controls={id}
+      aria-label={[label, t("matrixconversations.message.senderAccount", { name })].filter(Boolean).join(" · ")}
       onClick={() => setExpanded(value => !value)}>
       {server && <bdi dir="ltr" className="group-sender-server" data-testid="group-sender-server" title={label === server ? undefined : server}>{label}</bdi>}
       <ChevronRight size={12} aria-hidden="true" />

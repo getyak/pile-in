@@ -482,6 +482,14 @@ try {
   await expect(addFriend).toBeFocused();
   await addFriend.press('Enter');
   await expect(cancelFriend).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(accountToggle).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByTestId('personal-modal-close')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(addFriend).toBeFocused();
+  await addFriend.press('Enter');
+  await expect(cancelFriend).toBeFocused();
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(memberCard.getByTestId('matrix-member-confirm-send')).toBeInViewport();
@@ -508,7 +516,7 @@ try {
   const senderName = linMessage.getByTestId('matrix-group-sender-contact');
   await expect(senderName).toHaveText('小林');
   const senderAccount = linMessage.getByTestId('matrix-group-message-sender-toggle');
-  await expect(senderAccount).toHaveAccessibleName('小林的完整 Matrix 账号');
+  await expect(senderAccount).toHaveAccessibleName('studio.test:8448 · 小林的完整 Matrix 账号');
   for (const target of [senderName, senderAccount, linMessage.getByTestId('matrix-message-contact')]) {
     const rect = await target.boundingBox();
     assert.ok(rect.width >= 44 && rect.height >= 44);
