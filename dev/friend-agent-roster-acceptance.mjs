@@ -471,9 +471,40 @@ try {
   await page.getByTestId('chat-history-query').fill('集合地点');
   if (evidence) await page.screenshot({ path: resolve(evidence, 'group-search-narrow.png') });
   await expect(page.getByTestId('chat-history-result')).toHaveCount(2);
-  await page.getByTestId('chat-history-date').fill('2020-01-01');
-  await expect(page.getByTestId('chat-history-result')).toHaveCount(0);
-  await page.getByTestId('chat-history-reset-date').click();
+  const history = page.getByTestId('chat-history');
+  const hits = page.getByTestId('chat-history-result');
+  const dateFilter = page.getByTestId('chat-history-date');
+  const resetDate = page.getByTestId('chat-history-reset-date');
+  const historyInk = await history.evaluate(node => getComputedStyle(node).color);
+  await expect(hits.first()).toHaveCSS('color', historyInk);
+  const transitions = await hits.first().evaluate(node => getComputedStyle(node).transitionProperty.split(', '));
+  assert(!transitions.includes('color') && !transitions.includes('all'), 'History text switches with the dialog surface');
+  for (const [width, height] of [[320, 640], [740, 360], [1180, 820]]) {
+    await page.setViewportSize({ width, height });
+    if (width === 320) await page.getByTestId('chat-history-links').click();
+    await dateFilter.fill('2020-01-01');
+    await expect(hits).toHaveCount(0);
+    if (evidence) await page.screenshot({ path: resolve(evidence, `group-search-date-${width}.png`) });
+    const dateBox = await dateFilter.boundingBox();
+    const clearBox = await resetDate.boundingBox();
+    assert(dateBox && clearBox && Math.min(clearBox.height, clearBox.width) >= 44, 'Clear date has a full touch target');
+    assert(Math.abs(dateBox.y - clearBox.y) < 3, 'Date and its reset stay on the same line');
+    await expect(resetDate).toBeInViewport({ ratio: 1 });
+    if (width === 320) await resetDate.press('Enter');
+    else await resetDate.click();
+    await expect(dateFilter).toBeFocused();
+    await expect(dateFilter).toHaveValue('');
+    await expect(page.getByTestId('chat-history-query')).toHaveValue('集合地点');
+    if (width === 320) {
+      await expect(page.getByTestId('chat-history-links')).toHaveAttribute('aria-pressed', 'true');
+      await expect(hits).toHaveCount(1);
+      await page.getByTestId('chat-history-all').click();
+    }
+    await expect(hits).toHaveCount(2);
+    await expect(hits.first()).toBeInViewport({ ratio: 0.5 });
+  }
+  await page.setViewportSize({ width: 390, height: 760 });
+  if (evidence) await page.screenshot({ path: resolve(evidence, 'group-search-restored.png') });
   await page.getByTestId('chat-history-result').last().click();
   await expect(page.getByTestId('matrix-message').first()).toBeFocused();
   await expect(page.getByTestId('matrix-message').first()).toContainText('上次的集合地点');

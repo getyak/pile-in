@@ -93,6 +93,7 @@ function HistoryPanel({ rows, title, timeline, jump, paging, limited, close }: P
   const { t, locale } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const calendar = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [date, setDate] = useState("");
@@ -148,11 +149,14 @@ function HistoryPanel({ rows, title, timeline, jump, paging, limited, close }: P
       <div className="chat-history-tabs">
         {filters.map(key => <button type="button" key={key} data-testid={`chat-history-${key}`} aria-pressed={filter === key}
           onClick={() => setFilter(key)}>{t(`timeline.search.${key}`)}</button>)}
-        <label className="chat-history-calendar"><CalendarDays size={15} />{date || t("timeline.search.date")}
-          <input type="date" value={date} aria-label={t("timeline.search.date")} data-testid="chat-history-date"
-            onChange={e => setDate(e.target.value)} onClick={e => { try { e.currentTarget.showPicker?.(); } catch { /* Embedded views still allow keyboard entry. */ } }} />
-        </label>
-        {date && <button type="button" data-testid="chat-history-reset-date" aria-label={t("timeline.search.clearDate")} onClick={() => setDate("")}><X size={14} /></button>}
+        <div className="chat-history-date">
+          <label className="chat-history-calendar"><CalendarDays size={15} />{date || t("timeline.search.date")}
+            <input ref={calendar} type="date" value={date} aria-label={t("timeline.search.date")} data-testid="chat-history-date"
+              onChange={e => setDate(e.target.value)} onClick={e => { try { e.currentTarget.showPicker?.(); } catch { /* Embedded views still allow keyboard entry. */ } }} />
+          </label>
+          {date && <button type="button" data-testid="chat-history-reset-date" aria-label={t("timeline.search.clearDate")}
+            onClick={() => { setDate(""); calendar.current?.focus(); }}><X size={16} /></button>}
+        </div>
       </div>
       <div className="chat-history-results" ref={results}>
         {!matches.length && <p role="status">{t("webchat.search.empty")}</p>}
