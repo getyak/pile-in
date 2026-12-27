@@ -58,7 +58,7 @@ struct RoomChat: Identifiable, Hashable, Sendable {
 
     var unreadBadgeCount: Int? {
         (id.hasPrefix("DV-") || kind == .agent && id.hasPrefix("workspace/") ||
-            id == Self.guideID || id == Self.communityID) && unreadCount > 0 ? unreadCount : nil
+            id == Self.cloudBotID || id == Self.guideID || id == Self.communityID) && unreadCount > 0 ? unreadCount : nil
     }
 
     var readAccessibilityValue: String? {
@@ -92,10 +92,11 @@ struct RoomChat: Identifiable, Hashable, Sendable {
         return hints
     }
 
+    static let cloudBotID = "agent/pile-in-ai"
     static let feedbackID = "service/pip"
     static let communityID = "service/community"
     static let guideID = "service/guide"
-    var isService: Bool { id == Self.feedbackID || id == Self.communityID || id == Self.guideID }
+    var isService: Bool { id == Self.cloudBotID || id == Self.feedbackID || id == Self.communityID || id == Self.guideID }
 
     var isAccountGroup: Bool { accountKind == "group" }
     var isAccountHuman: Bool { accountKind == "human" }
@@ -1293,6 +1294,53 @@ struct RoomAgentRunPushStop: Codable, Equatable, Sendable {
     }
 }
 
+struct RoomCloudBot: Decodable, Sendable {
+    struct Availability: Decodable, Equatable, Sendable {
+        let providerLabel: String
+        let version: String
+        let state: String
+        let remaining: Int
+    }
+    struct Preview: Decodable, Sendable {
+        let at: Date
+        let text: String
+    }
+    let id: String
+    let hosted: Availability
+    let lastTurn: Preview?
+    let unreadCount: Int?
+}
+
+struct RoomCloudPage: Decodable, Sendable {
+    struct Turn: Decodable, Sendable {
+        let id, text, status: String
+        let reply, partial, error, outgoingClientId: String?
+        let createdAt: Date
+        let readVersion: Int?
+        let needsReview: Bool?
+        var working: Bool { status == "queued" || status == "running" }
+
+        func messages(owner: String, agent: String) -> [RoomMessage] {
+            let question = RoomMessage(id: id + "/question", text: text, sender: owner, isMine: true,
+                                       time: createdAt, outgoingClientID: outgoingClientId)
+            if working { return [question] }
+            let fallback = status == "cancelled" ? String(localized: "Cancelled") : String(localized: "No reply received.")
+            let answer = [reply ?? partial, error].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            return [question, RoomMessage(id: id + "/reply", text: answer.isEmpty ? fallback : answer,
+                                          sender: agent, isMine: false, time: createdAt, isAgent: true)]
+        }
+    }
+    let hosted: RoomCloudBot.Availability
+    let turns: [Turn]
+    let hasMore: Bool
+    let epoch: Int
+
+    func confirms(_ pending: RoomMessage) -> Bool {
+        guard let clientID = pending.outgoingClientID else { return false }
+        return turns.contains { $0.outgoingClientId?.lowercased() == clientID.lowercased() && $0.text == pending.text }
+    }
+}
+
 struct FriendState: Decodable, Sendable {
     struct Auth: Decodable, Sendable {
         let required: Bool
@@ -1347,6 +1395,7 @@ struct FriendState: Decodable, Sendable {
     let cardSentRequests: Bool?
     let cardOwnedShares: Bool?
     let emailDiscovery: Bool?
+    let cloudBot: RoomCloudBot?
     let officialFeedback: Bool?
     let feedbackAt: Double?
     let communityRoomId: String?

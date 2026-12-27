@@ -893,6 +893,11 @@ struct RoomChatView: View {
             guard let read else { return }
             await store.observeFriendsRead(chat, messageId: read.messageId, sessionID: read.sessionID)
         }
+        .task(id: canObserveTimeline && chat.id == RoomChat.cloudBotID ? visibleAgentReplies : []) {
+            if canObserveTimeline, chat.id == RoomChat.cloudBotID {
+                await store.observeCloudReplies(visibleAgentReplies)
+            }
+        }
         .onChange(of: agentRead, initial: true) { _, agentRead in
             guard let agentRead else { return }
             store.observeAgentRead(chat, tail: agentRead.tail, sessionID: agentRead.sessionID)
@@ -1021,10 +1026,19 @@ struct RoomChatView: View {
         let firstPending = rows.first { $0.pending != nil || $0.media != nil }?.pending
         let offersExcerpt = canOfferAgentExcerpt
         return LazyVStack(spacing: 9) {
+            if chat.id == RoomChat.cloudBotID, store.cloudHasMore {
+                Button("Load older messages") { Task { await store.loadCloudBot(older: true) } }
+                    .accessibilityIdentifier("room-cloud-older")
+            }
             if let context = historyContext { olderHistoryControl(context, loading: loadingOlder) }
             if historyContext?.cursor == nil { joinNotices(after: nil) }
             if rows.isEmpty && pending.isEmpty && (groupDetail?.joins ?? []).isEmpty {
-                emptyChat
+                if chat.id == RoomChat.cloudBotID {
+                    Label("Ask me anything, even without a connected computer.", systemImage: "bubble.left")
+                        .foregroundStyle(.secondary).padding()
+                } else {
+                    emptyChat
+                }
                 if showsSharedWelcome, let guide = store.sharedOnboarding(in: chat) {
                     sharedChatWelcome(guide)
                 }
@@ -1113,7 +1127,7 @@ struct RoomChatView: View {
                 ))
                 .onScrollVisibilityChange(threshold: 0.001) { visible in
                     if visible && !entry.message.text.isEmpty { store.appeared(in: chat.id, input: false) }
-                    guard chat.kind == .agent, !chat.isService, entry.pending == nil, !entry.waitingForAgentReceipt,
+                    guard chat.kind == .agent, (!chat.isService || chat.id == RoomChat.cloudBotID), entry.pending == nil, !entry.waitingForAgentReceipt,
                           !entry.message.isMine, visibleAgentReplies.contains(entry.message.id) != visible else { return }
                     if visible { visibleAgentReplies.insert(entry.message.id) }
                     else { visibleAgentReplies.remove(entry.message.id) }
@@ -1384,7 +1398,7 @@ struct RoomChatView: View {
         } else if showsEmptyIdentity {
             VStack(spacing: 9) {
                 if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
-                else if chat.id == RoomChat.guideID { RoomGuidePortrait(size: 52) }
+                else if chat.id == RoomChat.guideID || chat.id == RoomChat.cloudBotID { RoomGuidePortrait(size: 52) }
                 else {
                     RoomAvatar(name: chat.title, kind: chat.avatarKind, size: 52,
                                content: store.avatar(for: chat), store: store)
@@ -1613,8 +1627,30 @@ struct RoomChatView: View {
         }
     }
 
+    @ViewBuilder
+    private var cloudBotStatus: some View {
+        if let info = store.cloudAvailability {
+            VStack(spacing: 4) {
+                Text("Cloud chat via \(info.providerLabel) · \(info.remaining) left today")
+                if let turn = store.cloudTurns.last(where: { $0.needsReview == true }) {
+                    Button("Delivery uncertain. Acknowledge before sending again.") {
+                        Task { await store.acknowledgeCloudTurn(turn.id) }
+                    }
+                } else if store.cloudBusy {
+                    ProgressView().controlSize(.small)
+                } else if info.state != "ready" && info.state != "quota" {
+                    Text("Cloud chat is temporarily unavailable.")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("room-cloud-status")
+        }
+    }
+
     private var composer: some View {
         VStack(spacing: 2) {
+            if chat.id == RoomChat.cloudBotID { cloudBotStatus }
             if let excerpt, isExcerptActive(excerpt) {
                 HStack {
                     Text(excerptSubmission == nil ? "Agent excerpt draft" : "Agent excerpt send unconfirmed")
@@ -1995,6 +2031,8 @@ struct RoomChatView: View {
         guard !sending, !isDictating, directFileURL == nil, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
               targetAvailable, store.messages[chat.id] != nil,
               replyTarget == nil || chat.kind == .agent || store.supportsFriendReplies else { return false }
+        if chat.id == RoomChat.cloudBotID && (store.cloudBusy || store.cloudAvailability?.state != "ready" ||
+            store.cloudTurns.contains(where: { $0.needsReview == true }) || outgoingText.utf16.count > 4000) { return false }
         if chat.id == RoomChat.feedbackID && (store.feedbackBusy || outgoingText.utf16.count > 4000) { return false }
         if directFile != nil { return directScope != nil && draft.utf16.count <= 4000 }
         if let excerpt {

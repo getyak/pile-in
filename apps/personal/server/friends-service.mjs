@@ -149,6 +149,7 @@ export const actionFields = {
   ...friendGroupActions,
   ...friendMediaActions,
   ...diningActions,
+  'cloud-bot': ['actorCode', 'request'],
   ...feedbackActions,
   ...cloudActions,
   ...agentCardActions,
@@ -2363,6 +2364,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         ...((matrix || (nativeWelcome && currentSession && !accountIdentity.browser)) && { managedMatrix: true }),
         ...(accounts.required && { auth: accounts.state(currentSession) }),
         ...(currentSession && person && {
+          ...(!accountIdentity.browser && { cloudBot: webAgentService.cloudBot(person.code) }),
           ...(feedback && { officialFeedback: true, ...feedback.activity(person.code) }),
           accountWelcome: true, welcomeSeen: directory.welcomeSeen(person.code),
           ...(welcome && { communityRoomId: welcome.config.roomId }),
@@ -2425,6 +2427,13 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         const stale = accounts.required && accountIdentity.browser && Boolean(accountIdentity.token) && !session;
         return json(response, 200, { ...state(profile, session), ...(stale && { sessionExpired: true }),
           ...(download && { macDownloadUrl: download.href }) });
+      }
+      if (input.action === 'cloud-bot') {
+        if (!session) throw mustLogin();
+        if (accountIdentity.browser) throw forbidden();
+        if (session.code !== input.actorCode) throw loginChanged();
+        checkRate(buckets, `web-agent:${session.code}`, 240);
+        return json(response, 200, webAgentService.actCloudBot(session.code, input.request));
       }
       if (Object.hasOwn(feedbackActions, input.action)) {
         if (!session) throw mustLogin();

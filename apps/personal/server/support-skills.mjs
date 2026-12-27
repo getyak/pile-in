@@ -15,6 +15,7 @@ const chapters = {
   skills: ['docs/personal/dsh.md', null, '## Verification'],
   alpha27: ['docs/releases/0.2.0-alpha.27.md'],
   alpha28: ['docs/releases/0.2.0-alpha.28.md'],
+  alpha34: ['docs/releases/0.2.0-alpha.34.md'],
   alpha33: ['docs/releases/0.2.0-alpha.33.md'],
   alpha32: ['docs/releases/0.2.0-alpha.32.md'],
   alpha31: ['docs/releases/0.2.0-alpha.31.md'],

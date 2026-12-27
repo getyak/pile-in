@@ -543,6 +543,7 @@ struct RoomRootView: View {
     }
 
     private func chatForDestination(_ id: String) -> RoomChat? {
+        if id == RoomChat.cloudBotID { return store.cloudBotChat }
         if id == RoomChat.feedbackID { return store.feedbackChat }
         if let device = store.deviceChats.first(where: { $0.id == id }) { return device }
         if let chat = store.chats.first(where: { $0.id == id }) { return chat }
@@ -842,7 +843,7 @@ private struct RoomChatList: View {
                             RoomPinnedIdentity(name: store.displayTitle(for: chat), unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
                                                presence: chat.directoryPresence) {
                                 if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
-                                else if chat.id == RoomChat.guideID { RoomGuidePortrait(size: RoomDirectoryMetrics.pinnedPortraitSize) }
+                                else if chat.id == RoomChat.guideID || chat.id == RoomChat.cloudBotID { RoomGuidePortrait(size: RoomDirectoryMetrics.pinnedPortraitSize) }
                                 else { RoomAvatar(name: chat.title, kind: chat.avatarKind, size: RoomDirectoryMetrics.pinnedPortraitSize,
                                                  content: store.avatar(for: chat), store: store) }
                             }
@@ -1088,7 +1089,7 @@ private struct RoomChatRow: View {
         let presence = device.flatMap { store.deviceOnline($0) }.map { $0 ? RoomDirectoryPresence.online : .offline }
         RoomDirectoryRowLayout(presence: presence ?? chat.directoryPresence) {
             if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
-            else if chat.id == RoomChat.guideID { RoomGuidePortrait(size: RoomDirectoryMetrics.portraitSize) }
+            else if chat.id == RoomChat.guideID || chat.id == RoomChat.cloudBotID { RoomGuidePortrait(size: RoomDirectoryMetrics.portraitSize) }
             else if let device {
                 RoomDeviceIcon(device: device.identity, current: false)
             } else {

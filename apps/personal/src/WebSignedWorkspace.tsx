@@ -698,7 +698,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     }} onClose={hasSelection ? back : undefined} />;
   const scout = <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" />;
   // These entries use the same timeline and filters. Empty rows carry no synthetic timestamp.
-  if (officialAgent && (!deviceBot || officialAgent.lastTurn || officialSelection)) listed.push({ kind: "agent", title: "chatlist.filter.agent", rows: [{
+  if (officialAgent) listed.push({ kind: "agent", title: "chatlist.filter.agent", rows: [{
     ...officialAgent, name: deviceBot ? `${GUIDE_NAME} · ${t("webchat.hosted.label")}` : GUIDE_NAME,
     description: undefined, symbol: scout, lastAt: officialAgent.lastTurn?.at,
     preview: officialAgent.lastTurn ? { kind: "text", text: officialAgent.lastTurn.text, mine: officialAgent.lastTurn.mine }

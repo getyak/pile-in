@@ -174,7 +174,9 @@ function hostedStatus(hosted: HostedWebAgent) {
   }
 }
 
-export function WebAgentChat({ onFeedback, agent, actorCode, onClose, onSessionChanged, onRead, onConversationReady, onOpenGuide }: {
+export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorCode, onClose, onSessionChanged, onRead, onConversationReady, onOpenGuide }: {
+  desktopOrigin?: string;
+  toolbar?: import("react").ReactNode;
   agent: WebAgent; actorCode: string; onClose: () => void; onSessionChanged: () => void; onRead: () => void;
   onConversationReady?: (key: string) => void;
   onOpenGuide?: () => void;
@@ -182,7 +184,7 @@ export function WebAgentChat({ onFeedback, agent, actorCode, onClose, onSessionC
 }) {
   useI18n();
   const [showTemplate, setShowTemplate] = useState(false);
-  const draftKey = `agentroom.web.draft.${JSON.stringify(agent.hosted ? [actorCode, agent.id, "hosted"] : [actorCode, agent.id])}`;
+  const draftKey = `agentroom.web.draft.${JSON.stringify(desktopOrigin ? [desktopOrigin, actorCode, agent.id, "hosted"] : agent.hosted ? [actorCode, agent.id, "hosted"] : [actorCode, agent.id])}`;
   const outboxKey = `${draftKey}.outbox`;
   const [draft, setDraft] = useState(() => readStored(draftKey) ?? "");
   const [outbox, setOutbox] = useState(() => readOutbox(draftKey));
@@ -891,7 +893,7 @@ export function WebAgentChat({ onFeedback, agent, actorCode, onClose, onSessionC
     </div>}
   </div>;
 
-  return <MessageActions scope={draftKey} rows={turnRows(turns)}><AgentConversation name={agent.name} onClose={onClose}
+  return <MessageActions scope={draftKey} rows={turnRows(turns)}><AgentConversation toolbar={toolbar} name={agent.name} onClose={onClose}
     portrait={hosted ? <img className="web-official-scout" src={guidePortrait} width={36} height={36} alt="" /> : <Bot size={21} aria-hidden="true" />}
     status={hosted ? t("webchat.hosted.label") : t("webchat.chat.remote")}
     searchInput={searchInput} search={search} setSearch={setSearch} query={query} setQuery={setQuery} actions={<>
@@ -986,7 +988,7 @@ export function WebAgentChat({ onFeedback, agent, actorCode, onClose, onSessionC
     <form className="web-composer" onSubmit={send}>
       {hosted && <div className="web-hosted-details">
         <p data-testid="web-pile-in-ai-provider">{t("webchat.hosted.provider", { provider: hosted.providerLabel })}{" "}
-          <a href="/privacy#pile-in-ai" target="_blank" rel="noopener noreferrer" data-testid="web-pile-in-ai-privacy">{t("webchat.hosted.privacy")}</a>
+          <a href={desktopOrigin ? new URL("/privacy#pile-in-ai", desktopOrigin).href : "/privacy#pile-in-ai"} target="_blank" rel="noopener noreferrer" data-testid="web-pile-in-ai-privacy">{t("webchat.hosted.privacy")}</a>
         </p>
         <p data-testid="web-pile-in-ai-status" role="status">
           {checkingHosted || !historyHosted ? null : hostedStatus(hosted)}

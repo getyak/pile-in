@@ -1010,3 +1010,11 @@
 
 "Group members are unavailable." = "暂时无法获取群成员。";
 "End-to-end encrypted" = "端到端加密";
+
+"Pile In Bot · Cloud" = "Pile In Bot · 云端";
+"Ask me anything, even without a connected computer." = "你好，我是 Pile In Bot。无需连接电脑，直接和我聊聊吧。";
+"Cloud chat via %@ · %lld left today" = "聊天内容将发送至 %@ · 今天还可提问 %lld 次";
+"Delivery uncertain. Acknowledge before sending again." = "上次发送结果未知，点此确认后再发送";
+"Cloud chat is temporarily unavailable." = "云端对话暂时不可用。";
+"No reply received." = "没有收到回复。";
+"The cloud provider changed. Discard the pending message and review the new provider before resending." = "云端服务商已更换。请移除待发消息，确认新服务商后再发送。";

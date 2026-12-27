@@ -104,6 +104,7 @@ export type FriendsState = {
   managedMatrix?: boolean;
   matrixWebOrigin?: string;
   matrixWelcome?: true;
+  cloudBot?: import("./web-agent-api").WebAgent;
   officialFeedback?: true;
   feedbackAt?: number;
   feedbackPreview?: import("./inbox-preview").InboxPreview | null;

@@ -19,6 +19,8 @@ import { previewLabel } from "./inbox-preview";
 import { ChatHistory, ThreadHistory } from "./ChatHistory";
 import { ReplyPreview } from "./MessageReply";
 import { useWarmInbox } from "./FriendsAccount";
+import { WebAgentChat } from "./WebAgentChat";
+import { PILE_IN_AI_ID } from "./web-agent-api";
 import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
 import { FriendOperations } from "./FriendOperations";
 import { AgentMessageList, ConversationHeader } from "./AgentConversation";
@@ -1995,13 +1997,17 @@ function Messenger() {
     if (item.canMessage) officialFriends.set(item.person.code, item.person);
   }
   const friendPreferences = new Map(friendsState?.contactPreferences?.map(value => [value.code, value]));
+  const cloudBot = friendsActorCode && friendsState?.cloudBot?.id === PILE_IN_AI_ID &&
+    friendsState.cloudBot.hosted ? friendsState.cloudBot : undefined;
+  const cloudContact = useMemo(() => ({ code: PILE_IN_AI_ID, name: GUIDE_NAME }), []);
+  const refreshBot = useCallback(() => { void refreshFriends({ fresh: true }); }, [refreshFriends]);
   const canReport = friendsActorCode && supportsFeedback(friendsState?.officialFeedback, friendsState?.origin);
   useWarmInbox();
   useWarmFeedback(canReport ? friendsActorCode : undefined);
   const sameAccount = friendsChat && friendsChat.actorCode === friendsActorCode && friendsChat.origin === friendsState?.origin;
   const activeGroupId = sameAccount ? friendsChat.groupId : undefined;
   const activeFriend = sameAccount && friendsChat.code
-    ? canReport && friendsChat.code === feedbackContact.code ? feedbackContact : officialFriends.get(friendsChat.code) ?? friendsState?.devicePeers?.find(peer => peer.code === friendsChat.code) : undefined;
+    ? cloudBot && friendsChat.code === cloudContact.code ? cloudContact : canReport && friendsChat.code === feedbackContact.code ? feedbackContact : officialFriends.get(friendsChat.code) ?? friendsState?.devicePeers?.find(peer => peer.code === friendsChat.code) : undefined;
   useEffect(() => {
     if (friendsChat && !activeFriend && !activeGroupId) {
       pendingReadOpen.current = undefined;
@@ -2039,10 +2045,10 @@ function Messenger() {
   const openFriendChat = (person: { code: string }, ready?: () => void) => {
     releaseRestoredReads();
     const device = friendsState?.devicePeers?.some(peer => peer.code === person.code);
-    if (!friendsActorCode || (!device && !officialFriends.has(person.code) && !(canReport && person.code === feedbackContact.code))) return;
+    if (!friendsActorCode || (!device && !officialFriends.has(person.code) && !(canReport && person.code === feedbackContact.code) && !(cloudBot && person.code === cloudContact.code))) return;
     const key = `direct/${person.code}`;
     // The list supplies its own captured version. Contact entry points need the same explicit open.
-    pendingReadOpen.current = device || person.code === feedbackContact.code ? undefined : { key, ready: ready ?? (activeFriend?.code !== person.code ? conversationReading.prepareOpen(key) : undefined) };
+    pendingReadOpen.current = device || person.code === cloudContact.code || person.code === feedbackContact.code ? undefined : { key, ready: ready ?? (activeFriend?.code !== person.code ? conversationReading.prepareOpen(key) : undefined) };
     openPeer(friendsActorCode, { code: person.code });
   };
 
@@ -2111,6 +2117,14 @@ function Messenger() {
     onModel={() => botContact.binding ? setContactEditor(botContact) : setNativeAgent(botContact)}
     onFeedback={botFeedback} /> : undefined;
   const serviceChats: ConversationEntry[] = [];
+  if (cloudBot?.hosted) serviceChats.push({
+    id: JSON.stringify(["cloud-bot", friendsActorCode]), testId: "im-cloud-bot", kind: "agent",
+    title: `${GUIDE_NAME} · ${translate("webchat.hosted.label")}`, searchTerms: `Scout ${cloudBot.hosted.providerLabel}`,
+    updatedAt: cloudBot.lastTurn?.at ?? 0, preview: cloudBot.lastTurn?.text ?? translate("webchat.empty.intro", { name: GUIDE_NAME }),
+    unreadCount: cloudBot.unreadCount, readSequence: cloudBot.readSequence, preferenceKey: "agent/" + cloudBot.id,
+    portrait: <FeedbackPortrait />, selected: activeFriend === cloudContact,
+    onOpen: () => openFriendChat(cloudContact),
+  });
   if (canReport && friendsState?.feedbackAt) serviceChats.push({
     id: JSON.stringify(["pip", friendsActorCode]), testId: "feedback-contact", title: feedbackContact.name, kind: "agent",
     searchTerms: "feedback 产品反馈 產品回饋 フィードバック", updatedAt: friendsState?.feedbackAt ?? 0, preview: previewLabel(friendsState?.feedbackPreview),
@@ -2522,7 +2536,7 @@ function Messenger() {
 
   return <ForwardProvider scope={JSON.stringify([friendsActorCode, friendsState?.origin, matrixAccount?.mxid, matrixAccount?.deviceId])}
     current={screen !== "chats" ? undefined : activeGroupId ? "group/" + activeGroupId :
-      activeFriend === feedbackContact ? "service/pip" : activeFriend ? "direct/" + activeFriend.code : ownedWorkspaceChat?.threadId ? `workspace/${ownedWorkspaceChat.sourceId}/${ownedWorkspaceChat.threadId}` :
+      activeFriend === cloudContact ? "agent/" + PILE_IN_AI_ID : activeFriend === feedbackContact ? "service/pip" : activeFriend ? "direct/" + activeFriend.code : ownedWorkspaceChat?.threadId ? `workspace/${ownedWorkspaceChat.sourceId}/${ownedWorkspaceChat.threadId}` :
       matrixRoomId ? "matrix/" + matrixRoomId : selected ? "thread/" + selected : undefined}
     targets={[
       ...(data?.threads ?? []).filter(item => (item.kind === "direct" || item.kind === "group") && !item.taskTeam?.finishedAt)
@@ -2840,6 +2854,13 @@ function Messenger() {
             webWorkspace={{ groupId: activeGroupId, onCloseChat: () => {
               pendingReadOpen.current = undefined; setFriendsChat(undefined); setMobileDetail(false);
             } }} />
+        </div>
+      : screen === "chats" && activeFriend === cloudContact && friendsActorCode && cloudBot ?
+        <div className="im-owned-workspace-chat im-owned-workspace-pane" data-testid="im-cloud-bot-chat">
+          <WebAgentChat key={JSON.stringify([friendsState?.origin, friendsActorCode])}
+            desktopOrigin={friendsState?.origin} agent={cloudBot} actorCode={friendsActorCode} onRead={refreshBot} onSessionChanged={refreshBot}
+            onFeedback={botFeedback} toolbar={focusControl}
+            onClose={() => { setFriendsChat(undefined); setMobileDetail(false); }} />
         </div>
       : screen === "chats" && activeFriend === feedbackContact && friendsActorCode ?
         <FeedbackAgent desktop toolbar={focusControl} key={friendsActorCode} actorCode={friendsActorCode} close={() => { setFriendsChat(undefined); setMobileDetail(false); }} />

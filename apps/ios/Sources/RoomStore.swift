@@ -246,6 +246,7 @@ final class RoomStore {
         let text: String
         let accountBinding: String
         let createdAt: Date
+        var cloudProcessor: String? = nil
         var durable: Bool? = nil
         var accepted: Bool? = nil
         var terminal: Bool? = nil
@@ -450,6 +451,7 @@ final class RoomStore {
     private var account: AccountCredentials? {
         didSet {
             accountSessionID = UUID()
+            resetCloudBot()
             emailDiscovery = .loading
         }
     }
@@ -474,6 +476,11 @@ final class RoomStore {
     private var onlineSources: Set<String> = []
     @ObservationIgnored private var contactState: FriendState? {
         didSet {
+            if let bot = contactState?.cloudBot, bot.id == "pile-in-ai" {
+                cloudBot = bot
+            } else if cloudBot != nil {
+                resetCloudBot()
+            }
             offersFeedback = contactState?.officialFeedback == true
             if !offersFeedback {
                 feedbackRead?.task.cancel()
@@ -629,7 +636,8 @@ final class RoomStore {
     var serviceChats: [RoomChat] {
         guard officialAccount else { return [] }
         var rows: [RoomChat] = []
-        if let guideChat { rows.append(guideChat) }
+        if let cloudBotChat { rows.append(cloudBotChat) }
+        else if let guideChat { rows.append(guideChat) }
         if feedbackTime != nil, let feedbackChat { rows.append(feedbackChat) }
         if let communityChat { rows.append(communityChat) }
         return rows
@@ -644,6 +652,139 @@ final class RoomStore {
     var feedbackChat: RoomChat? {
         guard canReportFeedback else { return nil }
         return RoomChat(id: RoomChat.feedbackID, title: String(localized: "Pile In Bot · Product feedback"), summary: "", kind: .agent, time: feedbackTime, unreadCount: 0)
+    }
+
+    private var cloudBot: RoomCloudBot?
+    private(set) var cloudAvailability: RoomCloudBot.Availability?
+    private(set) var cloudTurns: [RoomCloudPage.Turn] = []
+    private(set) var cloudHasMore = false
+    private var cloudEpoch = 0
+    private var cloudWrite: UUID?
+    private var cloudLoadingOlder = false
+    private var cloudRead: UUID?
+
+    var cloudBotChat: RoomChat? {
+        guard officialAccount, let bot = cloudBot, bot.id == "pile-in-ai" else { return nil }
+        return RoomChat(id: RoomChat.cloudBotID, title: String(localized: "Pile In Bot · Cloud"),
+                        summary: bot.lastTurn?.text ?? String(localized: "Ask me anything, even without a connected computer."),
+                        kind: .agent, time: bot.lastTurn?.at, unreadCount: bot.unreadCount ?? 0)
+    }
+
+    var cloudBusy: Bool { cloudWrite != nil || cloudTurns.last?.working == true }
+
+    private func resetCloudBot() {
+        cloudBot = nil
+        cloudAvailability = nil
+        cloudTurns = []
+        cloudHasMore = false
+        cloudEpoch = 0
+        cloudRead = nil
+        cloudWrite = nil
+        cloudLoadingOlder = false
+        messages.removeValue(forKey: RoomChat.cloudBotID)
+    }
+
+    private func cloudAction<Result: Decodable & Sendable>(_ type: Result.Type, _ action: String,
+                                                         _ fields: [String: any Sendable] = [:]) async throws -> Result {
+        guard let current = account, cloudBotChat != nil else { throw CancellationError() }
+        let generation = accountSessionID
+        var request = fields
+        request["agentId"] = "pile-in-ai"
+        request["action"] = action
+        let result = try await FriendsTransport(http: http, origin: current.origin)
+            .action(type, "cloud-bot", token: current.token, fields: ["actorCode": current.profile.code],
+                    objects: ["request": request])
+        guard generation == accountSessionID, cloudBotChat != nil else { throw CancellationError() }
+        return result
+    }
+
+    @discardableResult
+    func loadCloudBot(older: Bool = false) async -> Bool {
+        guard let chat = cloudBotChat, !cloudLoadingOlder, cloudWrite == nil else { return false }
+        let id = UUID()
+        let cursor = older && cloudHasMore ? cloudTurns.first?.id : nil
+        cloudLoadingOlder = cursor != nil
+        cloudRead = id
+        defer {
+            if cloudRead == id { cloudLoadingOlder = false; cloudRead = nil }
+        }
+        do {
+            let page = try await cloudAction(RoomCloudPage.self, "chat", cursor.map { ["before": $0] } ?? [:])
+            guard cloudRead == id, page.epoch >= cloudEpoch else { return false }
+            if cursor != nil && page.epoch != cloudEpoch {
+                resetCloudHistory()
+                return false
+            }
+            // Keep previously paged turns only when the latest page still overlaps them.
+            if cursor != nil {
+                cloudTurns = page.turns + cloudTurns
+                cloudHasMore = page.hasMore
+            } else if page.epoch == cloudEpoch, let first = page.turns.first,
+                      let offset = cloudTurns.firstIndex(where: { $0.id == first.id }), offset > 0 {
+                cloudTurns = Array(cloudTurns.prefix(offset)) + page.turns
+            } else {
+                cloudTurns = page.turns
+                cloudHasMore = page.hasMore
+            }
+            cloudEpoch = page.epoch
+            cloudAvailability = page.hosted
+            let timeline = cloudTurns.flatMap { $0.messages(owner: session?.name ?? "", agent: chat.title) }
+            if messages[chat.id] != timeline { messages[chat.id] = timeline }
+            // A queued cloud turn is persisted even if the HTTP send acknowledgement was lost.
+            // pendingAgentMessage checks the active account before reconciling this exact receipt.
+            if let pending = pendingAgentMessage(in: chat), page.confirms(pending) {
+                finishReceipt("message/" + chat.id)
+            }
+            return true
+        } catch {
+            if cloudRead == id, let failure = error as? RoomServerError, [401, 403, 404].contains(failure.status) {
+                resetCloudHistory()
+            }
+            return false
+        }
+    }
+
+    private func resetCloudHistory() {
+        cloudAvailability = nil
+        cloudTurns = []
+        cloudHasMore = false
+        messages.removeValue(forKey: RoomChat.cloudBotID)
+    }
+
+    private struct CloudSent: Decodable, Sendable { let jobId: String }
+    private struct CloudRead: Decodable, Sendable { let epoch: Int }
+    private struct CloudReview: Decodable, Sendable {}
+
+    func observeCloudReplies(_ visible: Set<String>) async {
+        let receipts: [[String: any Sendable]] = cloudTurns.compactMap { turn in
+            guard let version = turn.readVersion, visible.contains(turn.id + "/reply") else { return nil }
+            return ["id": turn.id, "version": version]
+        }
+        guard !receipts.isEmpty, !Task.isCancelled else { return }
+        _ = try? await cloudAction(CloudRead.self, "read", ["epoch": cloudEpoch, "receipts": Array(receipts.prefix(35))])
+    }
+
+    func acknowledgeCloudTurn(_ id: String) async {
+        guard cloudTurns.contains(where: { $0.id == id && $0.needsReview == true }) else { return }
+        await perform(default: ()) {
+            _ = try await self.cloudAction(CloudReview.self, "acknowledge", ["jobId": id])
+            await self.loadCloudBot()
+        }
+    }
+
+    private func sendCloudBot(_ text: String, receipt: String) async throws {
+        guard let availability = cloudAvailability, cloudWrite == nil else { throw CancellationError() }
+        guard receipts["message/" + RoomChat.cloudBotID]?.agentText?.cloudProcessor == availability.version else {
+            throw RoomServerError(status: 409, message: String(localized: "The cloud provider changed. Discard the pending message and review the new provider before resending."))
+        }
+        let write = UUID()
+        cloudWrite = write
+        cloudRead = nil
+        cloudLoadingOlder = false
+        defer { if cloudWrite == write { cloudWrite = nil } }
+        _ = try await cloudAction(CloudSent.self, "send",
+                                  ["text": text, "clientId": receipt.lowercased(), "processorVersion": availability.version])
+        guard cloudWrite == write else { throw CancellationError() }
     }
 
     private(set) var feedbackHistory: FeedbackHistory?
@@ -665,7 +806,9 @@ final class RoomStore {
 
     func prepareChat(_ chat: RoomChat) async {
         guard let current = account, !Task.isCancelled, messages[chat.id] == nil else { return }
-        if chat.id == RoomChat.feedbackID {
+        if chat.id == RoomChat.cloudBotID {
+            await loadCloudBot()
+        } else if chat.id == RoomChat.feedbackID {
             try? await readFeedback()
         } else if !chat.isService {
             await hydrateLocalTimeline(chat, account: current)
@@ -2424,6 +2567,7 @@ final class RoomStore {
     @discardableResult
     func loadMessages(chat: RoomChat) async -> Bool {
         guard !Task.isCancelled, let current = account else { return false }
+        if chat.id == RoomChat.cloudBotID { return await loadCloudBot() }
         if chat.id == RoomChat.feedbackID {
             do {
                 try await readFeedback()
@@ -4226,6 +4370,7 @@ final class RoomStore {
             return nil
         }
         let submission = AgentTextSubmission(text: trimmed, accountBinding: friendsTextAccountBinding(account), createdAt: .now,
+                                             cloudProcessor: chat.id == RoomChat.cloudBotID ? cloudAvailability?.version : nil,
                                              durable: previous == nil && historyVersions[chat.id] != nil)
         let receipt = Receipt(fingerprint: fingerprint, requestId: previous?.requestId ?? UUID().uuidString, agentText: submission)
         var next = receipts
@@ -4324,6 +4469,12 @@ final class RoomStore {
         let key = "message/" + chat.id
         return await perform(default: false, receiptKey: key) {
             let receipt = try self.receipt(key, material: trimmed, proposedID: proposedID)
+            if chat.id == RoomChat.cloudBotID {
+                try await self.sendCloudBot(trimmed, receipt: receipt)
+                self.finishReceipt(key)
+                await self.loadCloudBot()
+                return true
+            }
             if chat.id == RoomChat.feedbackID {
                 try await self.updateFeedback("feedback-send", fields: ["text": trimmed, "clientId": receipt],
                                               sessionID: self.accountSessionID)

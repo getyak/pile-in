@@ -6,6 +6,7 @@
 
 请在 [getyak/pile-in 的发布页](https://github.com/getyak/pile-in/releases)选择版本，核对对应的安装包、SHA-256 和 `release.json`。本机构建和正式分发使用不同的[签名与更新流程](../apps/desktop/README.md#macos-updates)。
 
+- [Mac alpha.34](releases/0.2.0-alpha.34.md) 和 iPhone 0.1.17 (22) 与 Web 共用账号的 Pile In Bot 云端对话。官方服务默认使用 DeepSeek，无需连接个人电脑。
 - [Mac alpha.33](releases/0.2.0-alpha.33.md) 将断线提示和重连入口放在标题栏，保留聊天和草稿的位置。未保存的更改优先显示。
 - [Mac alpha.32](releases/0.2.0-alpha.32.md) 在侧栏显示「更新」和下载进度。点击一次，校验完成并等待任务结束后自动重启。Core 与本地连接器版分别检查同渠道更新。
 - [Mac alpha.31](releases/0.2.0-alpha.31.md) 在加密会话中加载更早的消息时保留阅读位置和草稿，好友 Agent 使用统一的聊天输入框。[发布页](https://github.com/getyak/pile-in/releases/tag/v0.2.0-alpha.31)提供签名、公证和校验信息。
