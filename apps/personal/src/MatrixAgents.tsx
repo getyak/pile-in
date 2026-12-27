@@ -2,10 +2,12 @@ import { MessageTools } from "./MessageTools";
 import { ChatHistory } from "./ChatHistory";
 import { MessageActions, turnRows } from "./MessageActions";
 import type { Contact } from "./types";
+import { MatrixGroupParticipationSettings } from "./MatrixGroupParticipationSettings";
 import type { MatrixGroupParticipation } from "./matrix-group-contract";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Bot, ListChecks, LockKeyhole } from "lucide-react";
+import { ArrowLeft, Bot, ListChecks, LockKeyhole, RotateCw } from "lucide-react";
 import { activeLocale, intlTag, t, type MessageId } from "@agentstudio/i18n";
+import { useAgentView } from "./use-agent-view";
 import { useI18n } from "./use-i18n";
 import { ComposerEmojiButton, submitComposerOnEnter } from "./ComposerEmojiButton";
 import { Avatar } from "./ContactAvatar";
@@ -21,8 +23,8 @@ import { ContactSummary, ConversationIdentity } from "./MessengerIdentity";
 import { ContactLabels } from "./ContactLabels";
 import { FederatedAgentCards, FederatedAgentSelector } from "./FederatedAgentCards";
 import { defaultFederatedAgentSelections, type AgentCallDecision, type AgentCallDuration, type AgentCallState, type AgentIdentityOutbox, type AgentTemplateImport, type AgentTemplateRuntime, type FederatedAgentConversation,
-  type FederatedAgentSelection, type FederatedArtifactDraft, type FederatedGroupAgents, type FederatedOutgoingCall, type FederatedOwnerGrant, type FederatedOwnerRequest,
-  type FederatedRemoteAgentCard, type FederatedRoomAgents, type FederatedWorkspaceEdit, type SharedAgentIdentityFile } from "./federated-agent-contract";
+  type FederatedAgentSelection, type FederatedArtifactDraft, type FederatedOutgoingCall, type FederatedOwnerGrant, type FederatedOwnerRequest,
+  type FederatedRemoteAgentCard, type FederatedWorkspaceEdit, type SharedAgentIdentityFile } from "./federated-agent-contract";
 import type { MatrixAgentCommand, MatrixCommand } from "./matrix-contract";
 import { matrixAgentRequestLimit, matrixAgentRequestText, readMatrixAgentChecklist, type MatrixAgentChecklist } from "./matrix-agent-checklist";
 import type { MatrixAction } from "./MatrixConversations";
@@ -60,41 +62,24 @@ function callDeliveryText(call: FederatedOutgoingCall) {
 }
 
 function useRoomAgents({ roomId, act, bridge }: AgentRoom, open: boolean, targetKey?: string, groupRoomId?: string) {
-  const [view, setView] = useState<FederatedRoomAgents>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const commandInFlight = useRef(false);
-  const commandVersion = useRef(0);
-
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    let loading = false;
-    const refresh = async () => {
-      if (loading || commandInFlight.current) return;
-      loading = true;
-      const version = commandVersion.current;
-      const current = () => active && version === commandVersion.current;
-      try { const result = await act({ action: "agent-view", roomId, targetKey, groupRoomId }); if (current()) setView(result.agents); }
-      catch { if (current()) setView(undefined); }
-      finally { loading = false; }
-    };
-    void refresh();
-    const unsubscribe = bridge?.onMatrixChanged?.(() => { void refresh(); });
-    const timer = window.setInterval(refresh, 8000);
-    return () => { active = false; window.clearInterval(timer); unsubscribe?.(); };
-  }, [act, bridge, open, roomId, targetKey, groupRoomId]);
-
-  async function perform(command: MatrixAgentCommand & Pick<MatrixCommand, "expectedAccount" | "expectedDeviceId">) {
-    if (commandInFlight.current) return false;
-    commandInFlight.current = true;
-    commandVersion.current++;
-    setPending(true); setError("");
-    try { const result = await act(command); setView(result.agents); return !result.folderCancelled; }
-    catch (failure) { setError(failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : t("matrixconversations.error.actionFailed")); return false; }
-    finally { commandInFlight.current = false; setPending(false); }
+  const read = useCallback(async () => (await act({ action: "agent-view", roomId, targetKey, groupRoomId })).agents,
+    [act, roomId, targetKey, groupRoomId]);
+  const { change, ...state } = useAgentView(read, bridge, open);
+  function perform(command: MatrixAgentCommand & Pick<MatrixCommand, "expectedAccount" | "expectedDeviceId">) {
+    return change(async () => {
+      const result = await act(command);
+      return { view: result.agents, cancelled: result.folderCancelled };
+    });
   }
-  return { view, perform, pending, error };
+  return { ...state, perform };
+}
+
+function AgentViewError({ retry, busy }: { retry(): void; busy: boolean }) {
+  return <div className="matrix-agent-view-error" data-testid="matrix-agent-view-error">
+    <span role="status">{t("matrixagents.panel.readFailed")}</span>
+    <button type="button" className="im-text-button" data-testid="matrix-agent-view-retry" disabled={busy}
+      onClick={retry}><RotateCw size={15} aria-hidden="true" />{busy ? t("common.loading") : t("common.reload")}</button>
+  </div>;
 }
 
 export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, directoryOnly = false, legacyPreviewNames = [] }: AgentRoom & {
@@ -104,7 +89,7 @@ export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, dir
   useI18n();
   const [editingShare, setEditingShare] = useState<{ revision: number; selections: FederatedAgentSelection[]; changeCalls: boolean; showAllFriendProfiles: boolean }>();
   const [identity, setIdentity] = useState<string>();
-  const { view, perform, pending, error } = useRoomAgents({ roomId, act, bridge }, true);
+  const { view, perform, pending, error, recovery } = useRoomAgents({ roomId, act, bridge }, true);
   const readyView = view?.ready ? view : undefined;
   const names = readyView?.profileNames ?? (!directoryOnly && readyView?.friendAgentProfiles === undefined ? legacyPreviewNames : []);
   const sharedNames = readyView?.sharedProfileNames ?? readyView?.shared?.cards.map(card => card.name) ?? [];
@@ -121,6 +106,7 @@ export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, dir
   }
 
   return <div className="matrix-agent-panel" data-testid="matrix-agent-panel">
+    {recovery ? <AgentViewError {...recovery} /> : <>
     <FederatedAgentCards cards={readyView?.cards} profiles={readyView?.friendAgentProfiles} names={names} compact={directoryOnly}
       profilesSynced={readyView?.profileNames !== undefined || readyView?.friendAgentProfiles !== undefined}
       outgoing={readyView?.outgoing} waiting={directoryOnly ? (view && !readyView ? t("matrixagents.panel.profileUnavailable") : t("matrixagents.panel.syncing")) :
@@ -134,6 +120,7 @@ export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, dir
         </li>)}
       </ul> : <p className="contact-agent-empty" role="status">{readyView ? t("matrixagents.panel.sharedNone") : view ? t("matrixagents.panel.profileUnavailable") : t("matrixagents.panel.syncing")}</p>}
     </section>}
+    </>}
     {view?.ready && <>
       {identity && !view.friendshipOnly && <IdentityEditor key={identity} roomId={roomId} card={view.cards.find(card => card.targetKey === identity)}
         outbox={view.identityOutbox.filter(item => item.targetKey === identity)} perform={perform} pending={pending} error={error}
@@ -193,12 +180,12 @@ export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, dir
 export function MatrixFriendAgentProfile({ roomId, act, bridge, legacyPreviewNames }: AgentRoom & { legacyPreviewNames?: string[] }) {
   useI18n();
   const [open, setOpen] = useState(false);
-  const { view } = useRoomAgents({ roomId, act, bridge }, open);
+  const { view, recovery } = useRoomAgents({ roomId, act, bridge }, open);
   const ready = view?.ready ? view : undefined;
   const names = ready?.profileNames ?? (ready?.friendAgentProfiles === undefined ? legacyPreviewNames : []);
   return <details className="friends-card" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary data-testid="matrix-friend-profile-open">{t("matrixagents.profile.card")}</summary>
-    {open && <FederatedAgentCards cards={ready?.cards} profiles={ready?.friendAgentProfiles} names={names}
+    {recovery ? <AgentViewError {...recovery} /> : open && <FederatedAgentCards cards={ready?.cards} profiles={ready?.friendAgentProfiles} names={names}
       profilesSynced={ready?.profileNames !== undefined || ready?.friendAgentProfiles !== undefined} />}
   </details>;
 }
@@ -342,65 +329,25 @@ export function MatrixGroupAgentPanel({ roomId, act, bridge, onClose, onOpenAgen
   onParticipationChanged?(): Promise<void>;
 }) {
   useI18n();
-  const [view, setView] = useState<FederatedGroupAgents>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const version = useRef(0);
-  const refresh = useCallback(async () => {
-    const current = ++version.current;
-    const result = await act({ action: "group-agent-view", roomId }).catch(() => undefined);
-    if (current === version.current) setView(result?.groupAgents);
-  }, [act, roomId]);
-  useEffect(() => {
-    const load = () => void refresh();
-    load();
-    const unsubscribe = bridge?.onMatrixChanged?.(load);
-    const timer = window.setInterval(load, 8000);
-    return () => { version.current++; unsubscribe?.(); window.clearInterval(timer); };
-  }, [bridge, refresh]);
+  const read = useCallback(async () => (await act({ action: "group-agent-view", roomId })).groupAgents, [act, roomId]);
+  const { view, pending, error, recovery, change } = useAgentView(read, bridge);
 
-  async function perform(command: MatrixCommand) {
-    setPending(true); setError("");
-    try {
+  function perform(command: MatrixCommand) {
+    return change(async () => {
       const result = await act(command);
       if (command.action === "group-participation-set" || command.action === "group-public-agent-set" || command.action === "group-public-agents-setup") await onParticipationChanged?.();
-      if (command.action === "friend-request" && result.activeRoomId) { onOpenRoom(result.activeRoomId); return; }
-      await refresh();
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : t("matrixconversations.error.actionFailed"));
-    } finally { setPending(false); }
+      if (command.action === "friend-request" && result.activeRoomId) onOpenRoom(result.activeRoomId);
+    });
   }
 
   return <Modal title={t("matrixconversations.agent.groupLabel")} className="im-dialog im-friends-center matrix-group-agent-dialog" onClose={onClose}>
     <div className="friends-panel matrix-group-agents" data-testid="matrix-group-agent-panel">
-      {participation && <section className="matrix-group-agent-section" aria-label={t("matrixagents.group.answersHeading")}>
-        <h3>{t("matrixagents.group.answersHeading")}</h3>
-        <label className="friends-row"><span><strong>{t("matrixagents.group.proactiveLabel")}</strong><small>{t("matrixagents.group.proactiveHint")}</small></span>
-          <input type="checkbox" data-testid="matrix-group-proactive" checked={participation.proactive}
-            disabled={pending || !participation.canManage || !ownMxid || !deviceId}
-            onChange={event => void perform({ action: "group-participation-set", roomId, enabled: event.target.checked,
-              expectedAccount: ownMxid, expectedDeviceId: deviceId })} />
-        </label>
-        {participation.canSetupMemberAgents && ownMxid && deviceId && <button className="im-secondary" type="button"
-          data-testid="matrix-group-public-agents-setup" disabled={pending}
-          onClick={() => void perform({ action: "group-public-agents-setup", roomId, expectedAccount: ownMxid, expectedDeviceId: deviceId })}>
-          {t("matrixagents.group.memberSetup")}
-        </button>}
-        {participation.canManageAgents && ownMxid && deviceId && ownAgents?.map(agent => {
-          const assigned = participation.agents.find(entry => entry.ownerMxid === ownMxid && entry.agentId === agent.id);
-          return <div className="friends-row" key={agent.id} data-testid="matrix-group-public-agent">
-            <span><strong>{agent.name}</strong><small>{t("matrixagents.group.answerHint")}</small></span>
-            <label><input type="checkbox" data-testid="matrix-group-agent-room-answer" checked={Boolean(assigned)} disabled={pending}
-              onChange={event => void perform({ action: "group-public-agent-set", roomId, agentId: agent.id,
-                enabled: event.target.checked, expectedAccount: ownMxid, expectedDeviceId: deviceId })} />{t("matrixagents.group.answerInGroup")}</label>
-            {assigned && <label><input type="checkbox" data-testid="matrix-group-agent-proactive" checked={assigned.proactive} disabled={pending}
-              onChange={event => void perform({ action: "group-public-agent-set", roomId, agentId: agent.id,
-                enabled: true, proactive: event.target.checked, expectedAccount: ownMxid, expectedDeviceId: deviceId })} />{t("matrixagents.group.replyProactively")}</label>}
-          </div>;
-        })}
-      </section>}
-      {!view?.ready ? <p className="matrix-group-agent-hint" role="status">{t("matrixagents.group.checkingMembers")}</p> : <>
-        {view.offers.length > 0 && <ul className="matrix-group-agent-offers">
+      {participation && <MatrixGroupParticipationSettings participation={participation} ownAgents={ownAgents} roomId={roomId}
+        ownMxid={ownMxid} deviceId={deviceId} pending={pending} perform={perform} />}
+      {recovery ? <AgentViewError {...recovery} /> : !view?.ready ? <p className="matrix-group-agent-hint" role="status">{t("matrixagents.group.checkingMembers")}</p> : <>
+        {view.offers.length > 0 && <section className="matrix-group-agent-section">
+          <h3>{t("matrixagents.group.privateHeading")}</h3>
+          <ul className="matrix-group-agent-offers">
           {view.offers.map(({ ownerMxid, agentId, channelRoomId, card }) => <li className="matrix-group-agent-offer" key={JSON.stringify([ownerMxid, agentId])} data-testid="matrix-group-agent-offer">
             {card
               ? <Avatar contact={{ id: card.targetKey, name: card.name, kind: "agent", color: card.avatar?.palette ?? "teal", avatar: card.avatar }} size="small" />
@@ -415,7 +362,8 @@ export function MatrixGroupAgentPanel({ roomId, act, bridge, onClose, onOpenAgen
               : !channelRoomId && <button type="button" className="friends-button" disabled={pending} data-testid="matrix-group-agent-friend"
                 onClick={() => void perform({ action: "friend-request", mxid: ownerMxid })}>{t("matrixagents.group.createFriendChannel")}</button>}
           </li>)}
-        </ul>}
+          </ul>
+        </section>}
         {view.reviews.length > 0 && <section className="matrix-group-agent-section" aria-label={t("matrixagents.group.approvalsHeading")}>
           <h3>{t("matrixagents.group.approvalsHeading")}</h3>
           {view.reviews.map(({ channelRoomId, agentName, request }) => <MatrixApprovalCard key={request.id} request={request} agentName={agentName} pending={pending}
@@ -452,7 +400,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
 }) {
   useI18n();
   const { roomId, publicationId, targetKey, groupRoomId } = target;
-  const { view, perform, pending, error } = useRoomAgents({ roomId, act, bridge }, true, targetKey, groupRoomId);
+  const { view, perform, pending, error, recovery } = useRoomAgents({ roomId, act, bridge }, true, targetKey, groupRoomId);
   const [purpose, setPurpose] = useState("");
   const [projectId, setProjectId] = useState("");
   const [checklist, setChecklist] = useState<MatrixAgentChecklist>();
@@ -468,7 +416,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   const [attempt, setAttempt] = useState<Draft>();
   const inFlight = useRef(false);
   const timeline = useRef<HTMLDivElement>(null);
-  const card = view?.cards.find(item => item.targetKey === targetKey);
+  const card = view?.ready ? view.cards.find(item => item.targetKey === targetKey && item.publicationId === publicationId) : undefined;
   const avatar = card?.avatar ?? (view?.ready ? null : target.avatar);
   const contact = { id: targetKey, kind: "agent" as const, name: card?.name ?? target.name, color: avatar?.palette ?? "teal", avatar };
   const portrait = <Avatar contact={contact} size="small" />;
@@ -499,13 +447,20 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
   const composerLocked = Boolean(waiting || !ready || attempt?.folderProjectId);
   const folderDisabled = !canUseFolder || Boolean(waiting) || pending || Boolean(attempt);
   const checklistDisabled = !canPickChecklist || Boolean(waiting) || pending || readingChecklist || !ready;
-  const composerPlaceholder = !ready
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (recovery || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    if (document.activeElement === document.body) composerInput.current?.focus({ preventScroll: true });
+  }, [recovery]);
+  const composerPlaceholder = recovery ? t("matrixagents.chat.agentUnavailable") : !ready
     ? view?.ready ? t("matrixagents.chat.agentUnavailable") : t("matrixagents.chat.syncingPermissions")
     : waiting ? t("matrixagents.chat.placeholderWaiting")
     : application ? calls.length ? t("matrixagents.chat.placeholderAskAgain") : t("matrixagents.chat.placeholderFirst")
     : t("friends.chat.composerPlaceholder");
   const headerStatus = groupRoomId
     ? `${groupTitle ?? t("matrixconversations.agent.groupLabel")}${t("connections.run.separator")}${t("matrixagents.group.privateCall")}`
+    : recovery ? t("matrixagents.chat.unavailableNow")
     : !view?.ready ? t("matrixagents.chat.checkingAvailability")
     : !ready ? t("matrixagents.chat.unavailableNow")
     : waiting ? t("matrixagents.chat.headerWaiting", { name: friendName })
@@ -604,6 +559,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
       templateRuntimes={view?.templateRuntimes} act={act} onImported={onImported} onClose={() => setIdentityOpen(false)} />}
     <div className="im-timeline matrix-agent-timeline" ref={timeline} data-testid="matrix-agent-chat" aria-live="polite"
       onScroll={event => { const node = event.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; }}>
+      {recovery && <AgentViewError {...recovery} retry={() => { restoreFocus.current = true; recovery.retry(); }} />}
       {showShareCard && <section className={`matrix-agent-share-card${hasSharedCalls ? " is-confirmed" : ""}`} data-testid="matrix-agent-owner-disclosure">
         <span className="matrix-agent-lock" aria-hidden="true"><LockKeyhole size={18} /></span>
         <div className="matrix-agent-share-copy">
@@ -655,7 +611,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
         <p className="im-pending-chat-text">{attempt.purpose}</p>
         {!pending && <p className="im-message-notice" role="status">{t("card.pending.unconfirmed")}</p>}
         {!pending && <>
-          <button className="im-text-button" type="button" onClick={() => void transmit(attempt)}>{t("card.pending.retry")}</button>
+          <button className="im-text-button" type="button" disabled={!ready || !canShareOwnerActivity} onClick={() => void transmit(attempt)}>{t("card.pending.retry")}</button>
           <button className="im-text-button" type="button" onClick={() => setAttempt(undefined)}>{t("matrixagents.chat.removePending")}</button>
         </>}
       </ChatBubble>}

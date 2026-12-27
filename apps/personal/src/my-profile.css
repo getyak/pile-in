@@ -10,14 +10,7 @@
 .im-my-agent-row { display: flex; align-items: center; gap: 8px; }
 .im-my-agent-row .im-my-row { flex: 1; min-width: 0; }
 .im-my-section-heading .im-text-button { min-height: var(--pile-control-size); }
-.im-my-visibility { position: relative; flex: none; width: var(--pile-control-size); height: var(--pile-control-size); margin-inline-end: 4px; padding: 0; border: solid transparent; border-width: 11px 3px; }
-.im-my-visibility::after { content: ""; position: absolute; inset: -1px; border: 1px solid var(--im-line); border-radius: 999px; background: var(--im-hover); }
-/* The knob travels from the inline start to the inline end, so both positions use the
-   same logical inset; mixing a physical left with a logical start left RTL motionless. */
-.im-my-visibility::before { position: absolute; z-index: 1; inset-block: 2px; inset-inline-start: 2px; width: 18px; border-radius: 50%; background: var(--im-muted); content: ""; }
-.im-my-visibility[aria-checked="true"]::after { background: #16714c; border-color: #16714c; }
-.im-my-visibility[aria-checked="true"]::before { inset-inline-start: 18px; background: #fff; }
-.im-my-visibility:disabled { opacity: .5; cursor: default; }
+.im-my-agent-row .im-setting-switch { margin-inline-end: 4px; }
 .im-my-other-agents h4 { margin: 10px 0 4px; color: var(--im-muted); font-size: 11px; }
 .im-my-row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; width: 100%; text-align: start; border-radius: 8px; color: var(--im-muted); }
 .im-my-row:hover { background: var(--im-hover); }
