@@ -175,6 +175,20 @@ try {
   const webNotices = web.getByTestId('im-notices');
   expect(await webNotices.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await web.screenshot({ path: join(output, '08-web.png') });
+  // A wrapped skip link used to peek into the status row on narrow phones.
+  await web.setViewportSize({ width: 320, height: 568 });
+  const skip = web.getByTestId('im-skip');
+  const hidden = await skip.boundingBox();
+  expect(hidden.y + hidden.height).toBeLessThanOrEqual(0);
+  await expect(webReconnect).toBeInViewport({ ratio: 1 });
+  await web.screenshot({ path: join(output, '09-compact.png') });
+  await webReconnect.focus();
+  await web.keyboard.press('Tab');
+  await expect(skip).toBeFocused();
+  await expect(skip).toBeInViewport({ ratio: 1 });
+  const bar = await webNotices.boundingBox();
+  expect((await skip.boundingBox()).y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  await web.screenshot({ path: join(output, '10-skip.png') });
   await web.unroute('**/api/bootstrap');
   await web.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(webNotices).toHaveCount(0);

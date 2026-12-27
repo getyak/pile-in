@@ -116,7 +116,7 @@ node dev/agentroom-acceptance.mjs --native
 
 `AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/playrooms-progress-acceptance.mjs` 针对旧版房主 `Playrooms` 面板的 `play-open-<roomId>`、`play-network-stop`、`play-close-room`、`play-reconcile-<jobId>`、`play-remove-<participantId>` 与 `play-back` 验证请求进度。当前房主入口已经由 `GroupCollaboration` 接管，脚本用临时 Vite 夹具挂载 `Playrooms.tsx`，经真实个人服务提供静态页面并拦截房间接口。挂起期间按钮保持挂载并声明 `aria-busy` 与 `aria-disabled`；测试时钟推进 13000 毫秒后仍须忙碌；再次点击、聚焦后按 Enter 与空格都不发起第二个请求；释放后进度清除、按钮仍可用且保留键盘焦点，失败时保留错误与按钮并可直接重试。`play-reconcile-<jobId>` 还会自动接受确认对话框，并确认挂起期间重复激活不会再次弹窗。
 
-`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/workspace-feedback-acceptance.mjs` 用合成桌面桥和回环工作区检查同步提示、凭据恢复、连续重试、长错误、窄窗口、深色模式与草稿。真实钥匙串解锁仍须在对应 Mac 上验证。
+`AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> AGENTROOM_EVIDENCE_DIR=<隔离产物目录> node dev/workspace-feedback-acceptance.mjs` 用合成桌面桥和回环工作区检查同步提示、凭据恢复、连续重试、长错误、窄窗口、深色模式与草稿。320 像素宽时，跳转链接在聚焦前完全隐藏，按 Tab 后出现在重连提示下方。真实钥匙串解锁仍须在对应 Mac 上验证。
 
 `AGENTROOM_PERSONAL_STATIC_DIR=<构建目录> node dev/messenger-retry-progress-acceptance.mjs` 用本地好友服务登录合成身份，并让浏览器桥替身转发请求、挂起账号读取与补充撤回。它检查账号重试期间的 `aria-busy`、`aria-disabled` 与「正在同步」提示、再次激活不发起第二个请求、失败后恢复可重试、成功后提示消失；以及撤回期间同样的进度与去重、运行条目改用「正在取回」文案而其余条目全部不可用、成功恢复草稿且控件消失时将焦点移到 `im-message-input`。等待期间主动转到 `im-search` 时保留搜索焦点。还会延迟发送和撤回回执，切换会话并编辑两份草稿，确认回执不会覆盖新内容。模拟撤回已提交但响应丢失时，通过原会话的 `im-append-restore` 复用请求编号恢复消息。群聊连接重试（`im-group-retry`）只在桌面端的社区房间里出现，另由 `dev/group-connection-retry-acceptance.mjs` 覆盖。
 
