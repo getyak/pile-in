@@ -6,7 +6,7 @@ import { useConversationPages, useWarmInbox } from "./FriendsAccount";
 import { useWarmFeedback, FeedbackPortrait, FeedbackAgent, feedbackContact, supportsFeedback } from "./FeedbackAgent";
 import "./pinned-conversations.css";
 import { InboxEmpty, type InboxRecovery } from "./InboxEmpty";
-import { navigateFilters, useInboxMenu, usePinPress } from "./inbox-menu";
+import { navigateFilters, useInboxMenu, useInboxRowFocus, usePinPress } from "./inbox-menu";
 import { ForwardProvider } from "./MessageActions";
 import { InboxSourceFilter, useInboxSourceFilter } from "./InboxSourceFilter";
 import { previewLabel, type InboxPreview } from "./inbox-preview";
@@ -484,6 +484,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
   const pendingWelcome = useRef<string>(undefined);
   const inboxRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const rowFocus = useInboxRowFocus(inboxRef, searchRef);
   const recoverInbox = (action: InboxRecovery) => {
     sourceFilter.select();
     setScope("all");
@@ -799,6 +800,11 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     const stateId = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
     const stateLabel = stateId ? t(stateId) : undefined;
     const separator = t("common.separator");
+    const unreadBadge = row.unreadCount
+      ? <span className="web-unread-badge" data-testid="web-agent-unread"
+          aria-label={t("nav.unread", { count: row.unreadCount })}>{row.unreadCount > 99 ? "99+" : row.unreadCount}</span>
+      : row.unread || marked ? <span className="web-friends-unread-dot" aria-hidden="true"
+          data-testid={row.unread ? "web-friends-unread" : "web-manual-unread"} /> : null;
     const openOptions = (element: HTMLElement) => {
       const options = element.querySelector<HTMLDetailsElement>(":scope > details");
       if (!options) return false;
@@ -838,16 +844,15 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         }
       }}>
       <span className={`web-identity${kind === "person" ? " web-person-mark" : ""}`} aria-hidden="true">{row.symbol}
+        {compact && unreadBadge}
+        {compact && kind === "group" && <span className="web-pin-group" data-testid="web-pin-group"><Users size={12} /></span>}
         {compact && row.online !== undefined && <span className="pin-presence" data-online={row.online} />}
       </span>
       <span className="web-inbox-body"><span className="web-inbox-title"><strong>{row.name}</strong>
         {row.groupHint && <span className="web-group-hint" data-testid="web-group-hint">#{row.groupHint}</span>}
         {preference?.pinned && <Pin size={13} aria-label={t("chatlist.filter.pinned")} data-testid="web-chat-pinned" />}
         {preference?.muted && <BellOff size={13} aria-hidden="true" data-testid="web-chat-muted" />}
-        {row.unread && <span className="web-friends-unread-dot" data-testid="web-friends-unread" aria-hidden="true" />}
-        {marked && !row.unread && !row.unreadCount && <span className="web-friends-unread-dot" data-testid="web-manual-unread" aria-hidden="true" />}
-        {Boolean(row.unreadCount) && <span className="web-unread-badge" data-testid="web-agent-unread"
-        aria-label={t("nav.unread", { count: row.unreadCount! })}>{row.unreadCount! > 99 ? "99+" : row.unreadCount}</span>}
+        {!compact && unreadBadge}
         {stateLabel && <span className="web-inbox-state" data-testid="web-conversation-state">{stateLabel}</span>}</span>
         {second && <small data-testid={row.preview ? "web-conversation-preview" : undefined}>{second}</small>}
         {row.draft && <small className="web-inbox-draft" data-testid="web-conversation-draft">{t("webworkspace.row.draft", { draft: row.draft })}</small>}</span>
@@ -876,7 +881,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
       ...runners.filter(item => !item.revoked).map(item => ({ key: "runner/" + item.id, title: t("runner.title") + " · " + item.name, open: () => go({ view: "chats", runner: item.id }) })),
     ]}><main className="web-conversations" hidden={!visible} data-detail={hasSelection || undefined} data-empty={emptyInbox && !welcomeOrigin && !devicePeers?.length || undefined}
     data-loading={loadingAgents || loadingRunners || undefined} data-testid="web-conversations">
-    <aside className="web-inbox" ref={inboxRef} onKeyDown={moveInboxFocus} aria-label={archived ? t("webworkspace.inbox.archivedLabel") : t("card.inbox.label")}>
+    <aside className="web-inbox" ref={inboxRef} {...rowFocus} onKeyDown={moveInboxFocus} aria-label={archived ? t("webworkspace.inbox.archivedLabel") : t("card.inbox.label")}>
       <header className="web-inbox-header">
         <div className="web-inbox-heading">
           <h1 tabIndex={-1}>{archived ? t("chatlist.archive.showArchived") : t("webworkspace.nav.chats")}</h1>

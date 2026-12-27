@@ -320,17 +320,19 @@
 .web-inbox-row:has(a[aria-current]), .web-guide-row[aria-current] { background: var(--web-selection); box-shadow: var(--web-row-shadow); }
 .web-inbox-row > a { grid-area: 1 / 1 / 2 / -1; scroll-margin-block: 6px; }
 .web-workspace-page .web-inbox-row > a:focus-visible { outline-offset: -2px; }
-.web-inbox-row:has(.web-conversation-options) > a { padding-inline-end: 40px; }
+.web-inbox-row:has(.web-conversation-options) > a { padding-inline-end: 52px; }
 .web-inbox-row .web-conversation-options { display: contents; }
 .web-conversation-options summary { cursor: pointer; list-style: none; }
 .web-conversation-options summary::-webkit-details-marker { display: none; }
-.web-inbox-row .web-conversation-options summary { grid-area: 1 / 2; align-self: center; margin-inline-end: 4px; width: 32px; height: 32px; }
+.web-inbox-row .web-conversation-options summary { grid-area: 1 / 2; align-self: center; margin-inline-end: 4px; width: 44px; height: 44px; }
 @media (hover: hover) {
   .web-inbox-row:not(:hover):not(:focus-within) .web-conversation-options:not([open]) summary { opacity: 0; }
   .web-inbox-row:not(:hover):not(:focus-within):has(.web-conversation-options:not([open])) > a { padding-inline-end: 10px; }
 }
 .web-conversation-option-actions { display: flex; flex-wrap: wrap; gap: 5px; padding: 4px 6px 8px; grid-column: 1 / -1; }
 .web-conversation-options-header { position: relative; flex: none; }
+.web-conversation-options-header > summary.web-icon-button { width: 44px; height: 44px; }
+.web-conversation-option-actions > .web-button { min-width: 44px; min-height: 44px; }
 .web-conversation-options-header .web-conversation-option-actions {
   position: absolute; z-index: 2; right: 0; min-width: max-content; padding: 6px; flex-direction: column;
   border: 1px solid var(--web-line); border-radius: 12px; background: var(--web-panel); box-shadow: var(--web-pop-shadow);
@@ -788,8 +790,7 @@
   .web-inbox-heading { min-height: 44px; margin-block: -8px 4px; }
   .web-inbox h1 { font-size: 22px; }
   .web-inbox-tools .web-search, .web-inbox-heading .web-unread-filter { min-height: 44px; }
-  .web-inbox-tool, .web-inbox-row .web-conversation-options summary { flex: none; width: 44px; height: 44px; }
-  .web-inbox-row:has(.web-conversation-options) > a { padding-inline-end: 52px; }
+  .web-inbox-tool { flex: none; width: 44px; height: 44px; }
   .web-inbox-items li strong, .web-agent-catalog li strong { font-size: 16px; }
   .web-inbox-items li small, .web-agent-catalog li small { font-size: 13px; }
   .web-inbox-items h2 { margin-block-start: 15px; font-size: 13px; }

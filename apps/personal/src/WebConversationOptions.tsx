@@ -3,7 +3,7 @@ import "./group-conversation.css";
 import { ArrowDown, ArrowUp, Archive, ArchiveRestore, Bell, BellOff, Ellipsis, Laptop, Mail, MailOpen, Pin, PinOff, ShieldCheck, Users } from "lucide-react";
 import type { ConversationOrganization, ConversationPreferenceField } from "./conversation-preferences";
 import { t } from "@agentstudio/i18n";
-import { closeRosterOnEscape, useInboxMenu } from "./inbox-menu";
+import { closeRosterOnEscape, navigateFilters, useInboxMenu } from "./inbox-menu";
 import { useI18n } from "./use-i18n";
 
 function closeMenu(button: HTMLButtonElement) {
@@ -37,7 +37,10 @@ export function WebConversationOptions({ organization, groupActions, requests, c
   if (key && organization?.canMute(key)) actions.push(["muted", preference?.muted ? t("chatlist.menu.unmute") : t("chatlist.menu.mute"), preference?.muted ? Bell : BellOff]);
   return <details className={`web-conversation-options${inHeader ? " web-conversation-options-header" : ""}`}
     data-group-menu={groupActions ? true : undefined} onToggle={onToggle}
-    onKeyDown={closeRosterOnEscape}>
+    onKeyDown={event => {
+      closeRosterOnEscape(event);
+      if (event.key !== "Escape") navigateFilters(event);
+    }}>
     <summary className="web-icon-button" aria-label={t("chatmedia.options.menu.label", { title })} data-testid={groupActions && !organization ? "im-group-more" : "web-chat-organization-menu"}>
       <Ellipsis size={20} aria-hidden="true" />
       {Boolean(requests) && <small>{requests}</small>}
