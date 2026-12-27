@@ -136,14 +136,25 @@ try {
   await expect(ui('dsh-choose-' + second.id)).toHaveAttribute('aria-pressed', 'true');
   await ui('personal-modal-close').click();
   const original = personal.store.list('contact').find(c => c.binding?.modelProfileId === second.id);
-  const send = async marker => {
-    await ui('im-message-input').fill(marker);
+  const send = async (marker, recipient) => {
+    // The header can update while the picker is still committing its selection.
+    // Never type into the composer behind it or credit a reply in another chat.
+    await expect(ui('personal-modal')).toHaveCount(0);
+    const threadId = new URL(page.url()).searchParams.get('thread');
+    assert.ok(threadId);
+    assert.ok(personal.store.require('thread', threadId).memberIds.includes(recipient.id));
+    const composer = ui('im-message-input');
+    await composer.fill(marker);
+    await expect(composer).toHaveValue(marker);
+    await expect(ui('im-send')).toBeEnabled();
     await ui('im-send').click();
-    await expect.poll(() => personal.store.list('thread').some(thread =>
-      thread.messages.some(m => m.text === marker) && thread.runs.some(r => r.status === 'completed' &&
-        thread.messages.some(m => m.id === r.messageId && m.text === marker))), { timeout: 15000 }).toBe(true);
+    await expect.poll(() => {
+      const thread = personal.store.require('thread', threadId);
+      return thread.messages.some(m => m.text === marker) && thread.runs.some(r => r.status === 'completed' &&
+        thread.messages.some(m => m.id === r.messageId && m.text === marker));
+    }, { timeout: 15000 }).toBe(true);
   };
-  await send('OLD_PRIVATE_MARKER');
+  await send('OLD_PRIVATE_MARKER', original);
   const otherURL = 'http://127.0.0.1:' + separate.address().port + '/v1';
   const response = await page.request.post(new URL('/api/model-profiles', page.url()).href, { data: {
     provider: 'custom', protocol: 'openai-completions', key, url: otherURL, model: 'orchid',
@@ -185,7 +196,8 @@ try {
   await expect(ui('dsh-switch')).toContainText('orchid');
   assert.equal(personal.store.list('contact').filter(c => c.binding?.modelProfileId === isolated.id).length, 1);
   assert.equal(personal.store.require('contact', original.id).binding.modelProfileId, second.id);
-  await send('NEW_CHAT_MARKER');
+  const fresh = personal.store.list('contact').find(c => c.binding?.modelProfileId === isolated.id);
+  await send('NEW_CHAT_MARKER', fresh);
   const delivered = received.filter(item => item.port === separate.address().port);
   assert.ok(delivered.some(item => item.raw.includes('NEW_CHAT_MARKER')));
   assert.ok(delivered.every(item => !item.raw.includes('OLD_PRIVATE_MARKER')));
@@ -194,7 +206,7 @@ try {
   await ui('dsh-continue').check();
   await ui('dsh-save').click();
   await expect(ui('dsh-switch')).toContainText('nova');
-  await send('OPTED_IN_MARKER');
+  await send('OPTED_IN_MARKER', fresh);
   assert.ok(received.some(item => item.port === provider.address().port && item.raw.includes('OPTED_IN_MARKER') &&
     item.raw.includes('NEW_CHAT_MARKER') && !item.raw.includes('OLD_PRIVATE_MARKER')));
   console.log('Fresh connection, cancellation, same-route reuse and explicit continuity verified at both local endpoints.');
