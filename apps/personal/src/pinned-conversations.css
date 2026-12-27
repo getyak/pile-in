@@ -62,6 +62,24 @@
   box-sizing: content-box;
   border-radius: 50%;
 }
+.pin-grid .web-identity > :is(.web-friends-unread-dot, .web-unread-badge, .web-pin-group) {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  border: 2px solid var(--web-panel);
+  box-sizing: content-box;
+}
+.pin-grid .web-identity > .web-friends-unread-dot { width: 10px; height: 10px; }
+.pin-grid .web-identity > .web-pin-group {
+  inset: auto -2px -2px auto;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: white;
+  background: var(--web-filled);
+}
 .pin-grid .pin-presence[data-online="true"] { background: #24966a; }
 .pin-grid .pin-presence[data-online="false"] { background: #92989e; }
 .pin-grid .im-chat-portrait .im-unread-badge { top: -3px; left: -4px; right: auto; }

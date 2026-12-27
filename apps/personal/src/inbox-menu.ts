@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type SyntheticEvent } from "react";
+import { useEffect, useLayoutEffect, type RefObject, type FocusEvent, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent, type SyntheticEvent } from "react";
 
 export function navigateFilters(event: ReactKeyboardEvent<HTMLDetailsElement>) {
   if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
@@ -88,4 +88,31 @@ export function usePinPress() {
       event.stopPropagation();
     },
   });
+}
+
+// Pinning moves a conversation to a different list. Archiving can remove it
+// entirely. Restore only focus lost with that row, never a later user selection.
+export function useInboxRowFocus(inbox: RefObject<HTMLElement | null>, search: RefObject<HTMLInputElement | null>) {
+  const current = useRef<HTMLAnchorElement | null>(null);
+  useLayoutEffect(() => {
+    const previous = current.current;
+    if (!previous || previous.isConnected) return;
+    current.current = null;
+    if (document.activeElement !== document.body || !inbox.current) return;
+    const links = inbox.current.querySelectorAll<HTMLAnchorElement>(".web-inbox-row > a[href]");
+    const moved = Array.from(links).find(link => link.href === previous.href);
+    (moved ?? search.current)?.focus();
+  });
+  return {
+    onFocusCapture(event: FocusEvent<HTMLElement>) {
+      current.current = event.target.closest(".web-inbox-row")?.querySelector<HTMLAnchorElement>(":scope > a[href]") ?? null;
+    },
+    onBlurCapture() {
+      const previous = current.current;
+      // Blur while removing a focused node can fire before the DOM commit finishes.
+      queueMicrotask(() => {
+        if (current.current === previous && !previous?.parentElement?.contains(document.activeElement)) current.current = null;
+      });
+    },
+  };
 }

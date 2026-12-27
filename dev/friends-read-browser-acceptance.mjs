@@ -181,10 +181,28 @@ try {
   const organize = async (target, anchor, field) => {
     const row = rowOptions(target, anchor);
     await row.hover();
-    await row.getByTestId('web-chat-organization-menu').click();
-    await row.getByTestId(`web-chat-organization-${field}`).click();
+    const menu = row.getByTestId('web-chat-organization-menu');
+    const action = row.getByTestId(`web-chat-organization-${field}`);
+    await menu.click();
+    await expect(action).toBeVisible();
+    const bounds = await action.boundingBox();
+    assert.ok(bounds.width >= 44 && bounds.height >= 44);
+    await action.click();
   };
   await focus(page);
+  const peerOptions = rowOptions(page, direct(page));
+  const peerMenu = peerOptions.getByTestId('web-chat-organization-menu');
+  const peerRead = peerOptions.getByTestId('web-chat-mark-read');
+  const peerMute = peerOptions.getByTestId('web-chat-organization-muted');
+  const menuBounds = await peerMenu.boundingBox();
+  assert.ok(menuBounds.width >= 44 && menuBounds.height >= 44);
+  await peerMenu.press('ArrowDown');
+  await expect(peerRead).toBeFocused();
+  await peerRead.press('ArrowUp');
+  await expect(peerMute).toBeFocused();
+  await peerMute.press('Escape');
+  await expect(peerMenu).toBeFocused();
+  await assertBareInbox(page);
   await organize(page, direct(page), 'muted');
   // The menu closes on the action, so focus has to return to its own summary.
   await expect(rowOptions(page, direct(page)).getByTestId('web-chat-organization-menu')).toBeFocused();
@@ -209,6 +227,7 @@ try {
   await focus(page);
   await organize(page, direct(page), 'pinned');
   await expect(page.getByTestId('web-chat-pinned-section').getByTestId('web-friend-conversation')).toBeVisible();
+  await expect(direct(page)).toBeFocused();
   await expect(direct(page)).toHaveAccessibleName(/Read Peer.*未读消息/);
   await expect(direct(page).getByTestId('web-conversation-preview')).toBeHidden();
   assert.equal((await direct(page).innerText()).trim(), '');
@@ -225,6 +244,13 @@ try {
   await searchPins.clear();
   await expect(pinnedRows(readerPage)).toHaveCount(2);
   await readerPage.getByTestId('web-conversation-search').hover();
+  for (const pin of [direct(readerPage), group(readerPage)]) {
+    await expect(pin.getByTestId('web-friends-unread')).toBeInViewport({ ratio: 1 });
+    const bounds = await pin.boundingBox();
+    assert.ok(bounds.width >= 44 && bounds.height >= 44);
+  }
+  await expect(group(readerPage).getByTestId('web-pin-group')).toBeVisible();
+  await expect(direct(readerPage).getByTestId('web-pin-group')).toHaveCount(0);
   await readerPage.screenshot({ path: join(evidence, 'pinned-grid.png') });
   // A long press exposes the same actions as a secondary click. Releasing
   // the finger must not navigate into the conversation or mark it read.
@@ -240,9 +266,11 @@ try {
   await expect(pinnedRows(page).first().filter({ has: direct(page) })).toBeVisible();
   await organize(page, group(page), 'pinned');
   await expect(pinnedRows(page)).toHaveCount(1);
+  await expect(group(page)).toBeFocused();
   console.log('PASS manual pin order converges across two browser sessions');
   await organize(page, group(page), 'archived');
   await expect(group(page)).toHaveCount(0);
+  await expect(page.getByTestId('web-conversation-search')).toBeFocused();
   await focus(readerPage);
   await expect(pinnedRows(readerPage).filter({ has: direct(readerPage) })).toBeVisible();
   await expect(group(readerPage)).toHaveCount(0);
