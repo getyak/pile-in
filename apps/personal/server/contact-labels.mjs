@@ -97,9 +97,11 @@ function update(state, input) {
 }
 
 export function changeContactLabels(store, body) {
-  const { action, labelId } = body;
+  const { action, labelId, expectedRevision } = body;
+  const guarded = (action === 'rename' || action === 'delete') && Object.hasOwn(body, 'expectedRevision');
   const fields = typeof action === 'string' && Object.hasOwn(actions, action) ? actions[action] : [];
-  if (!fields.length || Object.keys(body).length !== fields.length + 1 || !fields.every(field => Object.hasOwn(body, field))) {
+  if (!fields.length || (guarded && (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0)) ||
+      Object.keys(body).length !== fields.length + (guarded ? 2 : 1) || !fields.every(field => Object.hasOwn(body, field))) {
     throw new APIError(400, 'contact_label_action_invalid', t('servererrors.contactLabelActionInvalid'));
   }
   const target = fields.includes('target') ? readTarget(body.target) : undefined;
@@ -110,6 +112,9 @@ export function changeContactLabels(store, body) {
   return store.transaction(() => {
     if (action === 'assign' && target.contactId) store.require('contact', target.contactId);
     const state = readContactLabels(store);
+    if (guarded && expectedRevision !== state.revision) {
+      throw new APIError(409, 'contact_label_changed', t('contactprefs.labels.changed'));
+    }
     if (!update(state, { action, target: target?.key, labelId, name })) return { state, changed: false };
     const document = store.put(kind, { ...state, id: stateId, revision: state.revision + 1 });
     return { state: snapshot(document), changed: true };

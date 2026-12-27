@@ -138,6 +138,13 @@ test('private contact labels reuse names, retain IDs through rename and restart,
     [contact]: [labelId], [matrix]: [labelId], [matrixAgent]: [labelId],
   } };
   assert.deepEqual(renamed.body, renamedState);
+  for (const operation of [{ action: 'delete' }, { action: 'rename', name: 'stale' }]) {
+    const stale = await f.api(path, { ...operation, labelId, expectedRevision: 3 });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.body.error.code, 'contact_label_changed');
+  }
+  assert.equal((await f.api(path, { action: 'delete', labelId, expectedRevision: '4' })).status, 400);
+  assert.deepEqual((await f.api(path)).body, renamedState);
   await f.restart();
   assert.deepEqual((await f.api(path)).body, renamedState);
   assert.deepEqual((await f.api(`/api/contacts/${person.body.id}`)).body, person.body);
@@ -146,7 +153,7 @@ test('private contact labels reuse names, retain IDs through rename and restart,
   const unassigned = await f.api(path, { action: 'unassign', target: contact, labelId });
   assert.deepEqual(unassigned.body, { revision: 5, labels: renamedState.labels, assignments: { [matrix]: [labelId], [matrixAgent]: [labelId] } });
   assert.deepEqual((await f.api(path, { action: 'unassign', target: contact, labelId })).body, unassigned.body);
-  assert.deepEqual((await f.api(path, { action: 'delete', labelId })).body, { revision: 6, labels: [], assignments: {} });
+  assert.deepEqual((await f.api(path, { action: 'delete', labelId, expectedRevision: 5 })).body, { revision: 6, labels: [], assignments: {} });
   assert.match((await f.api('/api/health')).body.build.serverFiles['contact-labels.mjs'], /^[a-f0-9]{64}$/);
 });
 
