@@ -83,8 +83,9 @@ else if (args[0] === '--help') {
   let input = '';
   process.stdin.setEncoding('utf8'); process.stdin.on('data', chunk => input += chunk);
   process.stdin.on('end', () => {
+    if (mode === 'hang') process.on('SIGTERM', () => {});
     fs.writeFileSync(process.env.LOCAL_AGENT_TRACE, JSON.stringify({ args, input, cwd: process.cwd(), pid: process.pid }));
-    if (mode === 'hang') { process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); return; }
+    if (mode === 'hang') { setInterval(() => {}, 1000); return; }
     if (mode === 'overflow') return write('x'.repeat(100000));
     if (mode === 'model-not-found') { write({ type: 'error', error: { code: 'model_not_found', message: secret } }); process.exitCode = 1; return; }
     if (mode === 'stream-failure') {
@@ -476,12 +477,49 @@ test('oversized execution output stops its own child and never resolves as Markd
   const trace = JSON.parse(await readFile(f.trace)); assert.ok(f.closed.has(trace.pid));
 });
 
+function waitForExecution(path) {
+  return until(async () => {
+    try { return Number.isInteger(JSON.parse(await readFile(path)).pid); }
+    catch { return false; }
+  });
+}
+
 test('execution timeout signals only its detached process group, escalates and awaits close', async t => {
   const f = await fixture(t, { mode: 'hang' });
   f.deps.executionTimeoutMs = 180; f.deps.killGraceMs = 20;
   const signals = [];
   f.deps.kill = (pid, kind) => { signals.push({ pid, kind }); return process.kill(pid, kind); };
-  await assert.rejects(f.execute(), safeError('timeout'));
+  // Advance only the parent's deadline. Starting a real interpreter can take
+  // longer than 180 ms on a busy host. The trace follows signal registration.
+  const controller = new AbortController();
+  let armed = false;
+  const outcome = f.execute('codex', {
+    signal: controller.signal,
+    onProcess() {
+      if (controller.signal.aborted) return;
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      armed = true;
+    },
+  }).then(() => null, error => error);
+  try {
+    await waitForExecution(f.trace);
+    t.mock.timers.tick(f.deps.executionTimeoutMs - 1);
+    assert.deepEqual(signals, []);
+    t.mock.timers.tick(1);
+    t.mock.timers.tick(f.deps.killGraceMs - 1);
+    if (process.platform !== 'win32') assert.deepEqual(signals.map(x => x.kind), ['SIGTERM']);
+    t.mock.timers.tick(1);
+    if (process.platform !== 'win32') assert.deepEqual(signals.map(x => x.kind), ['SIGTERM', 'SIGKILL']);
+  } catch (error) {
+    // Keep real deadlines on startup probes. If a child already started,
+    // cancellation still needs its escalation timer to run.
+    controller.abort();
+    if (armed) t.mock.timers.tick(f.deps.killGraceMs);
+    await outcome;
+    throw error;
+  }
+  const failure = await outcome;
+  assert.ok(safeError('timeout')(failure), failure?.code);
   const trace = JSON.parse(await readFile(f.trace));
   if (process.platform === 'win32') {
     // Windows has no signalable process group: the adapter terminates its own child and waits for close.
@@ -489,7 +527,7 @@ test('execution timeout signals only its detached process group, escalates and a
     return;
   }
   assert.deepEqual(signals.map(x => x.pid), [-trace.pid, -trace.pid]);
-  assert.deepEqual(signals.map(x => x.kind), ['SIGTERM', 'SIGKILL']); assert.ok(f.closed.has(trace.pid));
+  assert.ok(f.closed.has(trace.pid));
 });
 
 test('cancellation before start spawns nothing; cancellation during execution awaits its own child exit', async t => {
@@ -498,7 +536,7 @@ test('cancellation before start spawns nothing; cancellation during execution aw
   await assert.rejects(f.execute('codex', { signal: before.signal }), safeError('cancelled')); assert.equal(f.calls.length, 0);
   const active = new AbortController();
   const execution = f.execute('codex', { signal: active.signal });
-  await until(async () => { try { return Number.isInteger(JSON.parse(await readFile(f.trace)).pid); } catch { return false; } });
+  await waitForExecution(f.trace);
   active.abort(); await assert.rejects(execution, safeError('cancelled'));
   const trace = JSON.parse(await readFile(f.trace)); assert.ok(f.closed.has(trace.pid));
 });
