@@ -1917,7 +1917,14 @@ export async function createPersonalServer(options = {}) {
       if (method === 'GET' && path === '/api/memories') return json(response, 200, { memories: store.list('memory') });
       if (method === 'POST' && path === '/api/memories') {
         const body = await readJSON(request), text = textValue(body.text, t('servercore.validation.memoryField'), 5000);
-        const memory = store.idempotent('memories:create', body.clientId, body, () => store.put('memory', { id: id('mem'), text, createdAt: now(), source: 'explicit_user' }));
+        // Older receipts also contain the original text. Only the ID can
+        // identify a still-present record after another window deletes it.
+        const receipt = store.idempotent('memories:create', body.clientId, body, () => {
+          const entry = store.put('memory', { id: id('mem'), text, createdAt: now(), source: 'explicit_user' });
+          return { id: entry.id };
+        });
+        const memory = store.get('memory', receipt.id);
+        if (!memory) throw new APIError(409, 'memory_removed', t('preferences.memoryRemoved'));
         notify(); return json(response, 201, memory);
       }
       if (method === 'DELETE' && (match = path.match(/^\/api\/memories\/([^/]+)$/))) {

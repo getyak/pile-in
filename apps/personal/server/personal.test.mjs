@@ -111,6 +111,23 @@ test('health fingerprints every packaged personal server module', async t => {
   for (const [name, hash] of Object.entries(files)) assert.match(hash, /^[a-f0-9]{64}$/, name);
 });
 
+test('a deleted memory cannot be confirmed or recreated by replaying a lost receipt', async t => {
+  const f = await fixture(t, { assistantManager: false, friendsOrigin: '', discoverLocalAgents: async () => ({ agents: [] }) });
+  const path = '/api/memories';
+  const input = { text: 'Synthetic preference', clientId: clientId() };
+  const first = await f.api(path, input);
+  assert.equal(first.status, 201);
+  assert.deepEqual((await f.api(path, input)).body, first.body);
+  assert.equal((await f.api(path + '/' + first.body.id, null, 'DELETE')).status, 200);
+  const replay = await f.api(path, input);
+  assert.equal(replay.status, 409);
+  assert.equal(replay.body.error.code, 'memory_removed');
+  assert.deepEqual((await f.api(path)).body.memories, []);
+  const fresh = await f.api(path, { ...input, clientId: clientId() });
+  assert.equal(fresh.status, 201);
+  assert.notEqual(first.body.id, fresh.body.id);
+});
+
 test('private contact labels reuse names, retain IDs through rename and restart, and support unassign and global delete', async t => {
   const f = await fixture(t, { assistantManager: false, friendsOrigin: '', discoverLocalAgents: async () => ({ agents: [] }) });
   const path = '/api/contact-labels';
