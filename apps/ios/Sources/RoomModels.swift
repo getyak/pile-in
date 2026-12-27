@@ -441,6 +441,56 @@ struct RoomContactPreference: Codable, Sendable {
     }
 }
 
+enum RoomChatFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case unread = "Unread"
+    case agents = "Agents"
+    case people = "People"
+    case groups = "Groups"
+
+    var id: Self { self }
+
+    func includes(_ chat: RoomChat) -> Bool {
+        switch self {
+        case .all: true
+        case .unread: chat.isUnread
+        case .agents: chat.isAgentCategory
+        case .people: chat.isPersonCategory
+        case .groups: chat.isGroupCategory
+        }
+    }
+}
+
+struct RoomChatDirectoryFilter: Equatable {
+    var search = ""
+    var scope: RoomChatFilter = .all
+    var showsArchived = false
+
+    var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var hasFilters: Bool { showsArchived || scope != .all }
+    var isDefault: Bool { !hasFilters && query.isEmpty }
+
+    mutating func clearFilters() {
+        scope = .all
+        showsArchived = false
+    }
+
+    func results(in chats: [RoomChat], archived: (RoomChat) -> Bool,
+                 workspace: (RoomChat) -> String?, title: (RoomChat) -> String) -> (rows: [RoomChat], canExpand: Bool) {
+        let term = query
+        func matches(_ chat: RoomChat) -> Bool {
+            showsArchived == archived(chat) &&
+                (chat.matchesDirectorySearch(term, workspace: workspace(chat))
+                    || title(chat).localizedStandardContains(term)
+                    || (chat.id == RoomChat.feedbackID && "Feedback 产品反馈".localizedStandardContains(term)))
+        }
+        let rows = chats.filter { scope.includes($0) && matches($0) }
+        // Retain the archive boundary when relaxing the type or unread filter.
+        let canExpand = rows.isEmpty && !term.isEmpty && scope != .all && chats.contains(where: matches)
+        return (rows, canExpand)
+    }
+}
+
 struct RoomContactDirectoryFilter: Equatable {
     enum Scope: String, CaseIterable {
         case all = "All contacts"

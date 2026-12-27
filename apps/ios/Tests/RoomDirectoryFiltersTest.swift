@@ -14,6 +14,40 @@ struct RoomDirectoryFiltersTest {
             RoomChat(id: "fg_12000000", title: "trip", summary: "", kind: .group, time: nil, unreadCount: 0),
             RoomChat(id: "fg_13000000", title: "Work", summary: "", kind: .group, time: nil, unreadCount: 0),
         ]
+        var unread = chat
+        unread.manualUnread = true
+        let chatRows = [unread] + groups
+        func matching(_ filter: RoomChatDirectoryFilter) -> (rows: [RoomChat], canExpand: Bool) {
+            filter.results(in: chatRows, archived: { $0 == groups[1] },
+                           workspace: { $0 == unread ? "Studio Mac" : nil },
+                           title: { $0 == groups[0] ? "Team retreat" : $0.title })
+        }
+        var filter = RoomChatDirectoryFilter(search: "  Studio  ", scope: .groups)
+        precondition(matching(filter).rows.isEmpty && matching(filter).canExpand)
+        filter.scope = .all
+        precondition(matching(filter).rows == [unread] && !matching(filter).canExpand)
+        precondition(filter.search == "  Studio  ")
+        filter.scope = .unread
+        precondition(matching(filter).rows == [unread] && !matching(filter).canExpand)
+        filter.search = "retreat"
+        precondition(matching(filter).canExpand)
+        filter.showsArchived = true
+        precondition(!matching(filter).canExpand && matching(filter).rows.isEmpty)
+        filter.search = "trip"
+        precondition(matching(filter).canExpand)
+        filter.scope = .all
+        precondition(matching(filter).rows == [groups[1]] && !matching(filter).canExpand)
+        filter.clearFilters()
+        precondition(matching(filter).rows == [groups[0]] && !filter.isDefault)
+        filter.search = "  "
+        precondition(filter.isDefault && matching(filter).rows == [unread, groups[0], groups[2]])
+        filter.scope = .people
+        precondition(matching(filter).rows.isEmpty && !matching(filter).canExpand)
+        filter.showsArchived = true
+        filter.search = "notes"
+        precondition(!matching(filter).canExpand)
+        filter = RoomChatDirectoryFilter()
+        precondition(filter.isDefault && filter.search.isEmpty)
         let positions = [
             groups[1].preferenceKey: RoomDialogPosition(key: groups[1].preferenceKey, activityAt: .distantPast, pinOrder: 5, hasDraft: nil),
             groups[0].preferenceKey: RoomDialogPosition(key: groups[0].preferenceKey, activityAt: .now, pinOrder: 1, hasDraft: nil),

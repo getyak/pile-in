@@ -1889,6 +1889,11 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         wait(other)
         XCTAssertTrue(hidden.waitForNonExistence(timeout: 5))
 
+        wait(pinnedFavorite)
+        pinnedFavorite.press(forDuration: 1)
+        tap(identified("room-contact-details-action", in: app))
+        wait(identified("room-contact-identity", in: app))
+        back(in: app)
         tap(pinnedFavorite)
         wait(identified("room-chat-detail", in: app))
         let chatTitle = identified("room-chat-contact", in: app)

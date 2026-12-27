@@ -753,26 +753,6 @@ private struct RoomHeaderActions: ToolbarContent {
     }
 }
 
-private enum RoomChatFilter: String, CaseIterable, Identifiable {
-    case all = "All"
-    case unread = "Unread"
-    case agents = "Agents"
-    case people = "People"
-    case groups = "Groups"
-
-    var id: Self { self }
-
-    func includes(_ chat: RoomChat) -> Bool {
-        switch self {
-        case .all: true
-        case .unread: chat.isUnread
-        case .agents: chat.isAgentCategory
-        case .people: chat.isPersonCategory
-        case .groups: chat.isGroupCategory
-        }
-    }
-}
-
 private struct RoomChatList: View {
     let store: RoomStore
     let matrix: RoomMatrixTransport
@@ -783,9 +763,7 @@ private struct RoomChatList: View {
     let openRoom: (String) -> Void
     let openEncryptedChats: (RoomMatrixOwner) -> Void
 
-    @State private var search = ""
-    @State private var filter: RoomChatFilter = .all
-    @State private var showsArchived = false
+    @State private var directory = RoomChatDirectoryFilter()
     @State private var share: Share?
 
     private enum Share: Identifiable {
@@ -805,32 +783,24 @@ private struct RoomChatList: View {
         return owner
     }
 
-    private var query: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func results(matching query: String) -> [RoomChat] {
-        (store.chats + store.serviceChats).filter { chat in
-            showsArchived == (store.organization(of: chat)?.archived == true) &&
-                filter.includes(chat) && (chat.matchesDirectorySearch(query, workspace: store.directoryWorkspace(for: chat))
-                    || store.displayTitle(for: chat).localizedStandardContains(query)
-                    || (chat.id == RoomChat.feedbackID && "Feedback 产品反馈".localizedStandardContains(query)))
-        }.sorted { store.dialogPrecedes($0, $1) }
-    }
-
     var body: some View {
-        let chats = results(matching: query)
-        let pinned = !showsArchived && query.isEmpty && filter == .all
+        let results = directory.results(in: store.chats + store.serviceChats,
+                                        archived: { store.organization(of: $0)?.archived == true },
+                                        workspace: { store.directoryWorkspace(for: $0) },
+                                        title: { store.displayTitle(for: $0) })
+        let chats = results.rows.sorted { store.dialogPrecedes($0, $1) }
+        let pinned = directory.isDefault
             ? chats.filter { store.organization(of: $0)?.pinned == true }
             : []
         let pinnedIDs = Set(pinned.map(\.id))
         List {
             if let selection = activeChatFilter {
                 RoomActiveFilter(selection: selection) {
-                    showsArchived = false
-                    filter = .all
+                    directory.clearFilters()
                 }
                 .roomActiveFilterRow()
             }
-            if !showsArchived, query.isEmpty, filter == .all, store.currentDevice != nil || !store.deviceChats.isEmpty {
+            if directory.isDefault, store.currentDevice != nil || !store.deviceChats.isEmpty {
                 RoomDevicePicker(store: store, openChat: openChat)
                     .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 8, trailing: 14))
                     .listRowBackground(Color.clear)
@@ -839,7 +809,8 @@ private struct RoomChatList: View {
             if !pinned.isEmpty {
                 RoomPinnedGrid {
                     ForEach(pinned) { chat in
-                        Button { openServiceOrChat(chat) } label: {
+                        RoomPinnedButton(title: store.displayTitle(for: chat), actions: chatActions(chat, pins: pinned),
+                                         primaryAction: { openServiceOrChat(chat) }) {
                             RoomPinnedIdentity(name: store.displayTitle(for: chat), unread: chat.readAccessibilityValue, unreadCount: chat.unreadBadgeCount,
                                                presence: chat.directoryPresence) {
                                 if chat.id == RoomChat.feedbackID { FeedbackPortrait() }
@@ -853,7 +824,6 @@ private struct RoomChatList: View {
                             if isActive { await store.prepareChat(chat) }
                         }
                         .accessibilityIdentifier("room-chat-pinned-\(chat.id)")
-                        .roomPinnedMenu(store.displayTitle(for: chat), actions: chatActions(chat, pins: pinned))
                     }
                 }
                 .accessibilityIdentifier("room-chat-pinned")
@@ -861,7 +831,7 @@ private struct RoomChatList: View {
             }
             Group {
                 if chats.isEmpty {
-                    empty
+                    empty(canExpand: results.canExpand)
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                 } else {
@@ -893,7 +863,7 @@ private struct RoomChatList: View {
         .roomList()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, placement: .toolbar, prompt: "Search chats")
+        .searchable(text: $directory.search, placement: .toolbar, prompt: "Search chats")
         .searchToolbarBehavior(.minimize)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { chatFilterMenu }
@@ -907,36 +877,32 @@ private struct RoomChatList: View {
         }
         .onChange(of: store.accountSessionID) {
             share = nil
-            filter = .all
-            showsArchived = false
-            search = ""
+            directory = RoomChatDirectoryFilter()
         }
         .accessibilityIdentifier("room-chat-list")
     }
 
     private var activeChatFilter: String? {
-        guard showsArchived || filter != .all else { return nil }
-        let archive = showsArchived ? String(localized: "Archived chats") : nil
-        let scope = filter != .all ? String(localized: String.LocalizationValue(filter.rawValue)) : nil
+        guard directory.showsArchived || directory.scope != .all else { return nil }
+        let archive = directory.showsArchived ? String(localized: "Archived chats") : nil
+        let scope = directory.scope != .all ? String(localized: String.LocalizationValue(directory.scope.rawValue)) : nil
         return [archive, scope].compactMap { $0 }.formatted(.list(type: .and))
     }
 
     private var chatFilterMenu: some View {
         RoomDirectoryFilterMenu(active: activeChatFilter != nil, value: activeChatFilter ?? String(localized: "All")) {
-            Picker("Chat type", selection: $filter) {
+            Picker("Chat type", selection: $directory.scope) {
                 ForEach(RoomChatFilter.allCases) { option in
                     Text(LocalizedStringKey(option.rawValue)).tag(option)
                         .accessibilityIdentifier("room-chat-scope-\(option.rawValue.lowercased())")
                 }
             }
-            if store.hasArchivedConversations || showsArchived {
+            if store.hasArchivedConversations || directory.showsArchived {
                 Button {
-                    showsArchived.toggle()
-                    filter = .all
-                    search = ""
+                    directory = RoomChatDirectoryFilter(showsArchived: !directory.showsArchived)
                 } label: {
-                    Label(LocalizedStringKey(showsArchived ? "All chats" : "Archived chats"),
-                          systemImage: showsArchived ? "tray" : "archivebox")
+                    Label(LocalizedStringKey(directory.showsArchived ? "All chats" : "Archived chats"),
+                          systemImage: directory.showsArchived ? "tray" : "archivebox")
                 }
                 .accessibilityIdentifier("room-chat-archive")
             }
@@ -951,7 +917,7 @@ private struct RoomChatList: View {
     }
 
     private var showsInlineWelcome: Bool {
-        query.isEmpty && filter == .all && !showsArchived && store.chats.isEmpty &&
+        directory.isDefault && store.chats.isEmpty &&
             !(store.busy || store.checkingInitialDirectory)
     }
 
@@ -1051,16 +1017,43 @@ private struct RoomChatList: View {
     }
 
     @ViewBuilder
-    private var empty: some View {
-        if !query.isEmpty {
-            ContentUnavailableView.search(text: query)
-        } else if showsArchived && filter == .all {
-            RoomEmptyView(title: "No archived chats", symbol: "archivebox", detail: "Archived conversations will appear here.")
-        } else if (store.busy || store.checkingInitialDirectory) && store.chats.isEmpty {
+    private func empty(canExpand: Bool) -> some View {
+        if (store.busy || store.checkingInitialDirectory) && store.chats.isEmpty {
             RoomDirectoryPlaceholder()
-        } else if filter == .unread {
+        } else if !directory.query.isEmpty {
+            ContentUnavailableView {
+                Label("No matching chats", systemImage: "magnifyingglass")
+            } description: {
+                if !canExpand && store.receivedChatCursor != nil {
+                    Text("Nothing matches in the conversations loaded so far.")
+                } else if directory.scope != .all {
+                    Text("No conversations match these filters")
+                } else {
+                    Text("Try a different search or filter.")
+                }
+            } actions: {
+                VStack(spacing: 8) {
+                    if canExpand {
+                        RoomPrimaryButton(title: "Show matching conversations") { directory.scope = .all }
+                            .accessibilityIdentifier("room-chat-expand-search")
+                    }
+                    Button {
+                        directory = RoomChatDirectoryFilter()
+                    } label: {
+                        Text(LocalizedStringKey(directory.hasFilters ? "Clear search and filters" : "Clear search"))
+                            .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("room-chat-reset-search")
+                }
+            }
+        } else if store.receivedChatCursor != nil {
+            ContentUnavailableView("Nothing matches in the conversations loaded so far.", systemImage: "bubble.left")
+        } else if directory.showsArchived && directory.scope == .all {
+            RoomEmptyView(title: "No archived chats", symbol: "archivebox", detail: "Archived conversations will appear here.")
+        } else if directory.scope == .unread {
             ContentUnavailableView("No unread chats", systemImage: "envelope.open")
-        } else if filter != .all {
+        } else if directory.scope != .all {
             RoomEmptyView(title: "No matching chats", symbol: "bubble.left", detail: "Try a different search or filter.")
         } else if store.chats.isEmpty {
             welcome
@@ -1267,14 +1260,14 @@ private struct RoomAgentList: View {
             if !pinned.isEmpty {
                 RoomPinnedGrid {
                     ForEach(pinned) { agent in
-                        Button { pinnedAgent = agent } label: {
+                        RoomPinnedButton(title: store.nickname(for: agent.id) ?? agent.name, actions: agentActions(agent),
+                                         primaryAction: { pinnedAgent = agent }) {
                             RoomPinnedIdentity(name: store.nickname(for: agent.id) ?? agent.name, presence: RoomDirectoryPresence(rawValue: agent.status)) {
                                 avatar(agent, size: RoomDirectoryMetrics.pinnedPortraitSize)
                             }
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-agent-pinned-\(agent.id)")
-                        .roomPinnedMenu(store.nickname(for: agent.id) ?? agent.name, actions: agentActions(agent))
                     }
                 }
                 .accessibilityIdentifier("room-agent-pinned")
@@ -2093,7 +2086,8 @@ private struct RoomFriendsList: View {
                 RoomPinnedGrid {
                     ForEach(pins) { contact in
                         let route = route(for: contact)
-                        Button { open(contact, route: route) } label: {
+                        RoomPinnedButton(title: contact.displayName, actions: contactActions(contact),
+                                         primaryAction: { open(contact, route: route) }) {
                             RoomPinnedIdentity(name: contact.displayName) {
                                 RoomAvatar(name: contact.displayName, kind: .person, size: RoomDirectoryMetrics.pinnedPortraitSize,
                                            content: .init(personID: contact.id))
@@ -2101,20 +2095,19 @@ private struct RoomFriendsList: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("room-contact-pinned-\(contact.id)")
-                        .roomPinnedMenu(contact.displayName, actions: contactActions(contact))
                     }
                     if let owner = store.matrixOwner, let matrixAccount {
                         ForEach(encryptedPins) { contact in
-                            Button {
+                            RoomPinnedButton(title: contact.displayName, actions: matrixActions(contact, owner: owner, account: matrixAccount),
+                                             primaryAction: {
                                 if store.matrixOwner == owner, let peer = contact.room.peer { openMatrixContact(peer) }
-                            } label: {
+                            }) {
                                 RoomPinnedIdentity(name: contact.displayName) {
                                     RoomMatrixAvatarView(matrix: matrix, owner: owner, room: contact.room, size: RoomDirectoryMetrics.pinnedPortraitSize)
                                 }
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("room-contact-pinned-matrix-\(contact.id)")
-                            .roomPinnedMenu(contact.displayName, actions: matrixActions(contact, owner: owner, account: matrixAccount))
                         }
                     }
                 }
