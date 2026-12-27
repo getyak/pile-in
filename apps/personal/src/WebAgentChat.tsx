@@ -6,7 +6,7 @@ import type { TurnReactionCommand, TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { ArrowDown, BookOpen, Bot, Download, Paperclip, Trash2, X } from "lucide-react";
+import { ArrowDown, BookOpen, Bot, Download, Paperclip, Trash2 } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { key, RequestError } from "./api";
 import { AgentConversation, AgentTurn, AgentComposer, AgentMessageList } from "./AgentConversation";
@@ -19,8 +19,9 @@ import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-me
 import { useI18n } from "./use-i18n";
 import { usePendingRefresh, useRetryFocus } from "./use-pending-action";
 import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
+import { agentFileAccept } from "../server/web-agent-files.mjs";
+import { AgentFileList, readAgentFiles, type Attachment } from "./WebAgentFiles";
 
-type Attachment = { name: string; text: string };
 type AttachedFile = { name: string; bytes: number };
 type TurnStatus = "queued" | "running" | "completed" | "failed" | "cancelled" | "unknown";
 type Turn = TurnReactions & {
@@ -135,9 +136,6 @@ const sendPayload = (value: SendAttempt) => ({
   clientId: value.clientId, text: value.text, ...(value.files?.length && { files: value.files }),
   ...(value.processorVersion && { processorVersion: value.processorVersion }),
 });
-
-const textFile = /\.(?:txt|md|csv|tsv|json|log|yaml|yml)$/i;
-const attachmentLimit = 8192;
 
 function downloadText(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -717,16 +715,11 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     event.currentTarget.value = "";
     if (!selected.length) return;
     setActionError("");
-    const existing = files.reduce((sum, file) => sum + new TextEncoder().encode(file.text).byteLength, 0);
-    if (files.length + selected.length > 3 || selected.some(file => !textFile.test(file.name) || file.name.length > 100 ||
-        file.size === 0 || file.size > attachmentLimit) || existing + selected.reduce((sum, file) => sum + file.size, 0) > 16384) {
-      setActionError(t("webchat.error.files"));
-      return;
-    }
     setReadingFiles(true);
     try {
-      const loaded = await Promise.all(selected.map(async file => ({ name: file.name, text: await file.text() })));
-      setFiles(current => [...current, ...loaded]);
+      const result = await readAgentFiles(files, selected);
+      if ("error" in result) setActionError(result.error);
+      else setFiles(current => [...current, ...result.added]);
     } catch {
       setActionError(t("webchat.error.fileRead"));
     } finally { setReadingFiles(false); }
@@ -873,7 +866,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     <AgentTurn turn={turn} writing={interactive && turn.status === "running" && !turn.error} name={agent.name} quote={interactive ? quotes.get(turn.id + "/question") : undefined}
       onReply={target => { setReply(target); composerInput.current?.focus(); }} interactive={interactive} disableLinks={Boolean(hosted)}
       saveReaction={saveReaction} questionActions={<CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}
-      attachments={<>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}</>}
+      attachments={<AgentFileList files={turn.files} />}
       time={<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)} aria-label={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time>}
       replyActions={<><CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply || turn.partial || ""} onError={setActionError} />
         {interactive && turn.status === "completed" && turn.reply && <button type="button" className="web-icon-button" aria-label={t("webchat.turn.download")}
@@ -949,7 +942,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
         {turns.map(turn => renderTurn(turn, true))}
         {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
           <p>{preview.text}</p>
-          {Boolean(preview.files?.length) && <ul className="web-file-list">{preview.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
+          <AgentFileList files={preview.files} />
           {!sending && !confirmedJob && <small role="status">{preview.cleared ? t("webchat.pending.cleared")
             : pendingProcessorChanged ? t("webchat.pending.processorChanged") : t("card.pending.unconfirmed")}</small>}
           {!sending && !confirmedJob && !preview.cleared && pendingProcessorChanged &&
@@ -971,12 +964,12 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
         </div>}
         {attempt?.abandoned && !matched && <div className="web-message web-user-message web-abandoned-message" data-testid="web-agent-abandoned-message">
           <p>{attempt.text}</p>
-          {Boolean(attempt.files?.length) && <ul className="web-file-list">{attempt.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
+          <AgentFileList files={attempt.files} />
           <small role="status">{t("card.pending.abandonedNotice")}</small>
         </div>}
         {queued.map((item, index) => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message" data-author="user">
           <p dir="auto">{item.text}</p>
-          {Boolean(item.files?.length) && <ul className="web-file-list">{item.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
+          <AgentFileList files={item.files} />
           <small role="status">{index === 0 && queueProcessorChanged ? t("webchat.pending.processorChanged")
             : preview ? t("webchat.queued.blocked") : t("webchat.queued.waiting")}</small>
           {index === 0 && queueProcessorChanged && <button className="web-button" type="button"
@@ -1016,18 +1009,14 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
         {t("webchat.hint.abandonedNote")}</p>}
       {diverged && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-changed">
         {t("card.pending.abandonedChanged")}</p>}
-      {Boolean(files.length) && <ul className="web-file-list">
-        {files.map((file, index) => <li key={`${file.name}-${index}`}>
-          <Paperclip size={14} aria-hidden="true" />{file.name}
-          <button type="button" className="web-icon-button" aria-label={t("webchat.file.remove", { name: file.name })} title={t("webchat.file.remove", { name: file.name })} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>
-        </li>)}
-      </ul>}
+      <AgentFileList files={files} remove={index => setFiles(current => current.filter((_, i) => i !== index))}
+        focusComposer={() => composerInput.current?.focus()} />
       <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />
       {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
       <AgentComposer name={agent.name} input={composerInput} draft={draft} change={updateDraft} routing={routing}
         onPaste={routing ? undefined : paste.onPaste} tools={<>
-        {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
-          data-testid="web-agent-file-input" disabled={routing} onChange={event => void attachFiles(event)} />
+        {!hosted && <><input ref={fileInput} type="file" accept={agentFileAccept} multiple hidden
+          data-testid="web-agent-file-input" disabled={routing || readingFiles} onChange={event => void attachFiles(event)} />
         <button type="button" className="im-icon" aria-label={t("webchat.file.attach")} title={t("webchat.file.attachTitle")}
           data-testid="web-agent-attach" disabled={routing || readingFiles} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />

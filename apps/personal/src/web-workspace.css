@@ -625,7 +625,17 @@
 .web-chat-header { min-width: 0; display: flex; align-items: center; gap: 9px; padding: 10px clamp(12px, 3vw, 30px); border-bottom: 1px solid var(--web-line); }
 .web-chat-heading { flex: 1; min-width: 0; }
 .web-chat-heading h2 { margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.web-chat-heading > span { display: block; font-size: 12px; color: var(--web-muted); }
+.web-chat-heading > span { display: block; font-size: 12px; color: var(--web-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-chat.agent-conversation { container: agent-chat / inline-size; }
+.agent-conversation .web-chat-header > .web-icon-button { width: 44px; height: 44px; }
+@container agent-chat (max-width: 460px) {
+  .web-chat-header { gap: 2px; padding: 7px 6px; }
+  .web-chat-header .web-identity { width: 34px; height: 34px; margin-inline-end: 5px; }
+}
+@container agent-chat (max-width: 364px) {
+  .web-chat-header[data-extra-actions] .web-identity { display: none; }
+  .web-chat-heading h2 { font-size: 16px; }
+}
 /* A toolbar control is the Mac .im-icon: a circle, so its hover wash is a circle too. The composer tools keep
    the Mac composer's 9px square and its 9% wash (chat-composer.css). */
 .web-icon-button { flex: none; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; color: var(--web-muted); background: transparent; border: 1px solid transparent; border-radius: 50%; }
@@ -784,6 +794,8 @@
 .web-hosted-details > p { margin: 0; overflow-wrap: anywhere; }
 .web-hosted-details a { color: var(--web-accent); }
 .web-hosted-details > .web-button { min-height: 32px; margin-inline-start: auto; padding-block: 4px; font-size: inherit; }
+.web-chat.agent-conversation .web-button { min-height: 44px; min-width: 44px; }
+.web-chat.agent-conversation .web-action-error { overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
   .web-entry-grid { grid-template-columns: 1fr; }
@@ -871,7 +883,12 @@
   border-color: rgb(255 255 255 / 32%);
 }
 .web-workspace .web-user-message:not(.web-abandoned-message) .web-file-list li > svg { color: rgb(255 255 255 / 78%); }
-.web-workspace .web-file-list .web-icon-button { min-width: 1.35rem; min-height: 1.35rem; width: 1.35rem; height: 1.35rem; }
+.web-workspace .web-file-list[data-editable] { max-height: min(22dvh, 154px); overflow-y: auto; }
+.web-workspace .web-file-list[data-editable] li { min-width: 0; max-width: 100%; padding: 0 0 0 9px; }
+.web-file-name { min-width: 0; display: flex; white-space: nowrap; }
+.web-file-name > span { overflow: hidden; text-overflow: ellipsis; }
+.web-workspace .web-file-list .web-icon-button { width: 44px; height: 44px; }
+.web-workspace .web-file-list .web-icon-button:focus-visible { outline-offset: -4px; }
 
 
 .web-conversations[hidden], .web-community-pane[hidden] { display: none; }

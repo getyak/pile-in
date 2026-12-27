@@ -537,6 +537,16 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('DeepSeek');
     await expect(page.getByTestId('web-pile-in-ai-privacy')).toHaveAttribute('href', '/privacy#pile-in-ai');
     await expect(page.getByTestId('web-agent-attach')).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const heading = page.getByTestId('web-agent-heading');
+    const titleArea = await heading.boundingBox();
+    assert.ok(titleArea.width >= 72 && titleArea.height <= 48, 'the Bot name and its status each keep one line');
+    for (const id of ['web-chat-back', 'web-bot-explore', 'web-agent-search-toggle', 'web-agent-export', 'web-agent-clear', 'web-pile-in-ai-guide']) {
+      const box = await page.getByTestId(id).boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= 320, id);
+    }
+    await page.screenshot({ path: join(evidence, 'hosted-header-320.png') });
+    await page.setViewportSize(viewports[2]);
     await page.getByTestId('web-pile-in-ai-suggestion').first().click();
     await expect(input).toHaveValue('帮我把这个想法整理成一个讨论主题');
     assert.equal(messages.length, 0);
@@ -722,6 +732,50 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-agent-chat')).toContainText('已有远程 Agent');
     await expect(page.getByTestId('web-agent-attach')).toBeVisible();
     await expect(page.getByTestId('web-pile-in-ai-provider')).toHaveCount(0);
+    const picker = page.getByTestId('web-agent-file-input');
+    const remove = page.getByTestId('web-agent-remove-file');
+    const fileError = page.getByTestId('web-agent-error');
+    const file = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    const longName = '本季度渠道数据'.repeat(10) + '-07.tsv';
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await input.fill('只移除第二份附件');
+    await picker.setInputFiles([file(longName, 'row'), file('remove.txt', 'second'), file('keep.md', 'third')]);
+    await expect(page.getByTestId('web-agent-chat')).toContainText('remove.txt');
+    await page.screenshot({ path: join(evidence, 'draft-attachments-320.png') });
+    await expect(remove).toHaveCount(3);
+    for (const button of await remove.all()) {
+      const rect = await button.boundingBox();
+      assert.ok(rect.width >= 44 && rect.height >= 44 && rect.x >= 0 && rect.x + rect.width <= 320);
+    }
+    await remove.nth(1).focus();
+    await page.keyboard.press('Enter');
+    await expect(remove.nth(1)).toHaveAccessibleName('移除 keep.md');
+    await expect(remove.nth(1)).toBeFocused();
+    await expect(remove.first()).toHaveAccessibleName('移除 ' + longName);
+    await picker.setInputFiles(file('empty.md', ''));
+    await expect(fileError).toContainText('empty.md');
+    await picker.setInputFiles(file('invisible.md', 'start\u0000end'));
+    await expect(fileError).toContainText('invisible.md');
+    await picker.setInputFiles(file('encoding.csv', [0xff, 0xfe, 0x61]));
+    await expect(fileError).toContainText('encoding.csv');
+    await expect(fileError).toContainText('UTF-8');
+    await picker.setInputFiles(file('large.txt', '大'.repeat(2800)));
+    await expect(fileError).toContainText('large.txt');
+    await expect(fileError).toContainText('8 KB');
+    await expect(remove).toHaveCount(2);
+    await picker.setInputFiles(file('fixed.md', '已修正'));
+    await expect(remove).toHaveCount(3);
+    await expect(fileError).toHaveCount(0);
+    await remove.last().click();
+    await expect(remove.last()).toBeFocused();
+    await remove.last().press('Space');
+    await expect(remove.first()).toBeFocused();
+    await remove.first().press('Enter');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('只移除第二份附件');
+    assert.equal(messages.length, 4);
+    console.log('PASS text attachment removal preserves focus and drafts, and invalid selections name the file');
     assert.equal(claims, 1);
     assert.deepEqual(errors, []);
     console.log('PASS hosted AI: new-account auto-open, two replies, alias, changed provider and pause preserve draft');

@@ -53,7 +53,7 @@ test('concurrent validation errors keep their status and code in each request la
 
 test('file limits and OAuth refusal codes remain intact in localized errors', () => {
   withRequestLocale({ 'accept-language': 'en' }, () => {
-    assert.equal(t('servererrors.fileSize', { name: 'notes.md', limit: 48 }), 'notes.md exceeds the 48 KB per-file limit.');
+    assert.equal(t('webchat.file.size', { name: 'notes.md', limit: 48 }), 'notes.md exceeds the 48 KB per-file limit.');
   });
   withRequestLocale({ 'accept-language': 'ja' }, () => {
     assert.equal(t('servererrors.oauthTokenRejected', { code: 'invalid_grant' }), 'サービスがトークンを発行しませんでした（invalid_grant）');

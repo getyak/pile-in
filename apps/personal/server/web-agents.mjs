@@ -5,6 +5,7 @@ import { isStopRequest } from './agent-turn-control.mjs';
 import { t } from './i18n.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync } from 'node:fs';
+import { agentFileProblem } from './web-agent-files.mjs';
 import { APIError } from './store.mjs';
 import { maxReply, pileInAiId, PileInAiLedger, pileInAiMessages, readPileInAi, requestPileInAi, validatePileInAiQuestion } from './pile-in-ai.mjs';
 import { controlCharacterPattern as invalidControl } from './message-control.mjs';
@@ -46,9 +47,6 @@ const retryClientId = (owner, agent, source) => {
 };
 const dispatchLimit = 3;
 const pageSize = 35;
-const fileTypes = /\.(?:txt|md|csv|tsv|json|log|yaml|yml)$/i;
-const maxFileBytes = 8192;
-const maxAttachmentBytes = 16_384;
 const terminalStatuses = "'completed','failed','cancelled','unknown'";
 const leaseTime = 25_000;
 const runTime = 180_000;
@@ -141,30 +139,14 @@ const clip = (value, limit) => {
   return value.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit);
 };
 
-// A refused attachment names the file and the limit it broke, so the reader can fix it without guessing.
-const fileProblem = message => new APIError(400, 'web_agent_file', message);
-const printableName = value => (typeof value === 'string' ? value.slice(0, 40).trim() : '') || t('servererrors.fileDefault');
-
 function normalizeFiles(value) {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw invalid();
-  if (value.length > 3) throw new APIError(400, 'web_agent_file', t('servererrors.webAgentFile'));
-  let bytes = 0;
-  const files = [];
-  for (const file of value) {
-    if (!file || typeof file.name !== 'string' || typeof file.text !== 'string' ||
-        file.name.length > 100 || /[\\/\u0000-\u001f\u007f]/u.test(file.name) ||
-        invalidControl.test(file.text) || Object.keys(file).some(key => !['name', 'text'].includes(key))) throw invalid();
-    const name = printableName(file.name);
-    if (!fileTypes.test(file.name)) throw fileProblem(t('servererrors.fileType', { name }));
-    const size = Buffer.byteLength(file.text);
-    if (!size) throw fileProblem(t('servererrors.fileEmpty', { name }));
-    if (size > maxFileBytes) throw fileProblem(t('servererrors.fileSize', { name, limit: maxFileBytes / 1024 }));
-    bytes += size;
-    if (bytes > maxAttachmentBytes) throw new APIError(400, 'web_agent_file', t('servererrors.attachmentTotal', { limit: maxAttachmentBytes / 1024 }));
-    files.push({ name: file.name, text: file.text });
-  }
-  return files;
+  if (!Array.isArray(value) || value.some(file => !file || typeof file.name !== 'string' ||
+      typeof file.text !== 'string' || Object.keys(file).some(key => !['name', 'text'].includes(key)))) throw invalid();
+  const problem = agentFileProblem(value, t);
+  if (problem) throw new APIError(400, 'web_agent_file', problem);
+  // Keep field order stable for receipts even when clients send text first.
+  return value.map(({ name, text }) => ({ name, text }));
 }
 
 function replyText(parts) {

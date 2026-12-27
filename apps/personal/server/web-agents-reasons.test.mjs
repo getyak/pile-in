@@ -187,6 +187,8 @@ test('an Agent turn says why it cannot be sent, why it failed, and can be retrie
   assert.equal(extension.body.error.code, 'web_agent_file');
   assert.match(extension.body.error.message, /notes\.exe 不是受支持的文本文件/);
   assert.match((await refused([{ name: 'empty.txt', text: '' }])).body.error.message, /empty\.txt 是空文件/);
+  assert.match((await refused([{ name: 'hidden.txt', text: 'a\u0000b' }])).body.error.message, /hidden\.txt.*控制字符/);
+  assert.match((await refused([{ name: 'name/part.txt', text: 'text' }])).body.error.message, /文件名/);
   assert.match((await refused([{ name: 'big.txt', text: 'x'.repeat(9000) }])).body.error.message, /big\.txt 超过单个文件 8 KB/);
   assert.match((await refused(Array.from({ length: 4 }, (_, index) => ({ name: `a${index}.txt`, text: 'x' })))).body.error.message, /最多添加 3 个文件/);
   const aggregate = await refused([0, 1, 2].map(index => ({ name: `part${index}.txt`, text: 'x'.repeat(7000) })));
