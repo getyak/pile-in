@@ -134,17 +134,22 @@ export function SocialProfileEditor({ profile, origin, busy, allowNameEdit, onSa
   useI18n();
   const options = profile.options ?? [];
   const [name, setName] = useState<string>();
-  const [bio, setBio] = useState(profile.bio);
-  const [presence, setPresence] = useState<Presence>(profile.presencePreference ?? "hidden");
-  const [featured, setFeatured] = useState(() => profile.agents.flatMap(agent => agent.id ? [{
+  // The service replaces the entire card. Keep only explicit edits while a previous save settles.
+  const [editedBio, setBio] = useState<string>();
+  const [editedPresence, setPresence] = useState<Presence>();
+  const bio = editedBio ?? profile.bio;
+  const presence = editedPresence ?? profile.presencePreference ?? "hidden";
+  const published = profile.agents.flatMap(agent => agent.id ? [{
     id: agent.id, description: agent.description, sample: agent.sample,
     link: agent.cardToken ? friendShareUrl(origin, { kind: "card", token: agent.cardToken }) : "",
-  }] : []));
+  }] : []);
+  const [editedAgents, setFeatured] = useState<typeof published>();
+  const featured = editedAgents ?? published;
   const [error, setError] = useState("");
   const choices = options.filter(option => !featured.some(agent => agent.id === option.id))
     .sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id));
   const update = (id: string, change: Partial<{ description: string; sample: string; link: string }>) =>
-    setFeatured(current => current.map(agent => agent.id === id ? { ...agent, ...change } : agent));
+    setFeatured(featured.map(agent => agent.id === id ? { ...agent, ...change } : agent));
   const [submitting, setSubmitting] = useState(false);
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -178,7 +183,7 @@ export function SocialProfileEditor({ profile, origin, busy, allowNameEdit, onSa
       <option value="hidden">{t("social.editor.presenceHidden")}</option><option value="online">{t("social.editor.presenceOnline")}</option><option value="busy">{t("social.editor.presenceBusy")}</option>
     </select></label>
     <small>{t("social.editor.visibleNote")}</small>
-    {featured.map((agent, index) => <fieldset disabled={submitting} key={agent.id} className="social-editor-agent">
+    {featured.map((agent, index) => <fieldset disabled={busy || submitting} key={agent.id} className="social-editor-agent">
       <legend>{options.find(option => option.id === agent.id)?.name}{index === 0 && t("social.editor.featured")}</legend>
       <label className="friends-field">{t("social.editor.description")}<input maxLength={120} value={agent.description}
         onChange={event => update(agent.id, { description: event.target.value })} data-testid="friends-featured-description" /></label>
@@ -188,15 +193,15 @@ export function SocialProfileEditor({ profile, origin, busy, allowNameEdit, onSa
         onChange={event => update(agent.id, { link: event.target.value })} data-testid="friends-featured-link" /></label>
       <div className="friends-actions">
         {index > 0 && <button type="button" className="friends-text" onClick={() =>
-          setFeatured(current => [agent, ...current.filter(item => item.id !== agent.id)])}>{t("social.editor.setFeatured")}</button>}
-        <button type="button" className="friends-text" onClick={() => setFeatured(current => current.filter(item => item.id !== agent.id))}>{t("social.editor.remove")}</button>
+          setFeatured([agent, ...featured.filter(item => item.id !== agent.id)])}>{t("social.editor.setFeatured")}</button>}
+        <button type="button" className="friends-text" data-testid="friends-featured-remove" onClick={() => setFeatured(featured.filter(item => item.id !== agent.id))}>{t("social.editor.remove")}</button>
       </div>
     </fieldset>)}
     {featured.length < 3 && (choices.length ? <label className="friends-field">{t("social.editor.addFeatured")}
-      <select disabled={submitting} value="" data-testid="friends-featured-add" onChange={event => {
+      <select disabled={busy || submitting} value="" data-testid="friends-featured-add" onChange={event => {
         if (event.target.value) {
           const id = event.target.value;
-          setFeatured(current => [...current, { id, description: "", sample: "", link: "" }]);
+          setFeatured([...featured, { id, description: "", sample: "", link: "" }]);
         }
       }}><option value="">{t("social.editor.chooseAgent")}</option>{choices.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select>
     </label> : !featured.length && <small>{t("social.editor.noAgents")}</small>)}
