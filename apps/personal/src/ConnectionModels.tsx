@@ -54,23 +54,31 @@ export function ConnectionModels({ current, profiles, busy, error, onManage, onS
   const saved = new Set(profiles.filter(m => sameModelConnection(m, current)).map(m => m.model));
   const trimmed = query.trim();
   const filter = trimmed.toLowerCase();
-  const matches = (id: string) => id.toLowerCase().includes(filter);
+  const exact = trimmed !== current.model && (saved.has(trimmed) || listing?.models.includes(trimmed)) ? trimmed : "";
+  const matches = (id: string) => id !== exact && id.toLowerCase().includes(filter);
   const verified = [...saved].filter(id => id !== current.model && matches(id));
   const available = listing?.models.filter(id => !saved.has(id) && matches(id)) ?? [];
   const compact = verified.length > 2 && !expanded && !trimmed && !!available.length;
   const added = available.filter(id => listing?.added.has(id));
   const other = available.filter(id => !listing?.added.has(id));
-  const manual = /^[a-zA-Z0-9._:/+@-]{1,200}$/.test(trimmed) && !saved.has(trimmed) && !available.includes(trimmed);
+  const manual = /^[a-zA-Z0-9._:/+@-]{1,200}$/.test(trimmed) && !exact && !saved.has(trimmed);
   const pick = (id: string) => {
     if (saved.has(id)) onSwitch(id);
     else setChoice(id);
   };
+  const savedOption = (id: string) => <button key={id} type="button" data-testid={"dsh-quick-saved-" + id}
+    disabled={busy} onClick={() => pick(id)}>
+    <span>{id}</span><small>{t("catalog.dshVerified")}</small>
+  </button>;
   const options = (ids: string[]) => ids.map(id => <button key={id} type="button" data-testid={"dsh-quick-option-" + id}
     aria-pressed={choice === id} disabled={busy} onClick={() => pick(id)}>
     <span>{id}</span>
     {choice === id ? <Check size={16}/> : typeof listing?.createdAt?.[id] === "string" && <time>{listing.createdAt[id]}</time>}
   </button>);
   return <div className="dsh-quick" data-testid="dsh-quick" onKeyDown={event => {
+    // Search moves focus to the confirmation button. A held key must never
+    // carry that same press into a potentially billable verification.
+    if (event.key === "Enter" && event.repeat) { event.preventDefault(); return; }
     if (event.nativeEvent.isComposing || busy) return;
     if (event.key === "Escape" && (choice || query)) {
       event.preventDefault();
@@ -104,16 +112,15 @@ export function ConnectionModels({ current, profiles, busy, error, onManage, onS
         onKeyDown={e => {
           if (e.key !== "Enter" || e.nativeEvent.isComposing || e.repeat) return;
           e.preventDefault();
-          const first = verified[0] ?? added[0] ?? other[0] ?? (manual ? trimmed : "");
-          if (!first || !trimmed) return;
+          const first = exact || verified[0] || added[0] || other[0] || (manual ? trimmed : "");
+          if (!first || !trimmed || trimmed === current.model) return;
           pick(first);
           if (!saved.has(first)) requestAnimationFrame(() => apply.current?.focus());
         }}/>
     </label>
     <div className="dsh-quick-results" ref={results}>
-      {(compact ? verified.slice(0, 2) : verified).map(id => <button key={id} type="button" data-testid={"dsh-quick-saved-" + id} disabled={busy} onClick={() => pick(id)}>
-        <span>{id}</span><small>{t("catalog.dshVerified")}</small>
-      </button>)}
+      {exact && (saved.has(exact) ? savedOption(exact) : options([exact]))}
+      {(compact ? verified.slice(0, 2) : verified).map(savedOption)}
       {compact && <button type="button" data-testid="dsh-quick-more" disabled={busy} onClick={() => setExpanded(true)}>
         <small>{t("agentprofile.model.more")}</small>
       </button>}
@@ -127,7 +134,7 @@ export function ConnectionModels({ current, profiles, busy, error, onManage, onS
         aria-pressed={choice === trimmed} onClick={() => pick(trimmed)}>
         <span>{trimmed}</span><small>{t("catalog.dshManual")}</small>
       </button>}
-      {!loading && !failure && !verified.length && !available.length && !manual &&
+      {!loading && !failure && !verified.length && !available.length && !exact && !manual &&
         <small role="status">{t(trimmed ? "catalog.dshNoMatch" : "catalog.dshOnlyCurrent")}</small>}
     </div>
     <div className="dsh-quick-bottom">

@@ -23,7 +23,7 @@ const respond = async (req, res) => {
     const ids = ['aura-mini', 'atlas', 'atlas-pro', 'nova', 'nova-plus', 'orchid', 'river', 'atlas', 'bad id'];
     if (offline) return res.writeHead(429).end();
     const data = ids.map(id => ({ id }));
-    if (latest) data.push({ id: 'zen-chat', created: 1746057600 }, { id: 'lyra', created: 1735689600 }, { id: 'zeta-next' });
+    if (latest) data.push({ id: 'zen-chat', created: 1746057600 }, { id: 'lyra', created: 1735689600 }, { id: 'zeta-next' }, { id: 'nov' });
     return res.end(JSON.stringify({ data }));
   }
   if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
@@ -72,6 +72,15 @@ try {
   await ui('dsh-key').fill('discard-on-host-change');
   await ui('dsh-endpoint').fill('http://127.0.0.1:' + provider.address().port + '/v1/');
   await expect(ui('dsh-key')).toHaveValue('');
+  // Pasting a key can auto-select the only model. Enter in a text field
+  // must not implicitly authorize a billable check.
+  await page.route('**/api/model-profiles/discover', route => route.fulfill({
+    json: { models: ['only-result'] },
+  }), { times: 1 });
+  await ui('dsh-key').fill(key);
+  await expect(ui('dsh-model')).toHaveText('only-result');
+  await ui('dsh-key').press('Enter');
+  assert.ok(await ui('dsh-save').isEnabled(), 'Enter in the key field submitted the form');
   await ui('dsh-key').fill('invalid-key');
   await expect(ui('dsh-load-error')).toContainText('API Key');
   let releaseModels;
@@ -204,14 +213,30 @@ try {
   await expect(ui('dsh-quick-option-zen-chat')).toHaveAttribute('aria-pressed', 'true');
   await ui('dsh-quick-apply').press('Escape');
   await expect(ui('dsh-quick-apply')).toHaveCount(0);
-  await ui('dsh-quick-search').fill('zen');
+  // An exact provider ID wins over a previously verified substring match.
+  await ui('dsh-quick-search').fill('nov');
   await ui('dsh-quick-search').press('Enter');
+  await expect(ui('dsh-quick-option-nov')).toHaveAttribute('aria-pressed', 'true');
   await expect(ui('dsh-quick-apply')).toBeFocused();
+  await ui('dsh-quick-search').fill('zen');
+  await page.keyboard.down('Enter');
+  await expect(ui('dsh-quick-apply')).toBeFocused();
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  assert.ok(await ui('dsh-quick-apply').isEnabled(), 'Held Enter started verification');
   await page.setViewportSize({ width: 390, height: 620 });
   await checkTargets(page, 'dsh-quick-apply', 'dsh-manage');
   await shot('model-switch-narrow');
   assert.equal(probes, beforeSwitch);
+  // A busy contact can reject an update after the new model was verified.
+  // Retrying must reuse the successful check and preserve the original thread.
+  await page.route('**/api/contacts/' + owner.id, route => route.fulfill({
+    status: 409, json: { error: { code: 'model_busy', message: 'Busy' } },
+  }), { times: 1 });
   await ui('dsh-quick-apply').click();
+  await expect(ui('dsh-error')).toContainText('Busy', { timeout: 15000 });
+  assert.equal(personal.store.require('contact', owner.id).binding.modelProfileId, first.id);
+  await ui('dsh-quick-saved-zen-chat').click();
   await expect(ui('dsh-switch')).toContainText('zen-chat', { timeout: 15000 });
   await expect(ui('personal-modal')).toHaveCount(0);
   assert.equal(probes, beforeSwitch + 2);
@@ -226,6 +251,11 @@ try {
   await ui('dsh-quick-search').fill('not-listed');
   await ui('dsh-quick-manual').click();
   await expect(ui('dsh-quick-apply')).toBeVisible();
+  await page.route('**/api/model-profiles', route => route.fulfill({
+    status: 422, json: { error: { code: 'tool_check_failed', message: 'No tool support' } },
+  }), { times: 1 });
+  await ui('dsh-quick-apply').click();
+  await expect(ui('dsh-error')).toContainText('No tool support');
   await ui('personal-modal-close').click();
   await expect(ui('dsh-switch')).toContainText('zen-chat');
   await ui('dsh-switch').click();

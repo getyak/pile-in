@@ -168,7 +168,12 @@ export function NativeAgent({ template, contact, quickSwitch, onSaved, onClose }
     </Modal>;
   }
   return <Modal className="im-dialog dsh-dialog" title={template ? t("agentprofile.bot.copy") : contact ? t("catalog.dshEdit") : t("catalog.dshNew")} onClose={() => { if (!busy) onClose(); }}>
-    <form data-testid="dsh-form" onSubmit={e => { e.preventDefault(); void save(); }} className="dsh-form">
+    <form data-testid="dsh-form" onKeyDown={event => {
+      // A pasted key may already have selected the only model. Require an
+      // explicit press on the verification button, not implicit form submission.
+      if (newModel && event.key === "Enter" && !event.nativeEvent.isComposing &&
+        (event.repeat || event.target instanceof HTMLInputElement)) event.preventDefault();
+    }} onSubmit={e => { e.preventDefault(); void save(); }} className="dsh-form">
       <div className="dsh-scroll">
       <fieldset disabled={busy || !models}>
         {template && <p className="dsh-help" data-testid="bot-copy-privacy">{t("agentprofile.bot.privacy")}</p>}
