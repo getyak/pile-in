@@ -44,7 +44,7 @@ import { contactDescription, contactPresenceBadge, contactStatus } from "./conta
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { WebPermissions } from "./WebPermissions";
-import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, CloudOff, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Paperclip, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, CloudOff, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -98,7 +98,8 @@ import { AccountDraftConflict, useAccountConversationDraft, type AccountDraftDel
 import type { AccountDraftReceipt } from "./account-draft-state";
 import { useReceivedConversations } from "./use-received-conversations";
 import { DirectoryRow, localInbox } from "./DesktopDirectory";
-import { useOwnedGroup } from "./OwnedGroup";
+import { hasOwnedFileWork } from "./OwnedChatFiles";
+import { useOwnedDetail } from "./OwnedGroup";
 import { DesktopOwnedConversation, DesktopOwnedWorkspaces, type OwnedWorkspaceTarget } from "./DesktopOwnedWorkspaces";
 import { useOwnedWorkspaceOutbox, useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
@@ -119,8 +120,9 @@ import { useI18n } from "./use-i18n";
 import { relationshipApprovals, RelationshipApprovalDetail, type CollaborationApprovals } from "./RelationshipApprovals";
 import { VoiceRecording, isRecordingVoice } from "./VoiceRecording";
 import { MessageMedia } from "./MessageMedia";
-import { attachmentData, attachmentPath, ChatAttachmentContent, readChatMedia } from "./ChatAttachmentContent";
-import { matrixMediaLimit, readMatrixContactCard } from "./matrix-contract";
+import { ChatFilePickers, prepareChatFiles } from "./ChatFiles";
+import { attachmentPath, ChatAttachmentContent, readChatMedia } from "./ChatAttachmentContent";
+import { readMatrixContactCard } from "./matrix-contract";
 import { DraftAttachments } from "./DraftAttachments";
 import { WorkspaceFilePicker } from "./WorkspaceFilePicker";
 import { DirectoryRecovery, isOwnerDirectChat, supportsWorkingDirectory, useWorkingDirectory, WorkingDirectoryPicker } from "./WorkingDirectoryPicker";
@@ -193,9 +195,6 @@ const cachedContact = (contact: Contact): Contact => contact.binding?.type === "
   ? { ...contact, agentInfo: undefined, localCodexAccount: undefined, replyCheck: undefined, replyIssue: undefined, lastReplyAt: undefined, presence: undefined }
   : contact;
 const selectedId = () => new URL(location.href).searchParams.get("thread") || (location.hash.startsWith("#thr_") ? location.hash.slice(1) : null);
-const remoteTextFileLimit = 8 * 1024;
-const remoteTextMessageLimit = 16 * 1024;
-const remoteTextPayloadLimit = 24 * 1024;
 const errorText = (e: unknown) => e instanceof Error ? /fetch|network|timeout/i.test(`${e.name} ${e.message}`) ? t("messenger.error.network.dropped") : noticeText(e.message) : t("nodes.connect.error");
 const time = (value: string) => new Date(value).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
 const date = (value: string) => new Date(value).toLocaleDateString("zh-CN", { month: "long", day: "numeric" });
@@ -370,7 +369,6 @@ function Messenger() {
     .map(item => [item.id, item]));
   const accountGroup = ownedWorkspaceEntry?.accountKind === "group" && ownedWorkspaceEntry.sourceId === friendsState?.localOwnedWorkspaceId
     ? localGroups.get(ownedWorkspaceEntry.id) : undefined;
-  const groupDetail = useOwnedGroup(ownedWorkspaceAccount, accountGroup, ownedWorkspaceEntry?.historyVersion);
   useEffect(() => {
     if (ownedWorkspaceRequest && !ownedWorkspace) setOwnedWorkspace(undefined);
   }, [ownedWorkspace, ownedWorkspaceRequest]);
@@ -512,6 +510,9 @@ function Messenger() {
   const accountThread = selected && selected !== localDetail && localAccountThreads.get(selected);
   const executionThread = ownedWorkspaceEntry?.accountKind === "scout" ? (localAccountIM ? guideThreadId : undefined) :
     ownedWorkspaceEntry?.accountKind && ownedWorkspaceEntry.sourceId === friendsState?.localOwnedWorkspaceId ? ownedWorkspaceEntry.id : undefined;
+  const execution = executionThread ? data?.threads.find(item => item.id === executionThread) : undefined;
+  const executionDetail = useOwnedDetail(ownedWorkspaceAccount, execution, ownedWorkspaceEntry?.historyVersion);
+  const groupDetail = accountGroup && executionDetail?.kind === "group" ? executionDetail : undefined;
   useEffect(() => {
     if (roomieOpen || !accountThread || !ownedWorkspaceAccount || screen !== "chats" || ownedWorkspaceRequest || friendsOpen || matrixRoomId) return;
     setSelected(null);
@@ -1378,7 +1379,7 @@ function Messenger() {
     !externalConnection?.nativeService && !externalConnection?.node && !directContact?.avatarService && directContact?.agentOrigin === "service");
   const mediaEnabled = Boolean(thread?.id === selected && thread?.kind && !thread.purpose &&
     (thread.kind !== "direct" || directContact) && (!externalConnectionId || externalMedia));
-  const attachmentLabel = externalConnectionId ? translate("messenger.composer.attachProject") : mediaEnabled ? translate("messenger.composer.attachMedia") : translate("messenger.composer.attachText");
+  const fileOptions = { mediaEnabled, remoteProjectMaterials };
   const [appendResult, setAppendResult] = useState<{ source: string; options: AppendOptions }>();
   const [appendChoice, setAppendChoice] = useState<{ scope: string; kind: "queue" | "reply" }>();
   const [appendInFlight, setAppendInFlight] = useState(false);
@@ -1777,65 +1778,19 @@ function Messenger() {
       void desktop.nativeIntegration!({ kind: "open", instanceId }).catch(e => reportActionError(e));
     } : undefined;
   };
-  const addFiles = async (files: FileList | File[] | null) => {
-    const id = currentId.current;
-    if (!files?.length || !id || attachmentUploads.current.has(id)) return;
-    const selectedFiles = Array.from(files);
+  const filesDisabled = !connected || !selected || uploadingAttachments.includes(selected) || Boolean(draft.pending || draft.recoveryError);
+  const addFiles = async (files: File[]) => {
+    const id = selected;
+    if (!files.length || !id || currentId.current !== id || filesDisabled || attachmentUploads.current.has(id)) return;
     attachmentUploads.current.add(id);
     setUploadingAttachments([...attachmentUploads.current]);
-    const added: Attachment[] = [];
-    const uploads: string[] = [];
     try {
       setError("");
-      if (draftRef.current.attachments.length + selectedFiles.length > 5) throw new Error(translate("messenger.attachment.limit.count"));
-      const textFile = /\.(txt|md|markdown|csv|json|log|ya?ml|js|ts|tsx|jsx|py|html|css|xml)$/i;
-      if (selectedFiles.some(file => file.size > matrixMediaLimit)) {
-        throw new Error(mediaEnabled ? translate("messenger.attachment.limit.size") : remoteProjectMaterials ? translate("messenger.attachment.textLimit.size") : translate("messenger.attachment.textLimit.pick"));
-      }
-      if (!mediaEnabled && !remoteProjectMaterials && selectedFiles.some(file => file.size > 500000 || !textFile.test(file.name))) {
-        throw new Error(translate("messenger.attachment.textLimit.pick"));
-      }
-      const textFileLimit = remoteProjectMaterials ? remoteTextFileLimit : 500000;
-      for (const file of selectedFiles) {
-        const textCandidate = textFile.test(file.name) || (remoteProjectMaterials && (!mediaEnabled || file.type.startsWith("text/")));
-        if (remoteProjectMaterials && !mediaEnabled && file.size > textFileLimit) throw new Error(translate("messenger.attachment.textLimit.size"));
-        if (textCandidate && file.size <= textFileLimit) {
-          const strictText = mediaEnabled || remoteProjectMaterials;
-          const text = strictText
-            ? await file.arrayBuffer().then(bytes => new TextDecoder("utf-8", { fatal: true }).decode(bytes)).catch(() => "")
-            : await file.text();
-          if ((text.trim() && !text.includes("\0")) || !strictText) {
-            added.push({ name: file.name, text, size: file.size });
-            continue;
-          }
-          if (!mediaEnabled) throw new Error(translate("messenger.attachment.textLimit.empty"));
-        }
-        const uploadId = crypto.randomUUID();
-        const path = `/threads/${id}/attachments`;
-        const request = { uploadId, name: file.name, mime: file.type, data: await attachmentData(file) };
-        uploads.push(`${path}/${uploadId}`);
-        const attachment = await api<Attachment>(path, request).catch(error => {
-          if (error instanceof RequestError && error.status < 500 && error.status !== 408) throw error;
-          return api<Attachment>(path, request);
-        });
-        added.push(attachment);
-      }
-      const current = currentId.current === id ? draftRef.current : drafts.read(id);
-      const attachments = [...current.attachments, ...added];
-      const total = (binary: boolean) => attachments.filter(item => Boolean(item.media) === binary)
-        .reduce((bytes, item) => bytes + (item.size ?? new TextEncoder().encode(item.text).length), 0);
-      if (remoteProjectMaterials) {
-        const sources = attachments.filter(item => !item.media).map(({ name, text }) => ({ name: name.trim(), text }));
-        const encoder = new TextEncoder();
-        const sizes = sources.map(({ text }) => encoder.encode(text).length);
-        if (sizes.some(size => size > remoteTextFileLimit)) throw new Error(translate("messenger.attachment.textLimit.size"));
-        if (sizes.reduce((sum, size) => sum + size, 0) > remoteTextMessageLimit) throw new Error(translate("messenger.attachment.textLimit.messageTotal"));
-        if (encoder.encode(JSON.stringify(sources)).length > remoteTextPayloadLimit) throw new Error(translate("messenger.attachment.textLimit.converted"));
-      } else if (total(false) > 1000000) throw new Error(translate("messenger.attachment.textLimit.total"));
-      if (total(true) > matrixMediaLimit) throw new Error(translate("messenger.attachment.binaryLimit.total"));
-      persistDraft(id, { ...current, attachments, revision: current.revision + 1 });
+      await prepareChatFiles(id, files, draftRef.current.attachments, fileOptions, added => {
+        const current = currentId.current === id ? draftRef.current : drafts.read(id);
+        persistDraft(id, { ...current, attachments: [...current.attachments, ...added], revision: current.revision + 1 });
+      });
     } catch (error) {
-      await Promise.allSettled(uploads.map(path => api(path, undefined, "DELETE")));
       if (currentId.current === id) reportActionError(error);
     } finally {
       attachmentUploads.current.delete(id);
@@ -2471,7 +2426,6 @@ function Messenger() {
     </button>;
   const permissions = (id: string, person?: Contact) => data?.webPermissions && person?.binding?.type === "local" &&
     <WebPermissions key={id} threadId={id} binding={JSON.stringify([person.binding, data?.threads.find(item => item.id === id)?.webPermissionRevision])} />;
-  const execution = executionThread && data?.threads.find(item => item.id === executionThread);
   const executionContact = execution && execution.kind === "direct" ? contacts.find(c =>
     c.id !== "self" && execution.memberIds?.includes(c.id)) : undefined;
   const renderFriendOperations = (threadId: string, addDraft: (text: string) => void) => desktop && <FriendOperations
@@ -2672,7 +2626,7 @@ function Messenger() {
         [...receivedConversations, ...ownedConversations, ...otherDesktopChats].some(item => item.unread || item.unreadCount)}
       onScreen={switchRailScreen} onProfile={() => setMeOpen(true)} onSettings={() => setPreferences(true)}
       onRefresh={() => void refreshContacts()} refreshing={refreshFeedback.state === "busy"} updateControl={desktop && <DesktopUpdateControl desktop={desktop}
-      hasPendingMedia={() => isRecordingVoice() || matrixMediaDrafts.hasPending() || attachmentUploads.current.size > 0 || Boolean(sendingRef.current) || appendInFlight}
+      hasPendingMedia={() => isRecordingVoice() || hasOwnedFileWork() || matrixMediaDrafts.hasPending() || attachmentUploads.current.size > 0 || Boolean(sendingRef.current) || appendInFlight}
       canApply={() => {
       if (draftWarning) return false;
       if (!currentId.current || drafts.save(currentId.current, draftRef.current, true)) return true;
@@ -2981,6 +2935,12 @@ function Messenger() {
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
         actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"} avatarMembers={ownedWorkspaceEntry?.avatarMembers} roster={ownedWorkspaceEntry?.groupMembers}
         localControls={executionThread ? {
+          files: execution && friendsState?.localOwnedWorkspaceId && localAccountIM ? {
+            id: execution.id, sourceId: friendsState.localOwnedWorkspaceId, thread: executionDetail, preview: setSource,
+            mediaEnabled: execution.kind === "group" || Boolean(executionContact &&
+              (executionContact.binding?.type !== "connection" || executionContact.acceptsChatFiles)),
+            remoteProjectMaterials: executionContact?.connectionType === "a2a",
+          } : undefined,
           openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
           group: accountGroup ? { thread: groupDetail, actions: groupDetail && groupActions(groupDetail, true), contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,
           identity: accountGroup ? <ConversationIdentity testId="im-chat-info" name={accountGroup.title}
@@ -3128,17 +3088,11 @@ function Messenger() {
           {mentions.picker}
           {!retryRun && !rejectedSend && directoryRecovery}
           {retryRun && sendOnce && <div className="im-directory-recovery">{sendOnce}</div>}
-          <form onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); void addFiles(e.dataTransfer.files); }}
-            onSubmit={e => { e.preventDefault(); void submitComposer(); }} data-testid="im-composer">
-            <ChatComposer tools={<>
-              <label className={`im-icon im-file-button${externalConnectionId ? " im-project-attach" : ""}`} title={externalConnectionId && !mediaEnabled ? translate("messenger.composer.attachProjectText") : attachmentLabel}>
-                <Paperclip size={18} aria-hidden="true" />{externalConnectionId && <span>{attachmentLabel}</span>}<input type="file" multiple
-                  accept={mediaEnabled || remoteProjectMaterials ? undefined : ".txt,.md,.markdown,.csv,.json,.log,.yaml,.yml,.js,.ts,.tsx,.jsx,.py,.html,.css,.xml"}
-                  aria-label={attachmentLabel} data-testid="im-attach"
-                  onChange={e => { void addFiles(e.target.files); e.target.value = ""; }} />
-              </label>
+          <form onSubmit={e => { e.preventDefault(); void submitComposer(); }} data-testid="im-composer">
+            <ChatComposer onFiles={filesDisabled ? undefined : addFiles} tools={<>
+              <ChatFilePickers options={fileOptions} project={!!externalConnectionId} disabled={filesDisabled} onFiles={addFiles} />
               {mediaEnabled && <VoiceRecording key={selected} testId="im-record"
-                disabled={!connected || sending || uploadingAttachments.includes(selected || "")}
+                disabled={filesDisabled || sending}
                 onFile={file => { if (currentId.current === selected) void addFiles([file]); }} onError={setError} />}
               {mentions.button}
               <ComposerEmojiButton input={input} disabled={!connected || Boolean(draft.recoveryError)}

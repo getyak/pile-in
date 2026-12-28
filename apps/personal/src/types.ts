@@ -226,7 +226,10 @@ export type ThreadSummary = {
   readHeadMessageId?: string;
 };
 export type TimelineStamp = { sequence: number; at: string };
+export type AccountAttachmentScope = { actorCode: string; sourceId: string; threadId: string; agentId: string; audience: string };
 export type Thread = ThreadSummary & {
+  accountAttachment?: AccountAttachmentScope;
+  accountAttachmentIds?: Record<string, string>;
   timelineOrder?: Record<string, TimelineStamp>;
   joins?: { id: string; name: string; contactId?: string; createdAt: number; afterId: string | null }[];
   pinnedMessageIds?: string[];

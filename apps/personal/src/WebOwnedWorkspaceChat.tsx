@@ -21,6 +21,10 @@ import { clearOwnedWorkspaceRow, isRetriedWorkspaceEcho, ownedWorkspaceMessageCo
   requestOwnedWorkspaceCancel, retryOwnedWorkspaceSend } from "./owned-workspace-outbox";
 import { useOwnedWorkspaceOutbox } from "./use-owned-workspace-outbox";
 import { useFriendsAccount } from "./FriendsAccount";
+import { useOwnedChatFiles, type LocalChatFiles } from "./OwnedChatFiles";
+import { useComposerPaste } from "./composer-paste";
+import { composerPasteNotice } from "./composer-emoji";
+import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { ChatComposer } from "./ChatComposer";
 import { AgentActivity } from "./ConversationMessageStatus";
 import { ChatSendButton } from "./ChatMessage";
@@ -59,6 +63,7 @@ function failureReason(code?: string) {
 }
 
 export type LocalChatControls = {
+  files?: LocalChatFiles;
   group?: LocalGroup;
   welcome?: { text: string; card: ReactNode };
   openLocal: () => void;
@@ -410,11 +415,23 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
     return quotedText(value, original || replyTarget);
   }
 
+  const paste = useComposerPaste(composerInput, draft, setDraft);
+  const controlDraft = hasControlCharacters(draft);
+  const files = useOwnedChatFiles(localControls?.files, actorCode, accountOrigin, agentId, sourceId, threadId,
+    composerInput, draftSync, !threadId || Boolean(directoryKey || pending));
   function send(event: FormEvent) {
     event.preventDefault();
     const text = withReply(draft);
     if (text.length > 10000) { setError(t("message.selection.tooLong")); return; }
-    if (!threadId || !text || directoryUnavailable) return;
+    if (!threadId || directoryUnavailable || files.disabled || controlDraft) return;
+    if (files.hasFiles) {
+      stickToBottom.current = true;
+      void files.send(text).then(sent => {
+        if (sent) setReplyTarget(current => current === replyTarget ? undefined : current);
+      });
+      return;
+    }
+    if (!text) return;
     const delivery = draftSync.captureDelivery();
     if (!queueOwnedWorkspaceSend({ actorCode, accountOrigin, sourceId, agentId, threadId, clientId: crypto.randomUUID(),
       text, ...(directoryKey && { directoryKey }), createdAt: new Date().toISOString() })) {
@@ -498,22 +515,25 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   }
   function actions(message: { id: string; text: string; role: string }) {
     const text = quotes.get(message.id)?.body ?? authors.get(message.id)?.body ?? message.text;
+    if (!text) return null;
     return <MessageTools>
-      {text && <ReplyAction onReply={() => {
+      <ReplyAction onReply={() => {
         setReplyTarget({ id: message.id, text, name: senderName(message) });
         composerInput.current?.focus();
-      }} />}
+      }} />
       <CopyMessageButton messageId={message.id} text={text} onError={setError} />
     </MessageTools>;
   }
-  function question(message: { id: string; text: string }) {
+  function question(message: OwnedWorkspaceThread["messages"][number]) {
+    const cards = files.cards(message);
     const quote = quotes.get(message.id);
     const body = quote?.body ?? message.text;
     const contactLink = !isGroup && contactLinkMessage(body, accountOrigin ?? location.origin);
     const original = quote && visibleThread?.messages.find(row => row.id === quote.id);
     return <>
       {quote && <ReplyQuote target={{ ...quote, text: authors.get(quote.id)?.body ?? quote.text, name: original ? senderName(original) : title }} jump={jumpToQuote} />}
-      {contactLink ? <>{contactLink.prefix && <RichText text={contactLink.prefix} />}{contactLink.card}</> : <RichText text={body} />}
+      {cards ?? (!body && t("composer.localOnly"))}
+      {contactLink ? <>{contactLink.prefix && <RichText text={contactLink.prefix} />}{contactLink.card}</> : body && <RichText text={body} />}
     </>;
   }
   function replyContent(message: OwnedWorkspaceThread["messages"][number]) {
@@ -522,6 +542,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
     const bubble = <div key={message.id} data-testid="web-owned-chat-message" data-message-id={message.id} data-author={message.role}
       className="web-message web-agent-reply" tabIndex={-1}>
       {sender && <div className="group-message-sender" dir="auto">{sender.contact.name}</div>}
+      {files.cards(message)}
       <RichText text={sender?.body ?? message.text} />
       {actions(message)}
       {excerptTargets && thread && !thread.truncated && thread.readRequestId && message.text.trim() &&
@@ -678,17 +699,24 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
         limit={10000} locked={draftBlocked || !!pending} />}
       {replyTarget && <ReplyPreview editor={composerInput} {...replyTarget} cancel={() => setReplyTarget(undefined)} />}
       {mentions.picker}
-      <ChatComposer tools={<>{mentions.button}<ComposerEmojiButton input={composerInput} onChange={mentions.insertEmoji} disabled={draftBlocked} />
+      {files.preview}
+      {paste.dropped > 0 && <small role="status" data-testid="web-owned-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</small>}
+      {controlDraft && <small role="status">{controlCharactersNotice()}
+        <button type="button" className="im-text-button" data-testid="web-owned-control-cleanup"
+          onClick={() => { setDraft(stripControlCharacters(draft)); composerInput.current?.focus(); }}>{t("friends.chat.cleanControl")}</button>
+      </small>}
+      <ChatComposer onFiles={files.onFiles} tools={<>{files.tools}{mentions.button}<ComposerEmojiButton input={composerInput} onChange={mentions.insertEmoji} disabled={draftBlocked} />
         {localControls?.permissions}
         {(choices.length > 0 || directoryKey) && <select className="web-owned-directory" data-testid="web-owned-directory"
-          aria-label={t("webworkspace.chat.directory.label")} disabled={!thread} title={sourceName} value={directoryKey}
+          aria-label={t("webworkspace.chat.directory.label")} disabled={!thread || files.hasFiles || !!files.activity} title={sourceName} value={directoryKey}
           onChange={event => setSelection({ scope: directoryScope, key: event.target.value })}>
           <option value="">{t("webworkspace.chat.directory.dedicated")}</option>
           {directoryUnavailable && <option value={directoryKey} disabled>{thread ? t("webworkspace.chat.directory.unavailableOption") : t("webworkspace.chat.directory.confirming")}</option>}
           {choices.map(item => <option key={item.key} value={item.key}>{item.name} · {sourceName ?? t("webworkspace.chat.directory.sourceFallback")}</option>)}
         </select>}</>}
-        send={<ChatSendButton testId="web-owned-chat-send" label={t("runner.send")} sending={false} disabled={draftBlocked || directoryUnavailable || !draft.trim()} />}>
-        <textarea ref={composerInput} aria-label={t("webworkspace.chat.composer.label")} rows={1} maxLength={10000} value={draft}
+        send={<ChatSendButton testId="web-owned-chat-send" label={files.retry ? t("messenger.composer.retrySend") : t("runner.send")}
+          sending={files.activity === "send"} disabled={draftBlocked || directoryUnavailable || files.disabled || controlDraft || (!draft.trim() && !files.hasFiles)} />}>
+        <textarea ref={composerInput} aria-label={t("webworkspace.chat.composer.label")} rows={1} maxLength={10000} value={draft} onPaste={paste.onPaste}
           {...mentions.editor} onKeyDown={event => {
             mentions.keyDown(event);
             if (!event.defaultPrevented) submitComposerOnEnter(event);

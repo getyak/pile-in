@@ -1,13 +1,67 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { ImagePlus } from "lucide-react";
+import { transferredFiles } from "./composer-files";
 import { useI18n } from "./use-i18n";
 import "./chat-composer.css";
 
-export function ChatComposer({ children, tools, send }: {
+export function ComposerImagePicker({ testId, onFiles, disabled, multiple = true }: {
+  testId: string; onFiles(files: File[]): void; disabled?: boolean; multiple?: boolean;
+}) {
+  const { t } = useI18n();
+  return <label className="im-icon im-file-button" title={t("composer.images")}>
+    <ImagePlus size={18} aria-hidden="true" />
+    <input type="file" multiple={multiple} accept="image/*" aria-label={t("composer.images")} data-testid={testId}
+      disabled={disabled} onChange={event => {
+        const files = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = "";
+        if (files.length) onFiles(files);
+      }} />
+  </label>;
+}
+
+export function ChatComposer({ children, tools, send, onFiles }: {
+  onFiles?(files: File[]): void;
   children: ReactNode;
   tools?: ReactNode;
   send: ReactNode;
 }) {
-  return <div className="chat-composer">
+  const { t } = useI18n();
+  const [dragging, setDragging] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  function receive(data: DataTransfer) {
+    const files = transferredFiles(data);
+    if (!files.length || !onFiles) { setUnavailable(true); return; }
+    setUnavailable(false);
+    onFiles(files);
+  }
+  return <div className="chat-composer" data-dragging={dragging || undefined}
+    onInputCapture={() => setUnavailable(false)} onClickCapture={() => setUnavailable(false)}
+    onPasteCapture={event => {
+      const data = event.clipboardData;
+      if (!data?.types.includes("Files") && !data?.files?.length && !Array.from(data?.items ?? []).some(item => item.kind === "file")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      receive(data);
+    }}
+    onDragOver={event => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = onFiles ? "copy" : "none";
+      setDragging(!!onFiles);
+    }}
+    onDragLeave={event => {
+      if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+    }}
+    onDrop={event => {
+      setDragging(false);
+      if (!event.dataTransfer.types.includes("Files") && !event.dataTransfer.files.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      receive(event.dataTransfer);
+      event.currentTarget.querySelector("textarea")?.focus();
+    }}>
+    {dragging && <div className="chat-composer-drop">{t("composer.drop")}</div>}
+    {unavailable && <small className="chat-composer-feedback" role="status" data-testid="composer-files-unavailable">{t("composer.unavailable")}</small>}
     <div className="chat-composer-editor">{children}</div>
     <div className="chat-composer-actions">
       <div className="chat-composer-tools">{tools}</div>

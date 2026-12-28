@@ -171,3 +171,24 @@
 
 .im-composer-reconnect { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; padding: 4px 0 8px; font-size: 12px; line-height: 1.5; color: var(--im-muted); }
 .im-composer-reconnect .im-text-button { min-height: var(--pile-control-size); min-width: var(--pile-control-size); }
+
+.chat-composer-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border: 2px dashed var(--composer-accent);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--composer-accent) 7%, var(--composer-paper));
+  color: var(--composer-accent);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.chat-composer-feedback {
+  color: var(--composer-muted);
+  padding: 4px 8px;
+  font-size: 12px;
+}

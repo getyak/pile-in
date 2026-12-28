@@ -6,7 +6,7 @@ import { agentPageKey } from "./friends-account-state";
 import type { TurnReactionCommand, TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, BookOpen, Bot, Download, Paperclip, Trash2 } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { key, RequestError } from "./api";
@@ -745,10 +745,8 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     }
   }
 
-  async function attachFiles(event: ChangeEvent<HTMLInputElement>) {
-    const selected = Array.from(event.currentTarget.files ?? []);
-    event.currentTarget.value = "";
-    if (!selected.length) return;
+  async function attachFiles(selected: File[]) {
+    if (!selected.length || routing || readingFiles || hosted) return;
     setActionError("");
     setReadingFiles(true);
     try {
@@ -1094,9 +1092,12 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
       <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />
       {reply && <ReplyPreview editor={composerInput} {...reply} cancel={() => setReply(undefined)} />}
       <AgentComposer name={agent.name} input={composerInput} draft={draft} change={updateDraft} routing={routing}
-        onPaste={routing ? undefined : paste.onPaste} tools={<>
+        onPaste={routing ? undefined : paste.onPaste} onFiles={routing || readingFiles || hosted ? undefined : attachFiles} tools={<>
         {!hosted && <><input ref={fileInput} type="file" accept={agentFileAccept} multiple hidden
-          data-testid="web-agent-file-input" disabled={routing || readingFiles} onChange={event => void attachFiles(event)} />
+          data-testid="web-agent-file-input" disabled={routing || readingFiles} onChange={event => {
+            void attachFiles(Array.from(event.currentTarget.files ?? []));
+            event.currentTarget.value = "";
+          }} />
         <button type="button" className="im-icon" aria-label={t("webchat.file.attach")} title={t("webchat.file.attachTitle")}
           data-testid="web-agent-attach" disabled={routing || readingFiles} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />

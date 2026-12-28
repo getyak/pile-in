@@ -380,10 +380,10 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
     {contactCard && <MatrixSharedContactCard card={contactCard} onRemove={removeCard} />}
     <MatrixMediaComposer scope={{ roomId, expectedAccount: mxid, expectedDeviceId: deviceId }} act={act} drafts={mediaDrafts}
       disabled={sending || Boolean(agentId || hasCard)} onSent={onSent}>
-      {({ tools, preview }) => <>
+      {({ tools, preview, onFiles }) => <>
         {preview}
         <form onSubmit={submit}>
-          <ChatComposer tools={<>
+          <ChatComposer onFiles={onFiles} tools={<>
             {tools}
             {!agentId && !hasCard && (["share", "ask"] as const).map(action => {
               if (!(action === "share" ? sharing : agents?.length && !draft.mentions?.length)) return null;

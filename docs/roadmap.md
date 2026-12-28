@@ -6,6 +6,7 @@
 
 请在 [getyak/pile-in 的发布页](https://github.com/getyak/pile-in/releases)选择版本，核对对应的安装包、SHA-256 和 `release.json`。本机构建和正式分发使用不同的[签名与更新流程](../apps/desktop/README.md#macos-updates)。
 
+- [Mac alpha.38](releases/0.2.0-alpha.38.md) 在来源 Mac 的账号会话中直接添加图片、文件和语音。粘贴或拖入后可预览，确认发送前可逐个移除。
 - [Mac alpha.37](releases/0.2.0-alpha.37.md) 包含上一版的名片和会话改进。Mac 退出账号时即使先显示加载状态，也会在登录入口出现后恢复键盘焦点。
 - [Mac alpha.36](releases/0.2.0-alpha.36.md) 优化了名片、模型选择、联系人和会话操作。在「我」中返回时，键盘焦点回到刚才操作的按钮。
 - [Mac alpha.35](releases/0.2.0-alpha.35.md) 修复了退出期间误报离线、后台刷新覆盖手动重连的问题。工作区连接异常时会区分服务停止、通信失败和超时。

@@ -21,6 +21,7 @@ import { isLoopbackHost } from './loopback.mjs';
 import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now, terminal } from './store.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
+import { groupReplyBody } from './workspace-agent-chats.mjs';
 import { bindChatAttachments, chatAttachmentLimit, chatMessageFileLimit, draftChatAttachment, readChatAttachment, removeDraftChatAttachment, stageChatAttachment } from './chat-attachments.mjs';
 import { PersonalWorker, codexAvailable, validatedPlannedAction } from './runtime.mjs';
 import { discoverMCP, initializeMCP, inspectMCPEndpoint, readMCPCatalog } from './mcp-sdk.mjs';
@@ -716,9 +717,18 @@ export async function createPersonalServer(options = {}) {
     if (binary) bindChatAttachments(store, threadId, result.messages.findLast(message => message.role === 'user'));
     return result;
   };
+  const checkAttachmentScope = (thread, body) => {
+    if (!Object.hasOwn(body, 'accountAttachment')) return;
+    const expected = mobileCompanion?.localAttachmentScope(thread);
+    if (!expected || !Object.entries(expected).every(([key, value]) => body.accountAttachment?.[key] === value)) {
+      throw new APIError(409, 'attachment_audience_changed', t('composer.changed'));
+    }
+  };
   const projectTimeline = thread => {
+    const accountAttachment = mobileCompanion?.localAttachmentScope(thread);
     const cards = creation.forThread(thread.id);
     return { ...(thread.agentDirect && !agentPair(thread, store) && { agentDirect: undefined }),
+      ...(accountAttachment && { accountAttachment, accountAttachmentIds: mobileCompanion.localAttachmentIds(thread, accountAttachment) }),
       creation: cards, timelineOrder: store.conversationOrder.project(thread, cards) };
   };
   const localTextSendReceipt = 'local_text_send_receipt';
@@ -1734,7 +1744,8 @@ export async function createPersonalServer(options = {}) {
         }
         if (method === 'POST' && !attachmentId) {
           const body = await readJSON(request, Math.ceil(chatAttachmentLimit / 3) * 4 + 4096);
-          if (Object.keys(body).some(key => !['name', 'mime', 'data', 'uploadId'].includes(key))) invalid(t('servercore.attachment.unsupportedFields'));
+          checkAttachmentScope(store.require('thread', threadId), body);
+          if (Object.keys(body).some(key => !['name', 'mime', 'data', 'uploadId', 'accountAttachment'].includes(key))) invalid(t('servercore.attachment.unsupportedFields'));
           if (playrooms.current(threadId)?.state === 'published') throw new APIError(409, 'attachment_chat_scope', t('servercore.attachment.publicGroupText'));
           return json(response, 201, stageChatAttachment(store, threadId, body));
         }
@@ -1771,10 +1782,12 @@ export async function createPersonalServer(options = {}) {
         }
         store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
+          checkAttachmentScope(thread, body);
           const originalLength = thread.messages.length;
           if (thread.kind) {
             const workingProject = Object.hasOwn(body, 'workingProjectId') ? executionProjects.accept(thread, body.workingProjectId) : null;
-            const accepted = appendChatMessage(thread, body, { workingProject: managedOnce ? null : workingProject, managedOnce, ownerArtifactHandoff: true });
+            const accountGroupReply = body.accountAttachment && thread.kind === 'group' && typeof body.text === 'string' ? groupReplyBody(body.text) : undefined;
+            const accepted = appendChatMessage(thread, body, { accountGroupReply, workingProject: managedOnce ? null : workingProject, managedOnce, ownerArtifactHandoff: true });
             const next = accepted.runs.at(-1);
             if (typeof body.steerRunId === 'string' && accepted.kind === 'direct' && next?.status === 'queued' &&
                 next.messageId === accepted.messages[originalLength]?.id && !body.workspaceFiles?.length &&

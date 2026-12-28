@@ -1,3 +1,4 @@
+import { ComposerImagePicker } from "./ChatComposer";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AudioLines, Download, File as FileIcon, ImageIcon, Paperclip, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
@@ -56,7 +57,7 @@ function useMediaUrl(blob?: Blob) {
 
 export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, children }: {
   scope: MediaScope; act: MatrixAction; drafts: MatrixMediaDrafts; disabled: boolean; onSent(snapshot: MatrixSnapshot): void;
-  children(parts: { tools: ReactNode; preview: ReactNode }): ReactNode;
+  children(parts: { tools: ReactNode; preview: ReactNode; onFiles?: (files: File[]) => void }): ReactNode;
 }) {
   useI18n();
   const input = useRef<HTMLInputElement>(null);
@@ -89,12 +90,20 @@ export function MatrixMediaComposer({ scope, act, drafts, disabled, onSent, chil
     }
   }
 
+  const available = !disabled && !recording && !draft;
+  function add(files: File[]) {
+    if (!available || drafts.read(scope.roomId)) return;
+    if (files.length !== 1 || !files[0]) { setError(t("composer.tooMany", { count: 1 })); return; }
+    attach(files[0]);
+  }
   return children({
+    onFiles: available ? add : undefined,
     tools: <>
+      <ComposerImagePicker testId="matrix-photo-input" onFiles={add} multiple={false} disabled={!available} />
       <input ref={input} type="file" hidden data-testid="matrix-media-input" onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = "";
-        if (file && !disabled && !draft && !recording) attach(file);
+        if (file) add([file]);
       }} />
       <button type="button" className="im-icon" title={t("chatmedia.media.action.attach")} aria-label={t("chatmedia.media.action.attach")} data-testid="matrix-attach"
         disabled={disabled || status !== "idle" || recording || Boolean(draft)} onClick={() => input.current?.click()}><Paperclip size={18} /></button>

@@ -9,20 +9,20 @@ import type { OwnedWorkspaceThread } from "./web-agent-api";
 
 // Only the publishing Mac can edit its contacts and inspect execution details.
 // Never join a remote conversation to this Mac by title, display name or ID alone.
-export function useOwnedGroup(account: string | undefined, summary: ThreadSummary | undefined, version?: string) {
-  const [loaded, setLoaded] = useState<{ account: string; group: Thread }>();
+export function useOwnedDetail(account: string | undefined, summary: ThreadSummary | undefined, version?: string) {
+  const [loaded, setLoaded] = useState<{ account: string; thread: Thread }>();
   const id = summary?.id;
   useEffect(() => {
     if (!account || !id) return;
     let current = true;
-    void api<Thread>(`/threads/${id}`).then(group => {
-      if (current && group.id === id && group.kind === "group" && !group.taskTeam && !group.agentDirect) {
-        setLoaded({ account, group });
+    void api<Thread>(`/threads/${id}`).then(thread => {
+      if (current && thread.id === id && thread.kind === summary?.kind && !thread.taskTeam && !thread.agentDirect) {
+        setLoaded({ account, thread });
       }
     }).catch(() => { /* The synced history remains readable without local detail. */ });
     return () => { current = false; };
-  }, [account, id, summary?.version, version]);
-  return loaded && loaded.account === account && loaded.group.id === id ? loaded.group : undefined;
+  }, [account, id, summary?.kind, summary?.version, summary?.updatedAt, version]);
+  return loaded && loaded.account === account && loaded.thread.id === id ? loaded.thread : undefined;
 }
 
 export type LocalGroup = {

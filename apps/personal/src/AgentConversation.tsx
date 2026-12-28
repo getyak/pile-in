@@ -108,13 +108,13 @@ export function AgentTurn({ turn, writing, name, desktop, interactive, saveReact
   </>;
 }
 
-export function AgentComposer({ desktop, input, name, draft, change, routing, onPaste, tools, send }: {
+export function AgentComposer({ desktop, input, name, draft, change, routing, onPaste, onFiles, tools, send }: {
   desktop?: boolean; input: RefObject<HTMLTextAreaElement | null>; name: string; draft: string; change(text: string): void;
-  routing: boolean; onPaste?: ClipboardEventHandler<HTMLTextAreaElement>; tools?: ReactNode; send: ReactNode;
+  routing: boolean; onFiles?(files: File[]): void; onPaste?: ClipboardEventHandler<HTMLTextAreaElement>; tools?: ReactNode; send: ReactNode;
 }) {
   const { t } = useI18n();
   const label = desktop ? t("friends.chat.composerPlaceholder") : t("webchat.composer.label", { name });
-  return <ChatComposer tools={<>{tools}<ComposerEmojiButton disabled={routing} input={input} onChange={change} /></>} send={send}>
+  return <ChatComposer onFiles={onFiles} tools={<>{tools}<ComposerEmojiButton disabled={routing} input={input} onChange={change} /></>} send={send}>
     <textarea ref={input} aria-label={label} rows={1} maxLength={4000} placeholder={label}
       data-testid={desktop ? "im-message-input" : "web-agent-input"} readOnly={routing} value={draft}
       onChange={event => change(event.target.value)} onPaste={onPaste} onKeyDown={submitComposerOnEnter} />

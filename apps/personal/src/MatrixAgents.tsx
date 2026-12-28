@@ -637,7 +637,10 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
           composerInput.current?.focus();
         }}>{t("friends.chat.cleanControl")}</button></p>}
       <form data-testid="matrix-agent-call-form" onSubmit={event => { event.preventDefault(); void send(); }}>
-        <ChatComposer tools={<>
+        <ChatComposer onFiles={checklistDisabled || checklist ? undefined : files => {
+          if (files.length === 1) void selectChecklist(files[0]);
+          else setChecklistError(t("composer.tooMany", { count: 1 }));
+        }} tools={<>
           <CallerFolderPicker value={projectId} onChange={setProjectId} disabled={folderDisabled}
             disabledHint={!canUseFolder ? t("matrixagents.chat.folderUnavailable") : undefined} />
           <input hidden type="file" accept=".txt,.md" ref={checklistPicker} data-testid="matrix-agent-checklist-file"

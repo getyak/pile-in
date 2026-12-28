@@ -1,3 +1,4 @@
+import { transferFiles } from './composer-transfer.mjs';
 import { checkTargets } from './control-targets.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -269,8 +270,8 @@ try {
   wave.writeUInt16LE(8, 34);
   wave.write('data', 36);
   wave.writeUInt32LE(800, 40);
+  await transferFiles(groupComposer, [{ name: 'First photo.png', mimeType: 'image/png', buffer: photo }]);
   await page.getByTestId('friends-media-input').setInputFiles([
-    { name: 'First photo.png', mimeType: 'image/png', buffer: photo },
     { name: 'Review notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Notes for review') },
     { name: 'Audio note.wav', mimeType: 'audio/wav', buffer: wave },
   ]);

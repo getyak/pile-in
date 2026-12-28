@@ -9,6 +9,7 @@ export type ArtifactHandoffDraft = { artifactId: string; revisionId: string; age
 export type ConversationDraft = {
   text: string;
   attachments: Attachment[];
+  audience?: string;
   replyTo?: string;
   workspaceFiles?: WorkspaceReference[];
   artifactHandoff?: ArtifactHandoffDraft;
