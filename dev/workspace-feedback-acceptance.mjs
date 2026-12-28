@@ -35,6 +35,7 @@ try {
   const capture = name => page.screenshot({ path: join(output, name + '.png') });
   const errors = [];
   page.on('pageerror', error => errors.push(error.name));
+  page.on('console', msg => { if (['error', 'warning'].includes(msg.type())) errors.push(msg.type()); });
   await page.addInitScript(() => {
     localStorage.setItem('pile-in.locale', 'en');
     const fixture = window.fixture = { account: false, disconnected: false, restarts: 0 };
@@ -47,6 +48,14 @@ try {
         throw new Error("Error invoking remote method 'agentstudio:personal:restart': Error: System credential encryption is unavailable; no sign-in was started. Restore it and try again.");
       },
       request: async ({ path, method, body }) => {
+        if (path === '/api/bootstrap?discover=0' || path === '/api/health') {
+          if (fixture.ipcFailure) throw new Error('Error invoking remote method: private diagnostic');
+          if (fixture.hint) return { status: 503, body: { error: { code: 'personal_runtime_unavailable', hint: fixture.hint } } };
+          if (fixture.block && path.startsWith('/api/bootstrap')) {
+            fixture.reads++;
+            await new Promise(resolve => fixture.pending.push(resolve));
+          }
+        }
         if (fixture.failRefresh && path === '/api/integrations/refresh') throw new TypeError('Failed to fetch');
         if (fixture.disconnected && path === '/api/local-first/ui' && !fixture.failLocal) return { status: 200, body: {} };
         if (fixture.disconnected) return { status: 503, body: { error: { code: 'native_restore_failed', hint: 'credentials_unavailable' } } };
@@ -60,7 +69,10 @@ try {
       },
     };
   });
+  await page.clock.install();
   await page.goto(base);
+  expect(new URL(page.url()).origin).toBe(base);
+  await expect(page).toHaveTitle(/Pile In/);
   await expect(by('im-welcome-start')).toBeVisible();
   await expect(by('im-account-retry')).toBeVisible();
   const sync = await by('im-account-sync').boundingBox();
@@ -136,6 +148,38 @@ try {
   await expect(by('im-notices')).toHaveCount(0);
   await expect(draft).toHaveValue('Keep this draft');
   await capture('05-recovered');
+  // A denied bridge cannot repair itself by forcing a healthy utility to stop.
+  const beforeBridgeFailure = await page.evaluate(() => { window.fixture.ipcFailure = true; return window.fixture.restarts; });
+  await focus();
+  await expect(reconnect).toBeVisible();
+  await reconnect.click();
+  await expect(reconnect).toBeEnabled();
+  await capture('05a-bridge');
+  await expect(by('im-connection-warning')).toContainText('desktop app');
+  await expect(by('im-app')).not.toContainText(/private diagnostic|Still offline/);
+  expect(await page.evaluate(() => window.fixture.restarts)).toBe(beforeBridgeFailure);
+  await page.evaluate(() => { window.fixture.ipcFailure = false; window.fixture.hint = 'workspace_timeout'; });
+  await focus();
+  await expect(by('im-connection-warning')).toContainText('timed out');
+  await reconnect.click();
+  await expect(by('im-connection-warning')).toContainText('Quit and reopen');
+  await capture('05b-timeout');
+  await page.evaluate(() => { Object.assign(window.fixture, { hint: '', block: true, reads: 0, pending: [] }); });
+  await reconnect.click();
+  await expect.poll(() => page.evaluate(() => window.fixture.reads)).toBe(1);
+  // Several invalidations must neither supersede recovery nor drop the trailing read.
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.clock.runFor(100);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.clock.runFor(100);
+  expect(await page.evaluate(() => window.fixture.reads)).toBe(1);
+  await page.evaluate(() => window.fixture.pending.shift()());
+  await expect.poll(() => page.evaluate(() => window.fixture.reads)).toBe(2);
+  await expect(reconnect).toHaveCount(0);
+  expect(await page.evaluate(() => window.fixture.restarts)).toBe(beforeBridgeFailure);
+  await expect(draft).toHaveValue('Keep this draft');
+  await page.evaluate(() => { window.fixture.block = false; window.fixture.pending.shift()(); });
+  await capture('05c-recovered');
   // Losing the workspace during a separate action must not overwrite its result.
   await page.evaluate(() => { window.fixture.threadError = true; });
   await by(/^im-chat-thr_/).first().click();

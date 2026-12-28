@@ -22,6 +22,9 @@ export async function api<T>(
       ...(body === undefined ? {} : { body }),
     }).catch((error: unknown) => {
       if (path === "/friends") throw friendsTransportError(error);
+      if ((path === "/health" || path === "/bootstrap?discover=0") && !(error instanceof RequestError)) {
+        throw new RequestError(t("messenger.connection.bridge"), "personal_runtime_unavailable", 503, { hint: "workspace_ipc" });
+      }
       // Preserve the transport failure type. A rejected IPC call has no HTTP receipt.
       if (error instanceof Error && !(error instanceof RequestError)) {
         const message = noticeText(error.message, t("common.error.workspaceUnreachable"));

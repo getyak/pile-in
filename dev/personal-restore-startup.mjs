@@ -64,7 +64,8 @@ try {
   const health = await Promise.race([api('/health'), new Promise((_, reject) => { const timer = setTimeout(() => reject(new Error('Saved web page blocked local backend startup')), 8000); timer.unref(); })]);
   check('saved web connector restores while a page resource never finishes');
   const bootstrap = await api('/bootstrap');
-  expect(bootstrap.connections).toHaveLength(1); expect(bootstrap.threads).toHaveLength(0);
+  expect(bootstrap.connections).toHaveLength(1);
+  expect(bootstrap.threads.filter(thread => thread.id !== bootstrap.workspace.guideThreadId)).toHaveLength(0);
   check('owned local backend and connection registration are available without a model call');
   const native = await page.evaluate(() => window.agentStudioPersonal.nativeIntegration({ kind: 'services' }));
   expect(native.instances).toHaveLength(1);
@@ -77,7 +78,22 @@ try {
   await page.getByTestId('im-nav-contacts').click();
   await expect(page.getByTestId('im-main')).toContainText('确认对方身份后发送好友申请');
   await page.screenshot({ path: join(output, 'restored-workspace.png') });
-  const at = Date.now(); await application.close(); application = null;
+  const at = Date.now();
+  const closed = application.waitForEvent('close');
+  const hiddenAtQuit = await application.evaluate(({ app, BrowserWindow }) => {
+    // Automation windows are already invisible. Observe the real hide call
+    // without bringing the app to the foreground or waiting for shutdown.
+    const win = BrowserWindow.getAllWindows().find(candidate => candidate.webContents.getURL().startsWith('file://'));
+    let hidden = false;
+    const hide = win.hide.bind(win);
+    win.hide = () => { hidden = true; hide(); };
+    app.quit();
+    return hidden;
+  });
+  await closed;
+  application = null;
+  expect(hiddenAtQuit).toBe(true);
+  check('quit withdraws the inbox before work drains so it cannot offer a broken reconnect');
   expect(Date.now() - at).toBeLessThan(8000);
   check('quit closes the owned loading session without waiting for its network response');
   expect(errors).toEqual([]); check('no renderer exceptions');

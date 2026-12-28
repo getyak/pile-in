@@ -651,6 +651,7 @@ function Messenger() {
   const sendingRef = useRef<false | { threadId: string; clientId: unknown }>(false), syncing = useRef(0), threadFetch = useRef(0), mounted = useRef(true);
   const viewEpoch = useRef(0);
   const lastFullRefresh = useRef(0);
+  const pendingBootstrap = useRef<Promise<boolean> | undefined>(undefined);
   const [notificationPrefs, setNotificationPrefs] = useState<PersonalNotificationPreferences>();
   const [notificationRouting, setNotificationRouting] = useState(false);
   const [notificationFocus, setNotificationFocus] = useState<PersonalNotificationTarget | null>(null);
@@ -883,6 +884,11 @@ function Messenger() {
       }
       return false;
     });
+    if (desktop) {
+      pendingBootstrap.current = workspace;
+      const clear = () => { if (pendingBootstrap.current === workspace) pendingBootstrap.current = undefined; };
+      void workspace.then(clear, clear);
+    }
     const details = Promise.all([
       workspace.then(async refreshed => {
         const id = currentId.current;
@@ -1196,8 +1202,24 @@ function Messenger() {
     const url = new URL(location.href);
     if (url.searchParams.has("workspace")) { url.searchParams.delete("workspace"); history.replaceState(null, "", url); }
     let timer: ReturnType<typeof setTimeout> | undefined, fullTimer: ReturnType<typeof setTimeout> | undefined;
+    let live = true;
+    let queued: Promise<boolean> | undefined;
+    // A periodic refresh or the worker's ready event must not supersede
+    // a slow bootstrap, particularly the one just requested by Reconnect.
+    const refreshWhenReady = () => {
+      const pending = pendingBootstrap.current;
+      if (!pending) return refreshSafely();
+      if (queued === pending) return;
+      queued = pending;
+      const trailing = () => {
+        if (queued !== pending) return;
+        queued = undefined;
+        if (live && !pendingBootstrap.current) invalidate();
+      };
+      void pending.then(trailing, trailing);
+    };
     const invalidate = () => {
-      if (timer) return;
+      if (timer || !live) return;
       timer = setTimeout(() => {
         timer = undefined;
         if (libraryVisible.current) refreshLibrary();
@@ -1208,17 +1230,22 @@ function Messenger() {
           });
           if (!fullTimer) fullTimer = setTimeout(() => {
             fullTimer = undefined;
-            refreshSafely();
+            refreshWhenReady();
           }, Math.max(20, 1000 - (Date.now() - lastFullRefresh.current)));
         } else {
           clearTimeout(fullTimer);
           fullTimer = undefined;
-          refreshSafely();
+          refreshWhenReady();
         }
       }, 80);
     };
-    const changed = (event?: { threadId?: string; progressOnly?: boolean }) => {
-      if (event?.progressOnly && event.threadId) onProgress(event.threadId);
+    const changed = (event?: { threadId?: string; progressOnly?: boolean; friendsAccountChanged?: boolean }) => {
+      // A new account must supersede reads belonging to the previous one.
+      if (desktop && event?.friendsAccountChanged) {
+        queued = undefined;
+        if (libraryVisible.current) refreshLibrary();
+        refreshSafely();
+      } else if (event?.progressOnly && event.threadId) onProgress(event.threadId);
       else invalidate();
     };
     const unsubscribe = desktop?.onChanged(changed);
@@ -1244,7 +1271,7 @@ function Messenger() {
     document.addEventListener("visibilitychange", visible); window.addEventListener("focus", visible); window.addEventListener("online", invalidate);
     const offline = () => setIssue("offline");
     if (!desktop) window.addEventListener("offline", offline);
-    return () => { mounted.current = false; clearTimeout(timer); clearTimeout(fullTimer); clearInterval(interval); events?.close(); unsubscribe?.(); document.removeEventListener("visibilitychange", visible); window.removeEventListener("focus", visible); window.removeEventListener("online", invalidate); window.removeEventListener("offline", offline); };
+    return () => { live = false; mounted.current = false; clearTimeout(timer); clearTimeout(fullTimer); clearInterval(interval); events?.close(); unsubscribe?.(); document.removeEventListener("visibilitychange", visible); window.removeEventListener("focus", visible); window.removeEventListener("online", invalidate); window.removeEventListener("offline", offline); };
   }, [desktop, refreshSafely, loadThread, refreshLibrary, onProgress]);
   useEffect(() => {
     const navigate = () => {
@@ -1889,7 +1916,10 @@ function Messenger() {
       catch (error) {
         // Re-read the authoritative bootstrap even when restart rejects. Its
         // recovery hint is safe to display and can change between attempts.
-        if (workspaceIssue(error)) await desktop.restart().catch(() => {});
+        const failure = workspaceIssue(error);
+        // IPC rejection or a malformed reply doesn't establish a stopped worker.
+        if (failure === "stopped" || failure === "offline" || failure === "credentials" || failure === "restoreFailed")
+          await desktop.restart().catch(() => {});
       }
     }
     const result = await refreshWorkspace(false);
