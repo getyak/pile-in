@@ -157,8 +157,12 @@ try {
   await capture('06-combined');
   await checkRecoveryAction(by('im-dismiss-error'));
   await expect(by('im-dismiss-error')).toHaveAccessibleDescription('Access to this chat changed.');
-  await by('im-dismiss-error').click();
+  await by('im-dismiss-error').press('Enter');
   await expect(by('im-error')).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(more).toHaveCount(0);
+  await expect(reconnect).toBeFocused();
   await expect(reconnect).toBeVisible();
 
   await page.evaluate(() => { window.fixture.failLocal = true; window.fixture.threadError = false; });
@@ -175,6 +179,27 @@ try {
   await expect(by('im-dismiss-local-warning')).toHaveAccessibleDescription(/Unsaved changes/);
   await checkRecoveryAction(reconnect);
   await checkRecoveryAction(more);
+  // The minimum desktop window at 200% zoom has a much narrower title bar.
+  await page.setViewportSize({ width: 380, height: 260 });
+  await capture('07-zoomed');
+  const zoomedBar = await by('im-notices').boundingBox();
+  expect(zoomedBar.x).toBeGreaterThanOrEqual(50);
+  expect(zoomedBar.x + zoomedBar.width).toBeLessThanOrEqual(380);
+  expect((await by('im-local-save-warning-text').boundingBox()).width).toBeGreaterThan(48);
+  let right = zoomedBar.x;
+  for (const button of [reconnect, by('im-dismiss-local-warning'), more]) {
+    await checkRecoveryAction(button);
+    const rect = await button.boundingBox();
+    expect(rect.x).toBeGreaterThanOrEqual(right);
+    right = rect.x + rect.width;
+  }
+  expect(right).toBeLessThanOrEqual(zoomedBar.x + zoomedBar.width);
+  await more.click();
+  await expect(by('im-connection-warning')).toBeVisible();
+  await capture('07-zoomed-open');
+  expect(await by('im-notices').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await more.press('Escape');
+  await page.setViewportSize({ width: 900, height: 650 });
   await more.click();
   await expect(by('im-connection-warning')).toBeVisible();
   await expect(by('im-error')).toHaveCount(0);

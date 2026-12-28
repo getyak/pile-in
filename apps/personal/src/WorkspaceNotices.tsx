@@ -81,24 +81,36 @@ function NoticeList({ notices }: { notices: Notice[] }) {
   const label = t(open ? "messenger.banner.collapse" : "messenger.banner.expand");
   const hidden = open ? [] : notices.slice(1);
   const reconnect = hidden.find(item => item.id === "im-connection-warning");
+  const collapse = () => {
+    setOpen(false);
+    // When one alert remains, the disclosure may disappear as soon as it closes.
+    const focus = notices.length === 1 && !clipped
+      ? root.current?.querySelector<HTMLButtonElement>(".im-notice button")
+      : toggle.current;
+    focus?.focus();
+  };
   return <div className="im-notices" data-testid="im-notices" ref={root} onKeyDown={event => {
-    if (open && event.key === "Escape") { event.stopPropagation(); setOpen(false); toggle.current?.focus(); }
+    if (open && event.key === "Escape") { event.stopPropagation(); collapse(); }
   }}>
     <div className="im-notice-surface" data-open={open}>
       <div className="im-notice-items">
         {(open ? notices : [first]).map(item => <div key={item.id} role={item.urgent ? "alert" : "status"} className="im-notice" data-testid={item.id}>
           <span className="im-notice-icon" aria-hidden="true">{item.icon}</span>
-          <span id={`${copyId}-${item.id}`} className="im-notice-copy" ref={item === first ? summary : undefined}>{item.text}</span>
+          <span id={`${copyId}-${item.id}`} data-testid={`${item.id}-text`} className="im-notice-copy"
+            ref={item === first ? summary : undefined}>{item.text}</span>
           {reconnect?.action}
           {item.dismiss ? <button type="button" className="im-notice-close"
             aria-label={t("messenger.banner.dismiss")} title={t("messenger.banner.dismiss")}
-            aria-describedby={`${copyId}-${item.id}`} data-testid={item.dismiss.id} onClick={item.dismiss.onClick}>
+            aria-describedby={`${copyId}-${item.id}`} data-testid={item.dismiss.id} onClick={() => {
+              if (open && notices.length > 1) toggle.current?.focus();
+              item.dismiss?.onClick();
+            }}>
             <X size={15} />
           </button> : item.action}
         </div>)}
       </div>
       {(open || clipped || notices.length > 1) && <button ref={toggle} type="button" className="im-notice-more" data-testid="im-notice-more"
-        aria-label={[label, ...hidden.map(item => item.text)].join(" ")} title={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+        aria-label={[label, ...hidden.map(item => item.text)].join(" ")} title={label} aria-expanded={open} onClick={open ? collapse : () => setOpen(true)}>
         {hidden.length > 0 && <span aria-hidden="true">+{hidden.length}</span>}<ChevronDown size={15} />
       </button>}
     </div>

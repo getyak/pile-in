@@ -1,6 +1,6 @@
 # Clients: screens, behaviour and test ids
 
-关闭错误或本地保存警告时，按钮的辅助说明关联到本条提示全文。账号同步重试、重连、展开和关闭提示的点击区至少为 44×44 CSS 像素。桌面端预留固定标题栏，提示出现或收起时保持输入区位置。浏览器仅在有提示时预留该行。
+关闭错误或本地保存警告时，按钮的辅助说明关联到本条提示全文（如 `im-local-save-warning-text`）。展开多条提示并关闭其中一条后，焦点回到展开按钮。按 Esc 收起时，若只剩一条短提示，焦点交给它的操作按钮。账号同步重试、重连、展开和关闭提示的点击区至少为 44×44 CSS 像素。桌面端预留固定标题栏，提示出现或收起时保持输入区位置。浏览器仅在有提示时预留该行。
 
 个人工作区的 `im-notices` 汇总连接状态 `im-connection-warning`、操作错误 `im-error` 和本地保存提示。用 `im-notice-more` 展开或收起长内容和其余提示，`im-dismiss-error` 单独关闭操作错误。重连按钮 `im-reconnect` 在请求期间标记 `aria-busy` 和 `aria-disabled`。仅账号同步失败时，`im-account-sync` 和 `im-account-retry` 位于列表滚动区域外。
 

@@ -223,6 +223,16 @@
   margin-top: 2px; max-width: min(680px, calc(100% - 16px)); -webkit-app-region: no-drag;
 }
 .im-native .im-notices { max-width: min(680px, calc(100% - 224px)); }
+/* At high zoom the traffic lights still occupy the same physical width. Keep
+   their share of a 760px window free without reserving it twice in CSS pixels. */
+@media (max-width: 680px) {
+  .im-native .im-notices {
+    justify-self: end;
+    margin-inline-end: 8px;
+    max-width: calc(85% - 8px);
+  }
+  .im-notices .im-notice { gap: 4px; padding-inline: 8px 2px; }
+}
 .im-notice-surface {
   display: flex; align-items: flex-start; border-radius: 12px;
   background: var(--im-paper); box-shadow: var(--im-row-shadow); color: var(--im-ink); font-size: 12px;
