@@ -70,6 +70,28 @@ try {
   await page.getByTestId('im-attach').setInputFiles(note);
   await expect(page.getByTestId('im-draft-file')).toHaveCount(3);
   assert.equal((await api('threads/' + id)).messages.filter(m => m.role === 'user').length, 0);
+  const windowSize = await app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const initial = { bounds: win.getBounds(), minimum: win.getMinimumSize(), zoom: win.webContents.getZoomFactor() };
+    win.setMinimumSize(0, 0);
+    win.setBounds({ width: 640, height: 780 });
+    win.webContents.setZoomFactor(2);
+    return initial;
+  });
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(320);
+  await editor.fill('看一下这几份资料\n第一份是截图\n还有两份文件');
+  for (const control of ['im-attach-image', 'im-attach', 'im-record', 'im-composer-emoji', 'web-owned-chat-send']) {
+    await expect(page.getByTestId(control)).toBeInViewport({ ratio: 1 });
+  }
+  await page.getByTestId('im-draft-remove-2').scrollIntoViewIfNeeded();
+  await expect(page.getByTestId('im-draft-remove-2')).toBeInViewport({ ratio: 1 });
+  await app.evaluate(({ BrowserWindow }, initial) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    win.webContents.setZoomFactor(initial.zoom);
+    win.setBounds(initial.bounds);
+    win.setMinimumSize(...initial.minimum);
+  }, windowSize);
+  await editor.fill('看一下这几份资料');
   if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, 'composer-draft.png') });
   await send.click();
   await expect(page.getByTestId('im-draft-file')).toHaveCount(0);

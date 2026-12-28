@@ -73,6 +73,21 @@
 .chat-composer-actions { justify-content: space-between; }
 .chat-composer-tools { flex: 1 1 auto; flex-wrap: wrap; }
 
+/* Keep all five tools beside Send at 320px without shrinking the hit targets. */
+@container agent-chat (max-width: 340px) {
+  .chat-composer-tools { column-gap: 2px; }
+}
+
+/* A multiline caption can need more height than a short Mac window has.
+   Let the scrollable attachment tray yield space to the editor first. */
+.agent-conversation .web-composer:has(> .im-draft-files) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.agent-conversation .web-composer:has(> .im-draft-files) > :not(.im-draft-files) { flex-shrink: 0; }
+.agent-conversation .web-composer > .im-draft-files { min-height: 54px; }
+
 .chat-composer .im-icon {
   display: inline-grid;
   place-items: center;
