@@ -218,7 +218,7 @@ function ArtifactShareDialog({ artifactId, revisionId, versionNumber, threads, n
       : t('artifactworkspace.notice.sharedPinned', { title: group.title, number: versionNumber }));
   }
 
-  return <Modal title={t('artifactworkspace.share.title')} className="im-dialog" onClose={() => { if (!busy) onClose(); }}>
+  return <Modal title={t('artifactworkspace.share.title')} className="im-dialog artifact-dialog" onClose={() => { if (!busy) onClose(); }}>
     <form className="artifact-share-form" data-testid="artifact-share-form" onSubmit={event => {
       event.preventDefault();
       void share();
@@ -234,7 +234,7 @@ function ArtifactShareDialog({ artifactId, revisionId, versionNumber, threads, n
         <input value={paths} disabled={busy} onChange={e => setPaths(e.target.value)} data-testid="artifact-share-paths" />
         <small className="im-field-hint">{t('artifactworkspace.share.pathsHint')}</small>
       </label>
-      <label className="artifact-checkbox">
+      <label className="artifact-checkbox" data-testid="artifact-share-follow-label">
         <input type="checkbox" checked={follow} disabled={busy} onChange={e => setFollow(e.target.checked)} data-testid="artifact-share-follow" />
         {t('artifactworkspace.share.followFuture')}
       </label>

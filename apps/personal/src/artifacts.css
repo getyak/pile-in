@@ -81,8 +81,9 @@
 .library-view-meta .library-origin,
 .artifact-tabs button,
 .artifact-version select,
-.artifact-file-layout button,
-:is(.artifact-share-form, .artifact-handoff) :is(.im-primary, select) {
+:is(.artifact-file-layout, .artifact-records, .artifact-document-options, .artifact-local-warning) button,
+.artifact-share-form .artifact-checkbox,
+:is(.artifact-share-form, .artifact-handoff) :is(.im-primary, select, .im-field input) {
   min-width: var(--pile-control-size, 44px);
   min-height: var(--pile-control-size, 44px);
 }
@@ -247,7 +248,16 @@
 .artifact-file-layout textarea { width: 100%; min-height: 360px; background: var(--im-paper); color: var(--im-ink); border: 1px solid var(--im-line); border-radius: 7px; font: 13px/1.7 ui-monospace, monospace; padding: 14px; resize: vertical; }
 .artifact-records { padding: 24px; display: grid; gap: 16px; }.artifact-records article { border-bottom: 1px solid var(--im-line); padding: 0 0 18px; overflow-wrap: anywhere; }.artifact-records article p { font-size: 13px; color: var(--im-muted); margin-top: 7px; }.artifact-records button { margin: 10px 12px 0 0; }
 .artifact-records code { font-size: 11px; color: var(--im-muted); }
-.artifact-share-form, .artifact-handoff { display: grid; gap: 14px; padding: 18px 24px; }
+.im-app .im-dialog.artifact-dialog { height: fit-content; }
+.im-app .im-dialog.artifact-dialog > .modal-inner { height: auto; }
+.im-app .im-dialog.artifact-dialog .modal-header { padding: 12px 20px; }
+.artifact-share-form, .artifact-handoff {
+  display: grid;
+  grid-auto-rows: max-content;
+  gap: 14px;
+  padding: 18px 24px;
+  overflow-y: auto;
+}
 :is(.artifact-share-form, .artifact-handoff) .im-field {
   display: grid;
   gap: 5px;

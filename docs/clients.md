@@ -807,7 +807,7 @@ The same card appears in its original chat beside the relevant run, or as a stan
 
 ### Shared artifact coauthoring (personal desktop)
 
-The work viewer keeps its source, view tabs, version picker, edit, handoff, sharing and file actions at least 44 CSS pixels across and tall. On narrow panes the version picker can move below the tabs. The selected version and the reader remain in the same workspace.
+The work viewer keeps its source, view tabs, version picker, edit, handoff, sharing and file actions at least 44 CSS pixels across and tall. The entire `artifact-share-follow-label` toggles `artifact-share-follow`. On narrow panes the version picker can move below the tabs. The selected version and the reader remain in the same workspace. Short windows allow scrolling within the share dialog.
 
 The `im-nav-library` entry opens the personal materials library. The `im-search` field accepts words and recognized date, favorite, type and conversation cues. Scopes use `library-scope-all/favorites/works`, and filters use `library-source-filter`, `library-kind-filter`, `library-date-filter`. Inferred filters are visible under `library-interpretation`; `library-use-literal` searches the original wording.
 

@@ -167,8 +167,9 @@ try {
   await page.getByTestId('artifact-share-thread').selectOption(group.id);
   await expect(page.getByTestId('artifact-share-form')).toContainText('旅行规划 Agent');
   await expect(page.getByTestId('artifact-share-follow')).not.toBeChecked();
+  const shareControls = ['artifact-share-thread', 'artifact-share-paths', 'artifact-share-follow-label', 'artifact-share-confirm'];
+  await checkArtifactTargets(page, ...shareControls);
   await page.screenshot({ path: join(output, 'library-share-version.png') });
-  await checkArtifactTargets(page, 'artifact-share-confirm');
   await page.getByTestId('artifact-share-confirm').click();
   await expect(page.getByTestId('artifact-share-notice')).toContainText('固定为版本 1');
   const { links } = await call(`/library/artifacts/${artifactId}`);
@@ -177,6 +178,7 @@ try {
   });
   await page.getByTestId('artifact-tab-permissions').click();
   await expect(page.getByTestId('artifact-share-revoke')).toBeVisible();
+  await checkArtifactTargets(page, 'artifact-share-revoke');
   checks.push('sharing a historical version keeps it pinned and exposes the group permission controls');
   await revisionPicker.selectOption(after.artifact.headRevisionId);
   await page.getByTestId('artifact-tab-preview').click();
@@ -238,7 +240,20 @@ try {
   await page.getByTestId('artifact-tab-activity').click();
   await expect(page.getByTestId('artifact-tab-activity')).toHaveAttribute('aria-current', 'page');
   await share.click();
-  await expect(page.getByTestId('artifact-share-form')).toBeInViewport();
+  await checkArtifactTargets(page, ...shareControls);
+  await page.getByTestId('artifact-share-follow-label').click();
+  await expect(page.getByTestId('artifact-share-follow')).toBeChecked();
+  const form = await page.getByTestId('artifact-share-form').boundingBox();
+  const close = await page.getByTestId('personal-modal-close').boundingBox();
+  const belowForm = page.viewportSize().height - form.y - form.height;
+  expect(Math.abs(close.y - belowForm)).toBeLessThan(24);
+  await page.screenshot({ path: join(output, 'library-share-narrow.png') });
+  await page.setViewportSize({ width: 900, height: 320 });
+  for (const control of shareControls) {
+    await page.getByTestId(control).scrollIntoViewIfNeeded();
+    await checkArtifactTargets(page, control, 'personal-modal-close');
+  }
+  await page.screenshot({ path: join(output, 'library-share-short.png') });
   await page.keyboard.press('Escape');
   checks.push('work detail and sharing fit a 390px viewport');
   expect(errors).toEqual([]);
