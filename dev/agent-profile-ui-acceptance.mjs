@@ -15,6 +15,10 @@ await mkdir(output, { recursive: true });
 const checks = [], errors = [], mutations = [];
 let holdCatalog;
 let friendsSession = 'signed-in';
+let holdProfileSave;
+let savedCard = { bio: '示例简介', presencePreference: 'online',
+  agents: [{ id: 'featured', name: '读书助手', description: '整理笔记', sample: '按主题整理' }] };
+const profileSaves = [];
 let friendIdentity = { code: 'AR-1111-2222-3333', name: '测试账号' };
 let onboardingComplete = true;
 let publishedInvite = null;
@@ -125,6 +129,13 @@ try {
         assert.equal(body.code, '728014');
         friendsSession = 'signed-in';
       }
+      if (body?.action === 'profile-update') {
+        assert.equal(body.actorCode, friendIdentity.code);
+        if (holdProfileSave) await holdProfileSave.promise;
+        savedCard = { bio: body.bio, presencePreference: body.presence, agents: body.agents };
+        profileSaves.push(savedCard);
+      }
+      if (body?.action === 'auth-logout') friendsSession = 'expired';
       if (body?.action === 'invite') {
         assert.equal(body.expectedProfileCode, 'AR-1111-2222-3333');
         publishedInvite = { id: body.clientId, url: 'https://friends.example.test/friends#invite=example', expiresAt: now };
@@ -153,8 +164,8 @@ try {
       return fulfill({ enabled: true, profile: friendIdentity, relationships: [],
         invitation: publishedInvite && { ...publishedInvite, claims: 0 }, auth: { required: true, available: true, signedIn: true },
         profileNameEditing: true,
-        socialProfile: { person: friendIdentity, bio: '示例简介', agents: [{ id: 'featured', name: '读书助手', description: '整理笔记', sample: '按主题整理' }],
-          counts: { following: 0, followers: 0 }, following: false, followsYou: false, canMessage: false, presencePreference: 'hidden' },
+        socialProfile: { person: friendIdentity, ...savedCard,
+          counts: { following: 0, followers: 0 }, following: false, followsYou: false, canMessage: false },
         localProfileAgents: [...localProfileAgents.values()], otherProfileAgents });
     }
     if (path === '/library/artifacts' && request.method() === 'GET') return fulfill({ artifacts: [] });
@@ -550,6 +561,27 @@ try {
   await expect(page.getByTestId('im-me-identity')).toContainText('测试账号');
   const friendCode = page.getByTestId('friends-my-code');
   await expect(friendCode).toHaveValue('AR-1111-2222-3333');
+  const profileSize = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const backToCard = page.getByTestId('im-me-home');
+  for (const id of ['friends-my-code', 'friends-my-code-copy', 'im-me-account-settings', 'im-me-share',
+    'im-me-add-friend', 'im-me-preview-open', 'friends-profile-edit']) {
+    const box = await page.getByTestId(id).boundingBox();
+    assert.ok(box && box.height >= 44 && box.width >= 44, `${id} needs a 44px target`);
+  }
+  assert.ok(await page.getByTestId('im-me').evaluate(node => node.scrollWidth <= node.clientWidth));
+  for (const id of ['im-me-account-settings', 'im-me-preview-open', 'im-me-share', 'friends-profile-edit']) {
+    const entry = page.getByTestId(id);
+    await entry.press('Enter');
+    await expect(backToCard).toBeFocused();
+    await expect(backToCard).toBeInViewport();
+    assert.ok((await backToCard.boundingBox()).height >= 44);
+    await backToCard.press('Enter');
+    await expect(entry).toBeFocused();
+    await expect(entry).toBeInViewport();
+  }
+  check('The narrow profile keeps account actions reachable and returns keyboard focus to each opener');
+  await page.setViewportSize(profileSize);
   await friendCode.click();
   await expect(page.getByTestId('friends-notice')).toContainText('已复制');
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'AR-1111-2222-3333');
@@ -570,8 +602,11 @@ try {
   await page.getByTestId('personal-modal-close').last().click();
   check('Me previews separate visitor and friend audiences, manages an invite, and focuses Add Friend');
 
-  friendsSession = 'expired';
   await page.getByTestId('im-profile').click();
+  await page.getByTestId('im-me-account-settings').click();
+  await page.getByTestId('friends-account-logout').click();
+  await page.getByTestId('im-me-confirm-sign-out').click();
+  await expect(page.getByTestId('im-me-sign-in')).toBeFocused();
   await expect(page.getByTestId('im-me-account')).toHaveAttribute('data-status', 'expired');
   await page.getByTestId('im-me-add-friend').click();
   await expect(page.getByTestId('friends-account-email')).toBeFocused();
@@ -619,6 +654,37 @@ try {
 
   await page.getByTestId('im-profile').click();
   await page.getByTestId('friends-profile-edit').click();
+  holdProfileSave = Promise.withResolvers();
+  const saveButton = page.getByTestId('friends-profile-save');
+  const profileBio = page.getByTestId('friends-profile-bio');
+  const presence = page.getByTestId('friends-profile-presence-choice');
+  await expect(presence).toHaveValue('online');
+  await presence.selectOption('hidden');
+  await page.getByTestId('friends-featured-remove').click();
+  await profileBio.fill('保存第一版');
+  await saveButton.click();
+  await expect(saveButton).toBeDisabled();
+  await expect(profileBio).toBeDisabled();
+  await backToCard.click();
+  await page.getByTestId('friends-profile-edit').click();
+  await profileBio.fill('新打开的草稿');
+  holdProfileSave.resolve();
+  holdProfileSave = undefined;
+  await expect(saveButton).toBeEnabled();
+  await expect(profileBio).toHaveValue('新打开的草稿');
+  await expect(profileBio).toBeFocused();
+  check('A delayed profile save cannot dismiss or refocus a newer editor');
+  await saveButton.click();
+  await expect(page.getByTestId('friends-profile-edit')).toBeFocused();
+  assert.deepEqual(profileSaves, [
+    { bio: '保存第一版', presencePreference: 'hidden', agents: [] },
+    { bio: '新打开的草稿', presencePreference: 'hidden', agents: [] },
+  ]);
+  await page.getByTestId('friends-profile-edit').click();
+  await expect(presence).toHaveValue('hidden');
+  await expect(page.getByTestId('friends-featured-description')).toHaveCount(0);
+  await expect(profileBio).toHaveValue('新打开的草稿');
+  check('A second save preserves the hidden presence and removed Agent from the first save');
   await page.getByTestId('friends-profile-name').fill('旧账号未保存草稿');
   friendIdentity = { code: 'AR-AAAA-BBBB-CCCC', name: '切换后的账号' };
   await expect(page.getByTestId('im-me-identity')).toContainText(friendIdentity.name, { timeout: 9000 });

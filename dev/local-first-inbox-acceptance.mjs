@@ -538,6 +538,7 @@ try {
   await page.getByTestId('im-me-account-settings').click();
   await page.getByTestId('friends-account-logout').click();
   await page.getByTestId('im-me-confirm-sign-out').click();
+  await expect(page.getByTestId('im-me-sign-in')).toBeFocused({ timeout: 15000 });
   await expect(page.getByTestId('im-me-sign-in')).toBeVisible({ timeout: 15000 });
   await page.getByTestId('im-me-sign-in').click();
   await expect(page.getByTestId('friends-account-email')).toBeVisible({ timeout: 15000 });
