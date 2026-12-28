@@ -16,7 +16,7 @@ import { AgentWorkspaces } from './agent-workspaces.mjs';
 import { contactIcons, peerAvatarId } from './peer-avatars.mjs';
 import { hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
 import { directGroupRecipient, explicitGroupPlan, followupGroupReply, mentionedHandles } from './group-routing.mjs';
-import { t } from './i18n.mjs';
+import { activeServerLocale, t } from './i18n.mjs';
 import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 import { KNOWN_CLI_AGENT_NAMES, isCliAgentId } from './local-agent-ids.mjs';
 
@@ -745,6 +745,7 @@ export class Messenger {
         ...(deferredExecutionKey && { ownedWorkspaceExecution: 'pending', ownedWorkspaceExecutionKey: deferredExecutionKey }) });
     }
     const message = thread.messages.find(m => m.id === messageId);
+    if (actorId === SELF && basic.attachments.some(item => item.media?.kind === 'audio')) message.speechLocale = activeServerLocale();
     Object.assign(message, { contactId: actorId, recipientIds, replyTo: reply?.id || null, ...(publication ? { groupShareId: publication.id } : {}), ...(skippedContacts.length ? { skippedContacts } : {}), deliveryState: publication ? 'saved' : participants.some(member => member.id !== SELF && member.kind === 'human') ? 'local_only' : 'saved' });
     if (workspaceTrigger) Object.assign(message, { role: 'system', contactId: null, trigger: `agent_workspace_${workspaceTrigger.kind}` });
     this.options.groupSharing?.acceptedMessage(publication, inputs.length);

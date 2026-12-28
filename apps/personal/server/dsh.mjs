@@ -1,3 +1,5 @@
+import { acceptsOwnerMedia, prepareAgentMedia } from './agent-media.mjs';
+import { runChatAttachments } from './chat-attachments.mjs';
 import { botSkills } from './bot-template.mjs';
 import { isLocalUI } from './local-ui-tools.mjs';
 import { isWebTool } from './web-tools.mjs';
@@ -216,6 +218,9 @@ export function dshProviderFailure(code, status) {
     : status === 401 || status === 403 ? providerFailures.AUTH
       : status === 429 ? providerFailures.RATE_LIMIT : undefined;
   if (known) return known;
+  if (code === 'UNSUPPORTED_CONTENT' || code === 'IMAGE_OFFLOAD_REQUIRED') {
+    return ['dsh_provider_error', '当前模型无法接收这组图片。请选择支持图片的模型，或减少图片后重试。'];
+  }
   if (code === 'CONTEXT_WINDOW_EXCEEDED') return ['dsh_provider_error', '本轮上下文超过模型上限，请缩短对话后重试。'];
   if (code === 'EMPTY_RESPONSE') return ['dsh_provider_error', '模型返回了空回复，请重试。'];
   if (Number.isInteger(status) && status >= 500) return ['dsh_provider_error', '模型服务暂时不可用' + http + '，请稍后重试。'];
@@ -223,7 +228,7 @@ export function dshProviderFailure(code, status) {
   return ['dsh_provider_error', '模型请求未完成' + http + '。请检查模型、认证、服务地址和可用额度。'];
 }
 
-export function invokeWorker({ profile, key, tools, skills = [], prompt, signal, call, activity, autoReview = false, scheduled = false, verify = false }) {
+export function invokeWorker({ profile, key, tools, skills = [], images = [], prompt, signal, call, activity, autoReview = false, scheduled = false, verify = false }) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = fork(fileURLToPath(new URL('./dsh-worker.mjs', import.meta.url)), [], {
@@ -272,11 +277,11 @@ export function invokeWorker({ profile, key, tools, skills = [], prompt, signal,
       }
     });
     signal?.addEventListener('abort', cancel, { once: true });
-    send({ type: 'start', root, profile: { ...visible(profile), reasoning: profile.reasoning }, key, tools, skills, prompt, scheduled, verify, autoReview });
+    send({ type: 'start', root, profile: { ...visible(profile), reasoning: profile.reasoning }, key, tools, skills, prompt, images, scheduled, verify, autoReview });
   });
 }
 
-export async function executeDsh(runtime, thread, run, prompt, session, signal, progress) {
+export async function executeDsh(runtime, thread, run, prompt, session, signal, progress, message) {
   const { store } = runtime;
   const contact = store.require('contact', run.contactId);
   if (contact.binding?.localAgentId !== 'dsh' || !run.contactSnapshot?.modelProfileId ||
@@ -323,7 +328,9 @@ export async function executeDsh(runtime, thread, run, prompt, session, signal, 
   const autoReview = ownerWorkspaceRun(thread, run) && !run.workspaceTrigger && !thread.friendAgentGrant &&
     !thread.federatedAgentScope && !thread.taskTeam && tools.some(tool => isLocalUI(tool.name)) &&
     runtime.decisions?.options.webApproval?.read(thread.id)?.autoReview === true;
-  const text = await invokeWorker({ profile, key, tools, skills, prompt, signal, activity, call,
+  const files = acceptsOwnerMedia(thread, run, message) ? runChatAttachments(store, thread.id, message) : [];
+  const media = await prepareAgentMedia(files, profile, message?.text || '', signal, message?.speechLocale);
+  const text = await invokeWorker({ profile, key, tools, skills, prompt: prompt + store.vault.redactString(media.context), images: media.images, signal, activity, call,
     autoReview, scheduled: Boolean(run.agentSchedule) });
   return store.vault.redactString(text);
 }

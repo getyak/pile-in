@@ -43,6 +43,7 @@ export default defineConfig({
       name: "agentstudio-personal-runtime",
       buildStart() {
         this.addWatchFile(resolve(__dirname, "src/native/working-directory.c"));
+        this.addWatchFile(resolve(__dirname, "src/native/media-input.swift"));
         this.addWatchFile(resolve(__dirname, "resources/icon.png"));
         for (const file of [...copiedRuntimeFiles, ...bundledRuntimeFiles]) this.addWatchFile(resolve(__dirname, "../personal/server", file));
         this.addWatchFile(resolve(__dirname, "src/main/worker.mjs"));
@@ -58,6 +59,8 @@ export default defineConfig({
         if (process.platform === "darwin") {
           execFileSync("/usr/bin/xcrun", ["swiftc", "-O",
             resolve(__dirname, "src/native/window-tools.swift"), "-o", resolve(output, "window-tools")]);
+          execFileSync("/usr/bin/xcrun", ["swiftc", "-O",
+            resolve(__dirname, "src/native/media-input.swift"), "-o", resolve(output, "media-input")]);
           // Keep Playwright's runtime assets beside its code. Never copy a browser profile.
           cpSync(realpathSync(resolve(__dirname, "node_modules/playwright-core")), resolve(output, "playwright-core"),
             { recursive: true, filter: source => !source.endsWith("/bin") && !source.endsWith("/types") });

@@ -5,7 +5,7 @@ import { attachmentPath, readChatMedia } from "./ChatAttachmentContent";
 import { ChatFilePickers, prepareChatFiles } from "./ChatFiles";
 import { createDraftStore, emptyDraft, type ConversationDraft } from "./conversation-state";
 import { DraftAttachments } from "./DraftAttachments";
-import { MessageMedia } from "./MessageMedia";
+import { groupMediaCards, MessageMedia } from "./MessageMedia";
 import { VoiceRecording } from "./VoiceRecording";
 import type { useAccountConversationDraft } from "./account-conversation-draft";
 import type { Attachment, Thread } from "./types";
@@ -115,10 +115,11 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
     const message = messages.get(row.id);
     if (!local || !message || message.role !== row.role || message.createdAt !== row.createdAt ||
         (message.text !== row.text && !(row.role === "assistant" && row.text.endsWith(" · " + message.text)))) return;
-    return message.attachments?.map((file, index) =>
-      <MessageMedia key={file.id ?? index} testId="im-message-attachment"
+    const attachments = message.attachments ?? [];
+    return groupMediaCards(attachments.map((file, index) =>
+      <MessageMedia key={file.media?.id ?? file.id ?? index} testId="im-message-attachment"
         file={{ name: file.name, bytes: file.size ?? new TextEncoder().encode(file.text).length, mime: file.media?.mime }}
-        load={signal => readChatMedia(file.media!, signal)} open={() => local.preview(file)} />);
+        load={signal => readChatMedia(file.media!, signal)} open={() => local.preview(file)} />), attachments);
   }
   const id = accepted?.accountAttachmentMessageId;
   const published = scout && id ? accepted?.accountAttachmentIds?.[id] : id;
@@ -127,7 +128,7 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
     hasFiles, disabled, send, cards, activity, retry: Boolean(draft?.pending),
     onFiles: canAdd && !recording ? add : undefined,
     tools: linked && <><ChatFilePickers options={local} disabled={!canAdd || recording} onFiles={add} />
-      {local.mediaEnabled && <VoiceRecording testId="im-record" disabled={!canAdd} onActivity={setRecording}
+      {local.mediaEnabled && <VoiceRecording preferAAC testId="im-record" disabled={!canAdd} onActivity={setRecording}
         onFile={file => void add([file])} onError={setError} />}</>,
     preview: local && <>
       {hasFiles && draft && <DraftAttachments attachments={draft.attachments} onPreview={local.preview}
@@ -135,7 +136,7 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
       {error && <small role="alert" data-testid="im-file-error">{error}</small>}
       {(hasFiles || activity) && <small className="im-owned-file-status" role="status" data-testid="im-owned-file-status">
         {activity === "upload" ? t("composer.preparing") : draft?.pending && !activity && linked ? t("messenger.composer.retryHint") :
-          changed ? t("composer.changed") : t("composer.local")}
+          changed ? t("composer.changed") : local.thread?.kind === "group" ? t("composer.groupFiles") : t("composer.local")}
       </small>}
     </>,
   };

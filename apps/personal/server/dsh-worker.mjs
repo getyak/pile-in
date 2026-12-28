@@ -36,7 +36,29 @@ const plugins = {
 };
 const waiting = new Map();
 let handle;
-const userMessage = text => createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text }] });
+// Only this worker's accepted turn can resolve these references. No new file
+// tools or host paths, and no data URLs in the persisted message content.
+function userMessage(text, images) {
+  return createUserMessage({ source: { kind: 'user' }, content: [
+    { type: 'text', text }, ...images.map(({ ref }) => ({ type: 'image', attachment: ref })),
+  ] });
+}
+
+function turnImages(images) {
+  const byId = new Map(images.map(item => [item.ref.attachmentId, item]));
+  return {
+    imageHostPath() { return undefined; },
+    async readImageRequest(ref, target, signal) {
+      signal?.throwIfAborted();
+      const item = byId.get(ref.attachmentId);
+      if (!item || item.ref.bytes > target.maxImageBytes || item.ref.width > target.width || item.ref.height > target.height) {
+        throw new Error('Image outside request budget');
+      }
+      return { ...item.ref, attachment: item.ref, variantId: item.ref.attachmentId,
+        data: Buffer.from(item.data, 'base64'), depth: 'uchar', space: 'srgb', hasAlpha: false };
+    },
+  };
+}
 function send(message) { if (process.connected) process.send(message); }
 
 function remoteTool({ name, description, inputSchema }) {
@@ -81,13 +103,19 @@ const hostTools = {
   },
 };
 
-function providers(profile) {
+function providers(profile, vision) {
   const { provider, model, url, protocol, reasoning, contextWindow } = profile;
   const overrides = contextWindow ? { contextWindow } : {};
   const route = { baseURL: url, apiKeyEnv: 'PILE_MODEL_KEY' };
   if (reasoning) route.reasoning = reasoning;
   // A live endpoint can offer IDs newer than the installed pi-ai catalog.
   // Declared entries still inherit catalog capabilities for known IDs.
+  if (vision) {
+    route.defaultInput = ['text', 'image'];
+    // Five files × three pages/frames at most. The SDK accounts for base64
+    // padding when splitting 20 MiB, leaving 1,048,575 raw bytes per image.
+    route.requestImageBudgetCount = 15;
+  }
   route.models = [{ id: model, ...overrides }];
   if (provider === 'custom') route.api = protocol;
   if (provider === 'openai') route.api = 'openai-responses';
@@ -134,7 +162,7 @@ async function enableAutoReview(ctx, mount) {
   return agent => setApprovalPolicy(agent.session, 'never');
 }
 
-async function run({ profile, key, tools, prompt, skills, scheduled, verify, root, autoReview }) {
+async function run({ profile, key, tools, prompt, images = [], skills, scheduled, verify, root, autoReview }) {
   const ctx = new Context();
   // The key is scoped to this one child. No plugin which starts user commands
   // or exposes the process environment is mounted in the chat worker.
@@ -168,7 +196,8 @@ async function run({ profile, key, tools, prompt, skills, scheduled, verify, roo
       await mount('tool-subagent', { provider: 'spawn' });
       await mount('tool-subagent-control');
     }
-    await mount('llm-pi-ai', { providers: providers(profile) });
+    if (images.length) ctx.provide('attachments', turnImages(images));
+    await mount('llm-pi-ai', { providers: providers(profile, images.length > 0) });
     const registration = await ctx.plugin(hostTools, { descriptors: tools });
     if (registration?.error) throw registration.error;
     ctx.on('tools/pre-execute', async (call, next) => {
@@ -185,7 +214,7 @@ async function run({ profile, key, tools, prompt, skills, scheduled, verify, roo
     const configureReview = autoReview && !scheduled && !verify ? await enableAutoReview(ctx, mount) : null;
     handle = await ctx.agents.create({ sessionId: randomUUID(), agentOptions: { provider: profile.provider, model: profile.model } });
     configureReview?.(handle.agent);
-    handle.agent.followup(userMessage(prompt));
+    handle.agent.followup(userMessage(prompt, images));
     do {
       await handle.agent.whenIdle();
     } while (!verify && !scheduled && await ctx.subagents.waitForTreeWork(handle.agent));

@@ -232,6 +232,8 @@ async function fixture(t, decisionClock, options = {}) {
           if (count === 3) delta = { content: 'work complete' };
         }
         if (last.role === 'tool') assert.doesNotMatch(last.content, /^Error:/);
+      } else if (options.modelReply) {
+        delta = { content: await options.modelReply(data) };
       } else if (raw.includes('TRIP_OK')) {
         delta = { content: 'confirmed trip' };
       } else if (raw.includes('DELEGATION_TEST')) {
@@ -438,9 +440,12 @@ test('Sol uses the Responses protocol, including a complete tool round trip on a
   const profile = profileInput({ provider: 'openai', model: 'gpt-6.2-sol', key });
   const nonce = randomUUID();
   const requests = [];
+  const pixels = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const chunk of req) raw += chunk;
     const data = JSON.parse(raw);
+    const parts = data.input.flatMap(row => Array.isArray(row.content) ? row.content : []);
+    pixels.push(await Promise.all(parts.filter(p => p.type === 'input_image').map(p => color(p.image_url))));
     const answer = data.input.find(message => message.type === 'function_call_output');
     requests.push({ path: req.url, model: data.model, effort: data.reasoning?.effort, answer: answer?.output });
     const response = { id: 'resp_' + requests.length, object: 'response', model: data.model, created_at: 1 };
@@ -470,12 +475,23 @@ test('Sol uses the Responses protocol, including a complete tool round trip on a
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => { server.closeAllConnections(); server.close(); });
   profile.url = 'http://127.0.0.1:' + server.address().port + '/v1';
-  const text = await invokeWorker({ profile, key, verify: true, prompt: 'Verify a tool', call: () => nonce,
+  const { imageInput } = await import(moduleRoot + 'agent-media.mjs');
+  const { default: sharp } = await import('sharp');
+  const { randomBytes } = await import('node:crypto');
+  // An ordinary high-detail JPEG between the SDK default allocation and
+  // our actual per-image budget. Its first rows are a known colour.
+  const raw = randomBytes(1024 * 1024 * 3);
+  raw.fill(Buffer.from([0, 0, 255]), 0, 1024 * 32 * 3);
+  const jpeg = await sharp(raw, { raw: { width: 1024, height: 1024, channels: 3 } }).jpeg({ quality: 91 }).toBuffer();
+  assert(jpeg.length > 768 * 1024 && jpeg.length < 1024 * 1024);
+  const images = [imageInput(jpeg, 1024, 1024, 'test.jpg')];
+  const text = await invokeWorker({ profile, key, images, prompt: 'Verify a tool', call: () => nonce,
     tools: [{ name: 'verify_connection', description: 'Get a nonce', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }] });
   assert.equal(text, 'received');
   assert.equal(requests.length, 2);
   assert.deepEqual(requests[0], { path: '/v1/responses', model: profile.model, effort: 'medium', answer: undefined });
   assert.ok(JSON.stringify(requests[1].answer).includes(nonce));
+  assert.deepEqual(pixels, [['blue'], ['blue']]);
 });
 
 test('Fork pins reviewed instructions, switches to my model and never inherits memory or grants', async t => {
@@ -867,3 +883,151 @@ for (const [scenario, outcome, expectedCalls] of [
     assert.deepEqual(thread.runs[0].toolReceipt?.calls.dsh_auto_review, outcome && { count: 1, last: outcome });
   });
 }
+async function sampleImage(background, format = 'png') {
+  const { default: sharp } = await import('sharp');
+  return sharp({ create: { width: 32, height: 24, channels: 3, background } }).toFormat(format).toBuffer();
+}
+
+async function color(url) {
+  const { default: sharp } = await import('sharp');
+  const [r, g, b] = await sharp(Buffer.from(url.split(',')[1], 'base64')).removeAlpha().raw().toBuffer();
+  return r > b && r > g ? 'red' : 'blue';
+}
+
+async function inspectImages({ messages }) {
+  const parts = messages.filter(row => row.role === 'user').flatMap(row =>
+    Array.isArray(row.content) ? row.content.filter(part => part.type === 'image_url') : []);
+  const pixels = await Promise.all(parts.map(part => color(part.image_url.url)));
+  return pixels.join(' ') || 'no pixels';
+}
+
+async function upload(f, path, name, mime, bytes) {
+  const ref = await f.api(path + '/attachments', { clientId: undefined, name, mime, data: bytes.toString('base64') });
+  return { mediaId: ref.media.id };
+}
+
+test('API Agent receives the pixels on a file-only turn, once and only on that turn', async t => {
+  const f = await fixture(t, undefined, { modelReply: inspectImages });
+  const path = '/threads/' + f.read().id;
+  const source = await sampleImage('red');
+  const attachment = await upload(f, path, 'IMG_9865.PNG', 'image/png', source);
+  await f.api(path + '/messages', { text: '', attachments: [attachment] });
+  const result = await f.wait(thread => thread.runs[0]?.status === 'completed');
+  assert.equal(result.messages.at(-1).text, 'red');
+  assert(!JSON.stringify(result).includes(source.toString('base64')));
+  await f.send('next turn');
+  const next = await f.wait(thread => thread.runs.length === 2 && thread.runs.every(run => run.status === 'completed'));
+  assert.equal(next.messages.at(-1).text, 'no pixels');
+});
+
+test('group image routing follows a mention, a reply and @all without replaying older images', async t => {
+  const f = await fixture(t, undefined, { modelReply: async data => JSON.stringify({ action: 'reply', text: await inspectImages(data) }) });
+  const second = await f.api('/contacts', { name: 'Two', kind: 'agent', handle: 'second', binding: binding(f.profile.id) });
+  const group = await f.api('/chats', { kind: 'group', title: 'Images', memberIds: [f.agent.id, second.id] });
+  const path = '/threads/' + group.id;
+  const image = async (background, format = 'png') => upload(f, path, '同名.' + format, 'image/' + format, await sampleImage(background, format));
+  async function send(message, count) {
+    await f.api(path + '/messages', message);
+    const result = await f.wait(thread => thread.runs.length >= count && thread.runs.every(run => run.status === 'completed'), group.id);
+    assert.equal(result.runs.length, count);
+    return result.messages.filter(row => row.role === 'assistant');
+  }
+  const [reply] = await send({ text: '@second 看这个', attachments: [await image('red')] }, 1);
+  assert.equal(reply.contactId, second.id);
+  assert.equal(reply.text, 'red');
+  const [, follow] = await send({ text: '', replyTo: reply.id, attachments: [await image('blue', 'jpeg')] }, 2);
+  assert.equal(follow.contactId, second.id);
+  assert.equal(follow.text, 'blue');
+  const all = await send({ text: '@all 看两张', attachments: [await image('blue', 'webp'), await image('red', 'gif'), { name: '注.txt', text: '说明' }] }, 4);
+  assert.deepEqual(all.slice(2).map(row => row.contactId).sort(), [second.id, f.agent.id].sort());
+  assert.deepEqual(all.slice(2).map(row => row.text), ['blue red', 'blue red']);
+  const version = (await f.api('/chats/' + group.id, {
+    version: f.read(group.id).version, responsePolicies: { [f.agent.id]: 'mention', [second.id]: 'manual' },
+  })).version;
+  assert(version);
+  const manual = await send({ text: '@all 看这张', attachments: [await image('red')] }, 5);
+  assert.equal(manual.at(-1).contactId, f.agent.id);
+  assert.equal(manual.at(-1).text, 'red');
+});
+
+test('a corrupt image or unknown attachment never masquerades as visual input', async t => {
+  const { prepareAgentMedia, acceptsOwnerMedia } = await import(moduleRoot + 'agent-media.mjs');
+  const files = ['image/png', 'application/zip', 'video/mp4', 'application/pdf'].map(mime => ({
+    media: { mime, kind: 'file' }, name: 'Not an image', bytes: Buffer.from('not image data'),
+  }));
+  const media = await prepareAgentMedia(files, { provider: 'openai' }, '', new AbortController().signal);
+  assert.deepEqual(media.images, []);
+  assert.equal(media.context.match(/"content":"unavailable"/g)?.length, files.length);
+  assert(!media.context.includes('not image data'));
+  const message = { id: 'm', contactId: 'self', recipientIds: ['a'] };
+  const run = { messageId: 'm', contactId: 'a' };
+  assert(acceptsOwnerMedia({}, run, message));
+  for (const scope of [{ sharedGroup: true }, { groupTask: { shareAttachments: false } }, { contactId: 'b' },
+    { messageId: 'older' }, { workspaceTrigger: true }, { agentSchedule: true }, { collaboration: true }]) {
+    assert(!acceptsOwnerMedia({}, { ...run, ...scope }, message));
+  }
+  assert(!acceptsOwnerMedia({}, run, { ...message, contactId: 'peer' }));
+  assert(!acceptsOwnerMedia({ sharedAgent: true }, run, message));
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(prepareAgentMedia(files, {}, '', controller.signal), { name: 'AbortError' });
+});
+
+test('large high-entropy screenshot fits the request budget and retains its aspect ratio', async () => {
+  const { prepareAgentMedia } = await import(moduleRoot + 'agent-media.mjs');
+  const { default: sharp } = await import('sharp');
+  const { randomBytes } = await import('node:crypto');
+  const bytes = await sharp(randomBytes(2200 * 1650 * 3), { raw: { width: 2200, height: 1650, channels: 3 } }).png().toBuffer();
+  const { images: [input] } = await prepareAgentMedia([{ name: 'IMG.png', bytes, media: { mime: 'image/png' } }], {}, '', new AbortController().signal);
+  assert(input.ref.bytes < 1024 * 1024);
+  const meta = await sharp(Buffer.from(input.data, 'base64')).metadata();
+  assert.equal(meta.width, input.ref.width);
+  assert.equal(meta.height, input.ref.height);
+  assert(Math.abs(meta.width / meta.height - 4 / 3) < 0.01);
+});
+
+// A generated four-page PDF with a different colour on page two. No external
+// fonts or test document needed to check the bounded, ordered page projection.
+function samplePDF() {
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>'];
+  for (const stream of [7, 8, 7, 7]) {
+    objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 64 32] /Resources << >> /Contents ' + stream + ' 0 R >>');
+  }
+  for (const rgb of ['1 0 0', '0 0 1']) {
+    const data = rgb + ' rg 0 0 64 32 re f\n';
+    objects.push('<< /Length ' + data.length + ' >>\nstream\n' + data + 'endstream');
+  }
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((value, i) => {
+    const offset = String(pdf.length).padStart(10, '0');
+    pdf += (i + 1) + ' 0 obj\n' + value + '\nendobj\n';
+    return offset + ' 00000 n \n';
+  });
+  return Buffer.from(pdf + 'xref\n0 9\n0000000000 65535 f \n' + offsets.join('') +
+    'trailer\n<< /Size 9 /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n');
+}
+
+test('Mac reads only the first three PDF pages and marks partial coverage', {
+  skip: process.platform !== 'darwin' || process.env.DSH_TEST_DESKTOP !== '1',
+}, async t => {
+  let marked = false;
+  const f = await fixture(t, undefined, { modelReply: async data => {
+    marked = JSON.stringify(data.messages).includes('pages\\":4');
+    return inspectImages(data);
+  } });
+  const path = '/threads/' + f.read().id;
+  const pdf = await upload(f, path, '扫描.pdf', 'application/pdf', samplePDF());
+  await f.api(path + '/messages', { text: '看一下 PDF', attachments: [pdf] });
+  const thread = await f.wait(thread => thread.runs[0]?.status === 'completed');
+  assert.equal(thread.messages.at(-1).text, 'red blue red');
+  assert(marked);
+});
+
+test('mentions and quotations do not change the group voice language', async () => {
+  const { speechLanguage } = await import(moduleRoot + 'agent-media.mjs');
+  assert.equal(speechLanguage('@all', 'zh-Hans'), 'zh_CN');
+  assert.equal(speechLanguage('> English quote\n\n@second', 'zh-Hans'), 'zh_CN');
+  assert.equal(speechLanguage('@second please transcribe', 'zh-Hans'), 'en_US');
+  assert.equal(speechLanguage('> 中文引用\n\n@all', 'en'), 'en_US');
+  assert.equal(speechLanguage('@second 请听一听', 'en'), 'zh_CN');
+});
