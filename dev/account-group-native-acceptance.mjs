@@ -62,6 +62,14 @@ try {
   await page.getByTestId('im-account-group-manage').click();
   await expect(page.getByTestId('im-group-name')).toHaveValue('Team');
   console.log('PASS Electron account group portraits, non-draggable menu, group editor and local thread');
+  await page.getByTestId('personal-modal-close').click();
+  await page.getByTestId('im-profile').click();
+  await expect(page.getByTestId('friends-my-code')).toHaveValue(owner.code);
+  await page.getByTestId('im-me-account-settings').click();
+  await page.getByTestId('friends-account-logout').click();
+  await page.getByTestId('im-me-confirm-sign-out').click();
+  await expect(page.getByTestId('im-me-sign-in')).toBeFocused({ timeout: 15000 });
+  console.log('PASS native sign-out restores focus after the account snapshot reloads');
 } finally {
   await app?.close();
   await service?.close();
