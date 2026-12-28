@@ -49,11 +49,16 @@ export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatr
   const signedIn = status === "signed-in" && !!person;
   const canSignIn = status === "signed-out" || status === "expired";
   const navigation = useRef<Partial<Record<Section, HTMLButtonElement | null>>>({});
+  const handledNavigation = useRef<Selection | null>(null);
   const link = (section: Section) => (button: HTMLButtonElement | null) => { navigation.current[section] = button; };
   useLayoutEffect(() => {
-    // Restore focus only after an explicit navigation, never on a background account refresh.
-    if (selection.focus) navigation.current[selection.focus]?.focus();
-  }, [selection]);
+    if (!selection.focus || handledNavigation.current === selection) return;
+    // Native sign-out can briefly clear the snapshot before Sign In is mounted.
+    if (selection.focus === "login" && status === "loading") return;
+    handledNavigation.current = selection;
+    if (selection.focus === "login" && document.activeElement !== document.body) return;
+    navigation.current[selection.focus]?.focus();
+  }, [selection, status]);
   const setSection = (section: Section) => {
     setSelection({ section, profileCode: signedIn ? person?.code : undefined, focus: "home" });
     setConfirmSignOut(false);
