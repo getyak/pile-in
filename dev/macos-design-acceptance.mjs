@@ -191,6 +191,7 @@ try {
   });
   expect(menuBounds.left).toBeGreaterThanOrEqual(8);
   expect(menuBounds.right).toBeLessThanOrEqual(menuBounds.viewportWidth);
+  await shot('conversation-menu');
   // Force an overflowed menu and verify that keyboard focus can scroll within it.
   await menu.evaluate(node => { node.style.maxHeight = '44px'; });
   await page.keyboard.press('End');

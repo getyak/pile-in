@@ -204,6 +204,7 @@ try {
     await ownerPage.getByTestId('personal-modal-close').click();
     await ownerPage.getByTestId('im-agent-profile-open').click();
     await ownerPage.screenshot({ path: join(output, 'fork-profile-mobile.png') });
+    await checkTargets(ownerPage, 'agent-fork-open');
     await ownerPage.getByTestId('agent-fork-open').click();
     await ownerPage.getByTestId('agent-fork-name').fill('研究搭档');
     await ownerPage.getByTestId('agent-fork-files').click();

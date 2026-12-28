@@ -140,9 +140,11 @@ button.web-peer-identity:hover { background: var(--web-hover); }
    round and the last bubble keeps its tail. */
 .web-peer-message[data-connected] .web-peer-bubble { border-start-start-radius: 8px; border-start-end-radius: 8px; }
 .web-peer-message[data-continues] .web-peer-bubble { border-end-start-radius: 8px; border-end-end-radius: 8px; }
-.web-peer-message:focus-visible .web-peer-bubble {
+/* The focused row spans the whole timeline. Draw its indicator on the bubble only. */
+.web-peer-message:is(:focus-visible, [data-friend-jump]:focus) { outline: none; }
+.web-peer-message:is(:focus-visible, [data-friend-jump]:focus) .web-peer-bubble {
   outline: 2px solid color-mix(in srgb, var(--web-accent) 64%, transparent);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 .web-peer-author { display: block; margin-bottom: 2px; font-size: 12px; color: var(--web-accent); }
 button.web-peer-author-contact { padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--web-accent); cursor: pointer; text-align: start; }
@@ -194,8 +196,8 @@ button.web-peer-author-contact:focus-visible { outline: 2px solid var(--web-acce
   inset-block-end: 12px;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: var(--pile-control-size, 44px);
+  height: var(--pile-control-size, 44px);
   border: 1px solid var(--web-line);
   border-radius: 50%;
   background: var(--web-panel);
@@ -242,6 +244,8 @@ button.web-peer-author-contact:focus-visible { outline: 2px solid var(--web-acce
 .web-peer-roster { flex: none; margin-inline-start: auto; }
 .web-peer-roster > summary {
   min-height: var(--pile-control-size, 44px);
+  min-width: var(--pile-control-size, 44px);
+  justify-content: center;
   display: flex;
   white-space: nowrap;
   align-items: center;

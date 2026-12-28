@@ -19,7 +19,7 @@
 .share-onboarding-guide li { overflow-wrap: anywhere; }
 .share-onboarding-guide .friends-button {
   width: 100%;
-  min-height: 34px;
+  min-height: var(--pile-control-size, 44px);
   white-space: normal;
   text-align: start;
   justify-content: flex-start;

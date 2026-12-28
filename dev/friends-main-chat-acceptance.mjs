@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { checkTargets } from './control-targets.mjs';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
 
@@ -203,6 +204,7 @@ try {
   await expect(labelField).toHaveAttribute('aria-invalid', 'true');
   await expect(main.getByTestId('friend-contact-label-error')).toBeVisible();
   await expect(main.getByTestId('friend-contact-label-add')).toBeDisabled();
+  await main.getByTestId('friend-contact-preferences').screenshot({ path: join(evidence, 'contact-label-error.png') });
   await labelField.press('Escape');
   await expect(labelField).toHaveValue('');
   await labelField.fill('长'.repeat(25));
@@ -299,6 +301,7 @@ try {
     await expect(preview).toHaveText('你：' + greeting);
     await expect(composer).toHaveValue('draft to keep');
     await page.screenshot({ path: join(evidence, 'connection-outage.png') });
+    await checkTargets(sync, 'friends-sync-details', 'friends-retry');
     await sync.getByTestId('friends-sync-details').click();
     await expect(sync.getByTestId('friends-copy-diagnostic')).toBeVisible();
     const previousReads = reads;

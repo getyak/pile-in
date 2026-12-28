@@ -95,12 +95,15 @@ try {
     await checkTargets(row(response), 'friends-reply-quote');
     await quote.click();
     await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-friend-message-id'))).toBe(original.id);
+    const destination = row(original.text).filter({ hasNot: page.getByTestId('friends-reply-quote') });
+    await expect(destination).toHaveAttribute('data-friend-jump', '');
     await expect(preview).toBeHidden();
 
     const plain = 'Plain text after canceling in ' + label;
     await row(canceled.text).hover();
     await row(canceled.text).getByTestId('friends-reply-message').click();
     await expect(preview).toContainText(canceled.text);
+    await expect(destination).not.toHaveAttribute('data-friend-jump', '');
     await composer.fill(plain);
     await checkTargets(page, 'friends-cancel-reply');
     await page.getByTestId('friends-cancel-reply').click();

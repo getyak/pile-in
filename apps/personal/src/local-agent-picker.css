@@ -54,7 +54,9 @@
 .im-local-secondary > button { display: inline-flex; align-items: center; gap: 7px; justify-content: center; flex: 1; padding: 8px; border-radius: 9px; font-size: 13px; min-height: var(--pile-control-size); background: var(--im-well); color: var(--im-ink); }
 .im-local-secondary > button:first-child, .im-local-secondary > button:hover:not(:disabled) { color: var(--im-blue); background: var(--im-blue-soft); }
 .im-local-picker footer > .im-text-button { font-size: 12px; color: var(--im-muted); }
-.im-contact-disclosure { font-size: 12px; border-top: 1px solid var(--im-line); padding-top: 14px; }
+.im-contact-disclosure { font-size: 12px; border-top: 1px solid var(--im-line); padding-top: 4px; }
+.im-form :is(.im-contact-disclosure, .im-contact-source) > summary,
+.im-form:has(.im-contact-disclosure) > .im-primary { min-height: var(--pile-control-size, 44px); }
 .im-contact-disclosure > summary { cursor: pointer; color: var(--im-muted); padding: 3px 0; }
 .im-contact-disclosure-body { display: flex; flex-direction: column; gap: 16px; padding-top: 18px; }
 .im-contact-disclosure-body > label { display: flex; flex-direction: column; gap: 7px; font-size: 12px; color: var(--im-ink); font-weight: 550; }
@@ -71,7 +73,7 @@
   .im-local-management { margin-left: 0; }
   .im-local-secondary > button { flex-direction: column; gap: 4px; padding: 6px 3px; font-size: 12px; }
 }
-@media (pointer: coarse) { .im-local-picker button { min-height: 44px; } }
+.im-local-picker :is(button, .im-local-other > summary) { min-height: var(--pile-control-size, 44px); }
 
 .im-local-model-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .im-local-model-line .im-text-button { font-size: 12px; padding: 0; }

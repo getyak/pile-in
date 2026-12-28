@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkTargets } from './control-targets.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -255,6 +256,7 @@ try {
   console.log('PASS the accepted Agent receipt preserves a new identical draft and a transport retry reuses the same client ID');
   console.log('PASS a replacement guest conversation starts with no draft or history from the former visitor');
 
+  await checkTargets(guest, 'agent-share-open-mac');
   await guest.getByTestId('agent-share-open-mac').click();
   await expect(guest.getByTestId('agent-share-retry-mac')).toBeVisible();
   const desktopLink = new URL(await guest.getByTestId('agent-share-retry-mac').getAttribute('href'));

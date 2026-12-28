@@ -31,7 +31,7 @@
 .profile-quick-actions { grid-column: 1 / -1; display: flex; gap: 9px; }
 .profile-quick-actions button {
   flex: 1;
-  min-height: 40px;
+  min-height: var(--pile-control-size, 44px);
   padding: 8px;
   border-radius: 11px;
   justify-content: center;
@@ -69,7 +69,7 @@
 .agent-fork, .im-soul-editor { padding-top: 13px; }
 .agent-fork form, .fork-name { display: grid; grid-template-columns: minmax(0, 1fr); gap: 17px; }
 .agent-fork h3 { margin: 9px 0 16px; font-size: 19px; }
-.fork-back { background: transparent; color: var(--profile-accent); font-size: 13px; padding: 8px 0; margin-bottom: 8px; }
+.fork-back { min-height: var(--pile-control-size, 44px); min-width: var(--pile-control-size, 44px); background: transparent; color: var(--profile-accent); font-size: 13px; padding: 8px 0; }
 .fork-source { display: flex; align-items: center; gap: 14px; }
 .fork-source .im-avatar.large { width: 54px; height: 54px; flex-shrink: 0; }
 .fork-source strong { font-size: 19px; }
@@ -106,8 +106,8 @@
 .fork-option small { display: block; font-size: 12px; margin-top: 4px; color: var(--profile-muted); }
 .fork-option[aria-pressed=true], .fork-option[aria-pressed=true] span { color: var(--profile-accent); }
 .fork-option:disabled { opacity: 1; cursor: default; }
-.fork-file { padding: 14px; }
-.fork-file label { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; }
+.fork-file { padding: 4px 14px 14px; }
+.fork-file label { display: flex; align-items: center; min-height: var(--pile-control-size, 44px); cursor: pointer; gap: 9px; font-size: 13px; font-weight: 600; }
 .fork-file input { width: 17px; height: 17px; accent-color: var(--profile-accent); }
 .fork-file pre { max-height: 12em; overflow: auto; margin: 9px 0 0 26px; white-space: pre-wrap; font: 13px/1.6 var(--font-mono, monospace); }
 .fork-note, .matrix-fork-source p { margin: 12px 0; display: flex; gap: 8px; color: var(--im-muted); font-size: 13px; line-height: 1.6; }

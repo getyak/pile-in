@@ -42,3 +42,5 @@
 .im-peer-message-contact:hover { background: var(--im-hover); }
 
 .im-peer-message:focus-visible { outline: 2px solid var(--im-blue); outline-offset: 2px; }
+.im-peer-message[data-friend-jump]:focus:has(.im-peer-bubble) { outline: none; }
+.im-peer-message[data-friend-jump]:focus .im-peer-bubble { outline: 2px solid var(--im-blue); outline-offset: 2px; }

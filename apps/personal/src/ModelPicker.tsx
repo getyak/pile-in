@@ -29,6 +29,7 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ReturnType<typeof modelListError> | "catalog.dshEmpty">();
   const request = useRef<AbortController | null>(null);
+  const retryChoice = useRef("");
   const trigger = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -49,6 +50,9 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
     if (request.current || disabled) return;
     const controller = new AbortController();
     request.current = controller;
+    // Keep a choice through transient discovery failures for this connection
+    // only. Don't enable Save until the provider confirms the model again.
+    if (value) retryChoice.current = value;
     // Reload replaces the focused icon with the loading button.
     if (models.length) focusNext.current = "options";
     setAll(false); setLoading(true); setError(undefined); setModels([]); onChange(""); setQuery("");
@@ -63,7 +67,8 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
       setModels(result.models);
       setOpen(result.models.length > 1);
       if (result.models.length === 1) onChange(result.models[0]!);
-      else if (value && result.models.includes(value)) onChange(value);
+      else if (retryChoice.current && result.models.includes(retryChoice.current)) onChange(retryChoice.current);
+      retryChoice.current = "";
     } catch (cause) {
       if (!controller.signal.aborted) setError(modelListError(cause));
     } finally {
@@ -79,12 +84,16 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
   const collapse = () => { focusNext.current = "trigger"; setOpen(false); setQuery(""); };
   const expand = () => { focusNext.current = "options"; setOpen(true); };
   const choose = (id: string) => { onChange(id); collapse(); };
-  return <div className="model-picker">
+  return <div className="model-picker" onKeyDown={event => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing || manual || !open || !models.length) return;
+    event.preventDefault(); event.stopPropagation(); collapse();
+  }}>
     <div className="model-caption">
       <span>{t("catalog.dshModel")}</span>
       {!manual && !!models.length && open && !value && <button type="button" data-testid={prefix + "-reload"} onClick={() => void refresh()} aria-label={t("catalog.dshLoad")}><RefreshCw size={14}/></button>}
       {prefix === "dsh" && <button type="button" data-testid="dsh-manual" disabled={loading}
         onClick={() => {
+          retryChoice.current = "";
           focusNext.current = manual ? "options" : "manual";
           setManual(!manual); setError(undefined); onChange(""); setOpen(true); setQuery("");
         }}>
@@ -111,7 +120,6 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
       </div>}
       {open && <div className="model-options" ref={options} onKeyDown={e => {
         if (e.nativeEvent.isComposing) return;
-        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); collapse(); return; }
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
         const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("input, button"));
         const index = rows.indexOf(e.target as HTMLElement);

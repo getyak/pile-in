@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkTargets } from './control-targets.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -158,9 +159,14 @@ try {
   await page.emulateMedia({ forcedColors: 'none' });
   await quote.click();
   await expect(row(second)).toBeFocused();
+  const destination = row(second).getByTestId('web-peer-bubble');
+  await expect(row(second)).toHaveCSS('outline-style', 'none');
+  await expect(destination).toHaveCSS('outline-style', 'solid');
+  await page.screenshot({ path: join(evidence, 'friend-thread-quote.png') });
   await row(second).getByTestId('friends-reply-message').press('Enter');
   await expect(page.getByTestId('friends-reply-preview')).toContainText('河边那家');
   await expect(dm.composer).toBeFocused();
+  await expect(destination).toHaveCSS('outline-style', 'none');
   await page.getByTestId('friends-cancel-reply').click();
 
   const scroll = page.getByTestId('web-peer-timeline');
@@ -184,6 +190,7 @@ try {
   await scroll.focus();
   await page.keyboard.press('Home');
   await expect(returnToLatest).toBeVisible();
+  await checkTargets(page, 'web-peer-latest');
   await returnToLatest.press('Enter');
   await expect(scroll).toBeFocused();
 
@@ -209,6 +216,7 @@ try {
   const group = { panel: page.getByTestId('friends-group-chat'), composer: page.getByTestId('friends-group-input'),
     sendButton: page.getByTestId('friends-group-send') };
   await assertComposer(group);
+  await checkTargets(page, 'friends-group-roster-toggle');
   await page.screenshot({ path: join(evidence, 'group-thread-390.png') });
   await page.getByTestId('friends-group-title').click();
   await expect(page.getByTestId('friends-group-leave')).toBeVisible();

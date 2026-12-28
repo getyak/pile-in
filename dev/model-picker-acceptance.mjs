@@ -117,6 +117,20 @@ try {
   await expect(ui('dsh-model')).toHaveText('atlas-pro');
   await ui('dsh-search').press('Enter');
   await expect(ui('dsh-model')).toHaveText('atlas-pro');
+  await page.route('**/api/model-profiles/discover', route => route.fulfill({
+    status: 503, json: { error: 'unavailable' },
+  }), { times: 1 });
+  await ui('dsh-reload').press('Enter');
+  await expect(ui('dsh-load-error')).toBeVisible();
+  await expect(ui('dsh-save')).toHaveCount(0);
+  await ui('dsh-load').press('Enter');
+  await expect(ui('dsh-search')).toBeFocused();
+  await expect(ui('dsh-model')).toHaveText('atlas-pro');
+  await page.keyboard.press('Shift+Tab');
+  await expect(ui('dsh-reload')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(ui('dsh-model')).toBeFocused();
+  await expect(ui('dsh-search')).toHaveCount(0);
   await expect(ui('dsh-save')).toBeEnabled();
   await ui('dsh-key').fill(key + 'x');
   await expect(ui('dsh-save')).toHaveCount(0);
