@@ -16,6 +16,7 @@ const guide = { id: scoutAgent, name: GUIDE_NAME, description: '', status: 'read
 const timestamp = "json_extract(payload,'$.createdAt')";
 const eventTime = `coalesce(julianday(${timestamp}), julianday(substr(${timestamp},1,length(${timestamp}) - 2) || ':' || substr(${timestamp},-2)), 0)`;
 const chronological = `${eventTime} DESC, sequence DESC`;
+export const scoutMessageId = (executor, localThread, messageId) => digest(JSON.stringify([executor, localThread, messageId]));
 const conversation = (source, thread, agent) => agent === scoutAgent ? [accountSource, scoutThread] : [source, thread];
 
 // Only a committed, readable history tail may supply an inbox excerpt.
@@ -117,7 +118,7 @@ export class AccountIM {
       WHERE payload<>excluded.payload`);
     for (const row of rows.iterate(owner, executor, localThread, first)) {
       const message = JSON.parse(row.payload);
-      const id = agent === scoutAgent ? digest(JSON.stringify([executor, localThread, message.id])) : message.id;
+      const id = agent === scoutAgent ? scoutMessageId(executor, localThread, message.id) : message.id;
       if (message.outgoingClientId) {
         const pending = this.db.prepare(`SELECT sequence,message_id,payload FROM account_im_events
           WHERE owner=? AND executor=? AND local_thread=? AND client_id=?`).get(owner, executor, localThread, message.outgoingClientId);

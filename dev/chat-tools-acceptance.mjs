@@ -125,7 +125,10 @@ try {
   fileTargetId = group.id;
   await page.goto(`http://127.0.0.1:${app.address().port}/?thread=${chat.id}`);
   const attachmentInput = page.getByTestId('im-attach');
-  await expect(attachmentInput).toHaveAccessibleName('添加图片或文件');
+  await expect(attachmentInput).toHaveAccessibleName('添加文件');
+  const photoInput = page.getByTestId('im-attach-image');
+  await expect(photoInput).toHaveAccessibleName('添加图片');
+  await expect(photoInput).toHaveAttribute('accept', 'image/*');
   await attachmentInput.setInputFiles([
     { name: 'route.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aW8cAAAAASUVORK5CYII=', 'base64') },
     { name: 'details.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('synthetic route details') },

@@ -7,8 +7,14 @@ export function useComposerPaste(input: RefObject<HTMLTextAreaElement | null>, v
     const field = input.current;
     const next = field ? resolvePaste(field, event.clipboardData?.getData("text/plain") ?? "") : null;
     if (!field || !next) return;
-    // A textarea's maxlength drops the overflow of a paste without a word, so the composer inserts the paste
-    // itself and reports how much did not fit.
+    // Let the editor record an ordinary paste in its undo stack. Intervene only for
+    // overflow or a selection snapped to the boundary of a grapheme.
+    const plain = event.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+    if (event.nativeEvent.isTrusted && !next.dropped &&
+        next.value === field.value.slice(0, field.selectionStart) + plain + field.value.slice(field.selectionEnd)) {
+      setPasted(null);
+      return;
+    }
     event.preventDefault();
     onChange(next.value);
     setPasted(next.dropped > 0 ? { value: next.value, dropped: next.dropped, limit: next.limit } : null);

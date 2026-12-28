@@ -685,12 +685,16 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
   const form = <form className={workspace ? "im-composer-area" : undefined} ref={composerForm} onSubmit={send}>
       {!webThread && attachments}
       <ForwardDraft destination={"direct/" + friend.code} draft={draft} change={setDraft} locked={busy || lockedDraft || !!handoff} limit={4000} />
-        <ChatComposer tools={<>
+        <ChatComposer onFiles={lockedDraft || preparingImage || image ? undefined : canAttachFiles ? fileDraft.select :
+          canSendImage ? files => {
+            if (files.length === 1 && files[0]) void selectImage(files[0]);
+            else setImageError(t("composer.tooMany", { count: 1 }));
+          } : undefined} tools={<>
         {!!device?.sourceIds.length && <DeviceAgent key={JSON.stringify(device.sourceIds)} actor={profile.code} sources={device.sourceIds} draft={draft} />}
-        {canAttachFiles && <FriendMediaPicker draft={fileDraft} disabled={Boolean(image)} />}
+        {canAttachFiles && <FriendMediaPicker draft={fileDraft} images={!canSendImage} disabled={lockedDraft || preparingImage || Boolean(image)} />}
         {canSendImage && <label className="im-icon im-file-button" title={t("friends.chat.chooseFriendImage")}>
           <ImagePlus size={18} aria-hidden="true" />
-          <input type="file" aria-label={t("friends.chat.chooseFriendImage")} accept="image/jpeg,image/png" data-testid="friends-image-input" disabled={preparingImage || !!fileDraft.files.length}
+          <input type="file" aria-label={t("friends.chat.chooseFriendImage")} accept="image/jpeg,image/png" data-testid="friends-image-input" disabled={lockedDraft || preparingImage || !!fileDraft.files.length}
             onChange={event => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";

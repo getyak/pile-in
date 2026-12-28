@@ -996,7 +996,8 @@ test('a desktop without companion configuration publishes its own catalog after 
     }
   });
   app = await createPersonalServer({ dataDir: join(directory, 'desktop'), port: 0, friendsOrigin: friends.origin,
-    workspaceDiscovery: true, assistantManager: false,
+    workspaceDiscovery: true, assistantManager: false, executeLocalProbe: syntheticLocalProbe,
+    executeLocalAgent: async () => ({ markdown: 'Synthetic attachment receipt' }),
     discoverLocalAgents: async () => ({ agents: [
       { id: 'codex', name: 'Codex', installed: true, auth: { status: 'configured' }, execution: { supported: true } },
       { id: 'pi', name: 'Pi', installed: false, auth: { status: 'unknown' }, execution: { supported: true } },
@@ -1025,6 +1026,28 @@ test('a desktop without companion configuration publishes its own catalog after 
   await ok(desktop({ action: 'local-history-sync', expectedProfileCode: owner.profile.code,
     origin: friends.origin, sourceId: (await ok(desktop())).localOwnedWorkspaceId, enabled: true, accountIM: true }));
   assert.equal((await ok(desktop())).localAccountIM, true);
+  const base = 'http://127.0.0.1:' + address.port + '/api';
+  await ok(request(base + '/contacts/local', { agentIds: ['codex'], clientId: randomUUID() }));
+  const chat = await ok(request(base + '/chats', { kind: 'direct', memberIds: ['agent_codex'], clientId: randomUUID() }));
+  const threadPath = base + '/threads/' + chat.id;
+  const { accountAttachment } = await ok(request(threadPath));
+  assert.equal(accountAttachment.actorCode, owner.profile.code);
+  assert.equal(accountAttachment.threadId, chat.id);
+  const file = { name: 'note.pdf', mime: 'application/pdf', data: Buffer.from('%PDF-test').toString('base64') };
+  for (const field of ['sourceId', 'threadId', 'actorCode', 'audience', 'agentId']) {
+    const stale = { ...accountAttachment, [field]: 'stale' };
+    assert.equal((await request(threadPath + '/attachments', { ...file, accountAttachment: stale })).status, 409);
+    assert.equal((await request(threadPath + '/messages', { text: 'draft', clientId: randomUUID(), accountAttachment: stale,
+      attachments: [{ name: 'readme.md', text: 'example' }] })).status, 409);
+  }
+  assert.equal((await ok(request(threadPath))).messages.length, 0);
+  const staged = await ok(request(threadPath + '/attachments', { ...file, accountAttachment }));
+  const command = { accountAttachment, text: '', clientId: randomUUID(), attachments: [{ mediaId: staged.media.id }] };
+  await ok(request(threadPath + '/messages', command));
+  const recovered = await ok(request(threadPath + '/messages', command));
+  assert.equal(recovered.messages.filter(item => item.role === 'user').length, 1);
+  assert.equal(recovered.messages[0].attachments[0].media.id, staged.media.id);
+  assert.equal(recovered.accountAttachmentMessageId, recovered.messages[0].id);
   await ok(desktop({ action: 'auth-logout', actorCode: owner.profile.code }));
   const second = 'second-owner@example.test';
   const next = await ok(desktop({ action: 'auth-start', email: second }));
@@ -1034,6 +1057,8 @@ test('a desktop without companion configuration publishes its own catalog after 
   assert.equal(state.localOwnedWorkspaceId, undefined);
   assert.equal(state.localAccountIM, false);
   assert.equal(app.mobileCompanion, null);
+  assert.equal((await ok(request(threadPath))).accountAttachment, undefined);
+  assert.equal((await request(threadPath + '/attachments', { ...file, accountAttachment })).status, 409);
 });
 
 test('signed-in iPhone and Web use an unconfigured Mac Agent on its original thread', async t => {

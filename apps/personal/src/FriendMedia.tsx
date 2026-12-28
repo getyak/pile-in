@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Paperclip, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
+import { ComposerImagePicker } from "./ChatComposer";
 import { FileLabel, MessageMedia, mediaKind } from "./MessageMedia";
 import { admitMediaPreview, friendMediaFile, maxBytes, newFriendMediaID, readFriendMedia, uploadedFile, type FriendMediaFile, type FriendMediaTarget } from "./friend-media";
 import type { FriendMessageBody } from "./friend-message-content";
@@ -11,16 +12,20 @@ export type DraftFile = { file: File; id: string };
 export function useFriendMediaDraft() {
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [error, setError] = useState("");
-  const select = (selected: FileList) => {
+  const select = (selected: FileList | File[]) => {
+    if (files.length + selected.length > 10) {
+      setError(t("composer.tooMany", { count: 10 }));
+      return;
+    }
     const additions = Array.from(selected, file => ({ file, id: newFriendMediaID() }));
     if (additions.some(({ file }) => file.size < 1 || file.size > maxBytes)) {
       setError(t("friendmedia.media.tooLarge"));
       return;
     }
     setError("");
-    setFiles(previous => [...previous, ...additions.slice(0, 10 - previous.length)]);
+    setFiles(previous => [...previous, ...additions]);
   };
-  const remove = (id: string) => setFiles(previous => previous.filter(item => item.id !== id));
+  const remove = (id: string) => { setFiles(previous => previous.filter(item => item.id !== id)); setError(""); };
   const clear = () => { setFiles([]); setError(""); };
   return { files, error, select, remove, clear };
 }
@@ -39,11 +44,12 @@ function albumClass(kinds: string[]) {
   return "friends-media-cards" + (kinds.length > 1 && kinds.every(kind => kind === "image") ? " friends-media-album" : "");
 }
 
-export function FriendMediaPicker({ draft, disabled }: { draft: ReturnType<typeof useFriendMediaDraft>; disabled?: boolean }) {
+export function FriendMediaPicker({ draft, disabled, images = true }: { images?: boolean; draft: ReturnType<typeof useFriendMediaDraft>; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   useI18n();
   return <>
-    <button type="button" className="friends-button" aria-label={t("friendmedia.media.ariaAdd")} data-testid="friends-media-pick"
+    {images && <ComposerImagePicker testId="friends-photo-input" onFiles={draft.select} disabled={disabled || draft.files.length >= 10} />}
+    <button type="button" className="friends-button" title={t("composer.files")} aria-label={t("friendmedia.media.ariaAdd")} data-testid="friends-media-pick"
       disabled={disabled || draft.files.length >= 10} onClick={() => input.current?.click()}>
       <Paperclip size={17} aria-hidden="true" />
     </button>

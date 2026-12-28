@@ -1,6 +1,6 @@
 import { GUIDE_NAME } from './guide-name.mjs';
 import { runFailure } from './execution-failure.mjs';
-import { accountSource, scoutAgent, scoutThread, dialogAgent } from './account-im.mjs';
+import { accountSource, scoutAgent, scoutThread, dialogAgent, scoutMessageId } from './account-im.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
 import { publicAgentInfo } from './agent-info.mjs';
 import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -1157,6 +1157,20 @@ export function createMobileCompanion({
         chats.run({ operation: 'retry-delivered', agentId: scoutAgent, threadId: thread.id,
           messageId: run.messageId, runId, clientId: requestId });
       } };
+    },
+    // Attachments never travel through the account text queue. Resolve the
+    // publisher again at commit time, including the exact group audience.
+    localAttachmentScope(thread) {
+      if (!config.accountIM || !config.syncHistory || !canPublishCatalog() || thread.purpose || thread.sharedAgent ||
+          thread.federatedAgentScope || thread.friendAgentGrant || thread.taskTeam || thread.agentDirect) return;
+      const agentId = threadAgent(thread);
+      if (!agentId || (agentId === dialogAgent && thread.kind !== 'group')) return;
+      return { actorCode: config.ownerCode, sourceId: source().sourceId, threadId: thread.id, agentId, audience: audienceVersion(thread) };
+    },
+    localAttachmentIds(thread, scope) {
+      if (scope.agentId !== scoutAgent) return;
+      return Object.fromEntries(thread.messages.filter(message => message.attachments?.length).map(message =>
+        [message.id, scoutMessageId(scope.sourceId, thread.id, message.id)]));
     },
     ownedSourceId: () => canPublishCatalog() ? source().sourceId : undefined,
     conversationPreferenceKey: thread => canPublishCatalog() && threadAgent(thread) === scoutAgent

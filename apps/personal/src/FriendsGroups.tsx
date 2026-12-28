@@ -645,7 +645,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
         <ForwardDraft destination={"group/" + groupId} draft={draft} change={value => { setTarget(""); setDraft(value); }} locked={false} limit={4000} />
-        <ChatComposer tools={<>
+        <ChatComposer onFiles={messageReceiptVersion === 1 && friendMediaVersion === 1 ? fileDraft.select : undefined} tools={<>
           {messageReceiptVersion === 1 && friendMediaVersion === 1 && <FriendMediaPicker draft={fileDraft} />}
           {(targets.length > 0 || targetUnavailable) && <label className="friends-composer-target">
             <AtSign size={16} aria-hidden="true" />

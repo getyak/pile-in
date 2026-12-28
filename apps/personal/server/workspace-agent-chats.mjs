@@ -27,7 +27,7 @@ export function audienceVersion(thread) {
 
 // Desktop and iPhone encode a reply as a leading Markdown quote, a blank
 // line and the new text. Keep the original text in history and receipts.
-function groupReplyBody(text) {
+export function groupReplyBody(text) {
   if (!text.startsWith('> ')) return;
   const separator = text.indexOf('\n\n');
   if (separator < 0 || !text.slice(0, separator).split('\n').every(line => line.startsWith('> '))) return;

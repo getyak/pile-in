@@ -43,3 +43,12 @@ test("keeps the notice only while the draft it describes is still on screen", ()
   assert.equal(pasteNotice({ value: "甲乙", dropped: 0, limit: 4 }, "甲乙"), null);
   assert.equal(pasteNotice(null, "甲乙"), null);
 });
+
+test("file transfers preserve order and never duplicate the items representation", async () => {
+  const { transferredFiles } = await import("../apps/personal/src/composer-files.ts");
+  const a = new File(["photo"], "shot.png"), b = new File(["notes"], "notes.pdf");
+  const items = [{ kind: "string" }, ...[a, b, null].map(file => ({ kind: "file", getAsFile: () => file }))];
+  assert.deepEqual(transferredFiles({ files: [a, b], items }), [a, b]);
+  assert.deepEqual(transferredFiles({ files: [], items }), [a, b]);
+  assert.deepEqual(transferredFiles({ files: [], items: [{ kind: "string" }] }), []);
+});

@@ -3,6 +3,12 @@ import { t } from "@agentstudio/i18n";
 
 export type InboxPreview = { kind: "text" | "image" | "file"; text: string; mine: boolean; name?: string; at?: number };
 
+// The account log omits attachment metadata. A committed outgoing message
+// with no text has an attachment, even when this device cannot open it.
+export function ownedPreview(preview?: InboxPreview | null): InboxPreview | null | undefined {
+  return preview?.mine && preview.kind === "text" && preview.text === "" ? { ...preview, kind: "file" } : preview;
+}
+
 export function previewLabel(preview?: InboxPreview | null, contactOrigin?: string) {
   if (!preview) return "";
   const body = preview.kind === "image" ? (preview.text ? t("webworkspace.preview.imageWithText", { text: preview.text }) : t("webworkspace.preview.image"))

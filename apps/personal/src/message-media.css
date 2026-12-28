@@ -106,6 +106,23 @@
   margin-inline-start: auto; background: var(--im-outgoing, var(--web-outgoing, #4945de)); color: white;
 }
 .web-peer-copy:has(.friends-media-cards,.chat-emoji,.friends-image-message) .web-peer-time { color: var(--web-muted); }
+.web-owned-outgoing > .web-user-message:has(> .chat-media) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  padding: 0;
+  background: transparent;
+  color: var(--im-ink, var(--web-ink));
+}
+.web-user-message > .chat-media .chat-media-open { max-width: min(100%, 360px); }
+.web-user-message > .chat-media ~ .prose {
+  max-width: 100%;
+  padding: 8px 13px;
+  border-radius: 16px 16px 6px 16px;
+  color: white;
+  background: var(--im-outgoing, var(--web-outgoing));
+}
 .chat-media[data-compact] img, .chat-media[data-compact] .chat-media-loading { max-height: 58px; max-width: 84px; border-radius: 8px; }
 
 .web-peer-message.mine .web-peer-bubble:has(.friends-media-cards,.friends-image-message) .friends-reply-context { color: var(--web-muted); }
