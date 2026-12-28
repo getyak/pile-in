@@ -102,7 +102,7 @@ describe("owned personal runtime", () => {
     let reads = 0;
     const f = await fixture((_request, response) => {
       if (++reads === 1) return response.destroy();
-      response.end('{"private":"synthetic response"}');
+      response.end(JSON.stringify({ threads: [], settings: {}, connections: [], workspace: {}, memories: [], private: "synthetic response" }));
     });
     const result = await f.host.request({ path: "/api/bootstrap?discover=0", method: "GET" });
     expect(result.status).toBe(200);
@@ -114,6 +114,28 @@ describe("owned personal runtime", () => {
     expect(trace).not.toMatch(/synthetic|private|127\.0\.0\.1|discover/);
     expect(JSON.parse(trace)).toEqual(["workspace_unreachable", "recovered"].map(outcome =>
       ({ at: expect.any(String), stage: "bootstrap", outcome, elapsedMs: expect.any(Number) })));
+  });
+
+  it("rejects incomplete snapshots instead of declaring recovery or erasing cached chats", async () => {
+    const bodies = ["null", "{}", '{"threads":[null],"settings":{},"workspace":{},"connections":[],"memories":[]}'];
+    const f = await fixture((_request, response) => response.end(bodies.shift()));
+    for (let i = 0; i < 3; i++) {
+      expect(await f.host.request({ path: "/api/bootstrap?discover=0", method: "GET" })).toMatchObject({
+        status: 503, body: { error: { hint: "workspace_invalid_response" } },
+      });
+    }
+    const trace = JSON.parse(await readFile(join(f.directory, "personal", "workspace-connection.json"), "utf8"));
+    expect(trace.map((entry: { outcome: string }) => entry.outcome)).toEqual(["workspace_invalid_response"]);
+  });
+
+  it("does not retry a failed HTTP response even if reading the body fails", async () => {
+    const f = await fixture((_request, response) => response.end("{}"));
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(new ReadableStream({ start(controller) { controller.error(new TypeError("truncated")); } }), { status: 503 }));
+    try {
+      expect((await f.host.request({ path: "/api/health", method: "GET" })).status).toBe(503);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally { fetch.mockRestore(); }
   });
 
   it("bounds retries to the same worker and does not replay non-probe reads", async () => {

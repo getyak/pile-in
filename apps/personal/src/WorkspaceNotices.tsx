@@ -32,7 +32,8 @@ export function WorkspaceNotices({ issue, desktop, reconnecting, retryFailed, on
   if (error) notices.push({ id: "im-error", text: noticeText(error), urgent: true,
     icon: <CircleAlert size={15} />, action: dismiss("im-dismiss-error", onDismiss) });
   if (issue) {
-    const text = issue !== "offline" ? t(`messenger.connection.${issue}`)
+    const text = issue === "timeout" && retryFailed ? t("messenger.connection.timeoutAgain")
+      : issue !== "offline" ? t(`messenger.connection.${issue}`)
       : desktop ? t("messenger.connection.localUnavailable")
       : retryFailed ? t("messenger.connection.retryFailed") : t("messenger.connection.dropped");
     notices.push({

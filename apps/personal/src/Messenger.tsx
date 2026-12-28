@@ -1202,15 +1202,20 @@ function Messenger() {
     const url = new URL(location.href);
     if (url.searchParams.has("workspace")) { url.searchParams.delete("workspace"); history.replaceState(null, "", url); }
     let timer: ReturnType<typeof setTimeout> | undefined, fullTimer: ReturnType<typeof setTimeout> | undefined;
-    let live = true, queued = false;
+    let live = true;
+    let queued: Promise<boolean> | undefined;
     // A periodic refresh or the worker's ready event must not supersede
     // a slow bootstrap, particularly the one just requested by Reconnect.
     const refreshWhenReady = () => {
       const pending = pendingBootstrap.current;
       if (!pending) return refreshSafely();
-      if (queued) return;
-      queued = true;
-      const trailing = () => { queued = false; if (live) invalidate(); };
+      if (queued === pending) return;
+      queued = pending;
+      const trailing = () => {
+        if (queued !== pending) return;
+        queued = undefined;
+        if (live && !pendingBootstrap.current) invalidate();
+      };
       void pending.then(trailing, trailing);
     };
     const invalidate = () => {
@@ -1236,8 +1241,11 @@ function Messenger() {
     };
     const changed = (event?: { threadId?: string; progressOnly?: boolean; friendsAccountChanged?: boolean }) => {
       // A new account must supersede reads belonging to the previous one.
-      if (desktop && event?.friendsAccountChanged) refreshSafely();
-      else if (event?.progressOnly && event.threadId) onProgress(event.threadId);
+      if (desktop && event?.friendsAccountChanged) {
+        queued = undefined;
+        if (libraryVisible.current) refreshLibrary();
+        refreshSafely();
+      } else if (event?.progressOnly && event.threadId) onProgress(event.threadId);
       else invalidate();
     };
     const unsubscribe = desktop?.onChanged(changed);

@@ -144,6 +144,8 @@ try {
   await page.evaluate(() => { window.fixture.ipcFailure = false; window.fixture.hint = 'workspace_timeout'; });
   await focus();
   await expect(by('im-connection-warning')).toContainText('timed out');
+  await reconnect.click();
+  await expect(by('im-connection-warning')).toContainText('Quit and reopen');
   await capture('05b-timeout');
   await page.evaluate(() => { Object.assign(window.fixture, { hint: '', block: true, reads: 0, pending: [] }); });
   await reconnect.click();

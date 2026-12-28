@@ -158,6 +158,16 @@ const unavailable = (message: string, hint?: WorkspaceFailure): PersonalResponse
   status: 503, body: { error: { code: "personal_runtime_unavailable", message, ...(hint && { hint }) } },
 });
 
+// Check the shape the inbox consumes before replacing its cached snapshot.
+function isWorkspaceBootstrap(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const b = value as Record<string, unknown>;
+  return !!b.workspace && typeof b.workspace === "object" && !Array.isArray(b.workspace)
+    && !!b.settings && typeof b.settings === "object" && !Array.isArray(b.settings)
+    && Array.isArray(b.connections) && Array.isArray(b.memories)
+    && Array.isArray(b.threads) && b.threads.every(thread => typeof thread?.id === "string" && typeof thread.title === "string");
+}
+
 /** Owns exactly one utility and one profile. It never attaches to a discovered port. */
 export class PersonalHost {
   private child: OwnedChild | null = null;
@@ -383,22 +393,27 @@ export class PersonalHost {
     if (!origin || this.state !== "ready") return failed("workspace_stopped");
     const signal = AbortSignal.timeout(probe ? 15_000 : 45_000);
     for (let attempt = 0; ; attempt++) {
+      let received = false;
       try {
         const response = await fetch(`${origin}${request.path}`, {
           method: request.method, redirect: "error", signal,
           headers: { Accept: "application/json", "Accept-Language": desktopLocale(), ...(request.body === undefined ? {} : { "Content-Type": "application/json" }) },
           ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
         });
+        received = true;
         const body = await response.json() as unknown;
-        if (probe === "bootstrap" && response.ok && this.child === child)
+        if (probe && (this.child !== child || this.origin !== origin)) return failed("workspace_stopped");
+        if (probe === "bootstrap" && response.ok) {
+          if (!isWorkspaceBootstrap(body)) return failed("workspace_invalid_response", t("desktopstatus.workspace.responseUnconfirmed"));
           this.diagnostics.record(probe, "recovered", performance.now() - started);
+        }
         if (request.path === "/api/health" && body && typeof body === "object") return { status: response.status, body: { ...body, desktopRuntime: this.runtime } };
         return { status: response.status, body };
       } catch (error) {
         const message = t("desktopstatus.workspace.responseUnconfirmed");
         if (signal.aborted) return failed("workspace_timeout", message);
         if (this.child !== child || this.origin !== origin || this.state !== "ready") return failed("workspace_stopped", message);
-        if (error instanceof SyntaxError) return failed("workspace_invalid_response", message);
+        if (received) return failed("workspace_invalid_response", message);
         // Allow one fresh read after a dropped socket, within the same deadline
         // and worker. A write may already have been accepted. Never replay it.
         if (!probe || attempt || !(error instanceof TypeError)) return failed("workspace_unreachable", message);
