@@ -337,9 +337,24 @@ test('live model listing stays read-only and a saved credential cannot be redire
   assert.equal(next.url, f.profile.url);
   assert.equal(next.connectionId, f.profile.id);
   assert.equal((await f.api('/model-profiles')).profiles.find(p => p.id === next.id).connectionId, next.connectionId);
+  assert.equal((await f.api('/model-profiles', { sourceId: next.id, model: 'first' })).id, f.profile.id);
+  assert.equal((await f.api('/model-profiles', { sourceId: f.profile.id, model: 'second' })).id, next.id);
   assert.equal(f.requests(), 4);
   await f.api('/model-profiles/' + next.id, {}, 'DELETE');
   assert.deepEqual(await f.api(path, { sourceId: f.profile.id }), expected);
+});
+
+test('model discovery orders dated IDs by provider creation time and retains undated IDs', async t => {
+  const { discoverModels } = await import(moduleRoot + 'dsh.mjs');
+  const data = [
+    { id: 'z', created: 1704067200 }, { id: 'a', created_at: '2023-01-01T00:00:00Z' },
+    { id: 'z' }, { id: 'a', created: 1 }, { id: 'undated' }, { id: 'invalid', created_at: 'bad' },
+    { id: 'future', created: 99999999999 }, { id: key, created: 1704067201 }, null,
+  ];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ data }));
+  assert.deepEqual(await discoverModels(null, { provider: 'openai', key }, new AbortController().signal), {
+    models: ['z', 'a', 'future', 'invalid', 'undated'], createdAt: { z: '2024-01-01', a: '2023-01-01' },
+  });
 });
 
 test('native tool challenge rejects a wrong reply and exposes no key. Stop cancels the exact child and protects a busy binding', async t => {

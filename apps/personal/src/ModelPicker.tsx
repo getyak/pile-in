@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Check, ChevronDown, LoaderCircle, RefreshCw } from "lucide-react";
 import { RequestError } from "./api";
 import { useI18n } from "./use-i18n";
@@ -16,8 +16,9 @@ export function modelListError(cause: unknown) {
 
 // Remount on every credential/route change, including switching back to the same URL.
 // The desktop bridge cannot cancel an in-flight IPC request, so also ignore late results.
-export function ModelPicker({ prefix, value, onChange, disabled, load }: {
+export function ModelPicker({ prefix, value, onChange, disabled, load, autoLoad }: {
   prefix: "dsh" | "cloud"; value: string; onChange: (id: string) => void; disabled: boolean;
+  autoLoad?: "saved" | "paste";
   load: (signal: AbortSignal) => Promise<{ models: string[] }>;
 }) {
   const { t } = useI18n();
@@ -76,6 +77,14 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
       if (!controller.signal.aborted) setLoading(false);
     }
   };
+  const discover = useEffectEvent(() => {
+    if (!manual && !models.length && !error) void refresh();
+  });
+  useEffect(() => {
+    if (!autoLoad || disabled) return;
+    const timer = window.setTimeout(discover, autoLoad === "saved" ? 0 : 450);
+    return () => window.clearTimeout(timer);
+  }, [autoLoad, disabled]);
   const filtered = models.filter(id => id.toLowerCase().includes(query.trim().toLowerCase()));
   const shortlist = !all && !query.trim() && filtered.length > 6;
   const ordered = models.length > 6 && !query.trim() && value && filtered.includes(value)
@@ -91,8 +100,11 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
     <div className="model-caption">
       <span>{t("catalog.dshModel")}</span>
       {!manual && !!models.length && open && !value && <button type="button" data-testid={prefix + "-reload"} onClick={() => void refresh()} aria-label={t("catalog.dshLoad")}><RefreshCw size={14}/></button>}
-      {prefix === "dsh" && <button type="button" data-testid="dsh-manual" disabled={loading}
+      {prefix === "dsh" && <button type="button" data-testid="dsh-manual"
         onClick={() => {
+          request.current?.abort();
+          request.current = null;
+          setLoading(false);
           retryChoice.current = "";
           focusNext.current = manual ? "options" : "manual";
           setManual(!manual); setError(undefined); onChange(""); setOpen(true); setQuery("");
@@ -101,9 +113,10 @@ export function ModelPicker({ prefix, value, onChange, disabled, load }: {
     </div>
     {manual ? <input ref={field} data-testid="dsh-model" aria-label={t("catalog.dshModel")} required value={value}
       autoComplete="off" placeholder="Model ID" spellCheck={false} onChange={e => onChange(e.target.value)} /> :
+    disabled && prefix === "dsh" ? <small>{t("catalog.dshPrompt")}</small> :
     !models.length ? <button ref={loadButton} className="model-load" type="button" disabled={disabled} aria-disabled={loading || undefined} data-testid={prefix + "-load"}
       onClick={() => void refresh()} aria-busy={loading}>
-      {loading ? <LoaderCircle className="working" size={15}/> : <RefreshCw size={15}/>}{t("catalog.dshLoad")}
+      {loading ? <LoaderCircle className="working" size={15}/> : <RefreshCw size={15}/>}{t(loading ? "catalog.dshLoading" : "catalog.dshLoad")}
     </button> : <>
       {(!open || value) && <div className="model-current">
         <button ref={trigger} type="button" data-testid={prefix + "-model"} aria-expanded={open} onClick={open ? collapse : expand}

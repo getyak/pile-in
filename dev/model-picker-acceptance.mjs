@@ -15,13 +15,16 @@ assert.ok(evidence);
 await mkdir(evidence, { recursive: true });
 const dataDir = await mkdtemp(join(tmpdir(), 'pile-model-picker-'));
 const key = randomUUID();
-let browser, personal, probes = 0;
+let browser, personal, probes = 0, latest = false, offline = false;
 const received = [];
 const respond = async (req, res) => {
   if (req.headers.authorization !== 'Bearer ' + key) return res.writeHead(401).end();
   if (req.url === '/v1/models') {
     const ids = ['aura-mini', 'atlas', 'atlas-pro', 'nova', 'nova-plus', 'orchid', 'river', 'atlas', 'bad id'];
-    return res.end(JSON.stringify({ data: ids.map(id => ({ id })) }));
+    if (offline) return res.writeHead(429).end();
+    const data = ids.map(id => ({ id }));
+    if (latest) data.push({ id: 'zen-chat', created: 1746057600 }, { id: 'lyra', created: 1735689600 }, { id: 'zeta-next' });
+    return res.end(JSON.stringify({ data }));
   }
   if (req.url !== '/v1/chat/completions') return res.writeHead(404).end();
   let raw = '';
@@ -49,6 +52,8 @@ try {
   await personal.listen();
   browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   const page = await browser.newPage({ viewport: { width: 1210, height: 772 } });
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.name));
   const ui = id => page.getByTestId(id);
   const shot = async name => {
     const modal = ui('personal-modal');
@@ -56,6 +61,7 @@ try {
     await modal.screenshot({ path: join(evidence, name + '.png') });
   };
   await page.goto('http://127.0.0.1:' + personal.address().port);
+  assert.equal(await page.title(), 'Pile In');
   await ui('im-new').click();
   await shot('shortcuts');
   await ui('im-new-api').click();
@@ -67,9 +73,7 @@ try {
   await ui('dsh-endpoint').fill('http://127.0.0.1:' + provider.address().port + '/v1/');
   await expect(ui('dsh-key')).toHaveValue('');
   await ui('dsh-key').fill('invalid-key');
-  await ui('dsh-load').click();
   await expect(ui('dsh-load-error')).toContainText('API Key');
-  await ui('dsh-key').fill(key);
   let releaseModels;
   const gate = new Promise(resolve => { releaseModels = resolve; });
   await page.route('**/api/model-profiles/discover', async route => {
@@ -77,7 +81,7 @@ try {
     await route.continue();
   }, { times: 1 });
   try {
-    await ui('dsh-load').click();
+    await ui('dsh-key').fill(key);
     await expect(ui('dsh-load')).toHaveAttribute('aria-busy', 'true');
     await ui('dsh-key').focus();
   } finally { releaseModels(); }
@@ -136,8 +140,7 @@ try {
   await expect(ui('dsh-save')).toHaveCount(0);
   await expect(ui('dsh-model')).toHaveCount(0);
   await ui('dsh-key').fill(key);
-  await ui('dsh-load').click();
-  await expect(ui('dsh-search')).toBeFocused();
+  await expect(ui('dsh-search')).toBeVisible();
   await ui('dsh-option-atlas-pro').click();
   assert.equal(probes, 0);
   assert.equal(personal.store.list('dsh_profile').length, 0);
@@ -156,7 +159,6 @@ try {
   await shot('reuse');
   await ui('dsh-reuse').click();
   await expect(ui('dsh-key')).toHaveCount(0);
-  await ui('dsh-load').click();
   await ui('dsh-option-nova').click();
   await expect(ui('dsh-save')).toBeEnabled();
   await ui('dsh-saved').click();
@@ -179,12 +181,62 @@ try {
   };
   const second = await other('nova');
   const third = await other('river');
+  const beforeSwitch = probes;
+  const threadBefore = new URL(page.url()).searchParams.get('thread');
+  const owner = personal.store.list('contact').find(c => c.binding?.modelProfileId === first.id);
   await ui('dsh-switch').click();
-  await ui('dsh-choose-' + second.id).click();
-  await expect(ui('dsh-boundary')).toHaveCount(0);
-  await ui('dsh-save').click();
+  await expect(ui('dsh-key')).toHaveCount(0);
+  await expect(ui('dsh-quick-option-atlas')).toBeVisible();
+  latest = true;
+  await ui('dsh-quick-reload').click();
+  await expect(ui('dsh-quick-option-zen-chat')).toContainText('2025-05-01');
+  await expect(ui('dsh-quick-new')).toBeVisible();
+  await expect(ui('dsh-quick-option-zeta-next')).toBeInViewport();
+  await checkTargets(page, 'dsh-quick-reload', 'dsh-quick-option-zen-chat', 'dsh-quick-saved-nova', 'dsh-manage');
+  await shot('model-switch');
+  await ui('dsh-quick-search').fill('a');
+  await ui('dsh-quick-search').press('ArrowDown');
+  await expect(ui('dsh-quick-saved-nova')).toBeFocused();
+  await ui('dsh-quick-saved-nova').press('ArrowUp');
+  await expect(ui('dsh-quick-search')).toBeFocused();
+  await ui('dsh-quick-search').fill('at');
+  await ui('dsh-quick-search').press('Enter');
+  await expect(ui('dsh-quick-option-zen-chat')).toHaveAttribute('aria-pressed', 'true');
+  await ui('dsh-quick-apply').press('Escape');
+  await expect(ui('dsh-quick-apply')).toHaveCount(0);
+  await ui('dsh-quick-search').fill('zen');
+  await ui('dsh-quick-search').press('Enter');
+  await expect(ui('dsh-quick-apply')).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 620 });
+  await checkTargets(page, 'dsh-quick-apply', 'dsh-manage');
+  await shot('model-switch-narrow');
+  assert.equal(probes, beforeSwitch);
+  await ui('dsh-quick-apply').click();
+  await expect(ui('dsh-switch')).toContainText('zen-chat', { timeout: 15000 });
+  await expect(ui('personal-modal')).toHaveCount(0);
+  assert.equal(probes, beforeSwitch + 2);
+  const updated = personal.store.require('contact', owner.id);
+  assert.equal(updated.name, owner.name);
+  assert.equal(personal.store.require('dsh_profile', updated.binding.modelProfileId).connectionId, first.id);
+  assert.equal(new URL(page.url()).searchParams.get('thread'), threadBefore);
+  await page.setViewportSize({ width: 1210, height: 772 });
+  offline = true;
+  await ui('dsh-switch').click();
+  await expect(ui('dsh-quick-error')).toBeVisible();
+  await ui('dsh-quick-search').fill('not-listed');
+  await ui('dsh-quick-manual').click();
+  await expect(ui('dsh-quick-apply')).toBeVisible();
+  await ui('personal-modal-close').click();
+  await expect(ui('dsh-switch')).toContainText('zen-chat');
+  await ui('dsh-switch').click();
+  await ui('dsh-quick-saved-nova').click();
   await expect(ui('dsh-switch')).toContainText('nova');
+  await expect(ui('personal-modal')).toHaveCount(0);
+  assert.equal(probes, beforeSwitch + 2);
+  assert.equal(new URL(page.url()).searchParams.get('thread'), threadBefore);
+  offline = false;
   await ui('dsh-switch').click();
+  await ui('dsh-manage').click();
   await ui('dsh-choose-' + third.id).click();
   page.once('dialog', dialog => dialog.accept());
   await ui('dsh-remove-' + third.id).click();
@@ -222,6 +274,10 @@ try {
   assert.equal(alternate.status(), 201);
   const alternateId = (await alternate.json()).id;
   await ui('dsh-switch').click();
+  await expect(ui('dsh-quick-option-orchid')).toBeVisible();
+  await expect(ui('dsh-quick-new')).toHaveCount(0);
+  await expect(ui('dsh-quick-saved-orchid')).toHaveCount(0);
+  await ui('dsh-manage').click();
   await ui('dsh-choose-' + isolated.id).click();
   await expect(ui('dsh-boundary')).toContainText(otherURL);
   await expect(ui('dsh-continue')).not.toBeChecked();
@@ -233,6 +289,7 @@ try {
   await ui('personal-modal-close').click();
   await expect(ui('dsh-switch')).toContainText('nova');
   await ui('dsh-switch').click();
+  await ui('dsh-manage').click();
   await ui('dsh-choose-' + isolated.id).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await shot('separate-narrow');
@@ -266,6 +323,7 @@ try {
   assert.ok(delivered.some(item => item.raw.includes('NEW_CHAT_MARKER')));
   assert.ok(delivered.every(item => !item.raw.includes('OLD_PRIVATE_MARKER')));
   await ui('dsh-switch').click();
+  await ui('dsh-manage').click();
   await ui('dsh-choose-' + second.id).click();
   await ui('dsh-continue').check();
   await ui('dsh-save').click();
@@ -273,6 +331,8 @@ try {
   await send('OPTED_IN_MARKER', fresh);
   assert.ok(received.some(item => item.port === provider.address().port && item.raw.includes('OPTED_IN_MARKER') &&
     item.raw.includes('NEW_CHAT_MARKER') && !item.raw.includes('OLD_PRIVATE_MARKER')));
+  assert.deepEqual(pageErrors, []);
+  console.log('Auto discovery, latest model, manual fallback and verified switching passed.');
   console.log('Fresh connection, cancellation, same-route reuse and explicit continuity verified at both local endpoints.');
   console.log('Model listing, auth errors, invalidation, verification, chat, saved profile and narrow manual flow passed.');
 } finally {
