@@ -1,4 +1,5 @@
 // Isolated personal workspace, real local model discovery and DSH verification. No provider account.
+import { checkTargets } from './control-targets.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -69,20 +70,60 @@ try {
   await ui('dsh-load').click();
   await expect(ui('dsh-load-error')).toContainText('API Key');
   await ui('dsh-key').fill(key);
-  await ui('dsh-load').click();
+  let releaseModels;
+  const gate = new Promise(resolve => { releaseModels = resolve; });
+  await page.route('**/api/model-profiles/discover', async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await ui('dsh-load').click();
+    await expect(ui('dsh-load')).toHaveAttribute('aria-busy', 'true');
+    await ui('dsh-key').focus();
+  } finally { releaseModels(); }
   await expect(ui('dsh-option-atlas')).toHaveCount(1);
+  await expect(ui('dsh-key')).toBeFocused();
   await shot('models');
   await ui('dsh-manual').click();
   await expect(ui('dsh-reload')).toHaveCount(0);
   await ui('dsh-manual').click();
   await ui('dsh-search').fill('atlas-pro');
   await ui('dsh-option-atlas-pro').click();
+  // A preferred model is promoted in the short list. Enter must select the
+  // first visible match, even when the provider returned a different order.
+  await ui('dsh-model').click();
+  await ui('dsh-search').press('Enter');
+  await expect(ui('dsh-model')).toHaveText('atlas-pro');
+  await expect(ui('dsh-model')).toBeFocused();
+  await ui('dsh-model').press('ArrowDown');
+  await expect(ui('dsh-search')).toBeFocused();
+  await ui('dsh-search').fill('nova');
+  await ui('dsh-search').press('ArrowDown');
+  await expect(ui('dsh-option-nova')).toBeFocused();
+  await ui('dsh-option-nova').press('ArrowUp');
+  await expect(ui('dsh-search')).toBeFocused();
+  await ui('dsh-search').press('Escape');
+  await expect(ui('dsh-model')).toBeFocused();
+  await expect(ui('dsh-model')).toHaveText('atlas-pro');
+  await ui('dsh-model').press('Enter');
+  await expect(ui('dsh-search')).toHaveValue('');
+  await checkTargets(page, 'dsh-model', 'dsh-reload', 'dsh-manual', 'dsh-option-atlas-pro');
+  await ui('dsh-more').press('Enter');
+  await expect(ui('dsh-option-nova-plus')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(ui('dsh-model')).toBeFocused();
+  await ui('dsh-reload').press('Enter');
+  await expect(ui('dsh-search')).toBeFocused();
+  await expect(ui('dsh-model')).toHaveText('atlas-pro');
+  await ui('dsh-search').press('Enter');
+  await expect(ui('dsh-model')).toHaveText('atlas-pro');
   await expect(ui('dsh-save')).toBeEnabled();
   await ui('dsh-key').fill(key + 'x');
   await expect(ui('dsh-save')).toHaveCount(0);
   await expect(ui('dsh-model')).toHaveCount(0);
   await ui('dsh-key').fill(key);
   await ui('dsh-load').click();
+  await expect(ui('dsh-search')).toBeFocused();
   await ui('dsh-option-atlas-pro').click();
   assert.equal(probes, 0);
   assert.equal(personal.store.list('dsh_profile').length, 0);

@@ -155,7 +155,7 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
         <a data-testid="friends-image-download" href={friendImagePreviewSource(base64)} download={`Pile In-${messageId}.jpg`}>
           <Download size={16} />{t("friendmedia.image.save")}
         </a>
-        <button type="button" aria-label={t("friendmedia.media.ariaClose")} onClick={() => viewer.current?.close()}><X size={18}/></button>
+        <button type="button" data-testid="friends-image-close" aria-label={t("friendmedia.media.ariaClose")} onClick={() => viewer.current?.close()}><X size={18}/></button>
       </header>
       <img src={friendImagePreviewSource(base64)} alt={t("friendmedia.image.altFriend")} />
     </dialog>}

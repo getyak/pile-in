@@ -1,4 +1,5 @@
 // Isolated service metadata; no model calls or private accounts.
+import { checkTargets } from './control-targets.mjs';
 import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -99,6 +100,8 @@ try {
   await page.emulateMedia({ contrast: 'no-preference' });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('im-agent-card')).toBeVisible();
+  await page.getByTestId('im-agent-card-refresh').scrollIntoViewIfNeeded();
+  await checkTargets(page, 'im-agent-card-refresh');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(await page.getByTestId('im-contact-business-card').evaluate(card => card.scrollWidth <= card.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: join(output, 'remote-card-narrow.png') });
@@ -115,6 +118,8 @@ try {
     const response = await route.fetch(); receivedOld(); await oldGate; await route.fulfill({ response });
   }, { times: 1 });
   await page.getByTestId('im-agent-card-refresh').click(); await oldReady;
+  await expect(page.getByTestId('im-agent-card-refresh')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByTestId('im-agent-card-refresh')).toBeFocused();
   model = 'newer-source-model'; await api(peer, `/nodes/${added.node.id}/check`, {});
   await expect(page.getByTestId('im-agent-card-model')).toHaveText(model);
   const oldDelivered = page.waitForResponse(response => response.url().endsWith('/info'));

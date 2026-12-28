@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
-import { checkArtifactTargets } from './artifact-targets.mjs';
+import { checkTargets } from './control-targets.mjs';
 
 const { chromium, expect } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('@playwright/test');
 const root = resolve(process.env.AGENTROOM_EVIDENCE_DIR || 'output/playwright/artifact-file-actions');
@@ -103,7 +103,7 @@ try {
 
   // Export: the menu stays open, the running item is busy, the other one is unavailable.
   await openMenu();
-  await checkArtifactTargets(page, 'artifact-file-actions', 'artifact-export', 'artifact-reveal');
+  await checkTargets(page, 'artifact-file-actions', 'artifact-export', 'artifact-reveal');
   // The progress region is mounted before any action, so its text is announced when it arrives.
   await expect(status).toHaveText('');
   await exportItem.click();

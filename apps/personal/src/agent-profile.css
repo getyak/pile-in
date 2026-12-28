@@ -78,6 +78,11 @@
   .im-agent-profile-identity .im-agent-share-button { grid-column: 2; justify-self: start; }
 }
 .im-agent-sharing { display: grid; gap: 16px; padding: 3px 0 10px; }
+.im-agent-sharing :is(button, select, summary, label:has(input[type="checkbox"])) {
+  min-height: var(--pile-control-size, 44px);
+  min-width: var(--pile-control-size, 44px);
+}
+.im-agent-sharing label:has(input[type="checkbox"]) { align-content: center; cursor: pointer; }
 .im-agent-sharing-lede { display: flex; align-items: center; gap: 9px; }
 .im-agent-sharing-lede p, .im-agent-sharing .im-callout p { margin: 0; }
 .im-app .im-dialog.im-agent-share-dialog.modal {

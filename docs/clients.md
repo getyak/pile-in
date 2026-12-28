@@ -226,6 +226,8 @@ The empty chats home offers onboarding without blocking sidebar navigation or le
 
 ## Local quick add and Agent cards (GET-498)
 
+The shared model picker uses the same visible order for pointer and keyboard selection. `dsh-search` and `cloud-search` accept Enter for the first visible result. Up and Down move between search and options. Escape closes the list, clears its filter and returns focus to the current model. Selecting another route still invalidates the list. While `im-agent-card-refresh` is busy it keeps keyboard focus, exposes `aria-busy` and ignores repeated activation.
+
 Contacts lists people. Agents lists Agents. The plus button, empty state and welcome action follow the current directory. In New chat, `im-new-contact` opens the person lookup (`friends-search`) or account setup. `im-local-human` saves a local-only person. `im-new-agent` and the welcome local-assistant action open the same local-first Agent picker. `im-new-agent-invite` and `im-agent-invitations` open `shared-agent-panel`. On Web the panel and Cloud Agents live under Agents. Only a validated same-service card or group Agent link in `shared-agent-link` offers `friends-open-agent-card` or `friends-open-group-agent`. A link opens the existing sharing flow without creating a friendship or granting access. The public profile action requires a published card. Names alone do not confer access. The Agent link field accepts plain cards across the two official HTTPS origins and resolves them on the active service. It rejects handoff credentials and unrelated origins. Group links stay on their original service.
 
 On iPhone, `room-new-contact`, `room-new-agent` and `room-new-agent-invite` open friend lookup, computer setup and shared card preview. The Agents toolbar menu `room-add-agent` exposes `room-add-own-agent` and `room-invite-agent`. Both `room-agent-invitations` and Inbox lead to received invitations. Invitation-only senders do not populate Friends.
@@ -275,6 +277,8 @@ On packaged personal desktop builds, a compatible newer release adds an update c
 | Manual check feedback | `im-update-status` |
 
 ## Personal conversation workspace
+
+The `im-conversation-menu` positions itself from the actual panel bounds. New items or wrapped labels can move it away from a screen edge. A menu taller than the available window scrolls internally. Escape returns to the originating row. `im-filter-options`, applied filters and conversation menu actions use a minimum 44 CSS pixel height.
 
 The Mac Electron app opens the personal workspace by default. Its renderer shares `apps/personal` UI, uses the dedicated `window.agentStudioPersonal` preload and fixed IPC, and leaves API HTTP to its owned utility. It does not read the old session or start legacy connectors. Personal data belongs to the Electron profile's `personal` directory; the auxiliary web build has separate `.local/personal` data. See [setup](personal/README.md) and [the IPC contract](api.md#default-personal-desktop-ipc).
 
@@ -917,6 +921,8 @@ Contact execution details open with `im-execution-toggle` and use `im-context-di
 GET-572: `roomie-proactive` controls consented model observation separately from `roomie-monitor`. `roomie-observation-status`, `roomie-observation-cancel` and `roomie-observation-reconcile` expose its lifecycle. Advice in the ordinary timeline has `roomie-advice-sources` (sampled time) and `roomie-advice-source` (open source group). The observer never creates a synthetic owner message.
 
 ## 好友账号
+
+编辑联系人偏好时，焦点先到 `friend-contact-alias`。新增标签按规范化后的名称判重。超出 24 个字符、已有 12 个标签或名称重复时，`friend-contact-label-error` 说明原因，标签框通过 `aria-describedby` 关联提示。在有内容的标签框按 Esc 只清除本次输入。`friend-contact-preferences-cancel` 放弃这次编辑，保存或取消后焦点回到编辑按钮。好友图片预览支持 `friends-image-download` 和 `friends-image-close`，关闭后可继续从原图片操作。
 
 两台 Mac 的合成验收见 `dev/desktop-directory-acceptance.mjs`。账号同步状态用 `im-account-sync`，重试用 `im-account-retry`；重试期间该按钮为 `aria-busy` 与 `aria-disabled`、提示文字改为正在同步，再次激活不会发起第二个请求，失败后恢复为可重试。来源目录行和置顶按钮用 `im-desktop-contact-<source>-<id>`、`im-desktop-pin-<source>-<id>`。仅有目录摘要的会话用 `im-desktop-chat-<source>-<thread>`，打开显示 `im-desktop-source-only`。账号连接区 `im-account-connections` 包含来源 `im-account-source-<source>`、连接行 `im-account-connection-<source>-<id>` 和置顶按钮 `im-connection-pin-<source>-<id>`。置顶头像保留可见的 `im-manual-unread`、`im-friends-unread` 或 `im-unread-<id>`。
 

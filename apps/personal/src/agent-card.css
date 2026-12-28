@@ -18,9 +18,9 @@
 .im-agent-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; }
 .im-app .im-agent-card h3 { margin: 0; font-size: 14px; font-weight: 650; }
 .im-agent-card-refresh-status { margin-inline-start: auto; color: var(--im-muted); font-size: 11px; }
-.im-agent-card-refresh { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; color: var(--im-muted); }
+.im-agent-card-refresh { display: grid; place-items: center; flex: none; width: var(--pile-control-size, 44px); height: var(--pile-control-size, 44px); border-radius: 9px; color: var(--im-muted); }
 .im-agent-card-refresh:hover { background: var(--im-hover); color: var(--im-ink); }
-.im-agent-card-refresh:disabled { cursor: wait; opacity: .65; }
+.im-agent-card-refresh[aria-busy=true] { cursor: wait; opacity: .65; }
 .im-agent-card-refresh .working { animation: im-card-refresh .8s linear infinite; }
 @keyframes im-card-refresh { to { transform: rotate(360deg); } }
 
@@ -51,7 +51,7 @@
 .im-agent-card-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; margin-top: 10px; }
 .im-agent-card-footer > details[open] { flex-basis: 100%; }
 .im-agent-card-details { min-width: 0; color: var(--im-muted); font-size: 12px; }
-.im-agent-card-details > summary { display: flex; align-items: center; gap: 4px; width: fit-content; min-height: 30px; cursor: pointer; list-style: none; }
+.im-agent-card-details > summary { display: flex; align-items: center; gap: 4px; width: fit-content; min-height: var(--pile-control-size, 44px); cursor: pointer; list-style: none; }
 .im-agent-card-details > summary::-webkit-details-marker { display: none; }
 .im-agent-card-details > summary svg { transition: transform .16s ease; }
 .im-agent-card-details[open] > summary svg { transform: rotate(90deg); }
@@ -83,7 +83,7 @@
 .im-contact-card-meta:empty { display: none; }
 .im-contact-card-head .im-contact-card-copy > p { margin-top: 7px; max-width: 54ch; }
 .im-contact-card-head .im-profile-actions { margin-top: 14px; gap: 8px 12px; }
-.im-contact-card-head .im-profile-actions > :is(.im-primary, .im-secondary) { min-height: 36px; padding: 7px 12px; }
+.im-contact-card-head .im-profile-actions > :is(.im-primary, .im-secondary, .im-text-button) { min-height: var(--pile-control-size, 44px); padding: 7px 12px; }
 .im-contact-card-head .im-profile-actions > .im-secondary {
   border: 1px solid var(--profile-line);
   background: var(--profile-paper);
@@ -165,7 +165,7 @@
 }
 .im-contact-identity-card[data-contact-kind="agent"] .im-contact-share { align-self: flex-start; }
 .im-contact-identity-card[data-contact-kind="agent"] .im-profile-actions { margin-top: 22px; gap: 8px; }
-.im-contact-identity-card[data-contact-kind="agent"] .im-profile-actions button { min-height: 40px; padding: 8px 14px; border-radius: 11px; font-size: 13px; }
+.im-contact-identity-card[data-contact-kind="agent"] .im-profile-actions button { min-height: var(--pile-control-size, 44px); padding: 8px 14px; border-radius: 11px; font-size: 13px; }
 .im-contact-card-head .im-profile-actions .im-fork-action { color: var(--profile-accent); border-color: color-mix(in srgb, var(--profile-accent) 24%, transparent); }
 .im-contact-card-head .im-profile-actions .im-text-button { margin-inline-start: auto; }
 @container identity (max-width: 500px) {

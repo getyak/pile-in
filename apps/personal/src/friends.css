@@ -32,6 +32,15 @@
 .friends-chat-avatar:hover { background: var(--im-hover, var(--pile-incoming)); }
 .friends-chat-avatar:focus-visible { outline: 2px solid var(--friends-accent); outline-offset: 1px; }
 .friends-peer-profile { align-content: start; gap: 16px; min-width: 0; }
+.friends-contact-preferences :is(button, input:not([type=checkbox])),
+.friends-panel .friends-contact-preferences .friends-contact-toggle,
+.friends-peer-toolbar .friends-button, .friends-panel .friends-peer-details > summary,
+.friends-image-draft button, :is(.friends-message, .im-peer-message, .web-peer-message) .friends-actions button {
+  min-height: var(--pile-control-size, 44px);
+  min-width: var(--pile-control-size, 44px);
+}
+.friends-contact-preferences .friends-field { min-width: 0; }
+.friends-contact-preferences .friends-actions button { overflow-wrap: anywhere; }
 .friends-peer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .friends-peer-details { position: relative; }
 .friends-peer-details > summary {
@@ -206,7 +215,8 @@
 .friends-reply-action, .friends-reply-jump {
   font: inherit; color: inherit; cursor: pointer; background: transparent; border: 0;
 }
-.friends-reply-action { display: inline-grid; place-items: center; flex: none; width: 30px; min-height: 30px; border-radius: 6px; }
+.friends-reply-action { display: inline-grid; place-items: center; flex: none; width: var(--pile-control-size, 44px); min-height: var(--pile-control-size, 44px); border-radius: 8px; }
+.friends-reply-jump { min-height: var(--pile-control-size, 44px); }
 .friends-reply-action:hover, .friends-reply-jump:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
 .friends-reply-context {
   display: block; min-width: 0; max-width: 100%; box-sizing: border-box;
@@ -224,9 +234,6 @@
 .friends-reply-preview .friends-reply-context span { display: block; overflow: hidden; text-overflow: ellipsis; }
 .friends-reply-action:focus-visible, .friends-reply-jump:focus-visible, .friends-message:focus-visible {
   outline: 2px solid var(--friends-accent); outline-offset: 2px;
-}
-@media (pointer: coarse) {
-  .friends-reply-action { width: 44px; min-height: 44px; }
 }
 .im-app .im-friends-dialog.modal { width: min(560px, calc(100vw - 26px)); }
 .im-app .im-dialog.im-friends-center.modal { width: min(560px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 24px); overflow: hidden; }
@@ -361,7 +368,7 @@
 .friends-media-draft-file button { flex: none; }
 .friends-media-viewer { width: min(90vw, 70rem); max-height: 94vh; border: none; border-radius: 18px; }
 .friends-media-viewer strong { overflow-wrap: anywhere; }
-.friends-media-viewer button { min-width: 38px; min-height: 38px; border-radius: 12px; }
+.friends-media-viewer :is(a, button) { min-width: var(--pile-control-size, 44px); min-height: var(--pile-control-size, 44px); border-radius: 10px; }
 .friends-media-viewer button:hover { background: rgb(128 128 150 / 12%); }
 .friends-media-viewer audio { max-width: 100%; }
 .friends-upload-progress { display: block; width: 100%; height: 5px; margin-top: 6px; accent-color: var(--im-blue, #4945de); }
@@ -370,7 +377,7 @@
   display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-block: 8px;
 }
 .friends-media-viewer img, .friends-media-viewer video { display: block; max-width: 100%; max-height: 70vh; margin-inline: auto; }
-.friends-media-viewer a { display: inline-flex; gap: 8px; align-items: center; margin-block: 8px; }
+.friends-media-viewer a { display: inline-flex; gap: 8px; align-items: center; }
 
 .friends-sync {
   display: flex;

@@ -125,7 +125,7 @@ button.web-peer-identity:hover { background: var(--web-hover); }
 .web-peer-stack {
   position: relative;
   width: fit-content;
-  max-width: min(72%, calc(100% - 80px));
+  max-width: min(72%, calc(100% - var(--friend-action-space, 80px)));
   min-width: 0;
 }
 /* Bubbles follow the Mac chat: a neutral gray for others, the owner's fill for me. */
@@ -241,6 +241,7 @@ button.web-peer-author-contact:focus-visible { outline: 2px solid var(--web-acce
 }
 .web-peer-roster { flex: none; margin-inline-start: auto; }
 .web-peer-roster > summary {
+  min-height: var(--pile-control-size, 44px);
   display: flex;
   white-space: nowrap;
   align-items: center;
@@ -271,13 +272,10 @@ button.web-peer-author-contact:focus-visible { outline: 2px solid var(--web-acce
   overflow-wrap: anywhere;
 }
 .web-peer-roster:not([open]) .web-peer-roster-content { display: none; }
-@media (max-width: 760px) {
-  .web-peer-roster > summary { min-height: 44px; }
-}
 @media (max-width: 440px) {
   :is(.web-peer-pane, .web-peer-chat) { --web-peer-gutter: 12px; }
   .web-peer-header { min-height: 57px; gap: 6px; }
-  .web-peer-header > .web-icon-button { width: 38px; height: 38px; }
+  .web-peer-header > .web-icon-button { width: var(--pile-control-size, 44px); height: var(--pile-control-size, 44px); }
   .web-peer-message:not(.mine) { padding-inline-start: 31px; }
   :is(.web-peer-message-avatar, .web-peer-message-contact) > .im-avatar { width: 24px; height: 24px; }
 }
