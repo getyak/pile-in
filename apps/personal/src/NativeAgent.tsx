@@ -7,6 +7,7 @@ import { useI18n } from "./use-i18n";
 import { isLoopbackHttpUrl } from "./loopback.mjs";
 import type { Contact, Decision, Run } from "./types";
 import { botIdentity } from "../server/bot-template.mjs";
+import { ConnectionModels, sameModelConnection } from "./ConnectionModels";
 import { ModelPicker } from "./ModelPicker";
 import "./native-agent.css";
 
@@ -15,11 +16,13 @@ type Provider = keyof typeof services;
 type Model = { id: string; connectionId?: string; provider: Provider; model: string; url: string };
 const protocols = ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"];
 
-export function NativeAgent({ template, contact, onSaved, onClose }: {
-  template?: boolean; contact?: Contact; onSaved: (agent: Contact) => Promise<void>; onClose: () => void;
+export function NativeAgent({ template, contact, quickSwitch, onSaved, onClose }: {
+  template?: boolean; contact?: Contact; quickSwitch?: boolean; onSaved: (agent: Contact) => Promise<void>; onClose: () => void;
 }) {
   const { t } = useI18n();
   const current = contact?.binding?.type === "local" ? contact.binding.modelProfileId : undefined;
+  const [quick, setQuick] = useState(quickSwitch && !!current);
+  const [autoList, setAutoList] = useState(false);
   const [allModels, setAllModels] = useState(false);
   const [models, setModels] = useState<Model[]>();
   const [selected, setSelected] = useState(current ?? "");
@@ -56,7 +59,7 @@ export function NativeAgent({ template, contact, onSaved, onClose }: {
   const newModel = !selected;
   const custom = provider === "custom" || (provider === "openai" && url.trim().replace(/\/+$/, "") !== endpoints.openai);
   const resetConnection = (value = "") => {
-    setContinueAgent(false); setSecret(value); setModel(""); setRevision(v => v + 1); setError("");
+    setAutoList(false); setContinueAgent(false); setSecret(value); setModel(""); setRevision(v => v + 1); setError("");
   };
   const route = source ? { sourceId: source.id } : custom ? { provider: "custom", protocol, url: url.trim(), key: secret.trim() }
     : { provider, key: secret.trim() };
@@ -68,14 +71,33 @@ export function NativeAgent({ template, contact, onSaved, onClose }: {
   const choices = compact ? [...(active ? [active] : []), ...models.filter(m => m !== active)].slice(0, 4) : models;
   const previous = models?.find(item => item.id === current);
   const destination = active ?? (newModel ? source : undefined);
-  const sameConnection = previous && destination && previous.url === destination.url &&
-    (previous.connectionId ?? previous.id) === (destination.connectionId ?? destination.id);
+  const sameConnection = previous && destination && sameModelConnection(previous, destination);
   const changingConnection = !!contact && !!models && current !== selected && !sameConnection;
   const guide = contact?.systemRole === "guide";
   const separate = changingConnection && !continueAgent && !guide;
   const startConnection = (reuse?: Model) => {
     setSource(reuse); resetConnection(); setSelected("");
     setProvider("openai"); setURL(endpoints.openai || ""); setProtocol(protocols[0]); setWindowSize("");
+  };
+  const switchModel = async (id: string) => {
+    if (submitting.current || !contact || !previous || previous.model === id) return;
+    submitting.current = true;
+    setBusy(true); setError("");
+    try {
+      let profile = models?.find(m => m.model === id && sameModelConnection(m, previous));
+      if (!profile) {
+        const verified = await api<Model>("/model-profiles", { sourceId: previous.id, model: id });
+        // Keep a successful check even if a busy Agent rejects the binding update.
+        setModels(list => [...(list ?? []), verified]);
+        profile = verified;
+      }
+      const agent = await api<Contact>("/contacts/" + contact.id, {
+        version: contact.version, clientId: key(),
+        binding: { type: "local", localAgentId: "dsh", modelProfileId: profile.id },
+      });
+      await onSaved(agent);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : t("common.error.cannotComplete")); }
+    finally { submitting.current = false; setBusy(false); }
   };
   const save = async () => {
     if (submitting.current || !modelName || (guide && changingConnection && !continueAgent)) return;
@@ -137,8 +159,21 @@ export function NativeAgent({ template, contact, onSaved, onClose }: {
       if (selected === id) setSelected(current || models?.find(item => item.id !== id)?.id || "");
     } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
   };
+  if (quick && (!models || previous)) {
+    return <Modal className="im-dialog dsh-dialog" title={t("catalog.dshChange")} dismissDisabled={busy}
+      onClose={() => { if (!busy) onClose(); }}>
+      {models && previous ? <ConnectionModels key={previous.id} current={previous} profiles={models} busy={busy}
+        error={error} onSwitch={id => void switchModel(id)} onManage={() => { setError(""); setQuick(false); }}/> :
+        <p className="dsh-quick" role={error ? "alert" : "status"}>{error || t("catalog.dshLoading")}</p>}
+    </Modal>;
+  }
   return <Modal className="im-dialog dsh-dialog" title={template ? t("agentprofile.bot.copy") : contact ? t("catalog.dshEdit") : t("catalog.dshNew")} onClose={() => { if (!busy) onClose(); }}>
-    <form data-testid="dsh-form" onSubmit={e => { e.preventDefault(); void save(); }} className="dsh-form">
+    <form data-testid="dsh-form" onKeyDown={event => {
+      // A pasted key may already have selected the only model. Require an
+      // explicit press on the verification button, not implicit form submission.
+      if (newModel && event.key === "Enter" && !event.nativeEvent.isComposing &&
+        (event.repeat || event.target instanceof HTMLInputElement)) event.preventDefault();
+    }} onSubmit={e => { e.preventDefault(); void save(); }} className="dsh-form">
       <div className="dsh-scroll">
       <fieldset disabled={busy || !models}>
         {template && <p className="dsh-help" data-testid="bot-copy-privacy">{t("agentprofile.bot.privacy")}</p>}
@@ -177,9 +212,15 @@ export function NativeAgent({ template, contact, onSaved, onClose }: {
               </div>
             </details>}
             <label>API Key<input data-testid="dsh-key" type="password" autoComplete="off" required={!loopback}
-              value={secret} onChange={e => resetConnection(e.target.value)} placeholder="••••••••••••"/></label>
+              value={secret} onChange={e => {
+                const value = e.target.value;
+                resetConnection(value);
+                // A paste or autofill is a single edit. Never send partial keys while typing.
+                const edit = e.nativeEvent as InputEvent;
+                setAutoList(edit.inputType === "insertFromPaste" || (edit.data?.length ?? 0) > 1 || value.length > secret.length + 1);
+              }} placeholder={t("catalog.dshPaste")}/></label>
           </>}
-          <ModelPicker key={revision} prefix="dsh" value={model} onChange={setModel} disabled={!canConnect}
+          <ModelPicker key={revision} prefix="dsh" autoLoad={source ? "saved" : autoList ? "paste" : undefined} value={model} onChange={setModel} disabled={!canConnect}
             load={signal => api("/model-profiles/discover", route, "POST", signal)} />
         </div>}
         {changingConnection && <div className="dsh-boundary" data-testid="dsh-boundary">

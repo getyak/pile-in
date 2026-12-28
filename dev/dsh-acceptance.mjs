@@ -42,7 +42,7 @@ try {
   await item('dsh-provider').selectOption('deepseek');
   await item('dsh-research').check();
   const fillKey = () => item('dsh-key').fill(key).catch(() => { throw new Error('Key input unavailable'); });
-  await fillKey(); await click('dsh-load'); await click('dsh-option-deepseek-flash'); await click('dsh-save'); await waitForModel();
+  await fillKey(); await click('dsh-option-deepseek-flash'); await click('dsh-save'); await waitForModel();
   const agent = (await api('/contacts')).contacts.find(c => c.binding?.localAgentId === 'dsh');
   assert.equal(agent?.availability, 'ready');
   const chat = await api('/chats', { kind: 'direct', memberIds: [agent.id] });
@@ -81,9 +81,9 @@ try {
   assert.ok(links.some(link => JSON.stringify(proof.remoteReceipt?.result ?? '').includes(link.replace(/[.,]+$/, ''))));
   trace('loaded Skill, called chat tool, approved Exa, verified response citation against receipt');
   await api('/mcp/access/' + service.id, { ...grant, enabled: false, version: access.version });
-  await click('dsh-switch'); await click('dsh-add-model');
+  await click('dsh-switch'); await click('dsh-manage'); await click('dsh-add-model');
   await item('dsh-provider').selectOption('deepseek');
-  await fillKey(); await click('dsh-load'); await click('dsh-option-deepseek-v4-pro'); await item('dsh-continue').check(); await click('dsh-save');
+  await fillKey(); await click('dsh-option-deepseek-v4-pro'); await item('dsh-continue').check(); await click('dsh-save');
   await waitForModel();
   await expect(item('dsh-switch')).toContainText('deepseek-v4-pro');
   await send('Use mcp_search for Exa. If no tools are available, just reply NO_ACCESS. Do not use other sources.');

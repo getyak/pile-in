@@ -3178,7 +3178,7 @@ function Messenger() {
       onCopy={() => { setBotTemplate(false); setProfileId(null); setNativeAgent("template"); }}
       onModel={botContact ? () => { setBotTemplate(false); setProfileId(null); setNativeAgent(botContact); } : undefined}
       onFeedback={botFeedback} />}
-    {nativeAgent && <NativeAgent template={nativeAgent === "template"} contact={typeof nativeAgent === "string" ? undefined : nativeAgent}
+    {nativeAgent && <NativeAgent quickSwitch template={nativeAgent === "template"} contact={typeof nativeAgent === "string" ? undefined : nativeAgent}
       onClose={() => setNativeAgent(null)} onSaved={async agent => {
         if (typeof nativeAgent === "string" || nativeAgent.id !== agent.id) await startChat(agent, true);
         else await refresh();

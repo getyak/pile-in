@@ -62,6 +62,24 @@ function resolveConnection(store, input) {
   return { provider, url, protocol, model: input.model, key: store.vault.authorization(source).Authorization?.slice(7) };
 }
 
+// Creation time is optional and is not a claim about model quality or tool support.
+// Keep undated IDs searchable. Never guess a release from a version-like name.
+function modelListing(data, google, key) {
+  const dates = new Map();
+  for (const item of google ? data.models : data.data) {
+    const model = google ? item?.name?.replace(/^models\//, '') : item?.id;
+    if (!validModel(model) || (key && model.includes(key))) continue;
+    const time = Number.isSafeInteger(item.created) ? item.created * 1000 :
+      typeof item.created_at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(item.created_at) ? Date.parse(item.created_at) : 0;
+    const timestamp = time > 0 && time <= Date.now() ? time : 0;
+    dates.set(model, Math.max(dates.get(model) ?? 0, timestamp));
+  }
+  const models = [...dates.keys()].sort((a, b) => dates.get(b) - dates.get(a) || (a < b ? -1 : a > b ? 1 : 0));
+  const dated = models.filter(id => dates.get(id));
+  if (!dated.length) return { models };
+  return { models, createdAt: Object.fromEntries(dated.map(id => [id, new Date(dates.get(id)).toISOString().slice(0, 10)])) };
+}
+
 // A listing is read-only. Never save a draft credential or follow a redirect with it.
 export async function discoverModels(store, draft, signal) {
   const input = resolveConnection(store, draft);
@@ -97,9 +115,7 @@ export async function discoverModels(store, draft, signal) {
       chunks.push(chunk);
     }
     const data = JSON.parse(Buffer.concat(chunks).toString());
-    const ids = google ? data.models.map(item => item?.name?.replace(/^models\//, '')) : data.data.map(item => item?.id);
-    const models = [...new Set(ids.filter(value => validModel(value) && (!key || !value.includes(key))))].sort();
-    return { models };
+    return modelListing(data, google, key);
   } catch (error) {
     if (error instanceof APIError) throw error;
     fail('model_list', '无法获取模型列表。', 502);
@@ -122,6 +138,9 @@ export async function createModelProfile(store, draft, signal) {
   if (draft.sourceId !== undefined) {
     const source = store.require('dsh_profile', draft.sourceId);
     if (source.model === input.model) return visible(source);
+    const saved = store.list('dsh_profile').find(item => item.model === input.model &&
+      (item.connectionId ?? item.id) === (source.connectionId ?? source.id) && item.url === source.url);
+    if (saved) return visible(saved);
   }
   const profile = profileInput(input);
   const key = validateBearerToken(input.key);
