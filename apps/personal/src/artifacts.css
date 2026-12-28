@@ -72,15 +72,26 @@
 .artifact-workspace .library-view-header {
   gap: 10px;
   min-height: 66px;
-  padding: 10px var(--library-gutter);
+  padding: 6px var(--library-gutter);
   border-bottom: 0;
+}
+.library-view-header > .im-icon,
+.library-view-action,
+.library-material-actions .im-secondary,
+.library-view-meta .library-origin,
+.artifact-tabs button,
+.artifact-version select,
+.artifact-file-layout button,
+:is(.artifact-share-form, .artifact-handoff) :is(.im-primary, select) {
+  min-width: var(--pile-control-size, 44px);
+  min-height: var(--pile-control-size, 44px);
 }
 .library-view-header:has(.library-action-error) { flex-wrap: wrap; }
 .library-action-error { flex-basis: 100%; overflow-wrap: anywhere; }
 .library-view-identity {
   display: grid;
   flex: 1;
-  gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 .library-view-identity h1 {
@@ -100,13 +111,21 @@
   color: var(--im-muted);
   font-size: 12px;
 }
-.library-view-meta > :is(span, time) { flex: none; }
+.library-view-meta { container: library-meta / inline-size; }
+.library-view-meta > :is(span, time) { flex: none; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.library-view-meta > :is(span, time):has(+ .library-origin) { max-width: 45%; }
 .library-view-meta > time { -webkit-app-region: no-drag; }
 .library-view-meta > :is(span, time) + .library-origin { margin-inline-start: 4px; }
-.library-origin { padding: 1px 3px; border-radius: 4px; }
+.library-origin { padding-inline: 3px; border-radius: 4px; }
 .library-origin:hover { background: var(--im-hover); color: var(--im-blue); }
-.library-origin span { flex: none; }
-.library-origin .library-origin-title { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-origin span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-origin span:last-child { flex: none; max-width: calc(100% - 25px); }
+/* On a tight header, keep the source name in the accessible label and the action on screen. */
+@container library-meta (max-width: 172px) {
+  .library-origin { flex: 1; justify-content: flex-start; }
+  .library-origin .library-origin-title { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .library-origin span:last-child { flex: 0 1 auto; max-width: none; }
+}
 .library-origin svg, .library-view-action svg { flex: none; }
 .library-view-actions {
   display: flex;
@@ -119,8 +138,6 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-width: 34px;
-  min-height: 34px;
   padding: 0 9px;
   border-radius: 7px;
   color: var(--im-muted);
@@ -166,13 +183,13 @@
   border-bottom: 1px solid var(--im-line);
   background: var(--im-paper);
 }
-.artifact-tabs { display: flex; gap: clamp(8px, 2.4cqi, 24px); }
+.artifact-tabs { display: flex; flex-wrap: wrap; gap: 0 clamp(8px, 2.4cqi, 24px); }
 .artifact-tabs button {
   padding: 9px 2px 8px;
   border-bottom: 2px solid transparent;
   color: var(--im-muted);
   font-size: 13px;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .artifact-tabs button:hover { color: var(--im-ink); }
 .artifact-tabs button[aria-current="page"] { border-color: var(--im-blue); color: var(--im-blue); font-weight: 650; }
@@ -180,7 +197,6 @@
 .artifact-version select {
   appearance: none;
   max-width: 100%;
-  min-height: 30px;
   padding: 0 27px 0 9px;
   border: 1px solid var(--im-line);
   border-radius: 7px;
@@ -192,10 +208,14 @@
 }
 .artifact-version svg { position: absolute; inset-inline-end: 8px; color: var(--im-muted); pointer-events: none; }
 @container (max-width: 520px) {
+  .artifact-view-bar { padding-inline: 8px; column-gap: 8px; }
+  .artifact-tabs { column-gap: 0; }
   .library-view-actions .library-view-action { padding-inline: 7px; }
   .library-view-actions .library-view-action > span { display: none; }
 }
 @container (max-width: 359px) {
+  .artifact-tabs { flex: 1 0 100%; }
+  .artifact-tabs button { flex: auto; }
   .artifact-view-bar { row-gap: 4px; }
   .artifact-version { margin-block: 3px 6px; }
 }
@@ -263,9 +283,6 @@
   .creation-card { padding: 16px; }
   .creation-card dl { grid-template-columns: 65px 1fr; }
   .artifact-workspace .library-view-header { gap: 5px; padding-inline: 8px 12px; }
-  .library-view-action { min-width: 38px; min-height: 38px; }
-  .artifact-tabs button { padding-block: 11px 9px; }
-  .artifact-version select { min-height: 34px; }
 }
 
 .library-preview-toolbar, .library-material-actions {

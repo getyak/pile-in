@@ -807,6 +807,8 @@ The same card appears in its original chat beside the relevant run, or as a stan
 
 ### Shared artifact coauthoring (personal desktop)
 
+The work viewer keeps its source, view tabs, version picker, edit, handoff, sharing and file actions at least 44 CSS pixels across and tall. On narrow panes the version picker can move below the tabs. The selected version and the reader remain in the same workspace.
+
 The `im-nav-library` entry opens the personal materials library. The `im-search` field accepts words and recognized date, favorite, type and conversation cues. Scopes use `library-scope-all/favorites/works`, and filters use `library-source-filter`, `library-kind-filter`, `library-date-filter`. Inferred filters are visible under `library-interpretation`; `library-use-literal` searches the original wording.
 
 `library-material-<materialId>` opens a committed attachment or report. `library-favorite-<materialId>` stars an item. `library-material-preview` offers `library-preview-source` to jump back to the exact message and `library-preview-promote` to open an editable first revision for an eligible document. `library-artifact-<artifactId>` opens the same work across chats. `artifact-agent-handoff` opens a form that lists the recipients and prepares a chat draft after a fixed-version share.
