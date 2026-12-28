@@ -1306,7 +1306,7 @@ export class PersonalWorker {
       let mediaContext = '';
       if (!dsh && current?.attachments.some(file => file.media?.kind === 'audio')) {
         const files = runChatAttachments(this.store, thread.id, current);
-        mediaContext = (await prepareAgentMedia(files, null, current.text, signal)).context;
+        mediaContext = (await prepareAgentMedia(files, null, current.text, signal, current.speechLocale)).context;
       }
       if (!dsh) conversation = await this.prepareConversation(thread, run, Boolean(session), signal, mediaContext);
       try {

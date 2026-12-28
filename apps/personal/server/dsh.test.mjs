@@ -476,7 +476,15 @@ test('Sol uses the Responses protocol, including a complete tool round trip on a
   t.after(() => { server.closeAllConnections(); server.close(); });
   profile.url = 'http://127.0.0.1:' + server.address().port + '/v1';
   const { imageInput } = await import(moduleRoot + 'agent-media.mjs');
-  const images = [imageInput(await sampleImage('blue', 'jpeg'), 32, 24, 'test.jpg')];
+  const { default: sharp } = await import('sharp');
+  const { randomBytes } = await import('node:crypto');
+  // An ordinary high-detail JPEG between the SDK default allocation and
+  // our actual per-image budget. Its first rows are a known colour.
+  const raw = randomBytes(1024 * 1024 * 3);
+  raw.fill(Buffer.from([0, 0, 255]), 0, 1024 * 32 * 3);
+  const jpeg = await sharp(raw, { raw: { width: 1024, height: 1024, channels: 3 } }).jpeg({ quality: 91 }).toBuffer();
+  assert(jpeg.length > 768 * 1024 && jpeg.length < 1024 * 1024);
+  const images = [imageInput(jpeg, 1024, 1024, 'test.jpg')];
   const text = await invokeWorker({ profile, key, images, prompt: 'Verify a tool', call: () => nonce,
     tools: [{ name: 'verify_connection', description: 'Get a nonce', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }] });
   assert.equal(text, 'received');
@@ -971,7 +979,7 @@ test('large high-entropy screenshot fits the request budget and retains its aspe
   const { randomBytes } = await import('node:crypto');
   const bytes = await sharp(randomBytes(2200 * 1650 * 3), { raw: { width: 2200, height: 1650, channels: 3 } }).png().toBuffer();
   const { images: [input] } = await prepareAgentMedia([{ name: 'IMG.png', bytes, media: { mime: 'image/png' } }], {}, '', new AbortController().signal);
-  assert(input.ref.bytes <= 1024 * 1024);
+  assert(input.ref.bytes < 1024 * 1024);
   const meta = await sharp(Buffer.from(input.data, 'base64')).metadata();
   assert.equal(meta.width, input.ref.width);
   assert.equal(meta.height, input.ref.height);
@@ -1013,4 +1021,13 @@ test('Mac reads only the first three PDF pages and marks partial coverage', {
   const thread = await f.wait(thread => thread.runs[0]?.status === 'completed');
   assert.equal(thread.messages.at(-1).text, 'red blue red');
   assert(marked);
+});
+
+test('mentions and quotations do not change the group voice language', async () => {
+  const { speechLanguage } = await import(moduleRoot + 'agent-media.mjs');
+  assert.equal(speechLanguage('@all', 'zh-Hans'), 'zh_CN');
+  assert.equal(speechLanguage('> English quote\n\n@second', 'zh-Hans'), 'zh_CN');
+  assert.equal(speechLanguage('@second please transcribe', 'zh-Hans'), 'en_US');
+  assert.equal(speechLanguage('> 中文引用\n\n@all', 'en'), 'en_US');
+  assert.equal(speechLanguage('@second 请听一听', 'en'), 'zh_CN');
 });

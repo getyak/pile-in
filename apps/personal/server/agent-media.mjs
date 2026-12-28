@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { activeServerLocale } from './i18n.mjs';
 
 const converter = fileURLToPath(new URL('./media-input', import.meta.url));
-const maxImageBytes = 1024 * 1024;
+const maxImageBytes = 1024 * 1024 - 1;
 const imageMimes = /^image\/(png|jpeg|gif|webp|heic|heif)$/;
 
 export function imageInput(bytes, width, height, name) {
@@ -58,12 +58,18 @@ export function acceptsOwnerMedia(thread, run, message) {
     !run.sharedGroup && !run.agentSchedule && !run.workspaceTrigger && !run.collaboration && run.groupTask?.shareAttachments !== false;
 }
 
+export function speechLanguage(text, locale = activeServerLocale()) {
+  // A quote and the handles used for group routing are not part of the caption.
+  const caption = text.replace(/^> .*$/gm, '').replace(/(^|\s)@[\w.-]+/g, ' ');
+  return /\p{Script=Han}/u.test(caption) || (!/[a-z]/i.test(caption) && locale.startsWith('zh')) ? 'zh_CN' : 'en_US';
+}
+
 // API-backed agents get normalized pixels. CLI agents already receive staged
 // files through their adapters and only need the local speech transcript.
-export async function prepareAgentMedia(files, profile, text, signal) {
+export async function prepareAgentMedia(files, profile, text, signal, locale) {
   const images = [], sources = [];
   const mode = profile?.provider === 'deepseek' ? 'ocr' : 'vision';
-  const chinese = /\p{Script=Han}/u.test(text) || (!/[a-z]/i.test(text) && activeServerLocale().startsWith('zh'));
+  const language = speechLanguage(text, locale);
   for (const { bytes, media, name } of files) {
     signal?.throwIfAborted();
     const kind = media.kind === 'audio' ? 'audio' : imageMimes.test(media.mime) ? 'image'
@@ -72,7 +78,7 @@ export async function prepareAgentMedia(files, profile, text, signal) {
     if (!profile && kind !== 'audio') continue;
     let parts = [];
     if (kind) {
-      try { parts = await convert(kind, kind === 'audio' ? chinese ? 'zh_CN' : 'en_US' : mode, bytes, signal); }
+      try { parts = await convert(kind, kind === 'audio' ? language : mode, bytes, signal); }
       catch { /* Conversion failures must not expose host paths, prompts or provider details. */ }
       signal?.throwIfAborted();
     }

@@ -46,7 +46,7 @@ func picture(_ image: CGImage, ocr: Bool) throws -> Material {
         guard let out = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil),
               let bitmap = ctx.makeImage() else { throw Failure.unavailable }
         CGImageDestinationAddImage(out, bitmap, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-        if CGImageDestinationFinalize(out), data.length <= 1_048_576 {
+        if CGImageDestinationFinalize(out), data.length < 1_048_576 {
             return Material(data: data as Data, width: w, height: h)
         }
     }

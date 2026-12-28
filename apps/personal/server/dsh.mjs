@@ -329,7 +329,7 @@ export async function executeDsh(runtime, thread, run, prompt, session, signal, 
     !thread.federatedAgentScope && !thread.taskTeam && tools.some(tool => isLocalUI(tool.name)) &&
     runtime.decisions?.options.webApproval?.read(thread.id)?.autoReview === true;
   const files = acceptsOwnerMedia(thread, run, message) ? runChatAttachments(store, thread.id, message) : [];
-  const media = await prepareAgentMedia(files, profile, message?.text || '', signal);
+  const media = await prepareAgentMedia(files, profile, message?.text || '', signal, message?.speechLocale);
   const text = await invokeWorker({ profile, key, tools, skills, prompt: prompt + store.vault.redactString(media.context), images: media.images, signal, activity, call,
     autoReview, scheduled: Boolean(run.agentSchedule) });
   return store.vault.redactString(text);

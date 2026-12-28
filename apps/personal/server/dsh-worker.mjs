@@ -110,7 +110,12 @@ function providers(profile, vision) {
   if (reasoning) route.reasoning = reasoning;
   // A live endpoint can offer IDs newer than the installed pi-ai catalog.
   // Declared entries still inherit catalog capabilities for known IDs.
-  if (vision) route.defaultInput = ['text', 'image'];
+  if (vision) {
+    route.defaultInput = ['text', 'image'];
+    // Five files × three pages/frames at most. The SDK accounts for base64
+    // padding when splitting 20 MiB, leaving 1,048,575 raw bytes per image.
+    route.requestImageBudgetCount = 15;
+  }
   route.models = [{ id: model, ...overrides }];
   if (provider === 'custom') route.api = protocol;
   if (provider === 'openai') route.api = 'openai-responses';
