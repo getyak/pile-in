@@ -1059,7 +1059,7 @@ Agent 会话搜索按去掉首尾空白后的 Unicode 码点计数，最多接�
 
 `web-agent-unread` 统计远程 Agent 的未读终态结果。浏览器获得焦点并在会话时间线中实际显示对应回复或终态提示后，才会提交逐条已读回执。查看搜索结果保留原来的未读状态。
 
-Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处理方分别显示在 `web-pile-in-ai-status` 和 `web-pile-in-ai-provider`。`web-pile-in-ai-privacy` 打开云端会话的数据说明。`web-pile-in-ai-suggestion` 将示例填入空输入框，由用户确认发送。`web-pile-in-ai-guide` 打开使用指南，`web-guide-back` 返回。官方助手只接收文本。
+Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处理方分别显示在 `web-pile-in-ai-status` 和 `web-pile-in-ai-provider`。`web-pile-in-ai-privacy` 打开云端会话的数据说明。它和处理方名称分开排版，窄屏下整个链接保留至少 44 × 44 像素的点击范围。切换外观时，输入区背景与正文颜色同步更新。`web-pile-in-ai-suggestion` 将示例填入空输入框，由用户确认发送。`web-pile-in-ai-guide` 打开使用指南，`web-guide-back` 返回。官方助手只接收文本。
 
 `web-account-profile-link` 显示当前账号并打开设置。设置页使用 `friends-account-logout` 退出当前浏览器。一个标签页发起登录或退出时，同一源站的工作区 `/app` 页和已打开的收到的 Agent 原对话会收起原账号内容。工作区前台标签页在完成后从 Friends 重新核对当前账号，再恢复会话、联系人与审批。`web-sessions` 列出当前账号的登录设备。每个 `web-session` 显示可用的设备名称与类型、登录时间、有效期和会话短编号。未上报资料的旧原生会话显示为未知设备。`data-current="true"` 标识当前浏览器。退出其他设备时依次使用 `web-session-revoke` 和 `web-session-revoke-confirm`。选中后焦点先落在 `web-session-revoke-cancel`，取消时回到同行。支持 `boundSessionRevocation` 的 Friends 服务会用确认时的浏览器会话核对写入和读回。`web-session-revoke-status` 显示已退出或结果未确认，未确认时可刷新设备列表。
 

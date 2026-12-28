@@ -536,6 +536,22 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-agent-chat')).toBeVisible();
     await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('DeepSeek');
     await expect(page.getByTestId('web-pile-in-ai-privacy')).toHaveAttribute('href', '/privacy#pile-in-ai');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    const surface = await input.evaluate(field => getComputedStyle(field.closest('.chat-composer')).transitionProperty);
+    const guide = await page.getByTestId('web-pile-in-ai-guide').evaluate(button => getComputedStyle(button).transitionProperty);
+    for (const transitions of [surface, guide]) {
+      assert.doesNotMatch(transitions, /(?:^|,\s*)(?:all|background(?:-color)?|color)(?:,|$)/,
+        'Foreground and background must switch themes together');
+    }
+    const privacy = page.getByTestId('web-pile-in-ai-privacy');
+    await expect(privacy).toBeInViewport({ ratio: 1 });
+    assert.equal(await privacy.evaluate(link => link.getClientRects().length), 1, 'Privacy stays one target');
+    const area = await privacy.boundingBox();
+    assert.ok(area.width >= 44 && area.height >= 44);
+    await page.screenshot({ path: join(evidence, 'hosted-disclosure-dark.png') });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize(viewports[2]);
     await expect(page.getByTestId('web-agent-attach')).toHaveCount(0);
     await page.getByTestId('web-pile-in-ai-suggestion').first().click();
     await expect(input).toHaveValue('帮我把这个想法整理成一个讨论主题');
