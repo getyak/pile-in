@@ -7,7 +7,7 @@ import type { TurnReactionCommand, TurnReactions } from "./MessageReactions";
 import { MessageActions, ForwardDraft, turnRows } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { ArrowDown, BookOpen, Bot, Download, Paperclip, Trash2, X } from "lucide-react";
+import { ArrowDown, BookOpen, Bot, Download, Paperclip, Trash2 } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { key, RequestError } from "./api";
 import { AgentConversation, AgentTurn, AgentComposer, AgentMessageList } from "./AgentConversation";
@@ -20,8 +20,9 @@ import { peerMessageDay, peerMessageTime, startsPeerMessageDay } from "./peer-me
 import { useI18n } from "./use-i18n";
 import { usePendingRefresh, useRetryFocus } from "./use-pending-action";
 import { webAgentAction, webSessionChanged, type HostedWebAgent, type WebAgent } from "./web-agent-api";
+import { agentFileAccept } from "../server/web-agent-files.mjs";
+import { AgentFileList, readAgentFiles, type Attachment } from "./WebAgentFiles";
 
-type Attachment = { name: string; text: string };
 type AttachedFile = { name: string; bytes: number };
 type TurnStatus = "queued" | "running" | "completed" | "failed" | "cancelled" | "unknown";
 type Turn = TurnReactions & {
@@ -36,6 +37,21 @@ type ExportHistory = { turns: (Omit<Turn, "files"> & {files?: Attachment[]})[]; 
 type QueuedSend = { clientId: string; text: string; files?: Attachment[]; processorVersion?: string };
 type SendAttempt = QueuedSend & { jobId?: string; abandoned?: boolean; cleared?: boolean };
 type Outbox = { attempt: SendAttempt | null; queued: QueuedSend[] };
+
+function OutboxMessage({ state, item, status, children }: {
+  state: "pending" | "queued" | "abandoned"; item: QueuedSend; status?: string; children?: import("react").ReactNode;
+}) {
+  return <div className="web-outbox-message" data-testid={`web-agent-${state}-message`} data-author="user">
+    <div className={`web-message web-user-message${state === "abandoned" ? " web-abandoned-message" : ""}`}>
+      <p dir="auto">{item.text}</p>
+      <AgentFileList files={item.files} />
+    </div>
+    {status && <div className="web-outbox-status">
+      <small role="status">{status}</small>
+      {children}
+    </div>}
+  </div>;
+}
 const queueLimit = 10;
 type JobAction = "recheck" | "acknowledge" | "retry";
 
@@ -136,9 +152,6 @@ const sendPayload = (value: SendAttempt) => ({
   clientId: value.clientId, text: value.text, ...(value.files?.length && { files: value.files }),
   ...(value.processorVersion && { processorVersion: value.processorVersion }),
 });
-
-const textFile = /\.(?:txt|md|csv|tsv|json|log|yaml|yml)$/i;
-const attachmentLimit = 8192;
 
 function downloadText(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -623,6 +636,10 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     }
   }
 
+  const pendingProcessorChanged = Boolean(hosted && preview && preview.processorVersion !== hosted.version);
+  const needsMessage = Boolean(files.length || reply);
+  const canRetryPending = preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob;
+
   async function send(event: FormEvent) {
     event.preventDefault();
     if (readingFiles || historyActionInFlight.current || clearConfirm) return;
@@ -631,8 +648,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     const current = liveOutbox.current;
     const pending = current.attempt && !current.attempt.abandoned ? current.attempt : null;
     if (!text) {
-      if (pending && !pending.cleared && !requestInFlight.current && !confirmedJob && !matched &&
-          !hostedUnavailable && !pendingProcessorChanged) await dispatch(pending);
+      if (pending && canRetryPending && !needsMessage && !requestInFlight.current && !hostedUnavailable) await dispatch(pending);
       return;
     }
     if (!loaded || hasControlCharacters(liveDraft.current) || hostedUnavailable) return;
@@ -734,16 +750,11 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     event.currentTarget.value = "";
     if (!selected.length) return;
     setActionError("");
-    const existing = files.reduce((sum, file) => sum + new TextEncoder().encode(file.text).byteLength, 0);
-    if (files.length + selected.length > 3 || selected.some(file => !textFile.test(file.name) || file.name.length > 100 ||
-        file.size === 0 || file.size > attachmentLimit) || existing + selected.reduce((sum, file) => sum + file.size, 0) > 16384) {
-      setActionError(t("webchat.error.files"));
-      return;
-    }
     setReadingFiles(true);
     try {
-      const loaded = await Promise.all(selected.map(async file => ({ name: file.name, text: await file.text() })));
-      setFiles(current => [...current, ...loaded]);
+      const result = await readAgentFiles(files, selected);
+      if ("error" in result) setActionError(result.error);
+      else setFiles(current => [...current, ...result.added]);
     } catch {
       setActionError(t("webchat.error.fileRead"));
     } finally { setReadingFiles(false); }
@@ -879,7 +890,6 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     : needsReview ? (hosted ? t("webchat.blocked.needsReviewHosted") : t("webchat.blocked.needsReview"))
     : "";
 
-  const pendingProcessorChanged = Boolean(hosted && preview && preview.processorVersion !== hosted.version);
   const queueProcessorChanged = Boolean(hosted && queued[0] && queued[0].processorVersion !== hosted.version);
   const clearBlocked = Boolean(historyAction || !historyRevision || !turns.length || waitForReply || queued.length ||
     (attempt && !attempt.abandoned) || sending || jobAction);
@@ -890,10 +900,14 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     if (source === "queue") {
       if (current.queued[0]?.clientId !== input.clientId) return;
       const queued = [{ ...input, processorVersion: hosted.version }, ...current.queued.slice(1)];
-      if (!saveOutbox({ ...current, queued })) setActionError(storageError);
+      if (saveOutbox({ ...current, queued })) composerInput.current?.focus();
+      else setActionError(storageError);
     } else if (current.attempt?.clientId === input.clientId) {
       const attempt = { ...current.attempt, processorVersion: hosted.version };
-      if (updateAttempt(attempt)) void dispatch(attempt);
+      if (updateAttempt(attempt)) {
+        composerInput.current?.focus();
+        void dispatch(attempt);
+      }
       else setActionError(storageError);
     }
   }
@@ -929,7 +943,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     <AgentTurn turn={turn} writing={interactive && turn.status === "running" && !turn.error} name={agent.name} quote={interactive ? quotes.get(turn.id + "/question") : undefined}
       onReply={target => { setReply(target); composerInput.current?.focus(); }} interactive={interactive} disableLinks={Boolean(hosted)}
       saveReaction={saveReaction} questionActions={<CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setActionError} />}
-      attachments={<>{Boolean(turn.files?.length) && <ul className="web-file-list">{turn.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}</>}
+      attachments={<AgentFileList files={turn.files} />}
       time={<time dateTime={turn.createdAt} title={turnTimeTitle(turn.createdAt)} aria-label={turnTimeTitle(turn.createdAt)}>{turnTimeLabel(turn.createdAt)}</time>}
       replyActions={<><CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply || turn.partial || ""} onError={setActionError} />
         {interactive && turn.status === "completed" && turn.reply && <button type="button" className="web-icon-button" aria-label={t("webchat.turn.download")}
@@ -1012,12 +1026,10 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
           </div>}
         </div> : <p className="web-empty-line">{t("webchat.empty.start")}</p>)}
         {turns.map(turn => renderTurn(turn, true))}
-        {preview && <div className="web-message web-user-message" data-testid="web-agent-pending-message">
-          <p>{preview.text}</p>
-          {Boolean(preview.files?.length) && <ul className="web-file-list">{preview.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          {!sending && !confirmedJob && <small role="status">{preview.cleared ? t("webchat.pending.cleared")
-            : pendingProcessorChanged ? t("webchat.pending.processorChanged") : t("card.pending.unconfirmed")}</small>}
-          {!sending && !confirmedJob && !preview.cleared && pendingProcessorChanged &&
+        {preview && <OutboxMessage state="pending" item={preview} status={sending || confirmedJob ? undefined
+          : preview.cleared ? t("webchat.pending.cleared")
+          : pendingProcessorChanged ? t("webchat.pending.processorChanged") : t("card.pending.unconfirmed")}>
+          {!preview.cleared && pendingProcessorChanged &&
             <button className="web-button" type="button" data-testid="web-agent-pending-approve"
               disabled={hostedUnavailable || clearConfirm || Boolean(historyAction || jobAction)}
               onClick={() => approveProcessor(preview, "pending")}>{t("webchat.pending.approve")}</button>}
@@ -1027,23 +1039,19 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
               if (!updateDraft(preview.text) || !updateAttempt(null)) { setActionError(storageError); return; }
               setFiles(preview.files ?? []);
               setActionError("");
+              composerInput.current?.focus();
             }}>{t("webchat.pending.restore")}</button>}
-          {!sending && !confirmedJob && <button className="web-button" type="button" data-testid="web-agent-pending-discard" onClick={() => {
+          <button className="web-button" type="button" data-testid="web-agent-pending-discard" onClick={() => {
             // The message may already have been dispatched, so its client id stays stored for an identical retry.
             const saved = updateAttempt(preview.cleared ? null : { ...preview, abandoned: true });
             setActionError(saved ? "" : storageError);
-          }}>{t("card.pending.discard")}</button>}
-        </div>}
-        {attempt?.abandoned && !matched && <div className="web-message web-user-message web-abandoned-message" data-testid="web-agent-abandoned-message">
-          <p>{attempt.text}</p>
-          {Boolean(attempt.files?.length) && <ul className="web-file-list">{attempt.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          <small role="status">{t("card.pending.abandonedNotice")}</small>
-        </div>}
-        {queued.map((item, index) => <div className="web-message web-user-message" key={item.clientId} data-testid="web-agent-queued-message" data-author="user">
-          <p dir="auto">{item.text}</p>
-          {Boolean(item.files?.length) && <ul className="web-file-list">{item.files?.map((file, index) => <li key={`${file.name}-${index}`}><Paperclip size={14} aria-hidden="true" />{file.name}</li>)}</ul>}
-          <small role="status">{index === 0 && queueProcessorChanged ? t("webchat.pending.processorChanged")
-            : preview ? t("webchat.queued.blocked") : t("webchat.queued.waiting")}</small>
+            if (saved) composerInput.current?.focus();
+          }}>{t("card.pending.discard")}</button>
+        </OutboxMessage>}
+        {attempt?.abandoned && !matched && <OutboxMessage state="abandoned" item={attempt} status={t("card.pending.abandonedNotice")} />}
+        {queued.map((item, index) => <OutboxMessage key={item.clientId} state="queued" item={item}
+          status={index === 0 && queueProcessorChanged ? t("webchat.pending.processorChanged")
+            : preview ? t("webchat.queued.blocked") : t("webchat.queued.waiting")}>
           {index === 0 && queueProcessorChanged && <button className="web-button" type="button"
             data-testid="web-agent-queued-approve" disabled={hostedUnavailable}
             onClick={() => approveProcessor(item, "queue")}>{t("webchat.pending.approve")}</button>}
@@ -1052,9 +1060,9 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
               const current = liveOutbox.current;
               if (!saveOutbox({ ...current, queued: current.queued.filter(entry => entry.clientId !== item.clientId) })) {
                 setActionError(storageError);
-              }
+              } else composerInput.current?.focus();
             }}>{t("webchat.turn.cancelQueue")}</button>
-        </div>)}
+        </OutboxMessage>)}
     </AgentMessageList>
     {!atBottom && !searchActive && <button type="button" className="web-button web-jump" data-testid="web-agent-jump-latest" onClick={scrollToEnd}><ArrowDown size={15} aria-hidden="true" /> {t("webchat.jump.latest")}</button>}
     <form className="web-composer" onSubmit={send}>
@@ -1075,28 +1083,25 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
           updateDraft(stripControlCharacters(draft));
           composerInput.current?.focus();
         }}>{t("friends.chat.cleanControl")}</button></p>}
-      {preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && <p className="web-attempt-hint" role="status">{t("webchat.hint.unconfirmed")}</p>}
+      {needsMessage && !draft.trim() ? <p className="web-attempt-hint" role="status" data-testid="web-agent-needs-text">{t("webchat.hint.addText")}</p>
+        : canRetryPending && draft.trim() && <p className="web-attempt-hint" role="status">{t("webchat.hint.unconfirmed")}</p>}
       {attempt?.abandoned && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-note">
         {t("webchat.hint.abandonedNote")}</p>}
       {diverged && <p className="web-attempt-hint" role="status" data-testid="web-agent-abandoned-changed">
         {t("card.pending.abandonedChanged")}</p>}
-      {Boolean(files.length) && <ul className="web-file-list">
-        {files.map((file, index) => <li key={`${file.name}-${index}`}>
-          <Paperclip size={14} aria-hidden="true" />{file.name}
-          <button type="button" className="web-icon-button" aria-label={t("webchat.file.remove", { name: file.name })} title={t("webchat.file.remove", { name: file.name })} onClick={() => setFiles(current => current.filter((_, i) => i !== index))}><X size={14} aria-hidden="true" /></button>
-        </li>)}
-      </ul>}
+      <AgentFileList files={files} remove={index => setFiles(current => current.filter((_, i) => i !== index))}
+        focusComposer={() => composerInput.current?.focus()} />
       <ForwardDraft destination={"agent/" + agent.id} draft={draft} limit={4000} change={updateDraft} locked={!!routing || !!attempt} />
       {reply && <ReplyPreview editor={composerInput} {...reply} cancel={() => setReply(undefined)} />}
       <AgentComposer name={agent.name} input={composerInput} draft={draft} change={updateDraft} routing={routing}
         onPaste={routing ? undefined : paste.onPaste} tools={<>
-        {!hosted && <><input ref={fileInput} type="file" accept=".txt,.md,.csv,.tsv,.json,.log,.yaml,.yml" multiple hidden
-          data-testid="web-agent-file-input" disabled={routing} onChange={event => void attachFiles(event)} />
+        {!hosted && <><input ref={fileInput} type="file" accept={agentFileAccept} multiple hidden
+          data-testid="web-agent-file-input" disabled={routing || readingFiles} onChange={event => void attachFiles(event)} />
         <button type="button" className="im-icon" aria-label={t("webchat.file.attach")} title={t("webchat.file.attachTitle")}
           data-testid="web-agent-attach" disabled={routing || readingFiles} onClick={() => fileInput.current?.click()}>
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
-      </>} send={preview && !preview.cleared && !pendingProcessorChanged && !sending && !confirmedJob && !draft.trim()
+      </>} send={canRetryPending && !needsMessage && !draft.trim()
         ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
         : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={routing || readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending && !draft.trim()} />} />

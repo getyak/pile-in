@@ -454,6 +454,7 @@ async function hostedFirstScreen() {
     let seen = false;
     let eligible = true;
     let legacyReservedAgent = false;
+    const remoteSends = [];
     let linkedRuntime = true;
     let rotateOnSend = false;
     let holdNextTurn = false;
@@ -491,6 +492,10 @@ async function hostedFirstScreen() {
           return response({ accepted: false });
         case 'send': {
           assert.equal(body.agentId, 'pile-in-ai');
+          if (legacyReservedAgent) {
+            remoteSends.push(body);
+            return route.fulfill({ status: 503, json: { error: { code: 'unconfirmed', message: '未确认送达' } } });
+          }
           assert.equal(body.files, undefined);
           submitted.push({ text: body.text, version: body.processorVersion });
           if (receiptGate) await receiptGate;
@@ -553,6 +558,16 @@ async function hostedFirstScreen() {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.setViewportSize(viewports[2]);
     await expect(page.getByTestId('web-agent-attach')).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const heading = page.getByTestId('web-agent-heading');
+    const titleArea = await heading.boundingBox();
+    assert.ok(titleArea.width >= 72 && titleArea.height <= 48, 'the Bot name and its status each keep one line');
+    for (const id of ['web-chat-back', 'web-bot-explore', 'web-agent-search-toggle', 'web-agent-export', 'web-agent-clear', 'web-pile-in-ai-guide']) {
+      const box = await page.getByTestId(id).boundingBox();
+      assert.ok(box && box.width >= 44 && box.height >= 44 && box.x >= 0 && box.x + box.width <= 320, id);
+    }
+    await page.screenshot({ path: join(evidence, 'hosted-header-320.png') });
+    await page.setViewportSize(viewports[2]);
     await page.getByTestId('web-pile-in-ai-suggestion').first().click();
     await expect(input).toHaveValue('帮我把这个想法整理成一个讨论主题');
     assert.equal(messages.length, 0);
@@ -609,8 +624,13 @@ async function hostedFirstScreen() {
     await page.reload();
     const reopenedQueue = page.getByTestId('web-agent-queued-message');
     await expect(reopenedQueue).toContainText('重新打开后排队');
-    await reopenedQueue.getByTestId('web-agent-queued-discard').click();
+    await page.screenshot({ path: join(evidence, 'queue-reopened.png') });
+    const queuedBox = await reopenedQueue.boundingBox();
+    const lastTurn = await page.getByTestId('web-agent-turn').last().boundingBox();
+    assert.ok(Math.abs(queuedBox.x + queuedBox.width - lastTurn.x - lastTurn.width) < 2, 'queued message aligns with the sender');
+    await reopenedQueue.getByTestId('web-agent-queued-discard').press('Enter');
     await expect(reopenedQueue).toHaveCount(0);
+    await expect(input).toBeFocused();
     await expect(page.getByTestId('web-agent-status').last()).toHaveAttribute('data-status', 'running');
     holdNextTurn = false;
     await page.evaluate(() => {
@@ -647,9 +667,11 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-pile-in-ai-provider')).toContainText('已更新的处理方');
     const approve = page.getByTestId('web-agent-queued-approve');
     await expect(approve).toBeVisible();
+    await page.screenshot({ path: join(evidence, 'queue-provider.png') });
     assert.equal(submitted.some(entry => entry.text === '/draft 原处理方下排队'), false);
     await approve.click();
     await expect(page.getByTestId('web-agent-queued-message')).toHaveCount(0);
+    await expect(input).toBeFocused();
     await expect(page.getByTestId('web-agent-message')).toHaveCount(8);
     await expect(input).toHaveValue('后来编辑的草稿');
     assert.deepEqual(submitted.filter(entry => entry.text === '/draft 原处理方下排队'),
@@ -675,8 +697,9 @@ async function hostedFirstScreen() {
     await (await clearedReceipt).finished();
     await expect(page.getByTestId('web-agent-pending-message')).toContainText('聊天记录已清空');
     await expect(page.getByTestId('web-agent-error')).toContainText('记录已被清空');
-    await page.getByTestId('web-agent-pending-discard').click();
+    await page.getByTestId('web-agent-pending-discard').press('Enter');
     await expect(page.getByTestId('web-agent-pending-message')).toHaveCount(0);
+    await expect(input).toBeFocused();
 
     // A write of this copy has to keep a receipt the stored attempt already carries. The outbox is put in place
     // here, so the receipt and the write happen in one task and no adoption can run between them.
@@ -738,6 +761,87 @@ async function hostedFirstScreen() {
     await expect(page.getByTestId('web-agent-chat')).toContainText('已有远程 Agent');
     await expect(page.getByTestId('web-agent-attach')).toBeVisible();
     await expect(page.getByTestId('web-pile-in-ai-provider')).toHaveCount(0);
+    const picker = page.getByTestId('web-agent-file-input');
+    const remove = page.getByTestId('web-agent-remove-file');
+    const fileError = page.getByTestId('web-agent-error');
+    const file = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    const longName = '本季度渠道数据'.repeat(10) + '-07.tsv';
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await input.fill('只移除第二份附件');
+    await picker.setInputFiles([file(longName, 'row'), file('remove.txt', 'second'), file('keep.md', 'third')]);
+    await expect(page.getByTestId('web-agent-chat')).toContainText('remove.txt');
+    await page.screenshot({ path: join(evidence, 'draft-attachments-320.png') });
+    await expect(remove).toHaveCount(3);
+    for (const button of await remove.all()) {
+      const rect = await button.boundingBox();
+      assert.ok(rect.width >= 44 && rect.height >= 44 && rect.x >= 0 && rect.x + rect.width <= 320);
+    }
+    await remove.nth(1).focus();
+    await page.keyboard.press('Enter');
+    await expect(remove.nth(1)).toHaveAccessibleName('移除 keep.md');
+    await expect(remove.nth(1)).toBeFocused();
+    await expect(remove.first()).toHaveAccessibleName('移除 ' + longName);
+    await picker.setInputFiles(file('empty.md', ''));
+    await expect(fileError).toContainText('empty.md');
+    await picker.setInputFiles(file('invisible.md', 'start\u0000end'));
+    await expect(fileError).toContainText('invisible.md');
+    await picker.setInputFiles(file('encoding.csv', [0xff, 0xfe, 0x61]));
+    await expect(fileError).toContainText('encoding.csv');
+    await expect(fileError).toContainText('UTF-8');
+    await picker.setInputFiles(file('large.txt', '大'.repeat(2800)));
+    await expect(fileError).toContainText('large.txt');
+    await expect(fileError).toContainText('8 KB');
+    await expect(remove).toHaveCount(2);
+    await picker.setInputFiles(file('fixed.md', '已修正'));
+    await expect(remove).toHaveCount(3);
+    await expect(fileError).toHaveCount(0);
+    await remove.last().click();
+    await expect(remove.last()).toBeFocused();
+    await remove.last().press('Space');
+    await expect(remove.first()).toBeFocused();
+    await remove.first().press('Enter');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('只移除第二份附件');
+    assert.equal(messages.length, 4);
+    console.log('PASS text attachment removal preserves focus and drafts, and invalid selections name the file');
+    assert.deepEqual(remoteSends, []);
+    await picker.setInputFiles([file('keep.md', '这份保留'), file('remove.md', '不要发送')]);
+    await expect(remove).toHaveCount(2);
+    await remove.last().click();
+    await send.click();
+    await expect(fileError).toContainText('未确认送达');
+    await page.screenshot({ path: join(evidence, 'pending-320-dark.png') });
+    const pendingDiscard = page.getByTestId('web-agent-pending-discard');
+    const pendingBox = await pendingDiscard.boundingBox();
+    assert.ok(pendingBox.height >= 44 && pendingBox.x >= 0 && pendingBox.x + pendingBox.width <= 320);
+    await expect(page.getByTestId('web-agent-chat')).not.toContainText('这条消息将排队');
+    await input.fill('草稿');
+    await expect(page.getByTestId('web-agent-chat')).toContainText('这条消息将排队');
+    await input.fill('');
+    assert.equal(remoteSends.length, 1);
+    assert.equal(remoteSends[0].processorVersion, undefined);
+    assert.deepEqual(remoteSends[0].files, [{ name: 'keep.md', text: '这份保留' }]);
+    await expect(input).toHaveValue('');
+    await picker.setInputFiles(file('new.md', '下一条消息'));
+    await expect(remove).toHaveCount(1);
+    await input.press('Enter');
+    await expect(page.getByTestId('web-agent-needs-text')).toContainText('先输入消息');
+    await expect(send).toBeDisabled();
+    await expect(remove).toHaveAccessibleName('移除 new.md');
+    assert.equal(remoteSends.length, 1);
+    await remove.click();
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect.poll(() => remoteSends.length).toBe(2);
+    assert.deepEqual(remoteSends[1], remoteSends[0]);
+    await expect(pendingDiscard).toBeVisible();
+    await pendingDiscard.press('Enter');
+    await expect(input).toBeFocused();
+    await expect(page.getByTestId('web-agent-abandoned-message')).toContainText('keep.md');
+    await expect(page.getByTestId('web-agent-abandoned-message')).toContainText('只移除第二份附件');
+    assert.equal(remoteSends.length, 2);
+    console.log('PASS an unsent attachment cannot retry an older message and an explicit retry preserves its exact payload');
     assert.equal(claims, 1);
     assert.deepEqual(errors, []);
     console.log('PASS hosted AI: new-account auto-open, two replies, alias, changed provider and pause preserve draft');

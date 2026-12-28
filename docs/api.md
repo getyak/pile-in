@@ -864,7 +864,7 @@ Friends 域名上的 `/` 和 `/app` 服务独立 Web 工作区。`POST /api/web-
 | `chat` | `agentId, before?` | `{turns,hasMore,epoch,revision?}`，首页带 `revision`。页内按时间从旧到新，`before` 用最旧消息的 ID。未读的终态记录带 `readVersion`，回复超过 12000 字符被截断时带 `truncated:true` |
 | `search` | `agentId, query, before?, epoch?` | `{turns,hasMore,epoch,nextBefore}`，在完整历史的消息、回复和已保存的进度中查找文字。`query` 至多 100 字符，后续页复用原样的 `epoch` 和 `nextBefore` |
 | `read` | `agentId, epoch, receipts` | `{epoch,unreadCount}`，最多处理 35 个 `{id,version}`，只有同一历史版本的终态记录可以确认为已读 |
-| `send` | `agentId, clientId, text, files?` | `{jobId,cleared?}`，相同 ID 与输入重用原回执；文本附件为 `{name,text}` |
+| `send` | `agentId, clientId, text, files?` | `{jobId,cleared?}`，相同 ID 与输入重用原回执。远程 Agent 支持最多 3 份 `{name,text}` 文本附件，按 UTF-8 计每份最多 8192 字节，合计最多 16384 字节。不符合文件要求返回 `400 web_agent_file` |
 | `cancel` | `agentId, jobId` | 请求停止，结果使用 `chat` 读回 |
 | `recheck` | `agentId, jobId` | 对已知远程任务执行只读核查 |
 | `acknowledge` | `agentId, jobId` | 用户确认已从原服务核查，可以继续发送 |

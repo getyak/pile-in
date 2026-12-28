@@ -34,6 +34,27 @@
 .agent-tool-card button:disabled { opacity: .55; cursor: default; }
 .agent-tool-card a { color: var(--im-blue, var(--web-accent)); }
 .agent-conversation .web-message { position: relative; }
+.web-outbox-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+.web-outbox-message + .web-outbox-message { margin-block-start: 16px; }
+.web-outbox-message > .web-user-message { max-width: min(680px, 86%); padding: 8px 14px; }
+.web-outbox-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  max-width: 100%;
+  color: var(--web-muted);
+}
+.web-outbox-status small { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.web-outbox-status .web-button { min-height: 44px; max-width: 100%; font-size: 14px; overflow-wrap: anywhere; }
 .agent-conversation .im-composer-reply { display: flex; align-items: center; padding: 6px 8px; }
 .agent-conversation .im-reply-quote {
   display: grid; gap: 2px; border: 0; border-inline-start: 2px solid currentColor;
