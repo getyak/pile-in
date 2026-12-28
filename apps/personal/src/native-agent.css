@@ -4,14 +4,18 @@
 .dsh-route { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr); gap: 10px; }
 .dsh-route > :only-child { grid-column: 1 / -1; }
 .dsh-route.dsh-advanced { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
-.dsh-options summary { cursor: pointer; font-weight: 500; padding-block: 6px; }
+.dsh-options summary { cursor: pointer; font-weight: 500; padding-block: 12px; }
+.dsh-form :is(button, summary, label.dsh-cap, select, input:not([type=checkbox])) {
+  min-height: var(--pile-control-size, 44px);
+}
+.dsh-form .dsh-models .im-icon { min-width: var(--pile-control-size, 44px); }
 .dsh-options .dsh-fields { margin-top: 12px; }
 .dsh-form strong { font-size: 14px; font-weight: 600; }
 .dsh-cap span, .dsh-choice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .dsh-form small, .dsh-help { display: block; font-size: 12px; line-height: 1.55; color: var(--im-muted); margin-top: 3px; font-weight: 400; }
 .dsh-cap > svg { color: var(--im-muted); flex: none; }
-.im-app .im-dialog.modal.dsh-dialog { width: min(510px, calc(100vw - 24px)); max-height: calc(100dvh - 36px); }
-.im-app .dsh-dialog .modal-inner { overflow: hidden; max-height: calc(100dvh - 36px); }
+.im-app .im-dialog.modal.dsh-dialog { width: min(510px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 36px); }
+.im-app .dsh-dialog .modal-inner { overflow: hidden; height: auto; max-height: calc(100dvh - 36px); }
 .dsh-dialog .modal-header { flex: none; }
 .dsh-scroll { min-height: 0; overflow: auto; }
 .dsh-form { display: flex; flex-direction: column; text-align: start; min-height: 0; font-size: 13px; color: var(--im-ink); padding: 0 24px; }

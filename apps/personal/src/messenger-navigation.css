@@ -41,7 +41,7 @@
 .im-filter summary:hover, .im-filter[open] summary { background: var(--im-paper); color: var(--im-blue); }
 .im-filter-applied { flex-basis: 100%; display: flex; gap: 5px; flex-wrap: wrap; }
 .im-filter-applied button {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
+  display: inline-flex; align-items: center; gap: 6px;
   padding: 3px 7px 3px 10px; border-radius: 8px;
   background: var(--im-blue-soft); color: var(--im-blue); font-size: 12px; font-weight: 550;
 }
@@ -76,7 +76,16 @@
 .im-chat-item:hover .im-row-pin, .im-chat-item:focus-within .im-row-pin { opacity: 1; }
 .im-row-pin:hover { background: var(--im-blue-soft); color: var(--im-blue); }
 .im-list-empty small { display: block; margin-top: 10px; font-size: 11px; line-height: 1.8; }
-.im-conversation-menu { position: fixed; z-index: 30; width: 188px; padding: 5px; background: var(--im-paper); border: 1px solid var(--im-line); border-radius: 12px; box-shadow: 0 8px 28px rgb(20 40 60 / 16%); }
+.im-conversation-menu {
+  position: fixed; z-index: 30; width: min(188px, 100vw - 16px); max-height: calc(100dvh - 16px);
+  overflow-y: auto; overscroll-behavior: contain; padding: 5px; background: var(--im-paper);
+  border: 1px solid var(--im-line); border-radius: 12px; box-shadow: 0 8px 28px rgb(20 40 60 / 16%);
+}
+.im-conversation-menu button, .im-filter-options button, .im-filter-applied button {
+  min-height: var(--pile-control-size, 44px);
+  overflow-wrap: anywhere;
+}
+.im-conversation-menu button:focus-visible { outline-offset: -2px; }
 .im-conversation-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border-radius: 7px; text-align: left; font-size: 12px; }
 .im-conversation-menu button:hover:not(:disabled) { background: var(--im-hover); }
 @media (min-width: 761px) {
@@ -101,9 +110,6 @@
   .im-main { margin: 0; border: 0; border-radius: 0; }
   .im-native .im-header, .im-native .im-conversation-header { padding-top: 12px; min-height: 70px; }
   .im-native .im-header::before { display: none; }
-}
-@media (pointer: coarse) {
-  .im-filter-options button, .im-filter-applied button { min-height: var(--pile-control-size); }
 }
 @media (hover: none) { .im-row-pin { opacity: 1; } }
 

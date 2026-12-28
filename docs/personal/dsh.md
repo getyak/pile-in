@@ -1,5 +1,9 @@
 # Native API Agents
 
+The model list follows its displayed order for both clicks and Enter. In a long list the current model stays first until you type a filter. Arrow keys move between the search field and choices. With the list open, Escape anywhere in the picker returns to the current model without changing it or closing the dialog.
+
+If a reload fails, retrying restores the selection only when the provider lists it again. Save stays unavailable until discovery succeeds or you explicitly enter a model in manual mode. Changing the connection or credentials resets the picker.
+
 Open **New chat → Create via API** or use the same shortcut in the Agent picker. Enter a key and optionally edit the OpenAI base URL. Load models, choose a returned ID and create the Agent directly in chat. A single result is selected automatically. The model supplies the default name. Expand the optional section to change the name, instructions or skills. Saving a new connection sends a synthetic, billable tool challenge and verifies that the model returns the generated nonce. Existing connections are reusable. The conversation header can switch models on the same saved connection without changing the Agent.
 
 When choosing a different connection, the desktop offers a new Agent and empty direct chat by default. The original Agent keeps its chats, role and grants. To change the existing Agent instead, check **Use this connection for the existing Agent** before saving. This affects future turns across its conversations. The new endpoint may receive visible history, role instructions and tool results. A separately entered credential counts as a new connection even at the same URL. Older profiles without proven shared origin remain separate. This is a desktop choice. Direct API updates still edit the specified contact.

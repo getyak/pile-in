@@ -1,4 +1,5 @@
 // Isolated service metadata; no model calls or private accounts.
+import { checkTargets } from './control-targets.mjs';
 import { syntheticLocalProbe } from './fixtures/local-reply.mjs';
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -53,7 +54,11 @@ try {
   const page = nativePage || await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', error => errors.push(error.message));
   if (!native) await page.goto(`http://127.0.0.1:${peer.address().port}`); else await page.reload();
-  const open = async () => { await page.getByTestId('im-nav-agents').click(); await page.getByTestId(`im-contact-connection_${added.connections[0].id}`).click(); };
+  const contactId = `im-contact-connection_${added.connections[0].id}`;
+  const open = async () => {
+    await page.getByTestId('im-nav-agents').click();
+    await page.getByTestId(contactId).click();
+  };
   await open();
   expect(await page.getByTestId('im-start-chat').evaluate(button =>
     Boolean(button.compareDocumentPosition(document.querySelector('[data-testid="im-agent-card"]')) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -99,6 +104,8 @@ try {
   await page.emulateMedia({ contrast: 'no-preference' });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByTestId('im-agent-card')).toBeVisible();
+  await page.getByTestId('im-agent-card-refresh').scrollIntoViewIfNeeded();
+  await checkTargets(page, 'im-agent-card-refresh');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(await page.getByTestId('im-contact-business-card').evaluate(card => card.scrollWidth <= card.clientWidth + 1)).toBe(true);
   await page.screenshot({ path: join(output, 'remote-card-narrow.png') });
@@ -115,6 +122,8 @@ try {
     const response = await route.fetch(); receivedOld(); await oldGate; await route.fulfill({ response });
   }, { times: 1 });
   await page.getByTestId('im-agent-card-refresh').click(); await oldReady;
+  await expect(page.getByTestId('im-agent-card-refresh')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByTestId('im-agent-card-refresh')).toBeFocused();
   model = 'newer-source-model'; await api(peer, `/nodes/${added.node.id}/check`, {});
   await expect(page.getByTestId('im-agent-card-model')).toHaveText(model);
   const oldDelivered = page.waitForResponse(response => response.url().endsWith('/info'));
@@ -125,9 +134,21 @@ try {
   }
   await api(host, '/sharing', { enabled: false });
   try { await api(peer, `/nodes/${added.node.id}/check`, {}); } catch { /* Keep the failed observation. */ }
-  await page.reload(); await open();
+  await page.reload();
+  await page.getByTestId('im-nav-agents').click();
+  // With another Agent available, the offline group starts collapsed.
+  const offline = page.getByTestId('im-agent-group-offline');
+  const offlineContact = offline.getByTestId(contactId);
+  await expect(offlineContact).toHaveCount(1);
+  if (await offline.getAttribute('open') === null) {
+    await checkTargets(offline, 'im-agent-group-offline-toggle');
+    await offline.getByTestId('im-agent-group-offline-toggle').press('Enter');
+  }
+  await expect(offlineContact).toBeVisible();
+  await offlineContact.click();
   await expect(page.getByTestId('im-agent-card-source')).toContainText('上次读取');
   await expect(page.getByTestId('im-agent-card-model')).toHaveText(model);
+  await page.getByTestId('im-contact-business-card').screenshot({ path: join(output, 'remote-card-offline.png') });
   if (browser) {
     localWeeklyQuota = true;
     model = 'gpt-6.2-sol';
@@ -199,6 +220,7 @@ try {
     await ownerPage.getByTestId('personal-modal-close').click();
     await ownerPage.getByTestId('im-agent-profile-open').click();
     await ownerPage.screenshot({ path: join(output, 'fork-profile-mobile.png') });
+    await checkTargets(ownerPage, 'agent-fork-open');
     await ownerPage.getByTestId('agent-fork-open').click();
     await ownerPage.getByTestId('agent-fork-name').fill('研究搭档');
     await ownerPage.getByTestId('agent-fork-files').click();

@@ -1,3 +1,4 @@
+import { checkTargets } from './control-targets.mjs';
 import { seedLegacyAgentContacts } from "./legacy-agent-fixture.mjs";
 import { cleanDesktopTestEnv, launchDesktopTest } from './desktop-test-env.mjs';
 // Synthetic design acceptance. No real model, account or existing profile is used.
@@ -179,6 +180,7 @@ try {
   await expect(timeline).toBeVisible();
   await directRow.press('Shift+F10');
   await expect(pinAction).toBeFocused();
+  await checkTargets(menu, 'im-menu-pin');
   // A thread can finish restoring its scroll position after the list is already interactive.
   await timeline.dispatchEvent('scroll', { bubbles: false });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
@@ -189,6 +191,7 @@ try {
   });
   expect(menuBounds.left).toBeGreaterThanOrEqual(8);
   expect(menuBounds.right).toBeLessThanOrEqual(menuBounds.viewportWidth);
+  await shot('conversation-menu');
   // Force an overflowed menu and verify that keyboard focus can scroll within it.
   await menu.evaluate(node => { node.style.maxHeight = '44px'; });
   await page.keyboard.press('End');
@@ -220,6 +223,7 @@ try {
   await expect(page.getByTestId('im-filter-options')).toBeHidden();
   await page.getByTestId('im-filter-toggle').click();
   await expect(page.getByTestId('im-search')).toHaveValue('合成设计');
+  await checkTargets(page, 'im-filter-group');
   await page.getByTestId('im-filter-group').click();
   await expect(page.getByTestId(`im-chat-${group.id}`)).toBeVisible();
   await expect(page.getByTestId(`im-chat-${first.id}`)).toHaveCount(0);
@@ -382,6 +386,13 @@ try {
   await page.getByTestId(`im-chat-${group.id}`).click({ button: 'right' });
   const narrowMenu = await page.getByTestId('im-conversation-menu').boundingBox();
   expect(narrowMenu.x + narrowMenu.width).toBeLessThanOrEqual(await page.evaluate(() => innerWidth));
+  // Simulate longer menu copy arriving after opening. A fitting menu should
+  // move up before it clips the last action or introduces a scrollbar.
+  await menu.evaluate(node => { node.style.minHeight = 'calc(100dvh - 24px)'; });
+  await expect.poll(() => menu.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.top >= 8 && rect.bottom <= innerHeight - 8;
+  })).toBe(true);
   await page.keyboard.press('Escape');
   await page.getByTestId(`im-chat-${first.id}`).click();
   await expect(page.getByTestId('im-message-input')).toHaveValue(draft);

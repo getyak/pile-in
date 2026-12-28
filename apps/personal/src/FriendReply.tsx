@@ -40,6 +40,12 @@ export function FriendReplyPreview({ target, disabled, onCancel }: {
 
 export function jumpToFriendMessage(list: HTMLDivElement | null, id: string) {
   const target = list?.querySelector<HTMLElement>(`[data-friend-message-id="${CSS.escape(id)}"]`);
-  target?.scrollIntoView({ block: "nearest" });
-  target?.focus({ preventScroll: true });
+  if (!target) return;
+  target.scrollIntoView({ block: "nearest" });
+  target.focus({ preventScroll: true });
+  // Pointer-initiated jumps don't necessarily match :focus-visible. Mark only
+  // the jump destination, never a regular click on a message.
+  if (document.activeElement !== target || target.hasAttribute("data-friend-jump")) return;
+  target.dataset.friendJump = "";
+  target.addEventListener("blur", () => { delete target.dataset.friendJump; }, { once: true });
 }

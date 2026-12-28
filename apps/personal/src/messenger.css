@@ -28,6 +28,8 @@
 .im-append { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--im-border, rgba(0, 0, 0, 0.08)); font-size: 12px; }
 .im-append [role="group"] { display: inline-flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .im-append [aria-pressed="true"] { font-weight: 600; }
+.im-append-withdraw { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.im-append .im-text-button, .im-append-restore { min-width: var(--pile-control-size); min-height: var(--pile-control-size); }
 /* A withdrawal in flight says so in its own words, and the entries that cannot run stop looking clickable. */
 .im-append-withdraw .im-text-button[aria-busy="true"] { color: var(--im-muted); cursor: default; }
 .im-append-withdraw .im-text-button[aria-disabled="true"]:not([aria-busy="true"]) { color: var(--im-muted); cursor: default; opacity: .6; }
@@ -230,7 +232,7 @@
 .im-contact-detail > p { margin-top: 14px; max-width: 720px; font-size: 13px; color: var(--im-muted); white-space: pre-wrap; }
 .im-contact-status { display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: center; color: var(--im-muted); font-size: 12px; margin-top: 3px; }
 .im-contact-status small { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; }
-.im-contact-share.im-icon { width: 32px; height: 32px; border-radius: 8px; background: var(--im-well); }
+.im-contact-share.im-icon { width: var(--pile-control-size); height: var(--pile-control-size); border-radius: 10px; background: var(--im-well); }
 .im-contact-list .im-list-toolbar { min-height: 56px; padding-block: 9px; }
 .im-contact-list .im-chat-row { min-height: 48px; padding: 5px 9px; gap: 8px; border-radius: 8px; }
 .im-contact-list .im-chat-row > .im-avatar { width: 34px; height: 34px; border-radius: 10px; }

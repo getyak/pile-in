@@ -145,6 +145,7 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
   return <div className="friends-image-message" ref={node}>
     <button ref={openButton} type="button" className={base64 ? "chat-media-open" : "friends-button"}
       data-testid={`friends-image-open-${messageId}`} aria-disabled={busy}
+      aria-label={base64 ? t("friendmedia.image.open") : undefined} aria-haspopup={base64 ? "dialog" : undefined}
       onClick={() => void open()}>
       {base64 ? <img className="friends-image-preview" data-testid="friends-image-preview"
         src={friendImagePreviewSource(base64)} alt={t("friendmedia.image.altFriend")} />
@@ -155,7 +156,7 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
         <a data-testid="friends-image-download" href={friendImagePreviewSource(base64)} download={`Pile In-${messageId}.jpg`}>
           <Download size={16} />{t("friendmedia.image.save")}
         </a>
-        <button type="button" aria-label={t("friendmedia.media.ariaClose")} onClick={() => viewer.current?.close()}><X size={18}/></button>
+        <button type="button" data-testid="friends-image-close" aria-label={t("friendmedia.media.ariaClose")} onClick={() => viewer.current?.close()}><X size={18}/></button>
       </header>
       <img src={friendImagePreviewSource(base64)} alt={t("friendmedia.image.altFriend")} />
     </dialog>}

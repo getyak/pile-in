@@ -1,5 +1,5 @@
 import type { Contact } from "./types";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Activity, BrainCircuit, ChevronRight, CircleHelp, Clock3, Cpu, Globe, Laptop, Link2, LockKeyhole, MessageCircle, MessagesSquare, Monitor, OctagonPause, RefreshCw, TriangleAlert, Wallet } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -22,8 +22,11 @@ export function AgentCard({ contact, readInfo = readAgentInfo }: { contact: Cont
   const [fresh, setFresh] = useState<Contact | null>(null), [reading, setReading] = useState(false), [error, setError] = useState("");
   const sequence = useRef(0);
   const signature = JSON.stringify([contact.id, contact.version, contact.binding, contact.chatBackend, contact.configuration, contact.configurationError, contact.presence?.state, contact.presence?.deviceAccess, contact.agentInfo, contact.a2aCard, contact.localCodexAccount]);
-  const currentSignature = useRef(signature); currentSignature.current = signature;
-  useEffect(() => { sequence.current++; setFresh(null); setReading(false); setError(""); return () => { sequence.current++; }; }, [signature]);
+  // Invalidate the previous read on commit, before a new card can paint its data.
+  useLayoutEffect(() => {
+    setFresh(null); setReading(false); setError("");
+    return () => { sequence.current++; };
+  }, [signature]);
   const binding = contact.connectionType === "mcp" ? contact.chatBackend : contact.binding;
   const local = binding?.type === "local";
   const backend = binding?.type === "local" ? binding.localAgentId : null;
@@ -45,8 +48,8 @@ export function AgentCard({ contact, readInfo = readAgentInfo }: { contact: Cont
   const deviceCapability = deviceCapabilityId ? t(deviceCapabilityId) : undefined;
   const refresh = async () => {
     if (reading) return;
-    const current = ++sequence.current, accepted = signature; setReading(true); setError("");
-    const active = () => current === sequence.current && accepted === currentSignature.current;
+    const current = ++sequence.current; setReading(true); setError("");
+    const active = () => current === sequence.current;
     try { const result = await readInfo(contact.id); if (active()) setFresh(result); }
     catch (error) { if (active()) setError(error instanceof Error ? error.message : t("agentprofile.card.errorRead")); }
     finally { if (active()) setReading(false); }
@@ -61,7 +64,7 @@ export function AgentCard({ contact, readInfo = readAgentInfo }: { contact: Cont
       <h3>{t("agentprofile.card.heading")}</h3>
       {reading && <span className="im-agent-card-refresh-status" role="status">{t("mcp.toolsReading")}</span>}
       <button type="button" className="im-agent-card-refresh" title={reading ? t("agentprofile.status.reading") : t("common.reload")} aria-label={reading ? t("agentprofile.status.reading") : t("common.reload")}
-        data-testid="im-agent-card-refresh" onClick={() => void refresh()} disabled={reading}><RefreshCw size={14} aria-hidden="true" className={reading ? "working" : ""} /></button>
+        data-testid="im-agent-card-refresh" onClick={() => void refresh()} aria-disabled={reading || undefined} aria-busy={reading || undefined}><RefreshCw size={14} aria-hidden="true" className={reading ? "working" : ""} /></button>
     </div>
     <div className="im-agent-card-facts" aria-busy={reading}>
       <div className="im-agent-card-configuration">

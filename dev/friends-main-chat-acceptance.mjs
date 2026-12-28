@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
+import { checkTargets } from './control-targets.mjs';
 import { openFriendsService } from '../apps/personal/server/friends-service.mjs';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
 
@@ -195,9 +196,50 @@ try {
   await expect(main.getByTestId('friends-peer-more')).toBeVisible();
   await expect(main.getByTestId('friends-peer-identity')).toBeHidden();
   await main.getByTestId('friend-contact-preferences-edit').click();
+  await expect(main.getByTestId('friend-contact-alias')).toBeFocused();
+  const labelField = main.getByTestId('friend-contact-label');
+  await labelField.fill('Research');
+  await labelField.press('Enter');
+  await labelField.fill('ＲＥＳＥＡＲＣＨ');
+  await expect(labelField).toHaveAttribute('aria-invalid', 'true');
+  await expect(main.getByTestId('friend-contact-label-error')).toBeVisible();
+  await expect(main.getByTestId('friend-contact-label-add')).toBeDisabled();
+  const editor = main.getByTestId('friend-contact-preferences');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const id of ['friend-contact-favorite', 'friend-contact-hide']) {
+      const toggle = editor.getByTestId(id);
+      const bounds = await toggle.evaluate(input => {
+        const label = input.labels[0];
+        const caption = document.createRange();
+        caption.selectNodeContents(label.lastChild);
+        const box = input.getBoundingClientRect();
+        return { width: box.width, gap: caption.getBoundingClientRect().left - box.right, height: label.clientHeight };
+      });
+      expect(bounds.width).toBeLessThanOrEqual(24);
+      expect(bounds.gap).toBeGreaterThanOrEqual(0);
+      expect(bounds.gap).toBeLessThanOrEqual(12);
+      expect(bounds.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await editor.screenshot({ path: join(evidence, `contact-label-error-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await labelField.press('Escape');
+  await expect(labelField).toHaveValue('');
+  await labelField.fill('长'.repeat(25));
+  await expect(labelField).toHaveAttribute('aria-invalid', 'true');
+  await expect(main.getByTestId('friend-contact-label-error')).toContainText('24');
+  await labelField.press('Escape');
+  await expect(main.getByTestId('friend-contact-label-remove-research')).toHaveCount(1);
+  await main.getByTestId('friend-contact-preferences-cancel').click();
+  await expect(main.getByTestId('friend-contact-preferences-edit')).toBeFocused();
+  await main.getByTestId('friend-contact-preferences-edit').click();
+  await expect(main.getByTestId('friend-contact-label-remove-research')).toHaveCount(0);
   await main.getByTestId('friend-contact-alias').fill('林同学');
   await main.getByTestId('friend-contact-preferences-save').click();
   await expect(main.getByTestId('friend-contact-preferences-summary')).toHaveText('林同学');
+  await expect(main.getByTestId('friend-contact-preferences-edit')).toBeFocused();
   await main.getByTestId('friends-peer-profile-back').click();
   await expect(chat.getByTestId('friends-chat-contact')).toBeFocused();
   await expect(chat).toContainText('林同学');
@@ -279,6 +321,7 @@ try {
     await expect(preview).toHaveText('你：' + greeting);
     await expect(composer).toHaveValue('draft to keep');
     await page.screenshot({ path: join(evidence, 'connection-outage.png') });
+    await checkTargets(sync, 'friends-sync-details', 'friends-retry');
     await sync.getByTestId('friends-sync-details').click();
     await expect(sync.getByTestId('friends-copy-diagnostic')).toBeVisible();
     const previousReads = reads;

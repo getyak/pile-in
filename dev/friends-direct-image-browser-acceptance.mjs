@@ -1,3 +1,4 @@
+import { checkTargets } from './control-targets.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -176,6 +177,7 @@ try {
   assert.equal(imageReads(sending.imageRequests).length, 1);
   await open.focus();
   await expect(open).toBeFocused();
+  await expect(open).toHaveAttribute('aria-haspopup', 'dialog');
   await open.press('Enter');
   const opened = await read;
   assert.equal(opened.status(), 200);
@@ -192,6 +194,7 @@ try {
     canonical.image.width, canonical.image.height,
   ]);
   const save = peerPage.getByTestId('friends-image-download');
+  await checkTargets(peerPage, 'friends-image-download', 'friends-image-close');
   await save.focus();
   await expect(save).toBeFocused();
   const [download] = await Promise.all([
@@ -202,6 +205,8 @@ try {
   assert.match(download.suggestedFilename(), /\.jpe?g$/i);
   assert.notEqual(download.suggestedFilename(), file.name);
   assert.deepEqual(await readFile(await download.path()), downloadedBytes);
+  await peerPage.getByTestId('friends-image-close').press('Enter');
+  await expect(open).toBeFocused();
   console.log('PASS accepting Friend receives metadata only and uses keyboard at 430px to open an authenticated JPEG and download identical bytes');
 
   await peerPage.close();

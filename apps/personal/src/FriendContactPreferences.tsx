@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, Star, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { RequestError } from "./api";
@@ -64,7 +64,24 @@ function FriendContactPreferences({ code, value, labelsSet, legacyLabels, onSave
   const [newLabel, setNewLabel] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const editButton = useRef<HTMLButtonElement>(null);
+  const labelInput = useRef<HTMLInputElement>(null);
+  const restoreEdit = useRef(false);
+  const labelHint = useId();
   useI18n();
+  const labelName = newLabel.normalize("NFKC").trim();
+  const labelError = !draft || !labelName ? ""
+    : [...labelName].length > 24 ? t("contactprefs.matrix.tooLong", { limit: 24 })
+    : draft.labels.some(label => contactLabelNameKey(label) === contactLabelNameKey(labelName))
+      ? t("contactprefs.matrix.duplicateLabel")
+      : draft.labels.length >= 12 ? t("contactprefs.matrix.tooManyLabels") : "";
+
+  useLayoutEffect(() => {
+    if (!draft && restoreEdit.current) {
+      restoreEdit.current = false;
+      editButton.current?.focus();
+    }
+  }, [draft]);
 
   function edit() {
     const initial = value ?? { code, version: 0, alias: "", note: "", labels: [], favorite: false, hidden: false };
@@ -75,21 +92,22 @@ function FriendContactPreferences({ code, value, labelsSet, legacyLabels, onSave
   }
 
   function addLabel() {
-    const name = newLabel.normalize("NFKC").trim();
-    if (!draft || !name || [...name].length > 24 || draft.labels.length >= 12 ||
-        draft.labels.some(label => contactLabelNameKey(label) === contactLabelNameKey(name))) return;
-    setDraft({ ...draft, labels: [...draft.labels, name] });
+    if (!draft || !labelName || labelError) return;
+    setDraft({ ...draft, labels: [...draft.labels, labelName] });
     setLabelsEdited(true);
     setNewLabel("");
+    labelInput.current?.focus();
   }
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!draft || saving) return;
+    if (!draft || saving || labelName) return;
+    const form = event.currentTarget;
     setSaving(true);
     setError("");
     try {
       await onSave(draft, labelsEdited);
+      restoreEdit.current = document.activeElement === document.body || form.contains(document.activeElement);
       setDraft(undefined);
     } catch (error) {
       setError(error instanceof RequestError && error.code === "friend_state_changed"
@@ -100,44 +118,54 @@ function FriendContactPreferences({ code, value, labelsSet, legacyLabels, onSave
     }
   }
 
-  return <section className="friends-card" data-testid="friend-contact-preferences" aria-label={t("contactprefs.prefs.title")}>
+  return <section className="friends-card friends-contact-preferences" data-testid="friend-contact-preferences" aria-label={t("contactprefs.prefs.title")}>
     <div className="friends-row">
       <h3>{t("contactprefs.prefs.title")}</h3>
-      {!draft && <button type="button" className="friends-text" onClick={edit} data-testid="friend-contact-preferences-edit">{t("agentprofile.soul.edit")}</button>}
+      {!draft && <button ref={editButton} type="button" className="friends-text" onClick={edit} data-testid="friend-contact-preferences-edit">{t("agentprofile.soul.edit")}</button>}
     </div>
     {draft ? <form onSubmit={save}>
       <fieldset disabled={saving}>
-        <label className="friends-field">{t("contactprefs.prefs.alias")}<input value={draft.alias} maxLength={64}
+        <label className="friends-field">{t("contactprefs.prefs.alias")}<input autoFocus value={draft.alias} maxLength={64}
           onChange={event => setDraft({ ...draft, alias: event.target.value })} data-testid="friend-contact-alias" /></label>
         <label className="friends-field">{t("contactprefs.prefs.note")}<textarea value={draft.note} maxLength={500}
           onChange={event => setDraft({ ...draft, note: event.target.value })} data-testid="friend-contact-note" /></label>
-        <div className="friends-actions" aria-label={t("requests.filter.label")}>
+        {!!draft.labels.length && <div className="friends-actions friends-contact-tags" role="group" aria-label={t("requests.filter.label")}>
           {draft.labels.map(label => <button type="button" className="friends-text" key={label}
             onClick={() => {
               setDraft({ ...draft, labels: draft.labels.filter(value => value !== label) });
               setLabelsEdited(true);
+              labelInput.current?.focus();
             }}
             data-testid={`friend-contact-label-remove-${contactLabelNameKey(label)}`}
-            aria-label={t("contactprefs.prefs.removeLabel", { label })}><X size={13} aria-hidden="true" />{label}</button>)}
-        </div>
-        <div className="friends-row">
-          <label className="friends-field">{t("contactprefs.prefs.newLabel")}<input value={newLabel} maxLength={48}
+            aria-label={t("contactprefs.prefs.removeLabel", { label })}>{label}<X size={13} aria-hidden="true" /></button>)}
+        </div>}
+        <div className="friends-row friends-contact-tag-editor">
+          <label className="friends-field">{t("contactprefs.prefs.newLabel")}<input ref={labelInput} value={newLabel} maxLength={48}
+            aria-invalid={!!labelError} aria-describedby={labelError ? labelHint : undefined}
             onChange={event => setNewLabel(event.target.value)} onKeyDown={event => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); addLabel(); }
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "Enter") { event.preventDefault(); addLabel(); }
+              if (event.key === "Escape" && newLabel) {
+                event.preventDefault(); event.stopPropagation(); setNewLabel("");
+              }
             }} data-testid="friend-contact-label" /></label>
-          <button type="button" className="friends-text" onClick={addLabel}
-            disabled={!newLabel.trim() || [...newLabel.normalize("NFKC").trim()].length > 24 || draft.labels.length >= 12}
+          <button type="button" className="friends-button" onClick={addLabel}
+            disabled={!labelName || !!labelError}
             data-testid="friend-contact-label-add"><Plus size={16} aria-hidden="true" />{t("contactprefs.prefs.addLabel")}</button>
         </div>
-        <label className="friends-contact-toggle"><input type="checkbox" checked={draft.favorite}
-          onChange={event => setDraft({ ...draft, favorite: event.target.checked })} data-testid="friend-contact-favorite" />{t("library.action.favorite")}</label>
-        <label className="friends-contact-toggle"><input type="checkbox" checked={draft.hidden}
-          onChange={event => setDraft({ ...draft, hidden: event.target.checked })} data-testid="friend-contact-hide" />{t("contactprefs.prefs.hide")}</label>
+        {labelError && <small className="friends-error" role="status" id={labelHint} data-testid="friend-contact-label-error">{labelError}</small>}
+        <div className="friends-contact-toggles">
+          <label><input type="checkbox" checked={draft.favorite}
+            onChange={event => setDraft({ ...draft, favorite: event.target.checked })} data-testid="friend-contact-favorite" />{t("library.action.favorite")}</label>
+          <label><input type="checkbox" checked={draft.hidden}
+            onChange={event => setDraft({ ...draft, hidden: event.target.checked })} data-testid="friend-contact-hide" />{t("contactprefs.prefs.hide")}</label>
+        </div>
       </fieldset>
       {error && <p role="alert" className="friends-error">{error}</p>}
       <div className="friends-actions">
-        <button type="button" className="friends-text" disabled={saving} onClick={() => setDraft(undefined)}>{t("common.cancel")}</button>
-        <button type="submit" className="friends-button primary" disabled={saving || !!newLabel.trim()}
+        <button type="button" className="friends-text" disabled={saving} data-testid="friend-contact-preferences-cancel"
+          onClick={() => { restoreEdit.current = true; setDraft(undefined); }}>{t("common.cancel")}</button>
+        <button type="submit" className="friends-button primary" disabled={saving || !!labelName}
           data-testid="friend-contact-preferences-save">{saving ? t("contacts.saving") : t("common.save")}</button>
       </div>
     </form> : value && <div data-testid="friend-contact-preferences-summary">

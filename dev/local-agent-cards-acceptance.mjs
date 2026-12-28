@@ -1,4 +1,5 @@
 // Isolated synthetic acceptance; no real login, model or provider quota calls.
+import { checkTargets } from './control-targets.mjs';
 import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -106,6 +107,7 @@ try {
     await expect(byId('im-local-cancel-opencode')).toBeEnabled();
     await byId('im-local-cancel-opencode').click();
     await expect(byId('im-local-action-opencode')).toBeEnabled();
+    await checkTargets(page, 'im-local-model-codex');
     await byId('im-local-model-codex').click();
     await expect(codex).toContainText('本机模型列表里没有');
     await expect(add).toBeDisabled();

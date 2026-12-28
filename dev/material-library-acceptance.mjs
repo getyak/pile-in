@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
-import { checkArtifactTargets } from './artifact-targets.mjs';
+import { checkTargets } from './control-targets.mjs';
 
 const require = createRequire(new URL('../apps/desktop/package.json', import.meta.url));
 const { chromium } = createRequire(require.resolve('@playwright/test'))('playwright');
@@ -98,7 +98,7 @@ try {
   await expect(page.getByTestId('im-attachment-text')).toContainText('合成验收编号木棉');
   const star = page.getByTestId('library-preview-favorite');
   await expect(star).toHaveAttribute('aria-pressed', 'false');
-  await checkArtifactTargets(page, 'library-preview-favorite', 'library-preview-promote');
+  await checkTargets(page, 'library-preview-favorite', 'library-preview-promote');
   await star.click();
   await expect(star).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('personal-modal-close').click();
@@ -130,7 +130,7 @@ try {
   await page.screenshot({ path: join(output, 'library-search-and-preview.png') });
   await page.reload();
   await expect(page.getByTestId('library-preview-favorite')).toHaveAttribute('aria-pressed', 'true');
-  await checkArtifactTargets(page, 'library-preview-source', 'library-preview-favorite', 'library-preview-promote');
+  await checkTargets(page, 'library-preview-source', 'library-preview-favorite', 'library-preview-promote');
   await page.getByTestId('library-preview-source').click();
   const originalMessage = page.getByTestId('im-message').filter({ hasText: '预算文件和费用明细整理好了。' });
   await expect(originalMessage).toBeFocused();
@@ -142,10 +142,10 @@ try {
   expect(artifactId).toBeTruthy();
   const before = await call(`/library/artifacts/${artifactId}`);
   await page.getByTestId('artifact-tab-files').click();
-  await checkArtifactTargets(page, 'artifact-edit');
+  await checkTargets(page, 'artifact-edit');
   await page.getByTestId('artifact-edit').click();
   await page.getByTestId('artifact-editor').fill(updated);
-  await checkArtifactTargets(page, 'artifact-edit-save');
+  await checkTargets(page, 'artifact-edit-save');
   await page.getByTestId('artifact-edit-save').click();
   await expect(page.getByTestId('artifact-file-content')).toContainText('第二版已加入应急交通');
   const after = await call(`/library/artifacts/${artifactId}`);
@@ -168,7 +168,7 @@ try {
   await expect(page.getByTestId('artifact-share-form')).toContainText('旅行规划 Agent');
   await expect(page.getByTestId('artifact-share-follow')).not.toBeChecked();
   const shareControls = ['artifact-share-thread', 'artifact-share-paths', 'artifact-share-follow-label', 'artifact-share-confirm'];
-  await checkArtifactTargets(page, ...shareControls);
+  await checkTargets(page, ...shareControls);
   await page.screenshot({ path: join(output, 'library-share-version.png') });
   await page.getByTestId('artifact-share-confirm').click();
   await expect(page.getByTestId('artifact-share-notice')).toContainText('固定为版本 1');
@@ -178,7 +178,7 @@ try {
   });
   await page.getByTestId('artifact-tab-permissions').click();
   await expect(page.getByTestId('artifact-share-revoke')).toBeVisible();
-  await checkArtifactTargets(page, 'artifact-share-revoke');
+  await checkTargets(page, 'artifact-share-revoke');
   checks.push('sharing a historical version keeps it pinned and exposes the group permission controls');
   await revisionPicker.selectOption(after.artifact.headRevisionId);
   await page.getByTestId('artifact-tab-preview').click();
@@ -191,7 +191,7 @@ try {
   await page.getByTestId('artifact-agent-handoff').click();
   const beforeDraft = (await call(`/threads/${chat.id}`)).messages.length;
   await page.getByTestId('artifact-agent-instruction').fill('加入一条应急联系人');
-  await checkArtifactTargets(page, 'artifact-agent-prepare');
+  await checkTargets(page, 'artifact-agent-prepare');
   await page.getByTestId('artifact-agent-prepare').click();
   await expect(composer).toHaveValue(/加入一条应急联系人/);
   await expect(page.getByTestId('im-artifact-handoff-draft')).toContainText('版本 2');
@@ -228,7 +228,7 @@ try {
   const views = ['preview', 'files', 'history', 'activity', 'permissions'].map(id => 'artifact-tab-' + id);
   for (const [width, height] of [[320, 568], [390, 844]]) {
     await page.setViewportSize({ width, height });
-    await checkArtifactTargets(page, 'artifact-origin', 'artifact-agent-handoff', 'artifact-share', 'artifact-revision-select', ...views);
+    await checkTargets(page, 'artifact-origin', 'artifact-agent-handoff', 'artifact-share', 'artifact-revision-select', ...views);
     await expect(page.getByTestId('artifact-origin')).toHaveAccessibleName(/旅行规划 Agent.*原消息/);
     expect(await page.getByTestId('artifact-origin').evaluate(button =>
       button.lastElementChild.scrollWidth <= button.lastElementChild.clientWidth)).toBe(true);
@@ -240,7 +240,7 @@ try {
   await page.getByTestId('artifact-tab-activity').click();
   await expect(page.getByTestId('artifact-tab-activity')).toHaveAttribute('aria-current', 'page');
   await share.click();
-  await checkArtifactTargets(page, ...shareControls);
+  await checkTargets(page, ...shareControls);
   await page.getByTestId('artifact-share-follow-label').click();
   await expect(page.getByTestId('artifact-share-follow')).toBeChecked();
   const form = await page.getByTestId('artifact-share-form').boundingBox();
@@ -251,7 +251,7 @@ try {
   await page.setViewportSize({ width: 900, height: 320 });
   for (const control of shareControls) {
     await page.getByTestId(control).scrollIntoViewIfNeeded();
-    await checkArtifactTargets(page, control, 'personal-modal-close');
+    await checkTargets(page, control, 'personal-modal-close');
   }
   await page.screenshot({ path: join(output, 'library-share-short.png') });
   await page.keyboard.press('Escape');

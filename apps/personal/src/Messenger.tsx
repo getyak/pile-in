@@ -3113,7 +3113,7 @@ function Messenger() {
                 onClick={event => withdrawSupplement(event.currentTarget, item.messageId)}>{withdrawingId === item.messageId ? translate("messenger.composer.withdrawing") : translate("messenger.composer.withdraw", { text: item.text.slice(0, 24) })}</button>)}
             </div>}
           </div>}
-          {recovery && <button type="button" className="im-text-button" data-testid="im-append-restore"
+          {recovery && <button type="button" className="im-text-button im-append-restore" data-testid="im-append-restore"
             disabled={!canRestore || Boolean(withdrawingId) || !connected} aria-busy={withdrawingId === recovery.messageId || undefined}
             onClick={event => withdrawSupplement(event.currentTarget)}>{withdrawingId === recovery.messageId ? translate("messenger.composer.withdrawing") : translate(canRestore ? "messenger.composer.restoreSupplement" : "messenger.composer.finishDraft")}</button>}
           {replyMessage && <ReplyPreview editor={input} text={replyMessage.text} cancel={() => editDraft({ replyTo: undefined })}

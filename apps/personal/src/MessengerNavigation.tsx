@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { dateTimeFormat } from "@agentstudio/i18n";
 import { createPortal } from "react-dom";
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bell, BellOff, Bot, CalendarClock, Check, CloudSync, Compass, Ellipsis, FolderOpen, LockKeyhole, Mail, MailOpen, MessageCircle, Pin, PinOff, Plus, RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Users, X } from "lucide-react";
@@ -463,10 +463,25 @@ export function ConversationList({ hasMore, onRecover, sourceId, localSourceId, 
     const sync = (event: StorageEvent) => { if (event.key === pinsKey || event.key === defaultPinsKey || event.key === null) setPins(readPins()); };
     window.addEventListener("storage", sync); return () => window.removeEventListener("storage", sync);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!menu) return;
     const panel = menuRef.current;
-    (panel?.querySelector<HTMLButtonElement>("button:not(:disabled)") ?? panel)?.focus({ preventScroll: true });
+    if (!panel) return;
+    // Read status, pin order and notification actions vary by source and may
+    // arrive after opening. Keep the actual menu inside the window.
+    const place = () => {
+      const { width, height } = panel.getBoundingClientRect();
+      panel.style.left = Math.max(8, Math.min(menu.x, innerWidth - width - 8)) + "px";
+      panel.style.top = Math.max(8, Math.min(menu.y, innerHeight - height - 8)) + "px";
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(panel);
+    (panel.querySelector<HTMLButtonElement>("button:not(:disabled)") ?? panel).focus({ preventScroll: true });
+    return () => observer.disconnect();
+  }, [menu]);
+  useEffect(() => {
+    if (!menu) return;
     const outside = (e: PointerEvent) => { if (!menuRef.current?.contains(e.target as Node)) setMenu(null); };
     const escape = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); restoreFocus(menu.id, menu.trigger); setMenu(null); } };
     const dismiss = () => setMenu(null);
@@ -481,8 +496,7 @@ export function ConversationList({ hasMore, onRecover, sourceId, localSourceId, 
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); window.removeEventListener("resize", dismiss); window.removeEventListener("scroll", scroll, true); };
   }, [menu]);
   const showMenu = (id: string, trigger: HTMLElement, x: number, y: number, anchor = trigger.getBoundingClientRect()) => {
-    setMenu({ id, trigger, anchor, x: Math.max(8, Math.min(x, innerWidth - 196)),
-      y: Math.max(8, Math.min(y, innerHeight - (notifications && local.some(chat => chat.id === id) ? 264 : 182))) });
+    setMenu({ id, trigger, anchor, x, y });
   };
   const pinPress = usePinPress();
   const renderRow = (chat: ConversationEntry, pinnedRow: boolean) => {
@@ -591,7 +605,7 @@ export function ConversationList({ hasMore, onRecover, sourceId, localSourceId, 
     {!loading && chats.length === 0 && <InboxEmpty prefix="im" query={query} archived={showArchive}
       filter={filter} device={sourceId} hasMore={hasMore} hasWiderMatch={() => allConversations.some(matchesSearch)}
       onRecover={onRecover} onNew={onNew} />}
-    {menu && menuChat && createPortal(<div ref={menuRef} className="im-conversation-menu" role="menu" tabIndex={-1} aria-label={t("chatlist.menu.label")} data-testid="im-conversation-menu" style={{ left: menu.x, top: menu.y, maxHeight: Math.max(96, innerHeight - menu.y - 8), overflowY: "auto" }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }} onKeyDown={e => {
+    {menu && menuChat && createPortal(<div ref={menuRef} className="im-conversation-menu" role="menu" tabIndex={-1} aria-label={t("chatlist.menu.label")} data-testid="im-conversation-menu" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMenu(null); }} onKeyDown={e => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
       e.preventDefault(); const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]; const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
       buttons[e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : (index + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
