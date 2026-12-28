@@ -203,6 +203,9 @@ try {
   await expect(ui('dsh-quick-option-zeta-next')).toBeInViewport();
   await checkTargets(page, 'dsh-quick-reload', 'dsh-quick-option-zen-chat', 'dsh-quick-saved-nova', 'dsh-manage');
   await shot('model-switch');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await checkTargets(page, 'dsh-quick-reload', 'dsh-quick-option-zen-chat', 'dsh-manage');
+  await page.setViewportSize({ width: 1210, height: 772 });
   await ui('dsh-quick-search').fill('a');
   await ui('dsh-quick-search').press('ArrowDown');
   await expect(ui('dsh-quick-saved-nova')).toBeFocused();
@@ -248,6 +251,10 @@ try {
   offline = true;
   await ui('dsh-switch').click();
   await expect(ui('dsh-quick-error')).toBeVisible();
+  await ui('dsh-quick-search').fill('nov');
+  await ui('dsh-quick-search').press('Enter');
+  await expect(ui('dsh-quick-manual')).toHaveAttribute('aria-pressed', 'true');
+  await expect(ui('dsh-quick-apply')).toBeFocused();
   await ui('dsh-quick-search').fill('not-listed');
   await ui('dsh-quick-manual').click();
   await expect(ui('dsh-quick-apply')).toBeVisible();

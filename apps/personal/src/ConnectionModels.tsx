@@ -66,6 +66,10 @@ export function ConnectionModels({ current, profiles, busy, error, onManage, onS
     if (saved.has(id)) onSwitch(id);
     else setChoice(id);
   };
+  const manualOption = manual && <button type="button" data-testid="dsh-quick-manual" disabled={busy}
+    aria-pressed={choice === trimmed} onClick={() => pick(trimmed)}>
+    <span>{trimmed}</span><small>{t("catalog.dshManual")}</small>
+  </button>;
   const savedOption = (id: string) => <button key={id} type="button" data-testid={"dsh-quick-saved-" + id}
     disabled={busy} onClick={() => pick(id)}>
     <span>{id}</span><small>{t("catalog.dshVerified")}</small>
@@ -112,13 +116,17 @@ export function ConnectionModels({ current, profiles, busy, error, onManage, onS
         onKeyDown={e => {
           if (e.key !== "Enter" || e.nativeEvent.isComposing || e.repeat) return;
           e.preventDefault();
-          const first = exact || verified[0] || added[0] || other[0] || (manual ? trimmed : "");
+          // During an outage a typed ID could be an exact match we cannot
+          // list yet. Never commit a partial saved match on its behalf.
+          const first = !listing && manual ? trimmed :
+            exact || verified[0] || added[0] || other[0] || (manual ? trimmed : "");
           if (!first || !trimmed || trimmed === current.model) return;
           pick(first);
           if (!saved.has(first)) requestAnimationFrame(() => apply.current?.focus());
         }}/>
     </label>
     <div className="dsh-quick-results" ref={results}>
+      {!listing && manualOption}
       {exact && (saved.has(exact) ? savedOption(exact) : options([exact]))}
       {(compact ? verified.slice(0, 2) : verified).map(savedOption)}
       {compact && <button type="button" data-testid="dsh-quick-more" disabled={busy} onClick={() => setExpanded(true)}>
@@ -130,10 +138,7 @@ export function ConnectionModels({ current, profiles, busy, error, onManage, onS
       {options(added)}
       {!!other.length && <small>{t(other.some(id => listing?.createdAt?.[id]) ? "catalog.dshNewest" : "catalog.dshAvailable")}</small>}
       {options(other)}
-      {manual && <button type="button" data-testid="dsh-quick-manual" disabled={busy}
-        aria-pressed={choice === trimmed} onClick={() => pick(trimmed)}>
-        <span>{trimmed}</span><small>{t("catalog.dshManual")}</small>
-      </button>}
+      {listing && manualOption}
       {!loading && !failure && !verified.length && !available.length && !exact && !manual &&
         <small role="status">{t(trimmed ? "catalog.dshNoMatch" : "catalog.dshOnlyCurrent")}</small>}
     </div>

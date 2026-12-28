@@ -15,7 +15,7 @@
 .dsh-form small, .dsh-help { display: block; font-size: 12px; line-height: 1.55; color: var(--im-muted); margin-top: 3px; font-weight: 400; }
 .dsh-cap > svg { color: var(--im-muted); flex: none; }
 .im-app .im-dialog.modal.dsh-dialog { width: min(510px, calc(100vw - 24px)); height: fit-content; max-height: calc(100dvh - 36px); }
-.im-app .dsh-dialog .modal-inner { overflow: hidden; height: auto; max-height: calc(100dvh - 36px); }
+.im-app .im-dialog.dsh-dialog .modal-inner { overflow: hidden; height: auto; max-height: calc(100dvh - 38px); }
 .dsh-dialog .modal-header { flex: none; }
 .dsh-scroll { min-height: 0; overflow: auto; }
 .dsh-form { display: flex; flex-direction: column; text-align: start; min-height: 0; font-size: 13px; color: var(--im-ink); padding: 0 24px; }
@@ -102,6 +102,6 @@
 .dsh-quick-results button :is(small, time, svg) { flex: none; }
 .dsh-quick-results button small { color: var(--im-blue); }
 .dsh-quick-results time { font-variant-numeric: tabular-nums; }
-.dsh-quick-bottom { display: grid; gap: 5px; padding: 12px 0 6px; border-top: 1px solid var(--im-line); }
+.dsh-quick-bottom { flex: none; display: grid; gap: 5px; padding: 12px 0 6px; border-top: 1px solid var(--im-line); }
 .dsh-quick-bottom .im-text-button { justify-self: start; }
 .dsh-quick-bottom .dsh-primary { margin-top: 5px; background: var(--pile-fill); }
