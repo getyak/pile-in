@@ -544,7 +544,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
         {!chat.runner.revoked && <form onSubmit={event => { event.preventDefault(); send(); }}>
           <ForwardDraft destination={"runner/" + chat.runner.id} draft={draft} limit={4000} locked={busy || !!pendingRetry || !!committed}
             change={value => { setDraft(value); saveDraft(chat.runner.id, value, awaiting.current); }} />
-          {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
+          {reply && <ReplyPreview editor={composer} {...reply} cancel={() => setReply(undefined)} />}
           <ChatComposer send={pendingRetry && !pendingRetry.jobId
             ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>{t("card.pending.retry")}</button>
             : <ChatSendButton testId="runner-send" label={t("runner.send")} sending={busy}

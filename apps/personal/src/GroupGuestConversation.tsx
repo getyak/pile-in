@@ -4,6 +4,7 @@ import { ConversationIdentity } from "./MessengerIdentity";
 import { ThreadHistory } from "./ChatHistory";
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Ellipsis, MessageCircle, Shapes } from 'lucide-react';
+import { ReplyPreview } from './MessageReply';
 import { ChatComposer } from './ChatComposer';
 import { ChatBubble, ChatSendButton } from './ChatMessage';
 import { ComposerEmojiButton, submitComposerOnEnter } from './ComposerEmojiButton';
@@ -109,9 +110,13 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
     <div className={`group-guest-conversation ${tab !== 'chat' ? 'group-hidden' : ''}`}><div className="im-timeline" ref={timeline} data-testid="im-timeline" onScroll={event => {
       const node = event.currentTarget;
       followBottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100;
-    }}><details className="group-brief-summary"><summary>{t('groupchat.guest.briefSummary')}</summary><p>{room.brief}</p></details><ConversationTimeline preserveWindow={!followBottom.current} pending={pendingState ? { clientId: pendingState.clientId, ...pendingPosition.current } : undefined} pendingContent={pendingContent} jumpRequest={pinJump} thread={room.thread} contacts={room.contacts} serviceAvatars={{}} viewerId={room.me.id} ownerControls={false} limit={limit} onMore={minimum => { followBottom.current = false; setLimit(n => Math.max(n + 80, minimum ?? 0)); }} onReply={setReply} onContact={() => {}} onSource={() => {}} onRun={() => {}} onReaction={(message, emoji, active) => { if (!offline) void onAction({ type: 'reaction', messageId: message.id, emoji, active, clientId: crypto.randomUUID() }).catch(e => setError(e instanceof Error ? e.message : t('groupchat.guest.responseNotSaved'))); }} onError={setError} busy={busy ? 'sending' : ''} />
+    }}><details className="group-brief-summary"><summary>{t('groupchat.guest.briefSummary')}</summary><p>{room.brief}</p></details><ConversationTimeline preserveWindow={!followBottom.current} pending={pendingState ? { clientId: pendingState.clientId, ...pendingPosition.current } : undefined} pendingContent={pendingContent} jumpRequest={pinJump} thread={room.thread} contacts={room.contacts} serviceAvatars={{}} viewerId={room.me.id} ownerControls={false} limit={limit} onMore={minimum => { followBottom.current = false; setLimit(n => Math.max(n + 80, minimum ?? 0)); }} onReply={message => { setReply(message); composerInput.current?.focus(); }} onContact={() => {}} onSource={() => {}} onRun={() => {}} onReaction={(message, emoji, active) => { if (!offline) void onAction({ type: 'reaction', messageId: message.id, emoji, active, clientId: crypto.randomUUID() }).catch(e => setError(e instanceof Error ? e.message : t('groupchat.guest.responseNotSaved'))); }} onError={setError} busy={busy ? 'sending' : ''} />
       </div>
-      <div className="im-composer-area">{reply && <div className="im-composer-reply is-quote"><span>{t('groupchat.guest.replyPrefix', { text: reply.text.slice(0, 70) })}</span><button type="button" onClick={() => setReply(null)}>{t('groupchat.guest.cancelReply')}</button></div>}{error && <p className="group-error" role="alert">{error}</p>}{pendingState && !busy && <button type="button" className="im-text-button" data-testid="group-reconcile-send" disabled={offline} onClick={() => void submit(pendingState)}>{t('groupchat.guest.reconcile')}</button>}
+      <div className="im-composer-area">
+        {reply && <ReplyPreview editor={composerInput} cancel={() => setReply(null)}
+          name={reply.contactId === room.me.id ? t('timeline.sender.you') : room.contacts.find(c => c.id === reply.contactId)?.name || t('timeline.sender.friend')}
+          text={reply.text || t('timeline.reply.unavailable')} />}
+        {error && <p className="group-error" role="alert">{error}</p>}{pendingState && !busy && <button type="button" className="im-text-button" data-testid="group-reconcile-send" disabled={offline} onClick={() => void submit(pendingState)}>{t('groupchat.guest.reconcile')}</button>}
         {paste.dropped > 0 && <p className="group-composer-caption" role="status" data-testid="group-guest-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</p>}
         {controlDraft && <p className="group-composer-caption" role="status" data-testid="group-guest-control-notice">{controlCharactersNotice()}
           <button type="button" className="im-text-button" data-testid="group-guest-control-cleanup" onClick={() => {

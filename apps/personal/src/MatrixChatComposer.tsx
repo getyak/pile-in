@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type Keybo
 import { AtSign, Bot, Check, X } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
+import { ReplyPreview } from "./MessageReply";
 import { AgentMentionPicker } from "./AgentMentionPicker";
 import { ComposerEmojiButton } from "./ComposerEmojiButton";
 import { ChatComposer } from "./ChatComposer";
@@ -328,12 +329,10 @@ export function MatrixChatComposer({ inputRef: input, roomId, mxid, deviceId, ag
   }
 
   return <div className="im-composer-area matrix-chat-composer-area">
-    {replyTo && <div className="im-composer-reply is-quote" data-testid="matrix-composer-quote" data-reply-to={replyTo}>
-      <span><strong>{t("matrixchat.reply.label", { name: replySenderName })}</strong><small>{original?.text?.slice(0, 120) || t("timeline.reply.unavailable")}</small></span>
-      <button type="button" className="im-icon" data-testid="matrix-cancel-reply" aria-label={t("matrixchat.reply.cancel")} title={t("matrixchat.reply.cancel")} onClick={() => {
-        setQueuedCard(undefined); save({ replyTo: undefined, replyAgent: undefined }); input.current?.focus();
-      }}><X size={16} aria-hidden="true" /></button>
-    </div>}
+    {replyTo && <ReplyPreview matrixEventId={replyTo} editor={input} name={replySenderName}
+      text={original?.text || t("timeline.reply.unavailable")} cancel={() => {
+        setQueuedCard(undefined); save({ replyTo: undefined, replyAgent: undefined });
+      }} />}
     {!sending && (attempt || draft.recoveryError) && <div className="im-composer-reply matrix-send-recovery" data-testid="matrix-send-recovery">
       <span role="status">
         <strong>{t(attempt && !retryOnThisDevice ? "matrixchat.recovery.checkOnDevice" : "matrixchat.recovery.pending")}</strong>

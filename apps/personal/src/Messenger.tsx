@@ -3086,7 +3086,7 @@ function Messenger() {
           {recovery && <button type="button" className="im-text-button" data-testid="im-append-restore"
             disabled={!canRestore || Boolean(withdrawingId) || !connected} aria-busy={withdrawingId === recovery.messageId || undefined}
             onClick={event => withdrawSupplement(event.currentTarget)}>{withdrawingId === recovery.messageId ? translate("messenger.composer.withdrawing") : translate(canRestore ? "messenger.composer.restoreSupplement" : "messenger.composer.finishDraft")}</button>}
-          {replyMessage && <ReplyPreview text={replyMessage.text} cancel={() => editDraft({ replyTo: undefined })}
+          {replyMessage && <ReplyPreview editor={input} text={replyMessage.text} cancel={() => editDraft({ replyTo: undefined })}
             name={replyMessage.role === "user" ? translate("timeline.sender.you") : replyMessage.contactSnapshot?.name || translate("timeline.run.assistant")} />}
           {draft.attachments.length > 0 && <DraftAttachments attachments={draft.attachments} onPreview={setSource} onRemove={removeAttachment} />}
           {workspaceContact && <WorkspaceFilePicker key={thread?.id} contactId={workspaceContact.id} selected={draft.workspaceFiles || []}

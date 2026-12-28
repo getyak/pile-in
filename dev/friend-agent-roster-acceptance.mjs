@@ -773,7 +773,14 @@ try {
   roomRepliesEnabled = true;
   await page.getByTestId('matrix-room-row').filter({ hasText: room.title }).click();
   const cancelQuote = page.getByTestId('matrix-cancel-reply');
-  if (await cancelQuote.isVisible()) await cancelQuote.click();
+  if (await cancelQuote.isVisible()) {
+    const beforeCancel = await composer.inputValue();
+    const box = await cancelQuote.boundingBox();
+    assert.ok(box && box.width >= 44 && box.height >= 44);
+    await cancelQuote.click();
+    await expect(composer).toBeFocused();
+    await expect(composer).toHaveValue(beforeCancel);
+  }
   await composer.fill('@研究');
   await page.getByTestId('matrix-mention-option').filter({ hasText: '好友 Agent' }).click();
   await composer.press('End');

@@ -280,6 +280,15 @@ try {
   await expect(a.getByTestId('group-message')).toHaveValue('等待时继续写的下一句'); await a.unroute(`**/g-api/${room.id}/actions`);
   await expect(b.getByTestId('im-timeline')).toContainText('路线搭子：一起把这个周末安排好。');
   await expect(b.getByTestId('im-timeline')).toContainText('预算搭子：一起把这个周末安排好。');
+  const sourceMessage = a.getByTestId('im-message').filter({ hasText: '我们一起出发吧' }).first();
+  await sourceMessage.hover();
+  await sourceMessage.getByTestId('im-reply-message').click();
+  await expect(a.getByTestId('im-reply-preview')).toContainText('我们一起出发吧');
+  await expect(a.getByTestId('group-message')).toBeFocused();
+  await a.getByTestId('im-cancel-reply').press('Enter');
+  await expect(a.getByTestId('im-reply-preview')).toHaveCount(0);
+  await expect(a.getByTestId('group-message')).toBeFocused();
+  await expect(a.getByTestId('group-message')).toHaveValue('等待时继续写的下一句');
   await owner.getByTestId('group-tab-artifacts').click();
   await owner.getByTestId('group-artifact-note').click(); await owner.getByTestId('group-artifact-title').fill('海风小抄'); await owner.getByTestId('group-artifact-text').fill('慢慢走，一起做决定。'); await owner.getByTestId('group-artifact-create').click();
   const note = host.store.list('group_artifact').find(a => a.kind === 'note');

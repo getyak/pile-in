@@ -214,7 +214,7 @@ export function FeedbackAgent({ actorCode, close, desktop = false, toolbar, guid
           {l("Review the pending feedback draft above before asking another question.", "上方有待确认的反馈草稿，请先处理，再继续提问。", "上方有待確認的回饋草稿，請先處理，再繼續提問。", "上のフィードバックの下書きを確認してから質問してください。")}
         </p>}
         {guide && <p className="web-guide-disclosure">{t("webworkspace.welcome.support")}</p>}
-        {reply && <ReplyPreview {...reply} cancel={() => setReply(undefined)} />}
+        {reply && <ReplyPreview editor={editor} {...reply} cancel={() => setReply(undefined)} />}
         <AgentComposer desktop={desktop} input={editor} name={guide ? GUIDE_NAME : name} draft={input} change={setInput} routing={submitting}
           send={<ChatSendButton testId={desktop ? "im-send" : "web-agent-send"} disabled={!verified || !input.trim() || waiting || Boolean(reviewing) || busy || !history || error}
             sending={!error && (submitting || waiting)} />} />
