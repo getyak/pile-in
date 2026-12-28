@@ -16,7 +16,7 @@ import { localThreadOutboxEvent, markLocalThreadSend, readLocalThreadDraft, unma
 import { pendingFriendPreviews } from "./friend-outbox-recovery";
 import { friendOutboxChanged } from "./use-friend-send-queue";
 import { holdRestoredReads, releaseRestoredReads } from "./restored-view";
-import { previewLabel } from "./inbox-preview";
+import { ownedPreview, previewLabel } from "./inbox-preview";
 import { ChatHistory, ThreadHistory } from "./ChatHistory";
 import { ReplyPreview } from "./MessageReply";
 import { useWarmInbox } from "./FriendsAccount";
@@ -2277,7 +2277,7 @@ function Messenger() {
       online: item.online, portrait: item.accountKind !== "group" && item.appearance ? <SyncedAgentAvatar name={item.title} appearance={item.appearance} actorCode={ownedWorkspaceActor}
         sourceId={item.sourceId} agentId={item.agentId} /> : undefined,
       sourceId: item.accountKind === "scout" ? undefined : item.sourceId,
-      preview: pending ? previewLabel({ kind: "text", text: pending, mine: true }) : previewLabel(item.preview),
+      preview: pending ? previewLabel({ kind: "text", text: pending, mine: true }) : previewLabel(ownedPreview(item.preview)),
       messageAt: pending ? pendingAt : item.preview?.at ?? 0,
       fallback: translate(item.preview === null ? "chatlist.preview.empty" : "chatlist.preview.unavailable"),
       readSequence: item.readSequence, unreadCount: ownedUnread(item),

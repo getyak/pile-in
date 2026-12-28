@@ -31,7 +31,7 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
   draftSync: ReturnType<typeof useAccountConversationDraft>, blocked: boolean) {
   const [error, setError] = useState("");
   const [recording, setRecording] = useState(false);
-  const [accepted, setAccepted] = useState<Thread>();
+  const [accepted, setAccepted] = useState<Thread & { accountAttachmentMessageId?: string }>();
   const scope = local?.thread?.accountAttachment;
   const scout = sourceId === "pile-in-account" && agentId === "pile-in-scout" && threadId === "scout";
   const linked = local && scope && scope.actorCode === actorCode && scope.sourceId === local.sourceId &&
@@ -41,7 +41,9 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
   const activity = useSyncExternalStore(subscribe, () => key ? busy.get(key) : undefined);
   const hasFiles = Boolean(draft?.attachments.length);
   const changed = hasFiles && (!linked || draft?.audience !== scope.audience);
-  const disabled = Boolean(activity || recording || (hasFiles && (blocked || changed)));
+  // A pending command is immutable. Replay it even after an audience change:
+  // the server returns its original receipt or rejects an uncommitted send.
+  const disabled = Boolean(activity || recording || (hasFiles && (blocked || !linked || (changed && !draft?.pending))));
   const canAdd = key && linked && !blocked && !activity && !changed && !draft?.pending;
   const save = (value: ConversationDraft) => {
     if (!key || !drafts.save(key, value, true)) throw new Error(t("friends.group.draftSaveFailed"));
@@ -71,10 +73,10 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
       input.current?.focus();
     } catch (reason) { failure(reason); }
   }
-  async function send(text: string) {
+  async function send(text: string, replyTo?: string) {
     if (!key || !local || !draft || !hasFiles || disabled || !linked || busy.has(key) || drafts.read(key) !== draft) return false;
     const delivery = draftSync.captureDelivery();
-    const pending = draft.pending ?? { body: { text, clientId: crypto.randomUUID(), accountAttachment: scope,
+    const pending = draft.pending ?? { body: { text, clientId: crypto.randomUUID(), accountAttachment: scope, ...(replyTo && { replyTo }),
       attachments: draft.attachments.map(file => file.media ? { mediaId: file.media.id } : { name: file.name, text: file.text }) },
       revision: draft.revision, accountDraft: delivery.receipt };
     busy.set(key, "send");
@@ -82,7 +84,7 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
     setError("");
     try {
       save({ ...draft, pending });
-      const result = await api<Thread>(`/threads/${local.id}/messages`, pending.body);
+      const result = await api<Thread & { accountAttachmentMessageId?: string }>(`/threads/${local.id}/messages`, pending.body);
       setAccepted(result);
       save(emptyDraft());
       draftSync.clearSent(draft.pending ? { receipt: pending.accountDraft } : delivery);
@@ -118,7 +120,10 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
         file={{ name: file.name, bytes: file.size ?? new TextEncoder().encode(file.text).length, mime: file.media?.mime }}
         load={signal => readChatMedia(file.media!, signal)} open={() => local.preview(file)} />);
   }
+  const id = accepted?.accountAttachmentMessageId;
+  const published = scout && id ? accepted?.accountAttachmentIds?.[id] : id;
   return {
+    receiptId: published && messages.has(published) ? published : undefined,
     hasFiles, disabled, send, cards, activity, retry: Boolean(draft?.pending),
     onFiles: canAdd && !recording ? add : undefined,
     tools: linked && <><ChatFilePickers options={local} disabled={!canAdd || recording} onFiles={add} />
@@ -129,8 +134,8 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
         disabled={!!activity || !!draft.pending} onRemove={remove} />}
       {error && <small role="alert" data-testid="im-file-error">{error}</small>}
       {(hasFiles || activity) && <small className="im-owned-file-status" role="status" data-testid="im-owned-file-status">
-        {activity === "upload" ? t("composer.preparing") : changed ? t("composer.changed") :
-          draft?.pending && !activity ? t("messenger.composer.retryHint") : t("composer.local")}
+        {activity === "upload" ? t("composer.preparing") : draft?.pending && !activity && linked ? t("messenger.composer.retryHint") :
+          changed ? t("composer.changed") : t("composer.local")}
       </small>}
     </>,
   };

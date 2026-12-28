@@ -1047,6 +1047,7 @@ test('a desktop without companion configuration publishes its own catalog after 
   const recovered = await ok(request(threadPath + '/messages', command));
   assert.equal(recovered.messages.filter(item => item.role === 'user').length, 1);
   assert.equal(recovered.messages[0].attachments[0].media.id, staged.media.id);
+  assert.equal(recovered.accountAttachmentMessageId, recovered.messages[0].id);
   await ok(desktop({ action: 'auth-logout', actorCode: owner.profile.code }));
   const second = 'second-owner@example.test';
   const next = await ok(desktop({ action: 'auth-start', email: second }));

@@ -353,11 +353,6 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
     }
   }, [outgoing, thread]);
 
-  useLayoutEffect(() => {
-    if (timeline.current && stickToBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
-  }, [localGroup?.thread, localControls?.pendingKey, pending?.receipt.clientId, pending?.state, outgoing.length, visibleThread?.messages.length,
-    visibleThread?.messages.at(-1)?.id, thread?.messages.at(-1)?.executionState, visibleThread?.id]);
-
   // A local confirmation can arrive after the last synced message.
   const hasFriendOperations = Boolean(localControls?.friendOperations);
   useLayoutEffect(() => {
@@ -419,15 +414,24 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   const controlDraft = hasControlCharacters(draft);
   const files = useOwnedChatFiles(localControls?.files, actorCode, accountOrigin, agentId, sourceId, threadId,
     composerInput, draftSync, !threadId || Boolean(directoryKey || pending));
+  const waitingForHistory = files.receiptId && !visibleThread?.messages.some(row => row.id === files.receiptId);
+  useLayoutEffect(() => {
+    if (timeline.current && stickToBottom.current) timeline.current.scrollTop = timeline.current.scrollHeight;
+  }, [files.receiptId, localGroup?.thread, localControls?.pendingKey, pending?.receipt.clientId, pending?.state, outgoing.length, visibleThread?.messages.length,
+    visibleThread?.messages.at(-1)?.id, thread?.messages.at(-1)?.executionState, visibleThread?.id]);
+
+  const needsCaption = !files.retry && files.hasFiles && replyTarget && !draft.trim();
+  const cannotSubmit = directoryUnavailable || files.disabled || (!files.retry && (controlDraft || Boolean(needsCaption)));
   function send(event: FormEvent) {
     event.preventDefault();
+    if (!threadId || cannotSubmit) return;
     const text = withReply(draft);
-    if (text.length > 10000) { setError(t("message.selection.tooLong")); return; }
-    if (!threadId || directoryUnavailable || files.disabled || controlDraft) return;
+    if (!files.retry && text.length > 10000) { setError(t("message.selection.tooLong")); return; }
     if (files.hasFiles) {
       stickToBottom.current = true;
-      void files.send(text).then(sent => {
-        if (sent) setReplyTarget(current => current === replyTarget ? undefined : current);
+      const original = replyTarget && localGroup?.thread?.messages.find(row => row.id === replyTarget.id);
+      void files.send(text, original?.id).then(sent => {
+        if (sent && !files.retry) setReplyTarget(current => current === replyTarget ? undefined : current);
       });
       return;
     }
@@ -503,7 +507,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   const deviceBot = sourceId === "pile-in-account" && agentId === "pile-in-scout";
   const intro = localControls?.welcome;
   const welcome = intro && visibleThread && !visibleThread.truncated && !visibleThread.historyCursor &&
-    !outgoing.length && !pending && (visibleThread.messages.length === 0 || (visibleThread.messages.length === 1 &&
+    !waitingForHistory && !outgoing.length && !pending && (visibleThread.messages.length === 0 || (visibleThread.messages.length === 1 &&
       visibleThread.messages[0]?.role !== "user" && visibleThread.messages[0]?.text === intro.text)) ? intro.card : undefined;
   const rawTitle = visibleThread?.title || initialTitle || t("webworkspace.agents.workspace");
   const title = deviceBot && rawTitle === "Scout" ? GUIDE_NAME : rawTitle;
@@ -625,6 +629,9 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
                     onClick: () => void retryReply(message.id, message.replyRetryRunId!) } : undefined} />}
           </div>
           : replyContent(message))}
+        {waitingForHistory && <small className="im-owned-file-status" role="status" data-testid="im-local-attachment-receipt">
+          {t("composer.localAccepted")}
+        </small>}
         {outgoing.filter(row => !visibleThread?.messages.some(message => !message.queued && ownedWorkspaceMessageConfirmsSend(row, message)))
           .map(row => {
             const failed = row.state === "unavailable";
@@ -700,6 +707,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
       {replyTarget && <ReplyPreview editor={composerInput} {...replyTarget} cancel={() => setReplyTarget(undefined)} />}
       {mentions.picker}
       {files.preview}
+      {needsCaption && <small role="status" data-testid="im-file-reply-hint">{t("composer.replyCaption")}</small>}
       {paste.dropped > 0 && <small role="status" data-testid="web-owned-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</small>}
       {controlDraft && <small role="status">{controlCharactersNotice()}
         <button type="button" className="im-text-button" data-testid="web-owned-control-cleanup"
@@ -715,7 +723,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
           {choices.map(item => <option key={item.key} value={item.key}>{item.name} · {sourceName ?? t("webworkspace.chat.directory.sourceFallback")}</option>)}
         </select>}</>}
         send={<ChatSendButton testId="web-owned-chat-send" label={files.retry ? t("messenger.composer.retrySend") : t("runner.send")}
-          sending={files.activity === "send"} disabled={draftBlocked || directoryUnavailable || files.disabled || controlDraft || (!draft.trim() && !files.hasFiles)} />}>
+          sending={files.activity === "send"} disabled={draftBlocked || cannotSubmit || (!draft.trim() && !files.hasFiles)} />}>
         <textarea ref={composerInput} aria-label={t("webworkspace.chat.composer.label")} rows={1} maxLength={10000} value={draft} onPaste={paste.onPaste}
           {...mentions.editor} onKeyDown={event => {
             mentions.keyDown(event);

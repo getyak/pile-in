@@ -1780,7 +1780,7 @@ export async function createPersonalServer(options = {}) {
             !requestedTurn(current, body, key => store.get('contact', key))) {
           await executionProjects.preflight(current, body.workingProjectId, route, body);
         }
-        store.idempotent(route, body.clientId, body, () => {
+        const receipt = store.idempotent(route, body.clientId, body, () => {
           const thread = store.require('thread', threadId);
           checkAttachmentScope(thread, body);
           const originalLength = thread.messages.length;
@@ -1804,7 +1804,8 @@ export async function createPersonalServer(options = {}) {
         const thread = store.require('thread', threadId);
         if (typeof body.steerRunId === 'string' && thread.runs?.at(-1)?.steerRunId === body.steerRunId) worker.offerSteering(body.steerRunId);
         notify({ threadId }); worker.kick();
-        return json(response, 200, { ...thread, ...projectTimeline(thread) });
+        return json(response, 200, { ...thread, ...projectTimeline(thread),
+          ...(body.accountAttachment && { accountAttachmentMessageId: receipt.ownedMessageId }) });
       }
       if (method === 'GET' && (match = path.match(/^\/api\/threads\/([^/]+)\/append-options$/))) {
         const thread = store.require('thread', match[1]);

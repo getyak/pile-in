@@ -88,6 +88,7 @@ try {
   assert.equal(last.length, 2);
   assert.equal(last[1].text, '');
   assert.equal(last[1].attachments[0].media.kind, 'image');
+  await expect(row.getByTestId('im-chat-preview')).toContainText(/附件|Attachment|添付ファイル/, { timeout: 15000 });
   if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, 'composer-sent.png') });
   console.log('PASS signed-in Mac composer pasted an image, dropped files, validated, removed, and sent a captioned batch and a standalone image');
   const { id: agent } = await api('chats', { kind: 'direct', memberIds: ['agent_codex'], clientId: randomUUID() });

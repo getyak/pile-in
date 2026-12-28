@@ -1,5 +1,6 @@
 // Two isolated desktop hosts and one real Friends service. Browser bridges
 // stand in for Electron IPC. Never read a daily profile or execute an Agent.
+import { transferFiles } from './composer-transfer.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -56,6 +57,13 @@ try {
             window.failedWrite = true;
             return { status: 502, body: { error: { code: 'friends_service_unavailable' } } };
           }
+          if (window.pauseHistory && body?.action === 'owned-history-read') await window.pauseHistory;
+          if (window.interruptFiles && path.endsWith('/messages') && body?.accountAttachment) {
+            window.interruptFiles = false;
+            sessionStorage.setItem('attempt', JSON.stringify(body));
+            return { status: 503, body: { error: { code: 'unknown_outcome', message: 'Interrupted' } } };
+          }
+          if (body?.accountAttachment && path.endsWith('/messages')) window.replayed = JSON.stringify(body) === sessionStorage.getItem('attempt');
           if (window.offlineFixture && path === '/api/friends') return { status: 502, body: { error: { code: 'friends_service_unavailable' } } };
           const response = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
           return { status: response.status, body: response.status === 204 ? null : await response.json() };
@@ -233,7 +241,15 @@ try {
   const preview = groupChat(a).getByTestId('im-reply-preview');
   await expect(preview).toContainText(members[1].name);
   await expect(preview).toContainText(replies[1]);
+  const sendFiles = groupChat(a).getByTestId('web-owned-chat-send');
+  const upload = { name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('Weekend plans') };
+  await expect(groupChat(a).getByTestId('im-attach')).toBeEnabled();
+  await transferFiles(groupChat(a).getByTestId('web-owned-chat-input'), [upload]);
+  await expect(groupChat(a).getByTestId('im-file-reply-hint')).toBeVisible();
+  await expect(sendFiles).toBeDisabled();
   await preview.getByTestId('im-cancel-reply').click();
+  await expect(sendFiles).toBeEnabled();
+  await groupChat(a).getByTestId('im-draft-remove-0').click();
   const menu = groupChat(a).getByTestId('web-chat-organization-menu');
   const editor = groupChat(a).getByTestId('web-owned-chat-input');
   await groupChat(a).getByTestId('im-mention-open').click();
@@ -296,6 +312,38 @@ try {
   await expect(groupChat(b).getByTestId('group-sharing-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('im-account-group-manage')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('web-owned-chat-message').last()).toHaveText(members[1].name + replies[1]);
+  await expect(groupChat(b).getByTestId('im-attach')).toHaveCount(0);
+  await transferFiles(groupChat(b).getByTestId('web-owned-chat-input'), [upload]);
+  await expect(groupChat(b).getByTestId('composer-files-unavailable')).toBeVisible();
+  await transferFiles(editor, [upload]);
+  await expect(sendFiles).toBeEnabled();
+  await a.page.evaluate(() => { window.interruptFiles = true; });
+  await sendFiles.click();
+  await expect(groupChat(a).getByTestId('im-file-error')).toHaveText('Interrupted');
+  const priorGroup = hosts[0].store.require('thread', group.id);
+  hosts[0].store.put('thread', { ...priorGroup, version: priorGroup.version + 1 });
+  await a.page.reload();
+  await groupRow(a).click();
+  await expect(sendFiles).toBeEnabled();
+  await editor.fill('Keep this next draft');
+  await sendFiles.click();
+  await expect(groupChat(a).getByTestId('im-file-error')).toBeVisible();
+  assert.equal(await a.page.evaluate(() => window.replayed), true);
+  await groupChat(a).getByTestId('im-draft-remove-0').click();
+  await expect(editor).toHaveValue('Keep this next draft');
+  await expect(sendFiles).toBeEnabled();
+  assert.equal(hosts[0].store.require('thread', group.id).messages.length, priorGroup.messages.length);
+  console.log('PASS quoted files require a caption and an interrupted send preserves its original audience and next draft');
+  await a.page.evaluate(() => { window.pauseHistory = new Promise(resolve => { window.releaseHistory = resolve; }); });
+  await transferFiles(editor, [upload]);
+  await expect(groupChat(a).getByTestId('im-draft-remove-0')).toBeVisible();
+  await sendFiles.click();
+  const receipt = groupChat(a).getByTestId('im-local-attachment-receipt');
+  await expect(receipt).toBeVisible();
+  await a.page.evaluate(() => { window.releaseHistory(); });
+  await expect(groupChat(a).getByTestId('im-message-attachment')).toHaveCount(1, { timeout: 20000 });
+  await expect(receipt).toHaveCount(0);
+  console.log('PASS a local attachment receipt bridges delayed account history and disappears after sync');
   // An unrepresentable reply must never erase the last complete history.
   const original = hosts[0].store.require('setting', 'workspace-guide');
   const local = hosts[0].store.require('thread', a.id);

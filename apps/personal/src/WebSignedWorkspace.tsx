@@ -10,7 +10,7 @@ import { InboxEmpty, type InboxRecovery } from "./InboxEmpty";
 import { navigateFilters, useInboxMenu, useInboxRowFocus, usePinPress } from "./inbox-menu";
 import { ForwardProvider } from "./MessageActions";
 import { InboxSourceFilter, useInboxSourceFilter } from "./InboxSourceFilter";
-import { previewLabel, type InboxPreview } from "./inbox-preview";
+import { ownedPreview, previewLabel, type InboxPreview } from "./inbox-preview";
 import { DeviceChats, DeviceIcon } from "./DeviceChats";
 import { useOwnedWorkspaceSendWorker } from "./use-owned-workspace-outbox";
 import guidePortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
@@ -635,7 +635,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     { kind: "runner", title: "runner.title", rows: runners.map(runner => ({ id: runner.id, name: runner.name, description: pairedRunnerSummary(runner),
       status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "profile.home.workspaceName", rows: owned.threads.map(item => ({
-      id: item.id, name: item.accountKind === "scout" ? deviceBotTitle(item.title) : item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: item.preview,
+      id: item.id, name: item.accountKind === "scout" ? deviceBotTitle(item.title) : item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: ownedPreview(item.preview),
       category: item.accountKind === "human" || item.accountKind === "group" ? item.accountKind : "agent",
       preferenceKey: `workspace/${item.sourceId}/${item.id}`, status: item.online ? "online" : "offline", online: item.online,
       readSequence: item.readSequence,
