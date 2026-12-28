@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, CircleAlert, HardDrive, KeyRound, Loader2, Unplug, WifiOff, X } from "lucide-react";
+import { ChevronDown, CircleAlert, HardDrive, KeyRound, Loader2, WifiOff, X } from "lucide-react";
 import { useI18n } from "./use-i18n";
 import { noticeText, type WorkspaceIssue } from "./workspace-feedback";
 
@@ -38,7 +38,7 @@ export function WorkspaceNotices({ issue, desktop, reconnecting, retryFailed, on
       : retryFailed ? t("messenger.connection.retryFailed") : t("messenger.connection.dropped");
     notices.push({
       id: "im-connection-warning", text,
-      icon: reconnecting ? <Loader2 className="working" size={15} /> : issue === "credentials" ? <KeyRound size={15} /> : desktop ? <Unplug size={15} /> : <WifiOff size={15} />,
+      icon: reconnecting ? <Loader2 className="working" size={15} /> : issue === "credentials" ? <KeyRound size={15} /> : desktop ? <CircleAlert size={15} /> : <WifiOff size={15} />,
       action: <button className="im-notice-retry" title={text} type="button" data-testid="im-reconnect" aria-busy={reconnecting || undefined}
         aria-disabled={reconnecting || undefined} onClick={onReconnect}>
         {reconnecting ? t("messenger.connection.restoring") : t("connections.services.reconnect")}
