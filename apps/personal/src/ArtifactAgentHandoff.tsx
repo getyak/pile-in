@@ -65,7 +65,7 @@ export function ArtifactAgentHandoff({ artifactId, title, revisionId, versionNum
     }
   };
 
-  return <Modal title={t("artifactworkspace.action.agentEdit")} className="im-dialog" onClose={() => { if (!busy) onClose(); }}>
+  return <Modal title={t("artifactworkspace.action.agentEdit")} className="im-dialog artifact-dialog" onClose={() => { if (!busy) onClose(); }}>
     <form className="artifact-handoff" onSubmit={event => { event.preventDefault(); void prepare(); }}>
       <p className="artifact-handoff-version">{t("library.handoff.version", { title, number: versionNumber })}</p>
       <label className="im-field">{t("library.handoff.chatLabel")}<select value={destination} disabled={busy} data-testid="artifact-agent-chat"
