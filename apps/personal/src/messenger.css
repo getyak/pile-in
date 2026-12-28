@@ -107,7 +107,7 @@
 .im-sync-note > svg, .im-list-note > svg { flex: none; }
 .im-sync-note > span, .im-list-note > span { min-width: 0; }
 .im-sync-note button, .im-list-note button, .im-notice button {
-  flex: none; margin-inline-start: auto; min-height: 28px; padding-inline: 6px; border-radius: 7px; font-size: 12px;
+  flex: none; margin-inline-start: auto; min-width: var(--pile-control-size); min-height: var(--pile-control-size); padding-inline: 6px; border-radius: 7px; font-size: 12px;
   font-weight: 500; color: var(--im-blue); white-space: nowrap;
 }
 .im-notice .im-notice-retry + button { margin-inline-start: 0; }

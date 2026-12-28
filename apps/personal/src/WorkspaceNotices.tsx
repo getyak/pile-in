@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, CircleAlert, HardDrive, KeyRound, Loader2, WifiOff, X } from "lucide-react";
 import { useI18n } from "./use-i18n";
 import { noticeText, type WorkspaceIssue } from "./workspace-feedback";
@@ -7,9 +7,11 @@ type Notice = {
   id: string;
   text: string;
   icon: ReactNode;
-  action: ReactNode;
   urgent?: boolean;
-};
+} & (
+  | { action: ReactNode; dismiss?: never }
+  | { action?: never; dismiss: { id: string; onClick: () => void } }
+);
 
 export function WorkspaceNotices({ issue, desktop, reconnecting, retryFailed, onReconnect, error, onDismiss, warning, onDismissWarning }: {
   issue?: WorkspaceIssue;
@@ -24,13 +26,11 @@ export function WorkspaceNotices({ issue, desktop, reconnecting, retryFailed, on
 }) {
   const { t } = useI18n();
   const notices: Notice[] = [];
-  const dismiss = (id: string, onClick: () => void) => <button type="button" className="im-notice-close"
-    aria-label={t("messenger.banner.dismiss")} title={t("messenger.banner.dismiss")} data-testid={id} onClick={onClick}><X size={15} /></button>;
   // Never bury a potential loss of local edits behind a less urgent notice.
   if (warning) notices.push({ id: "im-local-save-warning", text: noticeText(warning),
-    icon: <HardDrive size={15} />, action: dismiss("im-dismiss-local-warning", onDismissWarning) });
+    icon: <HardDrive size={15} />, dismiss: { id: "im-dismiss-local-warning", onClick: onDismissWarning } });
   if (error) notices.push({ id: "im-error", text: noticeText(error), urgent: true,
-    icon: <CircleAlert size={15} />, action: dismiss("im-dismiss-error", onDismiss) });
+    icon: <CircleAlert size={15} />, dismiss: { id: "im-dismiss-error", onClick: onDismiss } });
   if (issue) {
     const text = issue === "credentials" ? t("messenger.connection.credentials")
       : issue === "restoreFailed" ? t("messenger.connection.restoreFailed")
@@ -52,6 +52,7 @@ export function WorkspaceNotices({ issue, desktop, reconnecting, retryFailed, on
 // the conversation when the reader explicitly asks for the full text.
 function NoticeList({ notices }: { notices: Notice[] }) {
   const { t } = useI18n();
+  const copyId = useId();
   const [open, setOpen] = useState(false);
   const [clipped, setClipped] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -80,20 +81,36 @@ function NoticeList({ notices }: { notices: Notice[] }) {
   const label = t(open ? "messenger.banner.collapse" : "messenger.banner.expand");
   const hidden = open ? [] : notices.slice(1);
   const reconnect = hidden.find(item => item.id === "im-connection-warning");
+  const collapse = () => {
+    setOpen(false);
+    // When one alert remains, the disclosure may disappear as soon as it closes.
+    const focus = notices.length === 1 && !clipped
+      ? root.current?.querySelector<HTMLButtonElement>(".im-notice button")
+      : toggle.current;
+    focus?.focus();
+  };
   return <div className="im-notices" data-testid="im-notices" ref={root} onKeyDown={event => {
-    if (open && event.key === "Escape") { event.stopPropagation(); setOpen(false); toggle.current?.focus(); }
+    if (open && event.key === "Escape") { event.stopPropagation(); collapse(); }
   }}>
     <div className="im-notice-surface" data-open={open}>
       <div className="im-notice-items">
         {(open ? notices : [first]).map(item => <div key={item.id} role={item.urgent ? "alert" : "status"} className="im-notice" data-testid={item.id}>
           <span className="im-notice-icon" aria-hidden="true">{item.icon}</span>
-          <span className="im-notice-copy" ref={item === first ? summary : undefined}>{item.text}</span>
+          <span id={`${copyId}-${item.id}`} data-testid={`${item.id}-text`} className="im-notice-copy"
+            ref={item === first ? summary : undefined}>{item.text}</span>
           {reconnect?.action}
-          {item.action}
+          {item.dismiss ? <button type="button" className="im-notice-close"
+            aria-label={t("messenger.banner.dismiss")} title={t("messenger.banner.dismiss")}
+            aria-describedby={`${copyId}-${item.id}`} data-testid={item.dismiss.id} onClick={() => {
+              if (open && notices.length > 1) toggle.current?.focus();
+              item.dismiss?.onClick();
+            }}>
+            <X size={15} />
+          </button> : item.action}
         </div>)}
       </div>
       {(open || clipped || notices.length > 1) && <button ref={toggle} type="button" className="im-notice-more" data-testid="im-notice-more"
-        aria-label={[label, ...hidden.map(item => item.text)].join(" ")} title={label} aria-expanded={open} onClick={() => setOpen(!open)}>
+        aria-label={[label, ...hidden.map(item => item.text)].join(" ")} title={label} aria-expanded={open} onClick={open ? collapse : () => setOpen(true)}>
         {hidden.length > 0 && <span aria-hidden="true">+{hidden.length}</span>}<ChevronDown size={15} />
       </button>}
     </div>
