@@ -129,7 +129,7 @@ function FriendContactPreferences({ code, value, labelsSet, legacyLabels, onSave
           onChange={event => setDraft({ ...draft, alias: event.target.value })} data-testid="friend-contact-alias" /></label>
         <label className="friends-field">{t("contactprefs.prefs.note")}<textarea value={draft.note} maxLength={500}
           onChange={event => setDraft({ ...draft, note: event.target.value })} data-testid="friend-contact-note" /></label>
-        <div className="friends-actions" aria-label={t("requests.filter.label")}>
+        {!!draft.labels.length && <div className="friends-actions friends-contact-tags" role="group" aria-label={t("requests.filter.label")}>
           {draft.labels.map(label => <button type="button" className="friends-text" key={label}
             onClick={() => {
               setDraft({ ...draft, labels: draft.labels.filter(value => value !== label) });
@@ -137,9 +137,9 @@ function FriendContactPreferences({ code, value, labelsSet, legacyLabels, onSave
               labelInput.current?.focus();
             }}
             data-testid={`friend-contact-label-remove-${contactLabelNameKey(label)}`}
-            aria-label={t("contactprefs.prefs.removeLabel", { label })}><X size={13} aria-hidden="true" />{label}</button>)}
-        </div>
-        <div className="friends-row">
+            aria-label={t("contactprefs.prefs.removeLabel", { label })}>{label}<X size={13} aria-hidden="true" /></button>)}
+        </div>}
+        <div className="friends-row friends-contact-tag-editor">
           <label className="friends-field">{t("contactprefs.prefs.newLabel")}<input ref={labelInput} value={newLabel} maxLength={48}
             aria-invalid={!!labelError} aria-describedby={labelError ? labelHint : undefined}
             onChange={event => setNewLabel(event.target.value)} onKeyDown={event => {
@@ -149,15 +149,17 @@ function FriendContactPreferences({ code, value, labelsSet, legacyLabels, onSave
                 event.preventDefault(); event.stopPropagation(); setNewLabel("");
               }
             }} data-testid="friend-contact-label" /></label>
-          <button type="button" className="friends-text" onClick={addLabel}
+          <button type="button" className="friends-button" onClick={addLabel}
             disabled={!labelName || !!labelError}
             data-testid="friend-contact-label-add"><Plus size={16} aria-hidden="true" />{t("contactprefs.prefs.addLabel")}</button>
         </div>
         {labelError && <small className="friends-error" role="status" id={labelHint} data-testid="friend-contact-label-error">{labelError}</small>}
-        <label className="friends-contact-toggle"><input type="checkbox" checked={draft.favorite}
-          onChange={event => setDraft({ ...draft, favorite: event.target.checked })} data-testid="friend-contact-favorite" />{t("library.action.favorite")}</label>
-        <label className="friends-contact-toggle"><input type="checkbox" checked={draft.hidden}
-          onChange={event => setDraft({ ...draft, hidden: event.target.checked })} data-testid="friend-contact-hide" />{t("contactprefs.prefs.hide")}</label>
+        <div className="friends-contact-toggles">
+          <label><input type="checkbox" checked={draft.favorite}
+            onChange={event => setDraft({ ...draft, favorite: event.target.checked })} data-testid="friend-contact-favorite" />{t("library.action.favorite")}</label>
+          <label><input type="checkbox" checked={draft.hidden}
+            onChange={event => setDraft({ ...draft, hidden: event.target.checked })} data-testid="friend-contact-hide" />{t("contactprefs.prefs.hide")}</label>
+        </div>
       </fieldset>
       {error && <p role="alert" className="friends-error">{error}</p>}
       <div className="friends-actions">

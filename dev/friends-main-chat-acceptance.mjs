@@ -204,7 +204,27 @@ try {
   await expect(labelField).toHaveAttribute('aria-invalid', 'true');
   await expect(main.getByTestId('friend-contact-label-error')).toBeVisible();
   await expect(main.getByTestId('friend-contact-label-add')).toBeDisabled();
-  await main.getByTestId('friend-contact-preferences').screenshot({ path: join(evidence, 'contact-label-error.png') });
+  const editor = main.getByTestId('friend-contact-preferences');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const id of ['friend-contact-favorite', 'friend-contact-hide']) {
+      const toggle = editor.getByTestId(id);
+      const bounds = await toggle.evaluate(input => {
+        const label = input.labels[0];
+        const caption = document.createRange();
+        caption.selectNodeContents(label.lastChild);
+        const box = input.getBoundingClientRect();
+        return { width: box.width, gap: caption.getBoundingClientRect().left - box.right, height: label.clientHeight };
+      });
+      expect(bounds.width).toBeLessThanOrEqual(24);
+      expect(bounds.gap).toBeGreaterThanOrEqual(0);
+      expect(bounds.gap).toBeLessThanOrEqual(12);
+      expect(bounds.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await editor.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await editor.screenshot({ path: join(evidence, `contact-label-error-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
   await labelField.press('Escape');
   await expect(labelField).toHaveValue('');
   await labelField.fill('长'.repeat(25));

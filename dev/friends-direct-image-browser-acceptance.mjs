@@ -177,6 +177,7 @@ try {
   assert.equal(imageReads(sending.imageRequests).length, 1);
   await open.focus();
   await expect(open).toBeFocused();
+  await expect(open).toHaveAttribute('aria-haspopup', 'dialog');
   await open.press('Enter');
   const opened = await read;
   assert.equal(opened.status(), 200);

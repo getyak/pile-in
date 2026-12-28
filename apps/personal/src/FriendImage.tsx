@@ -145,7 +145,7 @@ export function FriendMessageImage({ image, messageId, actorCode, code, isCurren
   return <div className="friends-image-message" ref={node}>
     <button ref={openButton} type="button" className={base64 ? "chat-media-open" : "friends-button"}
       data-testid={`friends-image-open-${messageId}`} aria-disabled={busy}
-      aria-label={base64 ? t("friendmedia.image.open") : undefined} aria-haspopup="dialog"
+      aria-label={base64 ? t("friendmedia.image.open") : undefined} aria-haspopup={base64 ? "dialog" : undefined}
       onClick={() => void open()}>
       {base64 ? <img className="friends-image-preview" data-testid="friends-image-preview"
         src={friendImagePreviewSource(base64)} alt={t("friendmedia.image.altFriend")} />

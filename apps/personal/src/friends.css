@@ -33,7 +33,7 @@
 .friends-chat-avatar:focus-visible { outline: 2px solid var(--friends-accent); outline-offset: 1px; }
 .friends-peer-profile { align-content: start; gap: 16px; min-width: 0; }
 .friends-contact-preferences :is(button, input:not([type=checkbox])),
-.friends-panel .friends-contact-preferences .friends-contact-toggle,
+.friends-contact-toggles label,
 .friends-sync :is(summary, .friends-text),
 .friends-panel :is(.friends-button, .friends-actions > .friends-text, .friends-row > .friends-text),
 .friends-peer-toolbar .friends-button, .friends-panel .friends-peer-details > summary,
@@ -41,8 +41,6 @@
   min-height: var(--pile-control-size, 44px);
   min-width: var(--pile-control-size, 44px);
 }
-.friends-contact-preferences .friends-field { min-width: 0; }
-.friends-contact-preferences .friends-actions button { overflow-wrap: anywhere; }
 .friends-peer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .friends-peer-details { position: relative; }
 .friends-peer-details > summary {
@@ -350,8 +348,21 @@
 .friends-sign-in-actions { justify-content: space-between; }
 .friends-sign-in-wait { padding-inline: 8px; background: var(--sign-in-well); border-radius: 10px; }
 .friends-sign-in-wait small { color: var(--sign-in-muted); opacity: 1; }
-.friends-panel [data-testid="friend-contact-preferences"] fieldset { display: grid; gap: 10px; min-width: 0; border: 0; margin: 0; padding: 0; }
-.friends-panel .friends-contact-toggle { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.friends-contact-preferences fieldset { display: grid; gap: 10px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.friends-contact-preferences form > .friends-actions { display: flex; justify-content: end; }
+.friends-panel .friends-contact-tags button {
+  display: inline-flex; align-items: center; gap: 6px; padding-inline: 12px;
+  max-width: 100%; overflow-wrap: anywhere; border-radius: 10px; text-decoration: none;
+  background: color-mix(in srgb, var(--friends-accent) 8%, transparent);
+}
+.friends-panel .friends-contact-tags button:hover { color: var(--friends-accent); }
+.friends-contact-tag-editor { align-items: end; flex-wrap: wrap; }
+.friends-contact-tag-editor .friends-field { flex: 1 1 9rem; }
+.friends-contact-toggles { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.friends-contact-toggles label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.friends-panel .friends-contact-toggles input {
+  flex: none; width: 17px; height: 17px; padding: 0; margin: 0; cursor: pointer; accent-color: var(--friends-accent);
+}
 .friends-panel .friends-contact-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .friends-panel .friends-contact-label { display: inline-block; margin-inline-end: 8px; }
 
