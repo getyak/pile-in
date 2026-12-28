@@ -1,7 +1,7 @@
 import { useChatPlans, planName, triggerName } from "./PlanUI";
 import { MessageTools } from "./MessageTools";
 import { DshActivity } from "./NativeAgent";
-import { MessageMedia, standaloneEmoji } from "./MessageMedia";
+import { groupMediaCards, MessageMedia, standaloneEmoji } from "./MessageMedia";
 import { readChatMedia } from "./ChatAttachmentContent";
 import { ReplyAction, ReplyQuote } from "./MessageReply";
 import { GroupJoin } from "./GroupJoin";
@@ -340,11 +340,12 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
     const resultName = automaticResult ? (run.remoteReceipt as { toolName?: unknown } | undefined)?.toolName : null;
     const continueAction = !preview && !automaticResult && run && message.runId === run.id ? continueWithResult?.(run) : undefined;
     const artifact = !preview && taskResult && message.artifactId ? resultArtifacts?.get(message.artifactId) : undefined;
-    const fileCards = (message.attachments || []).map((source, i) =>
+    const attachments = message.attachments ?? [];
+    const fileCards = groupMediaCards(attachments.map((source, i) =>
       <MessageMedia key={source.media?.id ?? source.id ?? i} testId="im-message-attachment"
         file={{ name: source.name, bytes: source.media?.size ?? source.size ?? new TextEncoder().encode(source.text).length, mime: source.media?.mime }}
         load={signal => readChatMedia(source.media!, signal)}
-        open={() => onOpenAttachment ? onOpenAttachment(source, message.id, i) : onSource(source)} />);
+        open={() => onOpenAttachment ? onOpenAttachment(source, message.id, i) : onSource(source)} />), attachments);
     if (artifact && onReadArtifact) fileCards.push(<button type="button" className="im-attachment" key={artifact.id} data-testid="im-message-artifact"
       onClick={() => onReadArtifact(artifact)}><FileText size={18} aria-hidden="true" /><strong dir="auto">{artifact.title}.md</strong></button>);
     const fileOnly = !message.text.trim() && fileCards.length > 0;

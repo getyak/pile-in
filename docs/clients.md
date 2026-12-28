@@ -992,6 +992,8 @@ Mac 在支持的服务上通过 `im-agent-share-duration` 选择分享链接期�
 
 Agent 页的 `web-owned-agent-sources` 显示「我的设备」，桌面端仍称「我的工作区」。`web-device-status` 使用服务端报告的 Web 会话在线状态。回到浏览器窗口会刷新当前账号的目录。每个 `web-owned-agent-source` 通过 `data-source-id` 标识工作区并显示最近发布时间。该工作区中的 `web-owned-agent` 通过 `data-agent-id` 标识 Agent，`data-status` 为发布时记录的状态。页面可见时定期读取当前账号的目录，`web-owned-agent-sources-refresh` 可以即时刷新。`web-owned-source-remove` 展开该工作区的 `web-owned-source-confirm`，其中 `web-owned-source-remove-cancel` 取消，`web-owned-source-remove-confirm` 确认撤回账号跨设备访问。
 
+来源 Mac 的 Agent 会话和私有群中，同一消息内连续两张以上图片用 `chat-album` 包裹，每张仍以 `im-message-attachment` 打开对应原件。原件在 `im-attachment-image` 查看，语音用 `chat-inline-audio` 播放，视频用 `chat-inline-video`。测试用 `node dev/account-group-native-acceptance.mjs` 验证三张同名图片、录音、文字混发、播放和打开原图。
+
 本机已接收、账号历史尚未同步的附件会显示 `im-local-attachment-receipt`，同步后按原消息 ID 收起。在来源 Mac 的账号会话中，`web-owned-chat-input` 和 `web-owned-chat-send` 保持不变。支持附件的本机 Agent、Scout 和私有群使用 `im-attach-image`、`im-attach`、`im-record`。粘贴截图或拖入文件后查看 `im-draft-files`，用 `im-draft-preview-<index>` 和 `im-draft-remove-<index>` 预览、移除。发送后可在 `im-message-attachment` 打开原件。账号会话已选引用且只添加附件时，`im-file-reply-hint` 提示填写说明或取消引用。`im-owned-file-status`、`im-file-error`、`web-owned-paste-notice`、`web-owned-control-cleanup`、`composer-files-unavailable` 分别用于附件状态、失败、粘贴超长、控制字符清理和不可用提示。好友和 Matrix 的图片入口分别为 `friends-photo-input`（已有专用图片入口时沿用 `friends-image-input`）和 `matrix-photo-input`。
 
 已授权 Web 的来源提供 `web-owned-agent-open`。Web 和 Mac 的跨设备会话列表、置顶和会话标题沿用来源 Agent 的目录头像，来源离线时继续显示最后发布的头像。对话使用 `web-owned-workspace-chat` 和 `data-thread-id`，消息使用 `web-owned-chat-message`，输入和发送使用 `web-owned-chat-input`、`web-owned-chat-send`。会话读取失败后的重试为 `web-owned-chat-retry`：读取期间按钮保持挂载并声明 `aria-busy` 与 `aria-disabled`，保留键盘焦点，再次点击、按 Enter 或空格不发起第二次读取；读取结束后进度清除，再次失败时错误与按钮保留并可再次重试。

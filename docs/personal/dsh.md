@@ -26,6 +26,17 @@ The Mac runs one DSH 0.3.0-rc.1 worker per active model turn. It uses the same l
 - Use the Skills or Skill packs tab to add a skill to the Agent. A direct owner chat loads installed workspace skills through DSH's skill catalog. The Agent reads the body with `skill`. Group runs receive no private workspace skills. Installing a skill grants no service credentials. `pile_send_message` targets a real room. DSH's `send_message` targets an internal subagent.
 - Chat history, approved effects and artifacts are durable in the personal store. A fresh model turn takes the current authorized view. Do not treat a previous unconfirmed remote write as safe to retry. Other clients, CLI sessions and existing Agent identities have no migration step.
 
+## Chat media
+
+When the owner sends a local direct message or a private group message, each participating API Agent can receive current attachments through its existing model connection. Group addressing, reply targets and manual response policies determine which Agents run. Mentions do not change who can read the group history. The automatic media step excludes friends, shared Agents, scheduled and delegated runs, and steps without attachment sharing. It does not resend an earlier picture on a later text turn.
+
+- The worker receives ordered image blocks for visual models. Each preview is a metadata-free JPEG up to 1920 pixels on the long edge and 1 MiB. The original stays in local history. PNG, JPEG, GIF (first frame) and WebP are supported. ImageIO can also read HEIC/HEIF on the Mac. Oversize sources above 40 megapixels and unreadable images are marked unavailable.
+- The Mac renders up to three PDF pages, reporting both page numbers and the document length. Supported MP4 and MOV files supply up to three timestamped stills without sound. DeepSeek connections use local OCR on these images. Other model endpoints may reject visual input. The app never selects another provider automatically.
+- On macOS 26 or later, compatible audio up to two minutes can supply an on-device transcript to local CLI and API Agents. Recognition needs the corresponding installed US English or mainland Chinese speech assets. The caption and interface language guide selection. Recognition can be incomplete. There is no automatic download or separate transcription service.
+- Plain-text attachments keep their text. Other binary types, including archives, stay accessible as files under existing tool permissions. The prompt marks missing content and treats extracted material as untrusted. The attachment limit remains five files and 20 MiB total. Account history on another device does not include the originals.
+
+Design references include OpenClaw's [media understanding](https://docs.openclaw.ai/nodes/media-understanding) and [group routing](https://docs.openclaw.ai/channels/groups). Pile In keeps processing within the current model selection and the accepted audience.
+
 ## What a native turn can do
 
 The existing session catalog stays scoped to the running participant. A collaboration step gets its approved artifact plan and paths. An owner chat can use these additional actions where the underlying service is available.

@@ -3091,7 +3091,7 @@ function Messenger() {
           <form onSubmit={e => { e.preventDefault(); void submitComposer(); }} data-testid="im-composer">
             <ChatComposer onFiles={filesDisabled ? undefined : addFiles} tools={<>
               <ChatFilePickers options={fileOptions} project={!!externalConnectionId} disabled={filesDisabled} onFiles={addFiles} />
-              {mediaEnabled && <VoiceRecording key={selected} testId="im-record"
+              {mediaEnabled && <VoiceRecording preferAAC key={selected} testId="im-record"
                 disabled={filesDisabled || sending}
                 onFile={file => { if (currentId.current === selected) void addFiles([file]); }} onError={setError} />}
               {mentions.button}

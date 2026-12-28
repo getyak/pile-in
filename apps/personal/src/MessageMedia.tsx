@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ArrowDownToLine, FileArchive, FileCode2, FileSpreadsheet, FileText, Film, Image, Music2 } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import "./message-media.css";
@@ -8,6 +8,23 @@ export function mediaKind(mime = "") {
   if (/^video\/(mp4|quicktime|webm)$/.test(mime)) return "video";
   if (/^audio\/(webm|mpeg|mp4|ogg|wav|x-wav|x-m4a|aac|flac)$/.test(mime)) return "audio";
   return "file";
+}
+
+// Preserve the order of mixed batches. A file, recording or video ends an album.
+export function groupMediaCards<T extends ReactElement>(items: T[], attachments: { media?: { mime: string } }[]) {
+  const result: ReactElement[] = [];
+  for (let start = 0; start < items.length;) {
+    let end = start;
+    while (end < items.length && mediaKind(attachments[end]?.media?.mime) === "image") end++;
+    if (end - start < 2) result.push(items[start++]!);
+    else {
+      result.push(<div key={items[start]!.key} className="chat-album" data-testid="chat-album" data-size={end - start}>
+        {items.slice(start, end)}
+      </div>);
+      start = end;
+    }
+  }
+  return result;
 }
 
 export function standaloneEmoji(text: string) {
@@ -87,7 +104,11 @@ export function MessageMedia({ file, load, open, testId, compact = false }: {
   }, [visible, automatic, failed]);
   const visual = automatic && !failed;
   const player = visual && preview && kind !== "image";
-  const label = (visual && kind === "image") ? <>
+  const label = player && kind === "audio" ? <>
+    <Music2 size={16} aria-hidden="true" />
+    <span dir="auto" title={file.name}>{file.name}</span>
+    <ArrowDownToLine size={16} aria-hidden="true" />
+  </> : (visual && kind === "image") ? <>
     <span className="chat-media-name">{file.name}</span>
     {preview ? <img data-testid="chat-inline-image" src={preview.url} alt={file.name} onError={() => setFailed(true)} />
       : <span className="chat-media-loading" role="status" aria-label={t("friendmedia.media.opening")} />}

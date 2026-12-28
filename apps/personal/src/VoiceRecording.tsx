@@ -9,8 +9,8 @@ export const isRecordingVoice = () => activeCaptures.size > 0;
 
 type Capture = { cancel(): void; stop?(): void };
 
-export function VoiceRecording({ testId, disabled, onFile, onError, onActivity }: {
-  testId: string; disabled?: boolean; onFile(file: File, duration: number): void; onError(message: string): void; onActivity?(active: boolean): void;
+export function VoiceRecording({ testId, preferAAC, disabled, onFile, onError, onActivity }: {
+  testId: string; preferAAC?: boolean; disabled?: boolean; onFile(file: File, duration: number): void; onError(message: string): void; onActivity?(active: boolean): void;
 }) {
   useI18n();
   const [state, setState] = useState<"idle" | "starting" | "recording">("idle");
@@ -34,11 +34,14 @@ export function VoiceRecording({ testId, disabled, onFile, onError, onActivity }
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       if (capture.current !== current) { release(); return; }
+      const aac = { mime: "audio/mp4;codecs=mp4a.40.2", extension: "m4a" };
       const formats = [
+        ...(preferAAC ? [aac] : []),
         { mime: "audio/ogg;codecs=opus", extension: "ogg" },
         { mime: "audio/webm;codecs=opus", extension: "webm" },
         { mime: "audio/mp4", extension: "m4a" },
       ];
+      // Local Mac speech recognition can open AAC recordings directly.
       const format = formats.find(({ mime }) => MediaRecorder.isTypeSupported(mime));
       if (!format) throw new Error(t("chatmedia.voice.error.device"));
       const recorder = new MediaRecorder(stream, { mimeType: format.mime, audioBitsPerSecond: 64000 });

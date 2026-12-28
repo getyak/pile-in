@@ -140,6 +140,69 @@ try {
   await row.click();
   await expect(page.getByTestId('im-message-attachment')).toHaveCount(4);
   console.log('PASS attachment drafts follow their original chat, a synthetic Agent read a standalone file and Scout resolved a local image');
+  // Same-name screenshots, a voice message and a caption remain one ordered
+  // batch. Use an in-memory stream in this isolated renderer, never a mic.
+  const pictures = await page.evaluate(() => ['#506de5', '#029273', '#9347be'].map((color, i) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = i === 1 ? 390 : 720;
+    canvas.height = i === 1 ? 844 : 420;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 84px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('0' + (i + 1), canvas.width / 2, canvas.height / 2 + 28);
+    return canvas.toDataURL().split(',')[1];
+  }));
+  await transferFiles(editor, pictures.map(data => ({ ...image, buffer: Buffer.from(data, 'base64') })));
+  await expect(page.getByTestId('im-draft-file')).toHaveCount(3);
+  await page.evaluate(async () => {
+    const context = new AudioContext();
+    await context.resume();
+    const destination = context.createMediaStreamDestination();
+    const source = context.createOscillator();
+    source.connect(destination);
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true, value: async () => {
+        source.start();
+        source.stop(context.currentTime + 1.2);
+        source.onended = () => { window.testAudioReady = true; };
+        return destination.stream;
+      },
+    });
+    window.endTestAudio = () => {
+      delete navigator.mediaDevices.getUserMedia;
+      return context.close();
+    };
+  });
+  await page.getByTestId('im-record').click();
+  await expect(page.getByTestId('im-record-stop')).toBeVisible();
+  await page.waitForFunction(() => window.testAudioReady);
+  await page.getByTestId('im-record-stop').click();
+  await expect(page.getByTestId('im-draft-file')).toHaveCount(4);
+  await page.evaluate(() => window.endTestAudio());
+  await editor.fill('三个版本和一条语音');
+  await expect(send).toBeEnabled();
+  await send.click();
+  const album = page.getByTestId('chat-album');
+  await expect(album.getByTestId('chat-inline-image')).toHaveCount(3, { timeout: 20000 });
+  const audio = page.getByTestId('chat-inline-audio');
+  await expect(audio).toBeVisible();
+  await audio.evaluate(async player => { player.muted = true; await player.play(); });
+  await expect.poll(() => audio.evaluate(player => player.currentTime)).toBeGreaterThan(0);
+  await audio.evaluate(player => player.pause());
+  const batch = (await api('threads/' + id)).messages.filter(m => m.role === 'user');
+  assert.equal(batch.length, 3);
+  assert.deepEqual(batch[2].attachments.map(item => item.media.kind), ['image', 'image', 'image', 'audio']);
+  console.log('Voice format', batch[2].attachments[3].media.mime);
+  await expect.poll(() => album.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  if (process.env.AGENTROOM_STATUS_EVIDENCE_DIR) await page.screenshot({ path: join(process.env.AGENTROOM_STATUS_EVIDENCE_DIR, 'group-album.png') });
+  await album.getByTestId('im-message-attachment').nth(1).click();
+  await expect.poll(() => page.getByTestId('im-attachment-image').evaluate(node => node.naturalHeight)).toBe(844);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('im-attachment-image')).toHaveCount(0);
+  console.log('PASS group album, same-name originals, generated recording, muted playback and caption');
   const menu = page.getByTestId('web-chat-organization-menu');
   await expect(menu).toHaveCSS('-webkit-app-region', 'no-drag');
   await menu.click();

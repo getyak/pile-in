@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { APIError, digest, id, matrixOwnAgentPurpose, now } from './store.mjs';
+import { acceptsOwnerMedia, prepareAgentMedia } from './agent-media.mjs';
 import { localAttachmentContext, runChatAttachments, stageRunChatAttachments } from './chat-attachments.mjs';
 import { a2aSendTarget, callStandardA2A, hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
 import { Decisions, canonical, connectionBinding } from './decisions.mjs';
@@ -261,9 +262,10 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
   const workspace = checkDirectory ? await checkDirectory() : stagingDirectory;
   mkdirSync(stagingDirectory, { recursive: true, mode: 0o700 });
   if ((run.sharedGroup || run.projectSnapshot) && !toolSession) throw new APIError(409, 'public_tools_required', t('serverrun.run.publicToolsRequired'));
+  const currentMessage = readableMessages(thread, run, options.creationService).find(message => message.id === run.messageId);
+  const files = run.groupTask?.shareAttachments === false ? [] : runChatAttachments(store, thread.id, currentMessage);
   const prompt = store.vault.redactString(customPrompt || conversationPrompt(store, thread, run, false, options.creationService));
-  const currentMessage = messagesForRun(thread, run).find(message => message.id === run.messageId);
-  const staged = await stageRunChatAttachments(stagingDirectory, run.id, runChatAttachments(store, thread.id, currentMessage));
+  const staged = await stageRunChatAttachments(stagingDirectory, run.id, files);
   if (checkDirectory) for (const file of staged.files) file.displayPath = file.path;
   if (checkDirectory || run.workspaceTrigger || assertDeviceAccess || toolSession || (run.localAgentId && run.localAgentId !== 'codex') || run.executionSnapshot) {
     const deps = { commands: { codex: options.codexCommand || 'codex' }, ...(options.localAgentDeps || {}) };
@@ -1045,7 +1047,7 @@ export class PersonalWorker {
       && (!session.chatToolReads?.length || Boolean(tools?.canReadMessage(session,audience)));
   }
 
-  async prepareConversation(thread,run,nativeTools,signal) {
+  async prepareConversation(thread,run,nativeTools,signal,mediaContext = '') {
     const isACP = thread.kind === 'direct' && run.executionSnapshot?.runtime?.protocol === 'acp';
     if(run.managedOnce || (!isACP && !isSharedAgentHarness(run.localAgentId)) || run.mode!=='codex' || !run.contactSnapshot || thread.purpose || run.agentSchedule || run.workspaceTrigger || run.sharedGroup || run.projectSnapshot || (run.workingProject && !isACP) || run.collaboration || this.options.codexArgs)return null;
     // Pi's pinned receipt binds the exact user text. A CLI media turn uses
@@ -1082,7 +1084,7 @@ export class PersonalWorker {
     try {
       prepared=this.store.transaction(()=>{
         const candidate=this.conversations.prepare({thread,run,context,adapter,canRead:session=>fileValid && this.canReadConversation(thread,run,session)});
-        prompt=this.store.vault.redactString(conversationPrompt(this.store,thread,run,nativeTools,this.options.creationService,candidate.context));
+        prompt=this.store.vault.redactString(conversationPrompt(this.store,thread,run,nativeTools,this.options.creationService,candidate.context) + mediaContext);
         if (isCodex && prompt.length > CODEX_CONVERSATION_INPUT_LIMIT) throw new APIError(413,'conversation_input_too_long',t('serverrun.run.conversationInputTooLong'));
         return candidate;
       });
@@ -1296,10 +1298,24 @@ export class PersonalWorker {
           if (selected?.status === 'running') selected.toolReceipt = receipt;
         }));
       }
-      if (!dsh) conversation = await this.prepareConversation(thread, run, Boolean(session), signal);
+      // Enrich only an accepted input. Persistent CLI sessions bind the exact
+      // prompt hash before dispatch, so speech must be part of that same prompt.
+      const input = thread.messages.find(message => message.id === run.messageId);
+      const current = input?.attachments?.some(file => file.media) && acceptsOwnerMedia(thread, run, input)
+        ? readableMessages(thread, run, creation).find(message => message.id === run.messageId) : undefined;
+      let mediaContext = '';
+      if (!dsh && current?.attachments.some(file => file.media?.kind === 'audio')) {
+        const files = runChatAttachments(this.store, thread.id, current);
+        mediaContext = (await prepareAgentMedia(files, null, current.text, signal)).context;
+      }
+      if (!dsh) conversation = await this.prepareConversation(thread, run, Boolean(session), signal, mediaContext);
       try {
-        body = dsh ? await executeDsh(this, thread, run, conversationPrompt(this.store, thread, run, Boolean(session), creation), session, signal, progress)
-          : run.mode === 'local' ? localReport(thread, run) : await executeCodex(this.store, thread, run, this.options, signal, conversation?.prompt || (session ? conversationPrompt(this.store, thread, run, true, creation) : undefined), progress, session, conversation);
+        if (run.mode === 'local') body = localReport(thread, run);
+        else {
+          const prompt = conversation?.prompt || conversationPrompt(this.store, thread, run, Boolean(session), creation) + mediaContext;
+          body = dsh ? await executeDsh(this, thread, run, prompt, session, signal, progress, current)
+            : await executeCodex(this.store, thread, run, this.options, signal, prompt, progress, session, conversation);
+        }
       } catch (error) {
         // A tool-capability failure must stay visible. Retrying without the
         // session silently removes chat tools and restores unrelated CLI tools.
