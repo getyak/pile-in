@@ -689,6 +689,12 @@ The response contains `{node,connections}` without credentials. Repeated enrollm
 
 ## Personal workspace recovery
 
+Desktop transport failures return status 503 with code `personal_runtime_unavailable`. The local host can supply a `workspace_stopped`, `workspace_unreachable`, `workspace_timeout` or `workspace_invalid_response` hint. The renderer maps a rejected desktop bridge call for a probe to `workspace_ipc`. A rejected bridge, timeout or unreadable response alone does not trigger a worker restart.
+
+Only desktop GET probes for `/api/health` and `/api/bootstrap?discover=0` may retry one transport failure within a shared 15-second request deadline on the same owned worker. Other requests keep their 45-second deadline. HTTP errors, invalid JSON, expired requests and writes are never replayed by this transport.
+
+The private workspace file `workspace-connection.json` records up to 24 recent transitions from the latest session with a failure. Each entry has only a timestamp, stage, outcome and elapsed milliseconds. Healthy polling alone does not create a file. The log stays local and is independent of chat and account history.
+
 A blocked native service restore returns HTTP-style status 503 on personal requests with error code `native_restore_failed`. The optional `hint` is `credentials_unavailable` when secure storage is unavailable and `restore_failed` for other restoration failures. The renderer reads the bootstrap result again after a restart attempt. Concurrent recovery attempts share service restoration, host restart, idempotent registration and catalog sync. Recovery does not repeat sign-ins or resend tasks.
 
 ## Personal desktop device sharing

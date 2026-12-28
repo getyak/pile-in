@@ -12,6 +12,14 @@ describe("workspace feedback", () => {
     expect(workspaceIssue(new RequestError("", "permission_denied", 403))).toBeUndefined();
   });
 
+  it.each([
+    ["workspace_timeout", "timeout"], ["workspace_ipc", "bridge"], ["workspace_stopped", "stopped"],
+    ["workspace_invalid_response", "invalidResponse"], ["unknown", "offline"],
+  ])("only uses a recognized workspace hint for %s", (hint, issue) => {
+    expect(workspaceIssue(new RequestError("", "personal_runtime_unavailable", 503, { hint }))).toBe(issue);
+    expect(workspaceIssue(new RequestError("", "permission_denied", 403, { hint }))).toBeUndefined();
+  });
+
   it.each(["en", "zh-Hans", "zh-Hant", "ja"] as const)("keeps recovery copy local and hides diagnostic wrappers in %s", locale => {
     setActiveLocale(locale);
     const prefix = "Error invoking remote method 'agentstudio:personal:restart': Error: ";

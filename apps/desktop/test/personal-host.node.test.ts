@@ -98,6 +98,56 @@ describe("owned personal runtime", () => {
     expect((await response).status).toBe(503); expect(requests).toBe(0); expect(f.children[0]!.killed).toBe(1);
   });
 
+  it("recovers a dropped bootstrap once without logging any response data", async () => {
+    let reads = 0;
+    const f = await fixture((_request, response) => {
+      if (++reads === 1) return response.destroy();
+      response.end('{"private":"synthetic response"}');
+    });
+    const result = await f.host.request({ path: "/api/bootstrap?discover=0", method: "GET" });
+    expect(result.status).toBe(200);
+    expect(reads).toBe(2);
+    expect(f.children).toHaveLength(1);
+    const file = join(f.directory, "personal", "workspace-connection.json");
+    const trace = await readFile(file, "utf8");
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(trace).not.toMatch(/synthetic|private|127\.0\.0\.1|discover/);
+    expect(JSON.parse(trace)).toEqual(["workspace_unreachable", "recovered"].map(outcome =>
+      ({ at: expect.any(String), stage: "bootstrap", outcome, elapsedMs: expect.any(Number) })));
+  });
+
+  it("bounds retries to the same worker and does not replay non-probe reads", async () => {
+    let reads = 0;
+    const f = await fixture((_request, response) => {
+      reads++;
+      if (reads === 4) f.children[0]!.emit("exit", 1);
+      response.destroy();
+    });
+    const probe = { method: "GET", path: "/api/health" } as const;
+    expect((await f.host.request(probe)).status).toBe(503);
+    expect(reads).toBe(2);
+    expect((await f.host.request({ path: "/api/contacts", method: "GET" })).status).toBe(503);
+    expect(reads).toBe(3);
+    expect(await f.host.request(probe)).toMatchObject({ status: 503, body: { error: { hint: "workspace_stopped" } } });
+    expect(reads).toBe(4);
+  });
+
+  it("keeps invalid responses and expired probes distinct without replay", async () => {
+    let reads = 0;
+    const f = await fixture((_request, response) => { reads++; response.end("private diagnostic"); });
+    const probe = { method: "GET", path: "/api/bootstrap?discover=0" } as const;
+    expect(await f.host.request(probe)).toMatchObject({ status: 503, body: { error: { hint: "workspace_invalid_response" } } });
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(AbortSignal.abort());
+    try {
+      expect(await f.host.request(probe)).toMatchObject({ status: 503, body: { error: { hint: "workspace_timeout" } } });
+      expect(timeout).toHaveBeenCalledWith(15_000);
+    } finally { timeout.mockRestore(); }
+    expect(reads).toBe(1);
+    const trace = await readFile(join(f.directory, "personal", "workspace-connection.json"), "utf8");
+    expect(trace).not.toContain("private diagnostic");
+    expect(JSON.parse(trace)).toHaveLength(2);
+  });
+
   it("does not replay an accepted POST and bounds automatic utility restarts", async () => {
     let writes = 0;
     const f = await fixture((request, response) => {

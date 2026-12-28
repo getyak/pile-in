@@ -260,7 +260,7 @@ function createWindow() {
   windowShown = false;
   win.once("ready-to-show", () => {
     windowShown = true;
-    if (automation.visible) win.show();
+    if (automation.visible && !quitting) win.show();
   });
   // On macOS closing the window only hides it: the app keeps syncing in the
   // background, so notifications and the Dock badge keep working.
@@ -389,7 +389,7 @@ function showMobilePairingPrompt(prompt: MobilePairingPrompt | null) {
 }
 
 function focusWindow() {
-  if (!automation.visible) return;
+  if (quitting || !automation.visible) return;
   if (!mainWindow) createWindow();
   else {
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -652,7 +652,10 @@ function registerPersonalIpc() {
     event.returnValue = fromPersonal(event) ? { platform: process.platform, version: __APP_VERSION__, testMode: workspaceProfile.testMode } : null;
   });
   ipcMain.handle(PERSONAL_IPC.request, async (event, input: unknown) => {
-    if (!fromPersonal(event) || !personalHost || switchingWorkspace) throw new Error("forbidden");
+    if (!fromPersonal(event) || !personalHost || switchingWorkspace) {
+      if (!quitting && event.sender === mainWindow?.webContents) personalHost?.diagnostics.record("ipc", "rejected");
+      throw new Error("forbidden");
+    }
     await personalStartup;
     if (personalStartupFailed) return { status: 503, body: { error: { code: "native_restore_failed",
       hint: personalStartupFailed, message: t(personalStartupFailed === "credentials_unavailable"
@@ -912,6 +915,13 @@ async function switchTestWorkspace(action: unknown) {
   } catch (error) { switchingWorkspace = false; throw error; }
 }
 
+// IPC stops accepting work at this point. Do not leave an interactive inbox
+// offering Reconnect while the worker and its connectors finish draining.
+function beginQuit() {
+  quitting = true;
+  if (personalMode && mainWindow && !mainWindow.isDestroyed()) mainWindow.hide();
+}
+
 function closeOwnedResources() {
   return shutdownPromise ??= (async () => {
     personalNotifications?.stop();
@@ -1024,7 +1034,7 @@ function configureUpdates() {
         await stageMacUpdate(release, file.path);
         rememberUpdateConversation(version, release.version);
         // The updater closes windows before Electron emits before-quit.
-        quitting = true;
+        beginQuit();
         await closeOwnedResources().catch(() => {});
         shutdownComplete = true;
         // A native handoff can fail even after it has closed the windows.
@@ -1281,7 +1291,7 @@ if (!gotLock) {
       .then(() => personalHost?.updateWorkspaceMatrixConnection(matrixHost?.workspaceMatrixConnection(matrixDiscoveryOrigin)))
       .catch(() => { /* The Matrix view exposes restoration errors. */ });
     app.on("activate", () => {
-      if (!automation.visible) return;
+      if (quitting || !automation.visible) return;
       // Connector windows are hidden but count as windows; check ours. It may
       // be hidden after a close; before its first show, ready-to-show shows it.
       if (!mainWindow) createWindow();
@@ -1297,7 +1307,7 @@ if (!gotLock) {
     event.preventDefault();
     if (updatePreparing) { quitRequestedDuringUpdate = true; return; }
     if (quitting) return;
-    quitting = true;
+    beginQuit();
     showMobilePairingPrompt(null);
     updater?.close();
     void closeOwnedResources().catch(() => {}).finally(() => { shutdownComplete = true; app.quit(); });

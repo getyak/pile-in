@@ -1,10 +1,19 @@
 import { t } from "@agentstudio/i18n";
 import { RequestError } from "./friends-diagnostics";
 
-export type WorkspaceIssue = "credentials" | "restoreFailed" | "offline";
+export type WorkspaceIssue = "credentials" | "restoreFailed" | "offline" | "bridge" | "timeout" | "stopped" | "invalidResponse";
 
 export function workspaceIssue(error: unknown): WorkspaceIssue | undefined {
-  if (!(error instanceof RequestError) || error.code === "personal_runtime_unavailable") return "offline";
+  if (!(error instanceof RequestError)) return "offline";
+  if (error.code === "personal_runtime_unavailable") {
+    switch (error.hint) {
+      case "workspace_ipc": return "bridge";
+      case "workspace_timeout": return "timeout";
+      case "workspace_stopped": return "stopped";
+      case "workspace_invalid_response": return "invalidResponse";
+      default: return "offline";
+    }
+  }
   if (error.code === "native_restore_failed") return error.hint === "credentials_unavailable" ? "credentials" : "restoreFailed";
 }
 

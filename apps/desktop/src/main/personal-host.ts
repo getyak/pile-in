@@ -4,6 +4,7 @@ import { basename, dirname, join, isAbsolute } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { UtilityProcess } from "electron";
 import { isArtifactId, readPersonalRequest, type ExecutionProjectChoice, type PersonalChange, type PersonalRequest, type PersonalResponse, type PersonalSaveResult } from "../shared/personal-api";
+import { WorkspaceDiagnostics, type WorkspaceFailure } from "./workspace-diagnostics";
 import { desktopLocale, t } from "../shared/locale";
 import type { readReceivedAgentCard } from "./received-agent-card";
 
@@ -153,7 +154,9 @@ type HostOptions = {
 };
 
 const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
-const unavailable = (message: string): PersonalResponse => ({ status: 503, body: { error: { code: "personal_runtime_unavailable", message } } });
+const unavailable = (message: string, hint?: WorkspaceFailure): PersonalResponse => ({
+  status: 503, body: { error: { code: "personal_runtime_unavailable", message, ...(hint && { hint }) } },
+});
 
 /** Owns exactly one utility and one profile. It never attaches to a discovered port. */
 export class PersonalHost {
@@ -180,7 +183,11 @@ export class PersonalHost {
   /** The last failure, rendered in the language the main process owns. */
   private get errorText(): string { return this.error ?? t("desktopstatus.host.notStarted"); }
 
-  constructor(private readonly options: HostOptions) {}
+  readonly diagnostics: WorkspaceDiagnostics;
+
+  constructor(private readonly options: HostOptions) {
+    this.diagnostics = new WorkspaceDiagnostics(options.dataDir);
+  }
 
   private readIdentity(child: OwnedChild): UtilityIdentity | null {
     if (!child.pid) return null;
@@ -283,6 +290,7 @@ export class PersonalHost {
         this.options.onMobilePairingPrompt?.(null);
         this.child = null; this.origin = null;
         if (this.expected.has(child) || this.state === "stopping" || this.shutdownRequested) return;
+        this.diagnostics.record("runtime", "workspace_stopped");
         this.error = t("desktopstatus.host.stopped");
         if (this.autoRestarts < 1) {
           this.autoRestarts++; this.state = "idle";
@@ -363,21 +371,39 @@ export class PersonalHost {
   }
 
   private async sendRequest(request: PersonalRequest): Promise<PersonalResponse> {
-    try { await this.start(); } catch { return unavailable(this.errorText); }
-    const origin = this.origin;
-    if (!origin || this.state !== "ready") return unavailable(this.errorText);
-    try {
-      const response = await fetch(`${origin}${request.path}`, {
-        method: request.method, redirect: "error", signal: AbortSignal.timeout(45_000),
-        headers: { Accept: "application/json", "Accept-Language": desktopLocale(), ...(request.body === undefined ? {} : { "Content-Type": "application/json" }) },
-        ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
-      });
-      const body = await response.json() as unknown;
-      if (request.path === "/api/health" && body && typeof body === "object") return { status: response.status, body: { ...body, desktopRuntime: this.runtime } };
-      return { status: response.status, body };
-    } catch {
-      // The original POST may already be accepted. Never repeat it here.
-      return unavailable(t("desktopstatus.workspace.responseUnconfirmed"));
+    const probe = request.method !== "GET" ? undefined : request.path === "/api/health" ? "health"
+      : request.path === "/api/bootstrap?discover=0" ? "bootstrap" : undefined;
+    const started = performance.now();
+    const failed = (hint: WorkspaceFailure, message = this.errorText) => {
+      if (probe && !this.shutdownRequested) this.diagnostics.record(probe, hint, performance.now() - started);
+      return unavailable(message, hint);
+    };
+    try { await this.start(); } catch { return failed("workspace_stopped"); }
+    const { origin, child } = this;
+    if (!origin || this.state !== "ready") return failed("workspace_stopped");
+    const signal = AbortSignal.timeout(probe ? 15_000 : 45_000);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const response = await fetch(`${origin}${request.path}`, {
+          method: request.method, redirect: "error", signal,
+          headers: { Accept: "application/json", "Accept-Language": desktopLocale(), ...(request.body === undefined ? {} : { "Content-Type": "application/json" }) },
+          ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+        });
+        const body = await response.json() as unknown;
+        if (probe === "bootstrap" && response.ok && this.child === child)
+          this.diagnostics.record(probe, "recovered", performance.now() - started);
+        if (request.path === "/api/health" && body && typeof body === "object") return { status: response.status, body: { ...body, desktopRuntime: this.runtime } };
+        return { status: response.status, body };
+      } catch (error) {
+        const message = t("desktopstatus.workspace.responseUnconfirmed");
+        if (signal.aborted) return failed("workspace_timeout", message);
+        if (this.child !== child || this.origin !== origin || this.state !== "ready") return failed("workspace_stopped", message);
+        if (error instanceof SyntaxError) return failed("workspace_invalid_response", message);
+        // Allow one fresh read after a dropped socket, within the same deadline
+        // and worker. A write may already have been accepted. Never replay it.
+        if (!probe || attempt || !(error instanceof TypeError)) return failed("workspace_unreachable", message);
+        this.diagnostics.record(probe, "workspace_unreachable", performance.now() - started);
+      }
     }
   }
 
