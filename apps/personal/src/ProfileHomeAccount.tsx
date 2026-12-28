@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { ArrowLeft, Eye, Link2, Pencil, Settings2, UserPlus } from "lucide-react";
@@ -47,7 +47,17 @@ export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatr
   const profile = state?.socialProfile;
   const signedIn = status === "signed-in" && !!person;
   const canSignIn = status === "signed-out" || status === "expired";
+  const navigation = useRef<Partial<Record<Section, HTMLButtonElement | null>>>({});
+  const pendingFocus = useRef<Section | null>(null);
+  const link = (section: Section) => (button: HTMLButtonElement | null) => { navigation.current[section] = button; };
+  useLayoutEffect(() => {
+    // Restore focus only after an explicit navigation, never on a background account refresh.
+    const target = pendingFocus.current;
+    pendingFocus.current = null;
+    if (target) navigation.current[target]?.focus();
+  }, [selection]);
   const setSection = (section: Section) => {
+    pendingFocus.current = section === "home" ? selection.section : "home";
     setSelection({ section, profileCode: signedIn ? person?.code : undefined });
     setConfirmSignOut(false);
   };
@@ -61,7 +71,7 @@ export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatr
   const displayName = signedIn ? person.name : owner.name === "你" ? t("profile.home.workspaceName") : owner.name;
 
   return <div className="im-my-account" data-testid="im-me-account" data-status={status}>
-    {current !== "home" && <button type="button" className="im-text-button" data-testid="im-me-home" onClick={goHome}><ArrowLeft size={16} />{t("profile.back")}</button>}
+    {current !== "home" && <button type="button" className="im-text-button" ref={link("home")} data-testid="im-me-home" onClick={goHome}><ArrowLeft size={16} />{t("profile.back")}</button>}
     {waiting ? signIn : current === "share" && signedIn ? <section className="friends-card">
       <h3>{t("profile.share.title")}</h3>
       <p className="im-my-description">{t("profile.share.hint")}</p>
@@ -95,8 +105,8 @@ export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatr
       <section className="friends-card im-my-account-status" data-testid={signedIn ? "friends-account-signed-in" : undefined}>
         <div className="im-my-account-heading">
           <div><h3>{t("profile.home.accountTitle")}</h3><span className="im-my-account-state" role="status">{label}</span></div>
-          {signedIn && <button type="button" className="im-text-button" data-testid="im-me-account-settings" onClick={() => setSection("account")}><Settings2 size={15} />{t("profile.home.manage")}</button>}
-          {canSignIn && <button type="button" className="friends-button primary" data-testid="im-me-sign-in" onClick={() => setSection("login")}>{t(status === "expired" ? "profile.home.signInAgain" : "profile.home.signIn")}</button>}
+          {signedIn && <button type="button" className="im-text-button" ref={link("account")} data-testid="im-me-account-settings" onClick={() => setSection("account")}><Settings2 size={15} />{t("profile.home.manage")}</button>}
+          {canSignIn && <button type="button" className="friends-button primary" ref={link("login")} data-testid="im-me-sign-in" onClick={() => setSection("login")}>{t(status === "expired" ? "profile.home.signInAgain" : "profile.home.signIn")}</button>}
           {status === "offline" && <button type="button" className="friends-button" data-testid="im-me-account-retry" onClick={onRetry}>{t("common.retry")}</button>}
         </div>
         {description && <p className="im-my-description">{description}</p>}
@@ -104,11 +114,11 @@ export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatr
         {signedIn && <ShareField label={t("profile.share.myCode")} value={person.code} testId="friends-my-code" onCopied={onNotice} copyOnClick />}
       </section>
       {(signedIn || canSignIn || hasMatrix || status === "legacy" && state?.profile) && <div className="friends-actions im-my-account-actions">
-        {(signedIn || canSignIn) && <button type="button" className="friends-button primary" data-testid="im-me-share" onClick={() => setSection("share")}><Link2 size={16} />{t("profile.share.title")}</button>}
+        {(signedIn || canSignIn) && <button type="button" className="friends-button primary" ref={link("share")} data-testid="im-me-share" onClick={() => setSection("share")}><Link2 size={16} />{t("profile.share.title")}</button>}
         <button type="button" className="friends-button" data-testid="im-me-add-friend" onClick={onAddFriend}><UserPlus size={16} />{t("profile.home.addFriend")}</button>
         {signedIn && profile && <>
-          <button type="button" className="friends-button" data-testid="im-me-preview-open" onClick={() => { setAudience("visitor"); setSection("preview"); }}><Eye size={16} />{t("profile.home.preview")}</button>
-          <button type="button" className="im-text-button" data-testid="friends-profile-edit" onClick={() => setSection("edit")}><Pencil size={15} />{t("profile.home.edit")}</button>
+          <button type="button" className="friends-button" ref={link("preview")} data-testid="im-me-preview-open" onClick={() => { setAudience("visitor"); setSection("preview"); }}><Eye size={16} />{t("profile.home.preview")}</button>
+          <button type="button" className="im-text-button" ref={link("edit")} data-testid="friends-profile-edit" onClick={() => setSection("edit")}><Pencil size={15} />{t("profile.home.edit")}</button>
         </>}
       </div>}
     </>}

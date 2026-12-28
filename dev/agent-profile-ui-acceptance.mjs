@@ -550,6 +550,27 @@ try {
   await expect(page.getByTestId('im-me-identity')).toContainText('测试账号');
   const friendCode = page.getByTestId('friends-my-code');
   await expect(friendCode).toHaveValue('AR-1111-2222-3333');
+  const profileSize = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const backToCard = page.getByTestId('im-me-home');
+  for (const id of ['friends-my-code', 'friends-my-code-copy', 'im-me-account-settings', 'im-me-share',
+    'im-me-add-friend', 'im-me-preview-open', 'friends-profile-edit']) {
+    const box = await page.getByTestId(id).boundingBox();
+    assert.ok(box && box.height >= 44 && box.width >= 44, `${id} needs a 44px target`);
+  }
+  assert.ok(await page.getByTestId('im-me').evaluate(node => node.scrollWidth <= node.clientWidth));
+  for (const id of ['im-me-account-settings', 'im-me-preview-open', 'im-me-share', 'friends-profile-edit']) {
+    const entry = page.getByTestId(id);
+    await entry.press('Enter');
+    await expect(backToCard).toBeFocused();
+    await expect(backToCard).toBeInViewport();
+    assert.ok((await backToCard.boundingBox()).height >= 44);
+    await backToCard.press('Enter');
+    await expect(entry).toBeFocused();
+    await expect(entry).toBeInViewport();
+  }
+  check('The narrow profile keeps account actions reachable and returns keyboard focus to each opener');
+  await page.setViewportSize(profileSize);
   await friendCode.click();
   await expect(page.getByTestId('friends-notice')).toContainText('已复制');
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'AR-1111-2222-3333');

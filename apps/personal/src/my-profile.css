@@ -9,7 +9,11 @@
 .im-my-visibility-label { margin: 3px 0 9px; color: var(--im-muted); font-size: 12px; line-height: 1.45; }
 .im-my-agent-row { display: flex; align-items: center; gap: 8px; }
 .im-my-agent-row .im-my-row { flex: 1; min-width: 0; }
-.im-my-section-heading .im-text-button { min-height: var(--pile-control-size); }
+.im-my-content :is(.im-text-button, .friends-copy-value, .friends-field .friends-button) {
+  min-width: var(--pile-control-size);
+  min-height: var(--pile-control-size);
+}
+.im-my-content .im-text-button { justify-content: center; }
 .im-my-agent-row .im-setting-switch { margin-inline-end: 4px; }
 .im-my-other-agents h4 { margin: 10px 0 4px; color: var(--im-muted); font-size: 11px; }
 .im-my-row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; width: 100%; text-align: start; border-radius: 8px; color: var(--im-muted); }
@@ -47,7 +51,17 @@
 .im-my-account-status { background: var(--im-hover); }
 .im-my-account p, .im-my-crypto p { margin: 0; }
 .im-my-description { color: var(--im-muted); font-size: 12px; line-height: 1.5; }
-.im-my-account-actions { gap: 6px; }
+.im-my-account .friends-row:has(> .friends-copy-value) { flex-wrap: wrap; }
+.im-my-account .friends-row > .friends-copy-value {
+  flex: 1 1 calc(17ch + 16px);
+  padding-inline: 6px;
+  font: 13px ui-monospace, "SFMono-Regular", Menlo, monospace;
+  direction: ltr;
+}
+.im-my-account-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.im-my-account-actions > button { overflow-wrap: anywhere; }
+.im-my-account-actions > button:only-child { grid-column: 1 / -1; }
+.im-my-account-actions svg { flex-shrink: 0; }
 .im-my-account button[aria-pressed="true"] { color: var(--im-blue); background: var(--im-blue-soft); }
 .im-my-crypto { display: grid; gap: 8px; border-top: 1px solid var(--im-line); padding-top: 12px; }
 .im-my-agent-source { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; font-size: 12px; color: var(--im-muted); }
