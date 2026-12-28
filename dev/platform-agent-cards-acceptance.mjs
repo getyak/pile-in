@@ -54,7 +54,11 @@ try {
   const page = nativePage || await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on('pageerror', error => errors.push(error.message));
   if (!native) await page.goto(`http://127.0.0.1:${peer.address().port}`); else await page.reload();
-  const open = async () => { await page.getByTestId('im-nav-agents').click(); await page.getByTestId(`im-contact-connection_${added.connections[0].id}`).click(); };
+  const contactId = `im-contact-connection_${added.connections[0].id}`;
+  const open = async () => {
+    await page.getByTestId('im-nav-agents').click();
+    await page.getByTestId(contactId).click();
+  };
   await open();
   expect(await page.getByTestId('im-start-chat').evaluate(button =>
     Boolean(button.compareDocumentPosition(document.querySelector('[data-testid="im-agent-card"]')) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -130,9 +134,21 @@ try {
   }
   await api(host, '/sharing', { enabled: false });
   try { await api(peer, `/nodes/${added.node.id}/check`, {}); } catch { /* Keep the failed observation. */ }
-  await page.reload(); await open();
+  await page.reload();
+  await page.getByTestId('im-nav-agents').click();
+  // With another Agent available, the offline group starts collapsed.
+  const offline = page.getByTestId('im-agent-group-offline');
+  const offlineContact = offline.getByTestId(contactId);
+  await expect(offlineContact).toHaveCount(1);
+  if (await offline.getAttribute('open') === null) {
+    await checkTargets(offline, 'im-agent-group-offline-toggle');
+    await offline.getByTestId('im-agent-group-offline-toggle').press('Enter');
+  }
+  await expect(offlineContact).toBeVisible();
+  await offlineContact.click();
   await expect(page.getByTestId('im-agent-card-source')).toContainText('上次读取');
   await expect(page.getByTestId('im-agent-card-model')).toHaveText(model);
+  await page.getByTestId('im-contact-business-card').screenshot({ path: join(output, 'remote-card-offline.png') });
   if (browser) {
     localWeeklyQuota = true;
     model = 'gpt-6.2-sol';
