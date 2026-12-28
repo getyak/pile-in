@@ -53,7 +53,7 @@ try {
   await expect(page.getByTestId('im-attach-image')).toBeEnabled();
   await expect(page.getByTestId('im-record')).toBeVisible();
   const image = { name: 'Screenshot.png', mimeType: 'image/png',
-    buffer: await row.screenshot() };
+    buffer: await page.screenshot() };
   const note = { name: 'Notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Meeting notes') };
   const file = { name: 'Review.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') };
   await editor.fill('看一下这几份资料');
@@ -106,6 +106,15 @@ try {
   await expect(send).toBeEnabled();
   await editor.press('Enter');
   await expect(page.getByTestId('im-message-attachment')).toHaveCount(4, { timeout: 20000 });
+  // A large screenshot must align with the trailing edge of the bubble.
+  // Its intrinsic width can otherwise leave hundreds of pixels of blank space.
+  const standalone = page.getByTestId('web-owned-chat-message').filter({ has: page.getByTestId('im-message-attachment') }).last();
+  const shot = standalone.getByTestId('chat-inline-image');
+  await expect(shot).toBeInViewport({ ratio: 0.99 });
+  await expect.poll(async () => {
+    const [imageBox, bubble] = await Promise.all([shot.boundingBox(), standalone.boundingBox()]);
+    return imageBox && bubble ? Math.abs(imageBox.x + imageBox.width - bubble.x - bubble.width) : Infinity;
+  }).toBeLessThan(2);
   const last = (await api('threads/' + id)).messages.filter(m => m.role === 'user');
   assert.equal(last.length, 2);
   assert.equal(last[1].text, '');

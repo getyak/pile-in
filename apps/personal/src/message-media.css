@@ -115,7 +115,10 @@
   background: transparent;
   color: var(--im-ink, var(--web-ink));
 }
-.web-user-message > .chat-media .chat-media-open { max-width: min(100%, 360px); }
+/* Bound the wrapper too. A wide original otherwise sizes the bubble even
+   when the button is already capped, leaving a gap beside the sender. */
+.web-user-message > .chat-media { max-width: min(100%, 360px); }
+.web-user-message > .chat-media .chat-media-open { margin-inline-start: auto; }
 .web-user-message > :is(.chat-media, .chat-album) ~ .prose {
   max-width: 100%;
   padding: 8px 13px;

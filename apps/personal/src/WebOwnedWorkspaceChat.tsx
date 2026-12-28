@@ -353,18 +353,19 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
     }
   }, [outgoing, thread]);
 
-  // A local confirmation can arrive after the last synced message.
-  const hasFriendOperations = Boolean(localControls?.friendOperations);
+  // Local confirmations and decoded media can resize the latest turn after
+  // it was appended. Respect readers who already scrolled up.
+  const watchContentSize = Boolean(localControls?.friendOperations || localControls?.files);
   useLayoutEffect(() => {
     const pane = timeline.current;
     const content = pane?.firstElementChild;
-    if (!hasFriendOperations || !pane || !content || typeof ResizeObserver === "undefined") return;
+    if (!watchContentSize || !pane || !content || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (stickToBottom.current) pane.scrollTop = pane.scrollHeight;
     });
     observer.observe(content);
     return () => observer.disconnect();
-  }, [hasFriendOperations, threadId]);
+  }, [watchContentSize, threadId]);
 
   // Live-only capabilities never derive authority from an archived response.
   useEffect(() => {
