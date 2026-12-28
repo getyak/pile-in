@@ -74,6 +74,7 @@
   .im-local-secondary > button { flex-direction: column; gap: 4px; padding: 6px 3px; font-size: 12px; }
 }
 .im-local-picker :is(button, .im-local-other > summary) { min-height: var(--pile-control-size, 44px); }
+.im-local-picker .im-text-button { min-width: var(--pile-control-size, 44px); justify-content: center; }
 
 .im-local-model-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .im-local-model-line .im-text-button { font-size: 12px; padding: 0; }
