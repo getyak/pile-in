@@ -1,6 +1,8 @@
 /* Compact conversation shortcuts leave the timeline room to read. */
 .im-app { grid-template-columns: 66px clamp(252px, 22vw, 288px) minmax(0, 1fr); background: color-mix(in srgb, var(--im-sidebar) 86%, var(--im-line)); }
-.im-native { grid-template-rows: 42px minmax(0, 1fr); }
+/* Reserve the same title bar with or without a notice so the editor stays put. */
+.im-native,
+.im-app:not(.im-native):has(> .im-notices) { grid-template-rows: calc(var(--pile-control-size) + 4px) minmax(0, 1fr); }
 .im-window-drag { grid-column: 1 / -1; grid-row: 1; -webkit-app-region: drag; }
 .im-native > .im-rail, .im-native > .im-list-panel, .im-native > .im-main { grid-row: 2; }
 .im-native .im-header, .im-native .im-conversation-header { min-height: 70px; }
@@ -171,8 +173,11 @@
   .im-rail .im-rail-drag { height: 8px; }
   .im-rail .im-owner { flex: none; margin-bottom: 4px; }
   .im-rail-pages { gap: 3px; }
-  .im-nav-item, .im-rail-bottom .im-icon { flex: none; height: 36px; }
+  .im-nav-item { flex: none; height: 36px; }
   .im-rail-bottom { flex: none; gap: 4px; padding-top: 4px; }
+}
+@media (max-height: 599px) {
+  .im-rail-bottom .im-icon { height: 36px; }
 }
 @media (max-height: 475px) {
   .im-rail { padding-bottom: 4px; }
@@ -213,10 +218,9 @@
 
 /* Keep the Mac title bar draggable outside the notice, including either side
    of the controls. Browser windows reserve one compact row above both panes. */
-.im-app:not(.im-native):has(> .im-notices) { grid-template-rows: 40px minmax(0, 1fr); }
 .im-notices {
   grid-area: 1 / 1 / 2 / -1; min-width: 0; z-index: 12; align-self: start; justify-self: center;
-  margin-top: 5px; max-width: min(680px, calc(100% - 16px)); -webkit-app-region: no-drag;
+  margin-top: 2px; max-width: min(680px, calc(100% - 16px)); -webkit-app-region: no-drag;
 }
 .im-native .im-notices { max-width: min(680px, calc(100% - 224px)); }
 .im-notice-surface {
@@ -224,15 +228,15 @@
   background: var(--im-paper); box-shadow: var(--im-row-shadow); color: var(--im-ink); font-size: 12px;
 }
 .im-notice-items { min-width: 0; flex: 1; }
-.im-notice { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 2px 5px 2px 11px; }
+.im-notice { display: flex; align-items: center; gap: 8px; min-width: 0; padding-inline: 11px 5px; }
 .im-notice-icon { display: flex; flex: none; color: var(--attention); }
 .im-notice[role="alert"] .im-notice-icon { color: var(--danger); }
 .im-notice-copy { min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .im-notices button:is(.im-notice-more, .im-notice-close) {
   color: var(--im-muted); display: inline-flex; gap: 3px; align-items: center; justify-content: center;
-  border-radius: 7px; min-width: 28px; height: 28px; padding-inline: 5px; flex: none;
+  border-radius: 7px; min-width: var(--pile-control-size); height: var(--pile-control-size); padding-inline: 5px; flex: none;
 }
-.im-notice-more { margin: 2px 4px 2px 0; font-size: 12px; }
+.im-notice-more { margin-inline-end: 4px; font-size: 12px; }
 .im-notice-more[aria-expanded=true] svg { transform: rotate(180deg); }
 .im-notice-surface[data-open=true] { width: min(540px, 95vw); max-width: 100%; box-shadow: 0 6px 24px rgb(20 40 60 / 16%), inset 0 0 0 1px var(--im-line); }
 .im-notice-surface[data-open=true] .im-notice-items { max-height: 45dvh; overflow: auto; }

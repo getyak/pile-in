@@ -6,6 +6,16 @@ import { tmpdir } from 'node:os';
 import { createPersonalServer } from '../apps/personal/server/index.mjs';
 
 const { chromium, expect } = createRequire(new URL('../apps/desktop/package.json', import.meta.url))('@playwright/test');
+async function checkRecoveryAction(control) {
+  await expect(control).toBeInViewport({ ratio: 1 });
+  const box = await control.boundingBox();
+  expect(Math.min(box.width, box.height), control.toString()).toBeGreaterThanOrEqual(44);
+  expect(await control.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }), control.toString()).toBe(true);
+}
+
 const root = resolve(process.env.AGENTROOM_EVIDENCE_DIR || 'output/playwright/workspace-feedback');
 await mkdir(root, { recursive: true });
 const output = await mkdtemp(join(root, 'feedback-'));
@@ -57,12 +67,13 @@ try {
   const retry = await by('im-account-retry').boundingBox();
   expect(sync.y + sync.height).toBeLessThanOrEqual((await by('im-list-scroll').boundingBox()).y);
   expect(retry.x + retry.width).toBeLessThanOrEqual(sync.x + sync.width);
-  expect(retry.height).toBeGreaterThanOrEqual(24);
+  await checkRecoveryAction(by('im-account-retry'));
   await capture('01-account');
   const before = await by('im-main').boundingBox();
   await page.evaluate(() => { window.fixture.disconnected = true; window.dispatchEvent(new Event('focus')); });
   const reconnect = by('im-reconnect');
   await expect(reconnect).toBeVisible();
+  await checkRecoveryAction(reconnect);
   await reconnect.click();
   await expect.poll(() => page.evaluate(() => window.fixture.restarts)).toBe(1);
   await expect(reconnect).toBeEnabled();
@@ -70,6 +81,10 @@ try {
   expect(await by('im-main').boundingBox()).toEqual(before);
   const status = await by('im-notices').boundingBox();
   expect(status.y + status.height).toBeLessThanOrEqual(before.y);
+  expect(await by('im-window-drag').evaluate(drag => {
+    const box = drag.getBoundingClientRect();
+    return [box.left + 100, box.right - 100].every(x => document.elementFromPoint(x, box.y + box.height / 2) === drag);
+  })).toBe(true);
   await expect(by('im-error')).toHaveCount(0);
   await expect(by('im-account-sync')).toHaveCount(0);
   await expect(by('im-connection-warning')).toContainText(/keychain/i);
@@ -77,6 +92,7 @@ try {
   await page.setViewportSize({ width: 760, height: 600 });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.evaluate(() => { window.fixture.hold = true; });
+  await checkRecoveryAction(reconnect);
   await reconnect.click();
   await expect(reconnect).toHaveAttribute('aria-busy', 'true');
   await expect(reconnect).toHaveAttribute('aria-disabled', 'true');
@@ -99,6 +115,7 @@ try {
   await focus();
   await expect(by('im-error')).toContainText('Some contacts');
   const more = by('im-notice-more');
+  await checkRecoveryAction(more);
   await more.click();
   await expect(more).toHaveAttribute('aria-expanded', 'true');
   await expect(by('im-dismiss-error')).toBeInViewport();
@@ -124,6 +141,7 @@ try {
   await by(/^im-chat-thr_/).first().click();
   await expect(by('im-error')).toContainText('Access to this chat changed.');
   await page.evaluate(() => { window.fixture.failRefresh = true; });
+  await checkRecoveryAction(by('im-refresh'));
   await by('im-refresh').click();
   await expect(by('im-refresh-status')).toContainText('Could not refresh');
   const refreshStatus = await by('im-refresh-status').boundingBox();
@@ -137,6 +155,8 @@ try {
   await expect(reconnect).toBeVisible();
   await expect(by('im-error')).toContainText('Access to this chat changed.');
   await capture('06-combined');
+  await checkRecoveryAction(by('im-dismiss-error'));
+  await expect(by('im-dismiss-error')).toHaveAccessibleDescription('Access to this chat changed.');
   await by('im-dismiss-error').click();
   await expect(by('im-error')).toHaveCount(0);
   await expect(reconnect).toBeVisible();
@@ -151,6 +171,10 @@ try {
   await expect(warning).toBeVisible();
   await expect(reconnect).toBeInViewport();
   await capture('07-unsaved');
+  await checkRecoveryAction(by('im-dismiss-local-warning'));
+  await expect(by('im-dismiss-local-warning')).toHaveAccessibleDescription(/Unsaved changes/);
+  await checkRecoveryAction(reconnect);
+  await checkRecoveryAction(more);
   await more.click();
   await expect(by('im-connection-warning')).toBeVisible();
   await expect(by('im-error')).toHaveCount(0);
@@ -181,6 +205,9 @@ try {
   const hidden = await skip.boundingBox();
   expect(hidden.y + hidden.height).toBeLessThanOrEqual(0);
   await expect(webReconnect).toBeInViewport({ ratio: 1 });
+  await checkRecoveryAction(webReconnect);
+  const compactBar = await webNotices.boundingBox();
+  expect(compactBar.y + compactBar.height).toBeLessThanOrEqual((await list.boundingBox()).y);
   await web.screenshot({ path: join(output, '09-compact.png') });
   await webReconnect.focus();
   await web.keyboard.press('Tab');
