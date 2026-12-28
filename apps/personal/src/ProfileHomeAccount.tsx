@@ -10,6 +10,7 @@ import { SocialProfileCard, SocialProfileEditor, type SocialProfileInput } from 
 import type { Contact } from "./types";
 
 type Section = "home" | "login" | "share" | "preview" | "edit" | "account";
+type Selection = { section: Section; profileCode?: string; focus?: Section };
 type Props = {
   owner: Contact;
   state: FriendsState | null;
@@ -38,7 +39,7 @@ const accountCopy = (status: ReturnType<typeof getProfileAccountStatus>) => ({
 
 export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatrix, origin, busy, signIn, inviteControls, accountPrivacy, diagnostic, onRetry, onAddFriend, onSave, onSignOut, onNotice }: Props) {
   useI18n();
-  const [selection, setSelection] = useState<{ section: Section; profileCode?: string }>({ section: startSignIn ? "login" : "home" });
+  const [selection, setSelection] = useState<Selection>({ section: startSignIn ? "login" : "home" });
   const [audience, setAudience] = useState<"visitor" | "friend">("visitor");
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const status = getProfileAccountStatus(state, offline);
@@ -48,20 +49,20 @@ export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatr
   const signedIn = status === "signed-in" && !!person;
   const canSignIn = status === "signed-out" || status === "expired";
   const navigation = useRef<Partial<Record<Section, HTMLButtonElement | null>>>({});
-  const pendingFocus = useRef<Section | null>(null);
   const link = (section: Section) => (button: HTMLButtonElement | null) => { navigation.current[section] = button; };
   useLayoutEffect(() => {
     // Restore focus only after an explicit navigation, never on a background account refresh.
-    const target = pendingFocus.current;
-    pendingFocus.current = null;
-    if (target) navigation.current[target]?.focus();
+    if (selection.focus) navigation.current[selection.focus]?.focus();
   }, [selection]);
   const setSection = (section: Section) => {
-    pendingFocus.current = section === "home" ? selection.section : "home";
-    setSelection({ section, profileCode: signedIn ? person?.code : undefined });
+    setSelection({ section, profileCode: signedIn ? person?.code : undefined, focus: "home" });
     setConfirmSignOut(false);
   };
-  const goHome = () => setSection("home");
+  const returnToCard = (focus: Section) => {
+    // A save can finish after the user has left and reopened the same section.
+    setSelection(active => active === selection ? { section: "home", focus } : active);
+  };
+  const goHome = () => returnToCard(selection.section);
   const section = selection.profileCode && selection.profileCode !== person?.code ? "home" : selection.section;
   const waiting = (section === "login" || section === "share") && canSignIn;
   const current = section === "login" && !waiting ? "home" : section;
@@ -94,7 +95,7 @@ export function ProfileHomeAccount({ owner, state, offline, startSignIn, hasMatr
       {accountPrivacy}
       {confirmSignOut ? <><p className="im-my-description">{t("profile.account.signOutHint")}</p>
         <div className="friends-actions">
-          <button type="button" className="friends-button primary" disabled={busy} data-testid="im-me-confirm-sign-out" onClick={() => void onSignOut().then(ok => { if (ok) goHome(); })}>{t("profile.account.confirmSignOut")}</button>
+          <button type="button" className="friends-button primary" disabled={busy} data-testid="im-me-confirm-sign-out" onClick={() => void onSignOut().then(ok => { if (ok) returnToCard("login"); })}>{t("profile.account.confirmSignOut")}</button>
           <button type="button" className="friends-button" disabled={busy} onClick={() => setConfirmSignOut(false)}>{t("common.cancel")}</button>
         </div></> : <button type="button" className="friends-button" disabled={busy} data-testid="friends-account-logout" onClick={() => setConfirmSignOut(true)}>{t("profile.account.signOut")}</button>}
     </section> : <>

@@ -129,7 +129,7 @@ export function SocialProfileCard({ profile, origin, actions, labels, peer, rost
 
 export function SocialProfileEditor({ profile, origin, busy, allowNameEdit, onSave, onCancel }: {
   profile: SocialProfile; origin: string; busy: boolean; allowNameEdit?: boolean;
-  onSave: (input: SocialProfileInput) => void; onCancel: () => void;
+  onSave: (input: SocialProfileInput) => Promise<unknown>; onCancel: () => void;
 }) {
   useI18n();
   const options = profile.options ?? [];
@@ -145,8 +145,10 @@ export function SocialProfileEditor({ profile, origin, busy, allowNameEdit, onSa
     .sort((a, b) => a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id));
   const update = (id: string, change: Partial<{ description: string; sample: string; link: string }>) =>
     setFeatured(current => current.map(agent => agent.id === id ? { ...agent, ...change } : agent));
-  const save = (event: FormEvent) => {
+  const [submitting, setSubmitting] = useState(false);
+  const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || submitting) return;
     const displayName = name?.trim();
     if (allowNameEdit && displayName === "") { setError(t("social.editor.nameRequired")); return; }
     const agents: SocialProfileInput["agents"] = [];
@@ -159,19 +161,24 @@ export function SocialProfileEditor({ profile, origin, busy, allowNameEdit, onSa
       agents.push({ ...agent, ...(target && target.kind === "card" && { cardToken: target.token }) });
     }
     setError("");
-    onSave({ bio, presence, agents, ...(allowNameEdit && displayName && displayName !== profile.person.name && { name: displayName }) });
+    setSubmitting(true);
+    try {
+      await onSave({ bio, presence, agents, ...(allowNameEdit && displayName && displayName !== profile.person.name && { name: displayName }) });
+    } finally {
+      setSubmitting(false);
+    }
   };
-  return <form className="social-editor" onSubmit={save} data-testid="friends-profile-editor">
-    {allowNameEdit && <label className="friends-field">{t("social.editor.nickname")}<input value={name ?? profile.person.name} maxLength={64} required
+  return <form className="social-editor" aria-busy={submitting} onSubmit={save} data-testid="friends-profile-editor">
+    {allowNameEdit && <label className="friends-field">{t("social.editor.nickname")}<input disabled={submitting} value={name ?? profile.person.name} maxLength={64} required
       autoComplete="nickname" onChange={event => setName(event.target.value)} data-testid="friends-profile-name" /></label>}
-    <label className="friends-field">{t("social.editor.bio")}<textarea rows={2} maxLength={160} value={bio}
+    <label className="friends-field">{t("social.editor.bio")}<textarea disabled={submitting} rows={2} maxLength={160} value={bio}
       onChange={event => setBio(event.target.value)} data-testid="friends-profile-bio" /></label>
-    <label className="friends-field">{t("social.editor.presence")}<select value={presence}
+    <label className="friends-field">{t("social.editor.presence")}<select disabled={submitting} value={presence}
       onChange={event => setPresence(event.target.value as Presence)} data-testid="friends-profile-presence-choice">
       <option value="hidden">{t("social.editor.presenceHidden")}</option><option value="online">{t("social.editor.presenceOnline")}</option><option value="busy">{t("social.editor.presenceBusy")}</option>
     </select></label>
     <small>{t("social.editor.visibleNote")}</small>
-    {featured.map((agent, index) => <fieldset key={agent.id} className="social-editor-agent">
+    {featured.map((agent, index) => <fieldset disabled={submitting} key={agent.id} className="social-editor-agent">
       <legend>{options.find(option => option.id === agent.id)?.name}{index === 0 && t("social.editor.featured")}</legend>
       <label className="friends-field">{t("social.editor.description")}<input maxLength={120} value={agent.description}
         onChange={event => update(agent.id, { description: event.target.value })} data-testid="friends-featured-description" /></label>
@@ -186,7 +193,7 @@ export function SocialProfileEditor({ profile, origin, busy, allowNameEdit, onSa
       </div>
     </fieldset>)}
     {featured.length < 3 && (choices.length ? <label className="friends-field">{t("social.editor.addFeatured")}
-      <select value="" data-testid="friends-featured-add" onChange={event => {
+      <select disabled={submitting} value="" data-testid="friends-featured-add" onChange={event => {
         if (event.target.value) {
           const id = event.target.value;
           setFeatured(current => [...current, { id, description: "", sample: "", link: "" }]);

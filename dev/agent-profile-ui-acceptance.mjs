@@ -15,6 +15,7 @@ await mkdir(output, { recursive: true });
 const checks = [], errors = [], mutations = [];
 let holdCatalog;
 let friendsSession = 'signed-in';
+let holdProfileSave;
 let friendIdentity = { code: 'AR-1111-2222-3333', name: '测试账号' };
 let onboardingComplete = true;
 let publishedInvite = null;
@@ -125,6 +126,11 @@ try {
         assert.equal(body.code, '728014');
         friendsSession = 'signed-in';
       }
+      if (body?.action === 'profile-update') {
+        assert.equal(body.actorCode, friendIdentity.code);
+        if (holdProfileSave) await holdProfileSave.promise;
+      }
+      if (body?.action === 'auth-logout') friendsSession = 'expired';
       if (body?.action === 'invite') {
         assert.equal(body.expectedProfileCode, 'AR-1111-2222-3333');
         publishedInvite = { id: body.clientId, url: 'https://friends.example.test/friends#invite=example', expiresAt: now };
@@ -591,8 +597,11 @@ try {
   await page.getByTestId('personal-modal-close').last().click();
   check('Me previews separate visitor and friend audiences, manages an invite, and focuses Add Friend');
 
-  friendsSession = 'expired';
   await page.getByTestId('im-profile').click();
+  await page.getByTestId('im-me-account-settings').click();
+  await page.getByTestId('friends-account-logout').click();
+  await page.getByTestId('im-me-confirm-sign-out').click();
+  await expect(page.getByTestId('im-me-sign-in')).toBeFocused();
   await expect(page.getByTestId('im-me-account')).toHaveAttribute('data-status', 'expired');
   await page.getByTestId('im-me-add-friend').click();
   await expect(page.getByTestId('friends-account-email')).toBeFocused();
@@ -640,6 +649,22 @@ try {
 
   await page.getByTestId('im-profile').click();
   await page.getByTestId('friends-profile-edit').click();
+  holdProfileSave = Promise.withResolvers();
+  const saveButton = page.getByTestId('friends-profile-save');
+  const profileBio = page.getByTestId('friends-profile-bio');
+  await profileBio.fill('保存第一版');
+  await saveButton.click();
+  await expect(saveButton).toBeDisabled();
+  await expect(profileBio).toBeDisabled();
+  await backToCard.click();
+  await page.getByTestId('friends-profile-edit').click();
+  await profileBio.fill('新打开的草稿');
+  holdProfileSave.resolve();
+  holdProfileSave = undefined;
+  await expect(saveButton).toBeEnabled();
+  await expect(profileBio).toHaveValue('新打开的草稿');
+  await expect(profileBio).toBeFocused();
+  check('A delayed profile save cannot dismiss or refocus a newer editor');
   await page.getByTestId('friends-profile-name').fill('旧账号未保存草稿');
   friendIdentity = { code: 'AR-AAAA-BBBB-CCCC', name: '切换后的账号' };
   await expect(page.getByTestId('im-me-identity')).toContainText(friendIdentity.name, { timeout: 9000 });
