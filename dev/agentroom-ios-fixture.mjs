@@ -317,7 +317,7 @@ sourceGateway = createServer((request, response) => {
         result.approvals.unshift(...legacyInboxApprovals.map(approval => ({ ...approval, threadId: activityThreadId })));
       }
       responseJSON(response, result);
-      if (result.runId === runId && ['queued', 'running'].includes(result.phase)) exactRead(runId, result.phase).resolve();
+      if (result.runId === runId && ['queued', 'running', 'completed'].includes(result.phase)) exactRead(runId, result.phase).resolve();
     } catch (error) {
       response.destroy(error);
     }
@@ -1118,7 +1118,7 @@ control = createServer(async (request, response) => {
     }
     if (liveActivity && command === 'live-activity-schedule') {
       const path = '/contacts/' + agentId + '/control';
-      const plan = await desktop(path);
+      const plan = workspace.scheduler.get(agentId);
       const saved = await desktop(path, { version: plan.version, clientId: randomUUID(),
         goal: { text: 'Update the fixture task document.', status: 'active' },
         scheduler: { ...plan.scheduler, enabled: true, mode: 'interval', intervalMinutes: 15, maintainDocument: true } });
