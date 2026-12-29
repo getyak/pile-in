@@ -25,14 +25,11 @@ concurrency:
 
 jobs:
   friendship:
-    name: Friendship (${{ matrix.topology }})
+    name: Friendship (two homeservers and same server)
     # Retry on the other standard macOS image if the first pool is full.
     runs-on: ${{ github.run_attempt == 1 && 'xcode-27' || 'macos-15' }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        topology: [same-server, two-homeservers]
+    # Both topologies use this build. Each invocation has fresh Synapse and Electron data.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -47,20 +44,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @agentstudio/desktop exec install-electron
       - run: pnpm --filter @agentstudio/core build
-      - run: pnpm --filter @agentstudio/desktop build
-      - name: Run the same journey against isolated Synapse accounts
-        env:
-          TOPOLOGY: ${{ matrix.topology }}
+      - id: desktop
+        run: pnpm --filter @agentstudio/desktop build
+      - name: Verify friendship across two homeservers
+        timeout-minutes: 10
         shell: bash
         run: |
-          export AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friendship-${TOPOLOGY}"
+          export AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friendship-two-homeservers"
           export AGENTROOM_SYNAPSE_PYTHON="$(command -v python)"
           mkdir -m 700 "$AGENTROOM_EVIDENCE_DIR"
-          flags=(--friendship-parity)
-          if [[ "$TOPOLOGY" == same-server ]]; then flags+=(--same-homeserver); fi
-          node dev/federated-im-acceptance.mjs "${flags[@]}"
+          node dev/federated-im-acceptance.mjs --friendship-parity
       - name: Verify Agent replies in encrypted friend and group chats
-        if: matrix.topology == 'two-homeservers'
         shell: bash
         run: |
           export AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/room-agent-replies"
@@ -68,7 +62,6 @@ jobs:
           mkdir -m 700 "$AGENTROOM_EVIDENCE_DIR"
           node dev/federated-im-acceptance.mjs --friend-agent-in-room --with-group-agents
       - name: Verify official room alias, welcome and encrypted round trip
-        if: matrix.topology == 'two-homeservers'
         shell: bash
         run: |
           export DEV_ARTIFACT_DIR="$RUNNER_TEMP/official-welcome"
@@ -76,7 +69,6 @@ jobs:
           mkdir -m 700 "$DEV_ARTIFACT_DIR"
           node --experimental-strip-types --test --test-force-exit dev/official-welcome-acceptance.test.mjs
       - name: Verify new Web accounts enter the official room inside Pile In
-        if: matrix.topology == 'two-homeservers'
         shell: bash
         run: |
           export DEV_ARTIFACT_DIR="$RUNNER_TEMP/web-official-community"
@@ -86,3 +78,13 @@ jobs:
           pnpm --filter @agentstudio/desktop exec playwright install chromium
           pnpm --filter @agentstudio/personal exec vite build --outDir "$AGENTROOM_FRIENDS_STATIC_DIR"
           node --experimental-strip-types dev/web-official-community-acceptance.mjs
+      - name: Verify friendship on one homeserver
+        # Preserve cross-topology coverage even if a previous acceptance step failed.
+        if: ${{ !cancelled() && steps.desktop.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          export AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friendship-same-server"
+          export AGENTROOM_SYNAPSE_PYTHON="$(command -v python)"
+          mkdir -m 700 "$AGENTROOM_EVIDENCE_DIR"
+          node dev/federated-im-acceptance.mjs --friendship-parity --same-homeserver
