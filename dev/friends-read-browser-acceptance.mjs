@@ -619,6 +619,10 @@ try {
   await mobileWeb.route('**/api/friends', offline);
   await quoted.click();
   await expect(mobileWeb.getByTestId('friends-quote-continue')).toBeVisible();
+  await groupRow(joinedMessages[20]).scrollIntoViewIfNeeded();
+  await expect(groupRow(joinedMessages[20])).toBeInViewport();
+  await latestReply.scrollIntoViewIfNeeded();
+  await expect(latestReply).toBeInViewport();
   await mobileWeb.unroute('**/api/friends', offline);
   await mobileWeb.getByTestId('friends-quote-continue').click();
   await expect(groupRow(joinedMessages[0])).toBeFocused();

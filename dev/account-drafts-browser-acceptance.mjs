@@ -82,6 +82,7 @@ try {
   await a.getByTestId('account-draft-compare').click();
   await expect(a.getByTestId('account-draft-keep-local-text')).toHaveValue('Offline edit from the first device');
   await expect(a.getByTestId('account-draft-use-remote-text')).toHaveValue('A different edit from the second device');
+  await a.screenshot({ path: join(evidence, 'draft-conflict.png') });
   await a.getByTestId('account-draft-keep-local').click();
   await expect(composer(b)).toHaveValue('Offline edit from the first device');
   await a.getByTestId('account-draft-compare').click();
@@ -180,6 +181,7 @@ try {
   await expect(groupB.getByTestId('friends-group-target')).toHaveValue(agentId);
   await expect(groupB.getByTestId('friends-reply-preview')).toContainText(groupOriginal.text);
   await expect(groupB.getByTestId('friends-group-audience')).toContainText('Helper');
+  await groupB.screenshot({ path: join(evidence, 'synced-group-target.png') });
   await groupB.getByTestId('friends-group-send').click();
   await expect(groupB.getByTestId('friends-group-target')).toHaveValue('');
   await groupB.getByTestId('friends-group-input').fill('For the group only');

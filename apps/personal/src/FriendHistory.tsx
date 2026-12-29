@@ -193,7 +193,9 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
   // release the read hold after leaving the bottom and coming back to it.
   useEffect(() => {
     const node = timeline.current;
-    if (!node || !quote || quote.phase === "finding") return;
+    // Layout changes and follow-to-bottom during a failed request must
+    // never dismiss the reader's retry or next-page action.
+    if (!node || quote?.phase !== "located") return;
     const atBottom = () => node.scrollHeight - node.scrollTop - node.clientHeight < 2;
     let away = !atBottom();
     const observe = () => {
