@@ -26,6 +26,7 @@ export type ChatSend = {
   target?: string;
   attempted?: true;
   attemptedAt?: number;
+  retryAt?: number;
   lastError?: string;
   abandoned?: true;
   relationshipVersion?: number;
@@ -47,6 +48,7 @@ function isChatSend(value: unknown): value is ChatSend {
     (item.image === undefined || typeof item.image === "string") &&
     (item.attempted === undefined || item.attempted === true) &&
     (item.attemptedAt === undefined || Number.isFinite(item.attemptedAt)) &&
+    (item.retryAt === undefined || Number.isSafeInteger(item.retryAt)) &&
     (item.lastError === undefined || typeof item.lastError === "string") &&
     (item.abandoned === undefined || item.abandoned === true) &&
     (item.expectedAudience === undefined || typeof item.expectedAudience === "string") &&

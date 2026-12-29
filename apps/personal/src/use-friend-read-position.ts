@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { RequestError } from "./api";
 import { friendAction } from "./friend-api";
 import { useLocalFirst } from "./local-first-context";
 import { restoredReadsHeld, restoredViewTouched } from "./restored-view";
@@ -13,6 +14,7 @@ export function useFriendReadPosition(
   const groupId = "groupId" in target ? target.groupId : undefined;
   const acknowledged = useRef<string | undefined>(undefined);
   const pending = useRef(new Set<string>());
+  const retryAt = useRef(0);
   const localFirst = useLocalFirst();
   const localRef = useRef(localFirst);
   localRef.current = localFirst;
@@ -22,12 +24,18 @@ export function useFriendReadPosition(
     if (!node || !actorCode || !messageId) return;
     const key = JSON.stringify([actorCode, code, groupId, messageId]);
     const targetKey = code ? `direct/${code}` : groupId ? `group/${groupId}` : "";
-    let frame = 0;
+    let frame = 0, retry = 0;
+    let active = true;
     const check = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (restoredReadsHeld() || document.hidden || !document.hasFocus() || !node.isConnected ||
             pending.current.has(key) || acknowledged.current === key) return;
+        if (retryAt.current > Date.now()) {
+          window.clearTimeout(retry);
+          retry = window.setTimeout(check, retryAt.current - Date.now());
+          return;
+        }
         const dialog = Array.from(document.querySelectorAll("dialog[open]")).at(-1);
         if (dialog && !dialog.contains(node)) return;
         const body = node.querySelector<HTMLElement>(`[data-friend-message-id="${CSS.escape(messageId)}"] [data-friend-message-body]`);
@@ -38,6 +46,9 @@ export function useFriendReadPosition(
         const x = (bounds.left + bounds.right) / 2;
         const y = bounds.bottom - Math.min(bounds.height / 2, 4);
         if (y < viewport.top || y >= viewport.bottom || !body.contains(document.elementFromPoint(x, y))) return;
+        // Recheck the latest visible tail instead of acknowledging every
+        // intermediate receipt in a burst.
+        retryAt.current = Date.now() + 250;
         pending.current.add(key);
         const context = localRef.current;
         const send = async () => {
@@ -58,7 +69,12 @@ export function useFriendReadPosition(
           return true;
         };
         void send().then(done => { if (done) acknowledged.current = key; })
-          .catch(() => { /* A later render, focus or scroll can retry without hiding the unread state. */ })
+          .catch(error => {
+            if (error instanceof RequestError && error.retryAfter) {
+              retryAt.current = Date.now() + error.retryAfter * 1000;
+              if (active) check();
+            }
+          })
           .finally(() => pending.current.delete(key));
       });
     };
@@ -74,6 +90,8 @@ export function useFriendReadPosition(
     document.addEventListener("close", check, true);
     document.addEventListener("visibilitychange", check);
     return () => {
+      active = false;
+      window.clearTimeout(retry);
       cancelAnimationFrame(frame);
       resize.disconnect();
       node.removeEventListener("scroll", check);

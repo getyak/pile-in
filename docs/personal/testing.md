@@ -71,6 +71,8 @@ pnpm --filter @agentstudio/desktop build
 node dev/native-automation-acceptance.mjs
 ```
 
+运行 `dev/friends-reply-browser-acceptance.mjs` 验证私信和群聊连发。脚本暂缓第一条请求，检查点击与键盘发送后的输入焦点、待发气泡高度、下一条草稿和对端记录。群聊测试还会模拟服务要求等待和断网，在恢复连接后核对原消息 ID 和唯一送达记录。将 `AGENTROOM_EVIDENCE_DIR` 指向隔离目录。按钮审计只衡量控件表现，消息是否送达需另查对端记录。
+
 检查双会话草稿和群聊邀请时，先完成上面的桌面构建，再依次运行下面两项验收。草稿脚本的 `--synthetic` 使用独立的模拟 Codex，省略该参数会使用本机配置的真实 Codex。群聊脚本默认使用模拟助手和本机访客链接，会短暂使用系统剪贴板。两项测试都通过正常的联系人添加流程，覆盖助手回复检查和单次发送。模型服务和原生会话续接需要单独验证。
 
 ```sh

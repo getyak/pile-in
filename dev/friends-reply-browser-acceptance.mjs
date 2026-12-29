@@ -91,6 +91,7 @@ try {
     await expect(preview).toContainText(original.text);
     await composer.fill(response);
     await send.click();
+    await expect(composer).toBeFocused();
     const quote = row(response).getByTestId('friends-reply-quote');
     await expect(quote).toContainText(original.text);
     await checkTargets(row(response), 'friends-reply-quote');
@@ -111,6 +112,7 @@ try {
     await expect(preview).toBeHidden();
     await expect(composer).toHaveValue(plain);
     await send.click();
+    await expect(composer).toBeFocused();
     await expect(row(plain)).toBeVisible();
     await expect(row(plain).getByTestId('friends-reply-quote')).toHaveCount(0);
 
@@ -149,16 +151,25 @@ try {
     await sendSeen.promise;
     await expect(directComposer).toHaveValue('');
     await expect(page.getByTestId('friends-pending-message')).toContainText(delayed);
-    await directComposer.fill(nextMessage);
-    await page.getByTestId('friends-send').click();
+    const queuedBubble = text => page.getByTestId('friends-pending-message').filter({ hasText: text }).getByTestId('web-peer-bubble');
+    const pendingHeight = (await queuedBubble(delayed).boundingBox()).height;
+    await expect(directComposer).toBeFocused();
+    await page.keyboard.insertText(nextMessage);
+    await page.getByTestId('friends-send').press('Enter');
+    await expect(directComposer).toBeFocused();
     await expect(directComposer).toHaveValue('');
     await expect(page.getByTestId('friends-pending-message').filter({ hasText: nextMessage })).toBeVisible();
-    await directComposer.fill(nextDraft);
+    await checkTargets(page, 'friends-pending-discard');
+    await page.keyboard.insertText(nextDraft);
+    await page.getByTestId('friends-send').focus();
     allowSend.resolve();
     await expect(page.getByTestId('friends-message').filter({ hasText: delayed })).toHaveCount(1);
     await expect(page.getByTestId('friends-message').filter({ hasText: nextMessage })).toHaveCount(1);
     await expect(page.getByTestId('friends-pending-message')).toHaveCount(0);
     await expect(directComposer).toHaveValue(nextDraft);
+    await expect(page.getByTestId('friends-send')).toBeFocused();
+    const delivered = page.getByTestId('friends-message').filter({ hasText: delayed });
+    assert.equal((await delivered.getByTestId('web-peer-bubble').boundingBox()).height, pendingHeight);
     console.log('PASS local message and empty composer precede the network response; confirmation preserves the next draft');
   } finally {
     allowSend.resolve();
@@ -180,6 +191,34 @@ try {
   const groupSend = page.getByTestId('friends-group-send');
   const preview = page.getByTestId('friends-reply-preview');
   const peerView = () => act(peer, 'group-view', { groupId: room.id, actorCode: peerCode });
+  const throttled = 'Queued across a retry deadline';
+  const attempts = [];
+  const limitOnce = async route => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON()?.action !== 'group-send') return route.fallback();
+    attempts.push({ time: Date.now(), id: request.postDataJSON().clientId });
+    if (attempts.length === 1) return route.fulfill({ status: 429, headers: { 'Retry-After': '5' },
+      json: { error: { code: 'friends_busy', message: 'Busy' } } });
+    return route.continue();
+  };
+  await page.route(service.origin + '/api/friends', limitOnce);
+  try {
+    await groupComposer.fill(throttled);
+    await groupComposer.press('Enter');
+    await expect(page.getByTestId('friends-pending-retry')).toBeDisabled();
+    await viewer.setOffline(true);
+    await expect(page.getByTestId('friends-pending-retry')).toBeEnabled({ timeout: 10000 });
+    await viewer.setOffline(false);
+    await expect(groupMessage(throttled)).toHaveCount(1, { timeout: 10000 });
+    assert.equal(attempts.length, 2);
+    assert.equal(attempts[1].id, attempts[0].id);
+    assert.ok(attempts[1].time - attempts[0].time >= 5000);
+    assert.equal((await peerView()).messages.filter(row => row.text === throttled).length, 1);
+    console.log('PASS the queue waits through throttling and resumes once on reconnect');
+  } finally {
+    await viewer.setOffline(false);
+    await page.unroute(service.origin + '/api/friends', limitOnce);
+  }
   const browserProfile = async () => {
     const response = await viewer.request.get(service.origin + '/api/friends');
     assert.equal(response.status(), 200);

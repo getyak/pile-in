@@ -58,11 +58,11 @@ import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "
 import { confirmedFriendMessage, friendMessageDisplay, friendTextPayload, hasVisibleText, type FriendMessageBody, type FriendSendReceipt } from "./friend-message-content";
 import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { pendingChatRow, type ChatSend } from "./chat-outbox";
-import { useFriendSendQueue } from "./use-friend-send-queue";
+import { useFriendDelivery, useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
 import type { FriendImageDescriptor } from "./friend-image-contract";
 import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline } from "./WebFriendThread";
-import { peerMessageDay, peerMessageTime, startsPeerMessageDay, webMessagesInSequence } from "./peer-message-time";
+import { peerMessageDay, peerMessageTime, pendingMessageLayout, startsPeerMessageDay, webMessagesInSequence } from "./peer-message-time";
 import { useI18n } from "./use-i18n";
 import { composerPasteNotice } from "./composer-emoji";
 import { useComposerPaste } from "./composer-paste";
@@ -404,7 +404,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
     return () => { window.clearInterval(timer); generation.current++; };
   }, [accountRefreshes, refresh, revision, refreshCount]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!contact?.hidden && list.current && follow.current) list.current.scrollTop = list.current.scrollHeight;
   }, [contact?.hidden, last?.id, outgoing.at(-1)?.clientId]);
 
@@ -421,9 +421,9 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
   };
 
   // Only the attempted message owns a send failure and its retry deadline.
-  const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string; retryAt?: number }>();
+  const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string }>();
   const transmit = async (submission: ChatSend) => {
-    if (pending.transfer || submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || (handoff && !handoff.canSend())) return;
+    if ((submission.retryAt ?? 0) > Date.now() || pending.transfer || submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || (handoff && !handoff.canSend())) return;
     const { clientId, text, replyTo, image, media: files } = submission;
     if (files?.length && (messageReceiptVersion !== 1 || !canAttachFiles || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion) ||
         replyTo && !messageReplies || image && (!canSendImage || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion)) {
@@ -474,13 +474,15 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
         handoffDelivered.current = true;
         handoff.onDelivered?.();
       }
-      void refresh();
+      if (!pending.current.length) void refresh();
     } catch (failure) {
+      if (failure instanceof RequestError && failure.retryAfter && pending.current[0]?.clientId === clientId) {
+        outbox.defer(clientId, Date.now() + failure.retryAfter * 1000);
+      }
       if (active.current && pending.current[0]?.clientId === submission.clientId && !upload.current?.signal.aborted) {
         if (friendMediaNeedsReselection(failure)) outbox.markMediaExpired(clientId);
         if (failure instanceof RequestError && [400, 403, 404, 409, 413].includes(failure.status)) outbox.markError(clientId, errorText(failure));
-        const retryAfter = failure instanceof RequestError ? failure.retryAfter : undefined;
-        setSendFailure({ clientId, message: errorText(failure), ...(retryAfter ? { retryAt: Date.now() + retryAfter * 1000 } : {}) });
+        setSendFailure({ clientId, message: errorText(failure) });
       }
     } finally {
       outbox.setTransfer();
@@ -520,16 +522,8 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
     setImage(undefined);
     fileDraft.clear();
   };
-  useEffect(() => {
-    if (!accessVerified || !head || head.mediaExpired || head.lastError || pending.transfer || busy || (handoff && !handoff.canSend())) return;
-    if (!pendingChatRow(messages, head, profile.code, requiresReceipt)) return;
-    if (!head.attempted) { void transmit(head); return; }
-    const delay = Math.max(1000, 4000 - Math.max(0, Date.now() - (head.attemptedAt ?? 0)));
-    const timer = window.setTimeout(() => { if (navigator.onLine !== false) void transmit(head); }, delay);
-    return () => window.clearTimeout(timer);
-    // transmit is recreated per render; the queue row and access state own the schedule.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accessVerified, head, busy, messages, pending.transfer, profile.code, requiresReceipt, handoff]);
+  useFriendDelivery(head, Boolean(accessVerified && !busy && (!handoff || handoff.canSend()) &&
+    !pending.transfer && head && outgoing[0] === head), transmit);
   const consumeAutomaticSend = handoff?.consumeAutomaticSend;
   useEffect(() => {
     if (consumeAutomaticSend?.()) composerForm.current?.requestSubmit();
@@ -551,6 +545,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
   const contactPortrait = contact ? <button type="button" className="friends-chat-avatar" ref={contact.buttonRef}
     data-testid="friends-chat-contact" aria-label={t("friends.chat.viewFriendCard")} title={t("friends.chat.viewFriendCard")} onClick={event => openContact(event.currentTarget)}>{portrait}</button> : portrait;
 
+  const pendingLayout = pendingMessageLayout(outgoing, profile.code, last, Boolean(welcomeInView && welcomeBefore === -1));
   const timelineContent = <MessageActions scope={profile.code + "/" + "direct/" + friend.code} rows={messages}>
       <FriendHistoryControl {...history} />
       {messages.map((message, index) => {
@@ -600,7 +595,8 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
             aria-label={t("friends.chat.viewFriendCardOf", { name: friend.name })} data-testid="friends-message-contact"
             onClick={event => openContact(event.currentTarget)}>{portrait}</button> : portrait)}
           sentAt={message.createdAt} messageId={message.id} mine={mine} connected={connected}
-          continues={index + 1 !== welcomeBefore && Boolean(next && webMessagesInSequence(next, message))}
+          continues={index + 1 !== welcomeBefore && (next ? webMessagesInSequence(next, message) :
+            Boolean(pendingLayout[0]?.connected))}
           controls={reply || picker ? <>{reply}{picker}</> : undefined} details={details} />;
         const compactLayout = (picker?: ReactNode, details?: ReactNode) => <>
           <MessageTools>{reply}{picker}</MessageTools>{details}
@@ -632,7 +628,11 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
       })}
       {welcomeBefore === -1 && welcome}
       {messages.length === 0 && !welcomeInView && !outgoing.length && <p className="friends-muted">{t("friends.chat.noMessages")}</p>}
-      {outgoing.map(item => <FriendPendingMessage key={item.clientId} send={item} sending={outbox.transfer?.id === item.clientId} progress={outbox.transfer?.id === item.clientId ? outbox.transfer.progress : undefined} portrait={ownPortrait}
+      {pendingLayout.map(({ item, startsDay, ...layout }, index) => <FriendPendingMessage key={item.clientId} send={item} sending={outbox.transfer?.id === item.clientId} progress={outbox.transfer?.id === item.clientId ? outbox.transfer.progress : undefined} portrait={ownPortrait}
+        timeline={webThread ? layout : undefined}
+        startsDay={startsDay && !(index === 0 && welcomeBefore === -1 && welcomeInView &&
+          new Date(item.createdAt).toDateString() === new Date(acceptedTime).toDateString())}
+        replyAuthor={item.replyTo && byMessageId.get(item.replyTo)?.from === profile.code ? t("timeline.sender.you") : friend.name}
         reply={item.replyTo ? byMessageId.get(item.replyTo) : undefined} jump={id => jumpToFriendMessage(list.current, id)}
         retry={item === head && !item.mediaExpired ? () => void transmit(item) : undefined}
         failure={sendFailure?.clientId === item.clientId ? sendFailure : item.lastError ? { clientId: item.clientId, message: item.lastError } : undefined}

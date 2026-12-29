@@ -130,6 +130,7 @@ try {
   await composer.fill(seed + '.');
   await expect.poll(async () => (await readDraft(firstKey)).text).toBe(seed + '.');
   await page.getByTestId('im-send').click();
+  await expect(composer).toBeFocused();
   await select(secondChat);
   await expect.poll(async () => (await readDraft(firstKey)).text, { timeout: 30_000 }).toBe('');
   await expect(composer).toHaveValue('A different unsent workspace draft');

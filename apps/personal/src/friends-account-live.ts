@@ -69,6 +69,7 @@ function persistWatchRetry(deadline: number) {
 
 async function follow(account: Account, code: string, signal: AbortSignal, cooldown: { until: number }) {
   let watchSupported = true;
+  let nextSnapshot = 0;
   while (!signal.aborted) {
     if (cooldown.until) {
       const remaining = cooldown.until - Date.now();
@@ -106,11 +107,19 @@ async function follow(account: Account, code: string, signal: AbortSignal, coold
       return;
     }
     if (result === "unsupported") watchSupported = false;
+    // One send also wakes the watch for its draft and read position. Collect
+    // adjacent changes in one snapshot, without delaying session expiry above.
+    if (isRevision(result) && result !== revision) {
+      await waitForRetry(signal, Math.max(80, nextSnapshot - Date.now()));
+      if (signal.aborted) return;
+    }
     // A fresh snapshot confirms the current revision after delivery or heartbeat.
     const state = await account.refresh({ fresh: true });
     if (watchSupported && !signal.aborted &&
         (!isRevision(result) || !isRevision(state?.revision) || state.revision < result)) {
       await waitForRetry(signal);
+    } else if (isRevision(result) && result !== revision) {
+      nextSnapshot = Date.now() + 900;
     }
   }
 }

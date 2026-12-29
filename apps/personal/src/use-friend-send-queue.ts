@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { chatQueueKey, readChatQueue, saveChatQueue, type ChatSend } from "./chat-outbox";
 
 type Transfer = { id: string; progress?: number };
@@ -60,9 +60,11 @@ export function useFriendSendQueue(scope: string) {
   const enqueue = (send: ChatSend) => update([...queue.current, send]);
   const remove = useCallback((id: string) => update(queue.current.filter(send => send.clientId !== id)), [queue, update]);
   const markAttempted = (send: ChatSend) => {
-    const next = { ...send, attempted: true as const, attemptedAt: Date.now(), lastError: undefined };
+    const next = { ...send, attempted: true as const, attemptedAt: Date.now(), retryAt: undefined, lastError: undefined };
     return update(queue.current.map(item => item.clientId === send.clientId ? next : item));
   };
+  const defer = (clientId: string, retryAt: number) =>
+    update(queue.current.map(item => item.clientId === clientId ? { ...item, retryAt } : item));
   const markError = (clientId: string, message: string) =>
     update(queue.current.map(item => item.clientId === clientId
       ? { ...item, attempted: true as const, attemptedAt: Date.now(), lastError: message.slice(0, 300) } : item));
@@ -76,5 +78,35 @@ export function useFriendSendQueue(scope: string) {
     const next = queue.current[0];
     if (!queue.listeners.size && next && !next.attempted && !queue.transfer) void transmit(next);
   };
-  return { queued, continueIfAway, transfer, setTransfer, current: queue, enqueue, remove, markAttempted, markError, markStaged, markMediaExpired };
+  return { queued, continueIfAway, transfer, setTransfer, current: queue, enqueue, remove, defer, markAttempted, markError, markStaged, markMediaExpired };
+}
+
+// Both timelines reconcile receipts before handing over the queue head.
+// A history refresh must not restart the delay or release a throttled send early.
+export function useFriendDelivery(head: ChatSend | undefined, ready: boolean, transmit: (item: ChatSend) => Promise<void>) {
+  const deliver = useEffectEvent((item: ChatSend) => { void transmit(item); });
+  useEffect(() => {
+    if (!ready || !head || head.mediaExpired || head.lastError) return;
+    const now = Date.now();
+    const earliest = head.attempted
+      ? Math.max(now + 1000, Math.min(now, head.attemptedAt ?? 0) + 4000, head.retryAt ?? 0)
+      : now;
+    let timer: number | undefined;
+    const attempt = () => {
+      window.clearTimeout(timer);
+      if (navigator.onLine === false) return;
+      const delay = earliest - Date.now();
+      if (delay > 0) timer = window.setTimeout(attempt, delay);
+      else {
+        window.removeEventListener("online", attempt);
+        deliver(head);
+      }
+    };
+    window.addEventListener("online", attempt);
+    attempt();
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", attempt);
+    };
+  }, [head, ready]);
 }

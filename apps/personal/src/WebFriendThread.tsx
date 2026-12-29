@@ -69,15 +69,15 @@ export function WebFriendDate({ value }: { value: Date }) {
   return <div className="web-peer-date" data-testid="friends-message-date"><span>{peerMessageDay.format(value)}</span></div>;
 }
 
-export function WebFriendMessage({ group, body, quote, author, authorAction, avatar, sentAt, mine, connected, continues, controls, details, testId, messageId, agentId }: {
+export function WebFriendMessage({ group, body, quote, author, authorAction, avatar, sentAt, mine, connected, continues, controls, details, testId, messageId, agentId, pending }: {
   group?: boolean; body: ReactNode; quote?: ReactNode; author?: string; authorAction?: () => void; avatar?: ReactNode; sentAt: string; mine: boolean; connected: boolean; continues: boolean;
-  controls?: ReactNode; details?: ReactNode; testId: string; messageId: string; agentId?: string;
+  controls?: ReactNode; details?: ReactNode; testId: string; messageId?: string; agentId?: string; pending?: ReactNode;
 }) {
   useI18n();
   const timestamp = new Date(sentAt);
   return <article className={`web-peer-message${mine ? " mine" : ""}`} data-group-message={group ? (mine ? "out" : "in") : undefined} data-group={group || undefined} title={group && Number.isFinite(timestamp.getTime()) ? peerMessageTime.format(timestamp) : undefined} data-connected={connected || undefined} data-continues={continues || undefined}
     data-testid={testId} data-friend-message-id={messageId} data-agent-id={agentId} tabIndex={-1}>
-    {avatar && <div className="web-peer-message-avatar" data-testid={group ? "friends-group-avatar" : undefined}>{avatar}</div>}
+    {avatar && !connected && <div className="web-peer-message-avatar" data-testid={group ? "friends-group-avatar" : undefined}>{avatar}</div>}
     <div className="web-peer-stack">
       {group && author && (authorAction ? <button type="button" className="web-peer-author web-peer-author-contact" data-testid="friends-group-author"
         dir="auto" aria-haspopup="dialog" onClick={authorAction}>{author}</button> : <strong className="web-peer-author" dir="auto">{author}</strong>)}
@@ -91,6 +91,7 @@ export function WebFriendMessage({ group, body, quote, author, authorAction, ava
         </div>
         {details}
       </div>
+      {pending}
       {controls && <MessageTools>{controls}</MessageTools>}
     </div>
   </article>;

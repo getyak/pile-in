@@ -312,6 +312,31 @@ test('friend outbox keeps terminal and transient failures queued until a safe re
   assert.deepEqual(readChatQueue(networkScope, fixture.store), []);
 });
 
+test('a background worker respects a stored retry deadline across queue reloads', async () => {
+  const origin = 'https://friends.example.test', actorCode = 'AR-1';
+  let limited = true;
+  const fixture = loadFriendOutbox({ origin, actorCode, state: peerState(origin),
+    action: async (name, body) => {
+      if (limited) throw Object.assign(new StubRequestError('Busy', 'friends_busy', 429), { retryAfter: 60 });
+      return { message: { id: 'm-' + body.clientId, from: actorCode } };
+    } });
+  const scope = scopeKey(origin, actorCode, 'direct', 'peer');
+  const flush = () => fixture.flushFriendOutbox({ origin, actorCode, state: fixture.state, signal: signal(), storage: fixture.store });
+  saveChatQueue(scope, [{ clientId: 'c1', text: 'hello', createdAt: new Date().toISOString() }], fixture.store);
+  const start = Date.now();
+  await flush();
+  const [head] = readChatQueue(scope, fixture.store);
+  assert.ok(head.retryAt >= start + 60000);
+  limited = false;
+  saveChatQueue(scope, [{ ...head, attemptedAt: 0 }], fixture.store);
+  await flush();
+  assert.equal(fixture.calls.length, 1);
+  saveChatQueue(scope, [{ ...head, attemptedAt: 0, retryAt: Date.now() - 1 }], fixture.store);
+  await flush();
+  assert.equal(fixture.calls.length, 2);
+  assert.deepEqual(readChatQueue(scope, fixture.store), []);
+});
+
 test('concurrent workers claim one friend send at a time', async () => {
   const origin = 'https://friends.example.test';
   let release;
