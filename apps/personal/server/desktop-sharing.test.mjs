@@ -201,6 +201,27 @@ test('a desktop outage beyond the reconnect window keeps the original task avail
   assert.equal(f.calls(), 1);
 });
 
+test('the shared directory counts only the visible Agent’s own non-Matrix work', async t => {
+  const f = await fixture(t);
+  const invite = await enable(f, { contactIds: [f.contact.id, 'agent_pi'] });
+  const store = f.host.store;
+  const list = store.list.bind(store);
+  const busy = { contactId: f.contact.id, status: 'running' };
+  store.list = kind => kind === 'thread' ? [
+    ...list(kind),
+    { runs: [busy, { contactId: 'agent_pi', status: 'needs_input' }], decisions: [] },
+    { purpose: 'matrix_dm_agent', runs: [busy], decisions: [] },
+  ] : list(kind);
+  try {
+    const res = await fetch(`${invite.url}/.well-known/agentroom-node.json`, { headers: { Authorization: `Bearer ${invite.token}` } });
+    assert.equal(res.status, 200);
+    const { agents } = await res.json();
+    assert.deepEqual(Object.fromEntries(agents.map(agent => [agent.id, agent.activity])), {
+      [f.contact.id]: { running: 1, waiting: 0 }, agent_pi: { running: 0, waiting: 1 },
+    });
+  } finally { store.list = list; }
+});
+
 test('desktop sharing is opt-in, exports selected contacts and keeps tokens and private history out of ordinary responses', async t => {
   const f = await fixture(t);
   assert.equal((await f.api(f.host, '/sharing')).body.enabled, false);

@@ -6,6 +6,7 @@
 
 请在 [getyak/pile-in 的发布页](https://github.com/getyak/pile-in/releases)选择版本，核对对应的安装包、SHA-256 和 `release.json`。本机构建和正式分发使用不同的[签名与更新流程](../apps/desktop/README.md#macos-updates)。
 
+- [Mac alpha.42](releases/0.2.0-alpha.42.md) 手机同步和 Mac 间共享 Agent 目录时，按批读取会话状态，减少对消息收发的影响。
 - [Mac alpha.41](releases/0.2.0-alpha.41.md) 刷新联系人时只读取一次会话历史，缩短长记录账号收发消息时的等待。
 - [Mac alpha.40](releases/0.2.0-alpha.40.md) 让点击和键盘发送后能继续输入。好友私信与群聊在确认前保持气泡位置，重连后按服务端指定的时间重试。
 - [Mac alpha.39](releases/0.2.0-alpha.39.md) 在本机私聊和私有群聊中向视觉 API 模型传入实际图片，支持多图相册、PDF 前三页、视频抽帧和本机短语音转写。
