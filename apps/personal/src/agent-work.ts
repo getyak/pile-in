@@ -5,7 +5,7 @@ import type { Contact } from "./types";
 
 export type AgentWorkOrigin = { threadId: string; decisionId?: string; decisionPending?: boolean; receiptMessageId?: string; supersededProposalId?: string };
 export type AgentWorkTask = { team: TaskCardTeam | null; decision?: TaskCardProposal; origin: AgentWorkOrigin };
-export type AgentWorkGroup = "needs-you" | "running" | "new-delivery";
+export type AgentWorkGroup = "needs-you" | "running" | "new-delivery" | "reviewed";
 
 export type AgentWorkRow = {
   teamId: string;
@@ -24,7 +24,7 @@ export type AgentWorkRow = {
 export type AgentWorkLookup = { status: "found"; row: AgentWorkRow } | { status: "missing" } | { status: "unavailable" };
 
 /** Each group with the id of its label, so a reader renders the label in the active language. */
-export const agentWorkGroups: [AgentWorkGroup, MessageId][] = [["needs-you", "task.work.group.needsYou"], ["running", "task.work.group.running"], ["new-delivery", "task.work.group.newDelivery"]];
+export const agentWorkGroups: [AgentWorkGroup, MessageId][] = [["needs-you", "task.work.group.needsYou"], ["running", "task.work.group.running"], ["new-delivery", "task.work.group.newDelivery"], ["reviewed", "task.work.group.reviewed"]];
 
 const clip = (text: string, max = 24) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const order = new Map(agentWorkGroups.map(([group], index) => [group, index]));
@@ -85,19 +85,24 @@ function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set
       action: { kind: "open", label: view }, target: cardTarget };
   }
   const first = unseen[0];
-  if (!first) return null;
+  if (!first) {
+    const last = state.deliveries.at(-1);
+    if (!last) return null;
+    return { ...base, group: "reviewed", handler: last.author, detail: clip(last.title),
+      action: { kind: "open", label: view }, target: cardTarget };
+  }
   return { ...base, group: "new-delivery", handler: first.author,
     detail: t("task.work.detail.newDelivery", { title: clip(first.title) }),
     action: { kind: "read", label: t("task.delivery.read"), artifactId: first.artifactId }, target: cardTarget };
 }
 
 // One task is one row, whichever chat it is followed from. The card and this list read the same state.
-export function agentWorkRows(tasks: readonly AgentWorkTask[], contacts: readonly Contact[], seen: readonly string[]): AgentWorkRow[] {
+export function agentWorkRows(tasks: readonly AgentWorkTask[], contacts: readonly Contact[], seen: readonly string[], includeReviewed = false): AgentWorkRow[] {
   const seenIds = new Set(seen);
   const rows = new Map<string, AgentWorkRow>();
   for (const task of tasks) {
     const row = workRow(task, contacts, seenIds);
-    if (!row) continue;
+    if (!row || (!includeReviewed && row.group === "reviewed")) continue;
     const previous = rows.get(row.teamId);
     if (!previous || rank(row) < rank(previous)) rows.set(row.teamId, row);
   }
@@ -118,7 +123,7 @@ export function lookupAgentWorkRow(fresh: { tasks: readonly AgentWorkTask[]; see
   if (!fresh) return { status: "unavailable" };
   // Rank every origin of this task, without building and sorting unrelated cards.
   const matches = fresh.tasks.filter(task => taskId(task) === teamId);
-  const [row] = agentWorkRows(matches, contacts, fresh.seen);
+  const [row] = agentWorkRows(matches, contacts, fresh.seen, true);
   return row ? { status: "found", row } : { status: "missing" };
 }
 

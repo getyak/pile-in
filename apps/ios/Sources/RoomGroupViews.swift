@@ -93,53 +93,62 @@ struct RoomCreateGroupView: View {
 }
 
 struct RoomGroupAgentPicker: View {
-    let detail: FriendGroupDetail
+    let detail: FriendGroupDetail?
     let store: RoomStore
     @Binding var target: String?
 
-    private var availableAgents: [FriendGroupDetail.Agent] {
-        detail.agents.filter { $0.canCall != false }
-    }
-
-    private var selectedAgent: FriendGroupDetail.Agent? {
-        detail.agents.first { $0.id == target }
-    }
+    private var selectedAgent: FriendGroupDetail.Agent? { detail?.callableAgent(target) }
 
     var body: some View {
-        if !detail.agents.isEmpty || target != nil {
-            HStack {
+        if detail?.agents.isEmpty == false || target != nil {
+            VStack(alignment: .leading, spacing: 2) {
                 Menu {
                     Button("Everyone", systemImage: "person.2") { target = nil }
                         .accessibilityIdentifier("room-group-agent-everyone")
-                    ForEach(availableAgents) { agent in
-                        Button {
-                            target = agent.id
-                        } label: {
-                            Label(agent.name, systemImage: target == agent.id ? "checkmark" : "sparkle")
+                    if let detail {
+                        ForEach(detail.agents.filter { $0.canCall != false }) { agent in
+                            Button {
+                                target = agent.id
+                            } label: {
+                                Label(detail.agentLabel(agent), systemImage: target == agent.id ? "checkmark" : "sparkle")
+                            }
+                            .accessibilityIdentifier("room-group-agent-\(agent.id)")
                         }
-                        .accessibilityIdentifier("room-group-agent-\(agent.id)")
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        if let selectedAgent {
+                        if let detail, let selectedAgent {
                             RoomAvatar(name: selectedAgent.name, kind: .agent, size: 22,
                                        content: store.groupAgentAvatar(selectedAgent.id, groupID: detail.room.id), store: store)
-                            Text(selectedAgent.name)
+                            Text(verbatim: detail.agentLabel(selectedAgent))
                         } else if target == nil {
                             Label("Everyone", systemImage: "person.2")
                         } else {
-                            Label("Agent unavailable", systemImage: "sparkle")
+                            Label("Agent unavailable", systemImage: "exclamationmark.circle")
                         }
+                        Image(systemName: "chevron.up.chevron.down").font(.caption).accessibilityHidden(true)
                     }
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(RoomTheme.accent)
-                        .padding(.horizontal, 13)
-                        .frame(minHeight: 44)
-                        .background(RoomTheme.surface, in: .capsule)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(RoomTheme.accent)
+                    .padding(.horizontal, 13)
+                    .frame(minHeight: 44)
+                    .background(RoomTheme.surface, in: .capsule)
                 }
                 .accessibilityIdentifier("room-group-agent-picker")
-                Spacer(minLength: 0)
+                if target != nil {
+                    Group {
+                        if selectedAgent != nil {
+                            Text("Everyone can see this message. The Agent is selected for this message only.")
+                        } else {
+                            Text("Choose another Agent or Everyone to send.")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("room-group-agent-audience")
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 17)
         }
     }

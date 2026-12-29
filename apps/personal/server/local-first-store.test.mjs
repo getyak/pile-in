@@ -41,6 +41,8 @@ test('snapshot, draft, ui and pending intent survive a restart without network',
     const scope = accountScope(origin, 'owner-a');
     first.local.saveSnapshot({ origin, actorCode: 'owner-a', state: state('owner-a') });
     first.local.saveDraft(scope, 'direct/AR-A', { text: 'unsent words', version: 2, editId: 'edit-1' });
+    const targeted = { text: 'Ask', version: 1, targetAgentId: 'agent', replyTo: 'original', dirty: true };
+    first.local.saveDraft(scope, 'group/one', targeted);
     first.local.saveUi(scope, { selected: { kind: 'friend', code: 'AR-A' }, showArchive: false });
     first.local.enqueueIntent(scope, intention('intent-0001', 'preference', 'direct/AR-A', { field: 'pinned', value: true }));
     first.local.enqueueIntent(scope, intention('intent-0002', 'read', 'direct/AR-A', { operation: 'mark-unread' }));
@@ -49,6 +51,7 @@ test('snapshot, draft, ui and pending intent survive a restart without network',
     const account = second.local.readAccount(scope);
     assert.equal(account.state.profile.code, 'owner-a');
     assert.equal(account.drafts['direct/AR-A'].text, 'unsent words');
+    assert.deepEqual(account.drafts['group/one'], targeted);
     assert.equal(account.ui.selected.code, 'AR-A');
     assert.equal(account.overlay.preferences.find(item => item.key === 'direct/AR-A').pinned, true);
     assert.equal(account.overlay.reads.find(item => item.key === 'direct/AR-A').manualUnread, true);

@@ -1506,6 +1506,7 @@ struct FriendState: Decodable, Sendable {
     let conversationReadHeads: [RoomConversationReadHead]?
     let conversationMute: Bool?
     let conversationDrafts: Bool?
+    var conversationDraftContext: Bool? = nil
     let receivedConversations: RoomReceivedAgentPage?
     let rooms: [FriendGroupSummary]?
     let revision: Int?
@@ -1608,6 +1609,18 @@ struct FriendGroupDetail: Decodable, Sendable {
     let room: FriendGroupSummary
     let people: [RoomAccount]
     let agents: [Agent]
+
+    func agentLabel(_ agent: Agent) -> String {
+        let owner = people.first { $0.code == agent.owner }
+        let name = owner?.name ?? agent.owner
+        let identity = people.filter { $0.name == name }.count > 1 ? "\(name) (\(agent.owner))" : name
+        return "\(agent.name) · \(identity)"
+    }
+
+    func callableAgent(_ id: String?) -> Agent? {
+        agents.first { $0.id == id && $0.canCall != false }
+    }
+
     struct Join: Decodable, Identifiable, Sendable {
         let id: Int
         let name: String

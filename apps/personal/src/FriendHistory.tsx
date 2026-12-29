@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useConversationPages, useFriendsAccount } from "./FriendsAccount";
+import { jumpToFriendMessage } from "./FriendReply";
 import { ChevronUp } from "lucide-react";
 import { useI18n } from "./use-i18n";
 import { api, RequestError } from "./api";
@@ -12,7 +13,7 @@ type History<T extends Message> = FriendHistoryPage<T> & { hasOlder?: boolean; p
 
 export function useFriendHistory<T extends Message>(actorCode: string, target: Target,
   timeline: RefObject<HTMLDivElement | null>, onAccessChanged: (error: RequestError) => void,
-  includeOutgoingReceipts = false) {
+  includeOutgoingReceipts = false, follow?: RefObject<boolean>) {
   const { t } = useI18n();
   const pages = useConversationPages(actorCode);
   const { state: accountState } = useFriendsAccount();
@@ -41,7 +42,9 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
   const [error, setError] = useState("");
   const pending = useRef<{ cursor: string; controller: AbortController } | null>(null);
   const scroll = useRef<{ before: string; row: HTMLElement; top: number; focus: boolean } | null>(null);
+  const [quote, setQuote] = useState<QuoteLocation>();
   const cancelOlder = useCallback(() => {
+    setQuote(undefined);
     pending.current?.controller.abort();
     pending.current = null;
     scroll.current = null;
@@ -119,7 +122,7 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
   }, [history, timeline]);
 
   async function older() {
-    const cursor = history.historyCursor;
+    const cursor = historyRef.current.historyCursor;
     if (!cursor || pending.current) return;
     const controller = new AbortController();
     pending.current = { cursor, controller };
@@ -165,7 +168,49 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
     }
   }
 
-  return { readPage, messages: history.messages, hasMore: Boolean(history.historyCursor), loading, error, older, latest, clear, cancelOlder, append, react };
+  function locateQuote(id: string, from?: string) {
+    cancelOlder();
+    setQuote({ id, from, phase: "finding", remaining: 5 });
+  }
+
+  // Page through the same authorized history as “View earlier”. Stop after a
+  // bounded batch and give the reader control before fetching another one.
+  useLayoutEffect(() => {
+    if (!quote || quote.phase !== "finding" || loading || pending.current) return;
+    if (history.messages.some(message => message.id === quote.id)) {
+      if (follow) follow.current = false;
+      const found = jumpToFriendMessage(timeline.current, quote.id);
+      setQuote(found ? (quote.from ? { ...quote, phase: "located" } : undefined) : { ...quote, phase: "missing" });
+    } else if (error || !history.historyCursor || !quote.remaining) {
+      setQuote({ ...quote, phase: error ? "retry" : history.historyCursor ? "more" : "missing" });
+    } else {
+      setQuote({ ...quote, remaining: quote.remaining - 1 });
+      void older();
+    }
+  }, [quote, history, loading, error, follow, timeline]);
+
+  return { readPage, quote, locateQuote, messages: history.messages, hasMore: Boolean(history.historyCursor), loading, error, older, latest, clear, cancelOlder, append, react };
+}
+
+type QuoteLocation = { id: string; from?: string; phase: "finding" | "located" | "retry" | "more" | "missing"; remaining: number };
+
+export function QuoteNavigation({ quote, locateQuote, cancelOlder }: {
+  quote?: QuoteLocation; locateQuote: (id: string, from?: string) => void; cancelOlder: () => void;
+}) {
+  const { t } = useI18n();
+  if (!quote) return null;
+  const { id, from, phase } = quote;
+  return <div className="friends-quote-nav" data-testid="friends-quote-navigation">
+    <span role="status">{phase === "finding" ? t("friends.history.loading") : phase === "missing" ? t("timeline.locate.failed")
+      : phase === "retry" ? t("friends.history.error.readFailed") : null}</span>
+    {phase === "located" && from && <button type="button" className="friends-button" data-testid="friends-quote-return"
+      onClick={() => locateQuote(from)}>{t("friendmedia.reply.return")}</button>}
+    {(phase === "more" || phase === "retry") && <button type="button" className="friends-button" data-testid="friends-quote-continue"
+      onClick={() => locateQuote(id, from)}>{t(phase === "more" ? "friendmedia.reply.continue" : "common.retry")}</button>}
+    <button type="button" className="friends-button" data-testid="friends-quote-close" onClick={cancelOlder}>
+      {t(phase === "finding" ? "common.cancel" : "common.close")}
+    </button>
+  </div>;
 }
 
 export function FriendHistoryControl({ hasMore, loading, error, older }: {

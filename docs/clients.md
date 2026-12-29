@@ -1213,3 +1213,12 @@ In a private local chat, the existing `personal-decision-scope` shows the URL or
 ### Mac browser and window permissions
 
 In an eligible private chat open `im-web-permission`. Under `im-web-permission-menu`, `im-ui-mode-smart` and `im-ui-mode-ask` expose the selected mode through `aria-pressed`. They are independent of public search permissions. Eligible local DSH chats also show `im-dsh-auto-review`. Toggle it, reopen the menu and verify that only its `aria-pressed` state changed. See the [static inspection and local verification scope](api.md#browser-use-and-computer-use-on-mac). Confirm an owner-supplied static page has an automatic receipt, then check that a click or Mac edit still shows `personal-decision` before dispatch.
+
+## 群聊对象、草稿与原文定位
+
+- 本机普通群在 `im-group-audience` 显示可见范围和预计调用对象，人数较多时可展开 `im-group-targets`。句尾单独点名可用 `im-group-focus-agent` 改到句首。`im-group-private` 按当前目标和内容打开私聊或 `message-forward-review`，确认追加用 `message-forward-add`。上述操作都不发送。
+- 好友群的 `friends-group-target` 选择和 `friends-group-audience` 提示只对当前消息生效。iOS 的提示为 `room-group-agent-audience`。普通群发送入队后清空点名，专属 Agent 链接保留原目标。
+- 两台设备同时编辑时，`account-draft-compare` 打开 `account-draft-dialog`，用 `account-draft-close` 退出。先显示本机，再显示另一台设备。两份草稿对应 `account-draft-keep-local` 和 `account-draft-use-remote`，选择前可用后缀 `-text` 及 `-copy` 核对或复制。选择后用 `account-draft-recover` 取回，`account-draft-dismiss` 关闭提示。iOS 使用 `room-account-draft-compare`、`room-account-draft-copy-local`、`room-account-draft-copy-remote`、`room-account-draft-keep-local`、`room-account-draft-use-remote`、`room-account-draft-undo`。
+- 当草稿的引用尚未加载，`account-draft-missing-reply` 提供 `account-draft-find-reply` 和 `account-draft-remove-reply`。iOS 可用 `room-draft-find-quote`。聊天里点 `friends-reply-quote` 后，`friends-quote-navigation` 提供继续或重试 `friends-quote-continue`、返回回复处 `friends-quote-return`、关闭 `friends-quote-close`。
+- 工作区审批通过 `im-approval-open-chat` 回到原决定。自动授权记录可在详情的 `im-approval-record` 查阅。`im-return-approvals` 恢复审批分类、搜索和选中项。
+- Agent 工作的 `im-agent-work-reviewed` 展开或收起 `im-agent-work-group-reviewed` 中的已读交付。搜索时直接展示匹配项，不需要先手动展开。

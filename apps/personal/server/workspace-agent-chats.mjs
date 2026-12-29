@@ -4,6 +4,7 @@ import { scoutAgent, dialogAgent } from './account-im.mjs';
 import { t } from './i18n.mjs';
 import { APIError, connectionIdentity, digest } from './store.mjs';
 import { assistantReadPosition } from './unread.mjs';
+import { groupReplyBody } from './group-routing.mjs';
 import { isProcessingRunStatus } from './run-phase.mjs';
 
 const deferredSendKind = 'owned_workspace_deferred_send';
@@ -23,15 +24,6 @@ export function workspaceMember(store, id, snapshot) {
 
 export function audienceVersion(thread) {
   return digest(JSON.stringify([thread.version, thread.memberIds, thread.members]));
-}
-
-// Desktop and iPhone encode a reply as a leading Markdown quote, a blank
-// line and the new text. Keep the original text in history and receipts.
-export function groupReplyBody(text) {
-  if (!text.startsWith('> ')) return;
-  const separator = text.indexOf('\n\n');
-  if (separator < 0 || !text.slice(0, separator).split('\n').every(line => line.startsWith('> '))) return;
-  return text.slice(separator + 2).trim();
 }
 
 function privateDialog(store, thread) {

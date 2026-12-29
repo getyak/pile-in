@@ -34,6 +34,7 @@
   font-size: 11px;
   font-weight: 600;
 }
+.im-app .im-return-approvals { min-height: 44px; align-self: flex-start; margin-inline: 16px; }
 .im-approval-entry { align-items: flex-start; }
 .im-approval-entry .im-row-copy { gap: 3px; }
 .im-approval-entry-primary { display: flex; align-items: baseline; gap: 6px; }
@@ -46,8 +47,8 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.im-approval-entry-status { flex: none; color: var(--im-muted); font-size: 11px; white-space: nowrap; }
-.im-approval-entry-status[data-actionable="true"] { color: var(--im-ink); font-weight: 650; }
+.im-approval-entry .im-approval-entry-status { flex: none; max-width: 48%; color: var(--im-muted); font-size: 12px; white-space: normal; overflow-wrap: anywhere; text-align: end; }
+.im-approval-entry .im-approval-entry-status[data-actionable="true"] { color: var(--im-ink); font-weight: 650; }
 .im-approval-entry-meta {
   display: flex;
   align-items: baseline;

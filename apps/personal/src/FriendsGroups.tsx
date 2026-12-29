@@ -9,7 +9,7 @@ import { accountIdentity, clearLocalConversation, readLocalConversation, saveLoc
 import { GroupJoin } from "./GroupJoin";
 import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
-import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
+import { AccountDraftConflict, MissingDraftReply, useAccountConversationDraft } from "./account-conversation-draft";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
@@ -37,7 +37,7 @@ import { controlCharactersNotice, hasControlCharacters, stripControlCharacters }
 import { pendingChatRow, type ChatSend } from "./chat-outbox";
 import { useFriendDelivery, useFriendSendQueue } from "./use-friend-send-queue";
 import { FriendPendingMessage } from "./FriendPendingMessage";
-import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
+import { FriendHistoryControl, QuoteNavigation, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
 
 import { WebFriendDate, WebFriendFooter, WebFriendHeader, WebFriendMessage, WebFriendTimeline } from "./WebFriendThread";
 import { pendingMessageLayout, startsPeerMessageDay, webMessagesInSequence } from "./peer-message-time";
@@ -175,9 +175,13 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   };
   const fileDraft = useFriendMediaDraft();
   const draftSync = useAccountConversationDraft(profile.code, `group/${groupId}`);
-  const { text: draft, edit: setDraft } = draftSync;
-  const [replyTarget, setReplyTarget] = useState<FriendReplyTarget | null>(null);
-  const [target, setTarget] = useState(requestedAgent || "");
+  const { text: draft, edit } = draftSync;
+  const setReplyTarget = (value: FriendReplyTarget | null) => draftSync.edit(text => text, { replyTo: value?.id });
+  // A shared link preselects its Agent only for a fresh composer. Restored text always brings its own target.
+  const target = draftSync.targetAgentId ?? (!draft ? requestedAgent : undefined) ?? "";
+  const setTarget = (value: string) => edit(text => text, { targetAgentId: value });
+  const setDraft = useCallback((value: string | ((current: string) => string)) =>
+    edit(value, { targetAgentId: target }), [edit, target]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [readFailure, setReadFailure] = useState<unknown>();
@@ -203,7 +207,6 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     setPinnedContext(null);
     setVerified(false);
     setView(null);
-    setReplyTarget(null);
     const identity = viewCacheRef.current;
     if (identity) void clearLocalConversation(identity, "group-view/" + groupId);
   }, [groupId]);
@@ -222,7 +225,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     epoch.current++;
     clearAccess();
     setReadFailure(problem);
-  }, messageReceiptVersion === 1);
+  }, messageReceiptVersion === 1, follow);
   const { messages, latest, clear, cancelOlder, readPage } = history;
   const head = queued[0];
   const requiresReceipt = messageReceiptVersion === 1;
@@ -260,11 +263,13 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const roster = [...(view?.agents || [])].sort((a, b) => Number(a.canCall === false) - Number(b.canCall === false) ||
     a.name.localeCompare(b.name, "zh-CN") || a.id.localeCompare(b.id));
   const targets = roster.filter(agent => agent.canCall !== false);
-  const targetUnavailable = Boolean(target && !targets.some(agent => agent.id === target));
-  const replyUnavailable = Boolean(replyTarget && !messageReplies);
+  const selectedTarget = verified && target ? targets.find(agent => agent.id === target) : undefined;
+  const targetUnavailable = Boolean(target && !selectedTarget);
+  const replyTarget = verified && draftSync.replyTo ? byMessageId.get(draftSync.replyTo) : undefined;
+  const replyUnavailable = Boolean(draftSync.replyTo && (!replyTarget || !messageReplies));
   const linkedAgent = requestedAgent && view?.agents.find(agent => agent.id === requestedAgent && agent.access === "source" && agent.canCall);
   const showRoom = view && (!requestedAgent || linkedAgent);
-  useFriendReadPosition(readPositions && verified && showRoom && !activeContext ? profile.code : undefined, { groupId }, messages.at(-1)?.id, timeline, refreshCount);
+  useFriendReadPosition(readPositions && verified && showRoom && !activeContext && !history.quote ? profile.code : undefined, { groupId }, messages.at(-1)?.id, timeline, refreshCount);
   const refresh = useCallback(async () => {
     const turn = ++epoch.current;
     try {
@@ -329,6 +334,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     setPinnedContext(null);
   };
   const openPin = async (messageId: string) => {
+    cancelOlder();
     pinnedRequest.current?.abort();
     if (byMessageId.has(messageId)) {
       setPinnedFocus(messageId);
@@ -427,7 +433,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const text = draft.trim();
-    if (blankDraft || controlDraft || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
+    if (draftSync.changedOnAnotherDevice || blankDraft || controlDraft || (!text && !fileDraft.files.length) || busy || targetUnavailable || replyUnavailable) return;
     const delivery = draftSync.captureDelivery();
     if (fileDraft.files.length && (messageReceiptVersion !== 1 || friendMediaVersion !== 1)) return;
     if (fileDraft.files.length && !view?.shareAudience) { setError(t("friends.group.sendFailed")); return; }
@@ -440,7 +446,6 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
     }
     closeContext();
     draftSync.clearSent(delivery);
-    setReplyTarget(null);
     fileDraft.clear();
   };
   useFriendDelivery(head, Boolean(verified && showRoom && !sending &&
@@ -563,7 +568,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             : senderPortrait;
           const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
           const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.name}
-            onJump={id => jumpToFriendMessage(timeline.current, id)} />;
+            targetId={activeContext ? undefined : message.replyTo} onJump={id => activeContext ? jumpToFriendMessage(timeline.current, id) : history.locateQuote(id, message.id)} />;
           const display = friendMessageDisplay(message);
           const files = friendMediaParts(message);
           const emoji = !files.length && !message.replyTo && standaloneEmoji(display);
@@ -613,15 +618,13 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           failure={sendFailure?.clientId === item.clientId ? sendFailure : item.lastError ? { clientId: item.clientId, message: item.lastError } : undefined}
           recoverMedia={item.mediaExpired ? () => {
             const quote = item.replyTo ? byMessageId.get(item.replyTo) : undefined;
-            if (draft.trim() || replyTarget || fileDraft.files.length || Boolean(target) || item.replyTo && !quote) {
+            if (draft.trim() || draftSync.replyTo || fileDraft.files.length || Boolean(target) || item.replyTo && !quote) {
               setError(t("friends.chat.draftConflict"));
               return;
             }
             if (!removePending(item.clientId)) return;
             abandonFriendMedia(profile.code, item.media);
-            setDraft(item.text);
-            setReplyTarget(quote ?? null);
-            setTarget(item.target ?? "");
+            edit(item.text, { replyTo: quote?.id, targetAgentId: item.target ?? "" });
             setError(t("friends.chat.draftRestored"));
           } : undefined}
           discard={() => {
@@ -631,15 +634,27 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
           }} />)}
   </MessageActions>;
   const paste = useComposerPaste(composerInput, draft, setDraft);
-  const draftConflict = <AccountDraftConflict draft={draftSync} />;
+  const draftConflict = <AccountDraftConflict draft={draftSync} describe={value => {
+    const agent = verified && targets.find(item => item.id === value.targetAgentId);
+    const quote = verified && value.replyTo ? byMessageId.get(value.replyTo) : undefined;
+    return [value.targetAgentId ? agent ? `@${agent.name} · ${agentOwners.get(agent.owner) ?? agent.owner}`
+      : t("friends.chat.targetUnavailable") : t("friends.chat.allMembers"),
+      value.replyTo && (quote ? t("friendmedia.draft.quote", { text: quote.text.slice(0, 100) })
+        : t("friendmedia.draft.missingReply"))].filter(Boolean).join(" · ");
+  }} />;
   const attachments = <FriendMediaDraftList draft={fileDraft} />;
   const feedback = view && showRoom && <>
-        {linkedAgent && <small>{t("friends.chat.linkedAgentHint", { title: view.room.title })}</small>}
+        {linkedAgent ? <small>{t("friends.chat.linkedAgentHint", { title: view.room.title })}</small>
+          : selectedTarget && <small role="status" data-testid="friends-group-audience">
+            {t("friendmedia.draft.groupAudience", { name: selectedTarget.name })}</small>}
+        {targetUnavailable && <small role="status">{t("friendmedia.draft.reselect")}</small>}
         {replyTarget && <FriendReplyPreview target={replyTarget} disabled={busy} onCancel={() => {
           setReplyTarget(null);
           composerInput.current?.focus();
         }} />}
-        {replyUnavailable && <small role="status">{t("friends.chat.replyUnavailable")}</small>}
+        {draftSync.replyTo && !replyTarget && <MissingDraftReply remove={() => setReplyTarget(null)}
+          find={verified && !activeContext && history.hasMore && !history.loading ? () => void history.locateQuote(draftSync.replyTo!) : undefined} />}
+        {replyTarget && replyUnavailable && <small role="status">{t("friends.chat.replyUnavailable")}</small>}
         {blankDraft && <small role="status">{t("friends.chat.blankDraft")}</small>}
         {paste.dropped > 0 && <small role="status" data-testid="friends-group-paste-notice">{composerPasteNotice(paste.dropped, paste.limit)}</small>}
         {controlDraft && <small role="status" data-testid="friends-group-control-notice">{controlCharactersNotice()}
@@ -650,7 +665,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
   </>;
   const form = view && showRoom && <form className="friends-field" onSubmit={send}>
         {!webThread && <>{feedback}{attachments}</>}
-        <ForwardDraft destination={"group/" + groupId} draft={draft} change={value => { setTarget(""); setDraft(value); }} locked={false} limit={4000} />
+        <ForwardDraft destination={"group/" + groupId} draft={draft} change={value => edit(value, { targetAgentId: "" })} locked={!!draftSync.replyTo || !!target} limit={4000} />
         <ChatComposer onFiles={messageReceiptVersion === 1 && friendMediaVersion === 1 ? fileDraft.select : undefined} tools={<>
           {messageReceiptVersion === 1 && friendMediaVersion === 1 && <FriendMediaPicker draft={fileDraft} />}
           {(targets.length > 0 || targetUnavailable) && <label className="friends-composer-target">
@@ -662,7 +677,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
             </select>
           </label>}
           <ComposerEmojiButton input={composerInput} onChange={setDraft} />
-        </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={busy || targetUnavailable || replyUnavailable || blankDraft || controlDraft || (!draft.trim() && !fileDraft.files.length)} />}>
+        </>} send={<ChatSendButton testId="friends-group-send" sending={sending} disabled={draftSync.changedOnAnotherDevice || busy || targetUnavailable || replyUnavailable || blankDraft || controlDraft || (!draft.trim() && !fileDraft.files.length)} />}>
           <textarea ref={composerInput} aria-label={t("friends.chat.composerLabel")} onKeyDown={submitComposerOnEnter} data-testid="friends-group-input"
             placeholder={t("friends.chat.composerPlaceholder")} value={draft} maxLength={4000} rows={1} onChange={e => setDraft(e.target.value)} onPaste={paste.onPaste} />
         </ChatComposer>
@@ -679,6 +694,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       name={showRoom ? view?.room.title : t("friends.chat.groupChat")} avatar={avatar}
       detail={showRoom ? `${groupHint ? `#${groupHint} · ` : ""}${t("friends.chat.memberCount", { count: view?.people.length ?? 0 })}` : undefined} backId="friends-group-back" busy={busy} onBack={back} headerAction={<>{searchHistory}{members}</>} />
     <FriendsSyncStatus readFailure={readFailure} retryRead={refresh} />
+    {showRoom && !activeContext && <QuoteNavigation {...history} />}
     {showRoom && pins && <ChatPins scope={outboxScope} testId="friends-group-pins"
       entries={pins.map(pin => ({ id: pin.id, label: pin.text || t("friends.chat.pinFallback"), detail: pin.name }))}
       onOpen={id => { void openPin(id); }}

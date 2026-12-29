@@ -15,7 +15,7 @@ const cacheableStateFields = [
   'communityUserId', 'sessionExpired', 'profileNameEditing', 'messageReactions', 'messageReplies',
   'messageReceiptVersion', 'friendMediaVersion', 'deviceMediaVersion', 'readPositions', 'conversationReads',
   'conversationReadHeads', 'mobileSourceRetirement', 'directImageWrites', 'friendInbox', 'conversationPreferences',
-  'agentDirectoryPins', 'dialogList', 'conversationMute', 'conversationDrafts', 'conversationDraftPreviews',
+  'agentDirectoryPins', 'dialogList', 'conversationMute', 'conversationDrafts', 'conversationDraftContext', 'conversationDraftPreviews',
   'conversationPreferenceSources', 'receivedConversations', 'receivedAgentResume', 'receivedAgentExcerpt',
   'boundSessionRevocation', 'ownedAgentThreads', 'desktopDirectory', 'localOwnedWorkspaceId', 'localHistorySync',
   'accountIMProtocol', 'localAccountIM', 'accountSyncFailed', 'requestActors', 'friendJoinActor', 'socialProfile',
@@ -349,6 +349,8 @@ export class LocalFirstStore {
     }
     if (!isRecord(draft) || typeof draft.text !== 'string' || draft.text.length > 30_000) throw new Error('invalid_draft');
     const value = { text: draft.text, ...(Number.isFinite(draft.version) ? { version: draft.version } : {}),
+      ...(typeof draft.replyTo === 'string' && draft.replyTo && { replyTo: draft.replyTo }),
+      ...(typeof draft.targetAgentId === 'string' && draft.targetAgentId && { targetAgentId: draft.targetAgentId }),
       ...(typeof draft.editId === 'string' ? { editId: draft.editId } : {}), dirty: draft.dirty !== false };
     this.db.prepare(`INSERT INTO lf_drafts(scope,key,body,updated_at) VALUES(?,?,?,?)
       ON CONFLICT(scope,key) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at`)

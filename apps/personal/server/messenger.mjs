@@ -15,7 +15,7 @@ import { localAgentInfo, publicAgentInfo } from './agent-info.mjs';
 import { AgentWorkspaces } from './agent-workspaces.mjs';
 import { contactIcons, peerAvatarId } from './peer-avatars.mjs';
 import { hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
-import { directGroupRecipient, explicitGroupPlan, followupGroupReply, mentionedHandles } from './group-routing.mjs';
+import { routeGroupMessage } from './group-routing.mjs';
 import { activeServerLocale, t } from './i18n.mjs';
 import { taskPlanRunIds } from './task-identity.mjs';
 import { blocksTaskTeamFinish, isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
@@ -653,28 +653,15 @@ export class Messenger {
     }
     const explicitReply = body.replyTo ? thread.messages.find(m => m.id === body.replyTo) : null;
     if (body.replyTo && !explicitReply) fail(t('serverchat.message.replyGone'));
-    // Only the trusted account adapter supplies this option. Quoted handles
-    // belong to the earlier turn, including @all and other Agents' names.
-    const addressedText = accountGroupReply ?? basic.text;
-    const mentions = mentionedHandles(addressedText);
     const participants = this.rosterContacts(thread, { actorId, publication, taskPlan });
     const recipientIds = participants.map(member => member.id);
     const agents = participants.filter(member => member.id !== SELF)
       .map(member => this.publicContact(member))
       .filter(contact => contact.kind === 'agent' && (!this.options.groupSharing || this.options.groupSharing.agentAllowed(thread, contact.id)));
     const personalGroup = thread.kind === 'group' && !thread.purpose && !publication && actorId === SELF;
-    const plan = taskPlan || (!artifactHandoff && personalGroup && !explicitReply ? explicitGroupPlan(basic.text, agents) : null);
+    const { mentions, plan, reply, targets } = routeGroupMessage(thread, basic.text, agents,
+      { personalGroup, explicitReply, accountGroupReply, taskPlan, artifactHandoff });
     if (plan?.error) fail(plan.error, 400, 'invalid_group_task');
-    const reply = explicitReply || (personalGroup && !mentions.size && !plan ? followupGroupReply(basic.text, thread, agents) : null);
-    const focus = personalGroup && !plan ? (directGroupRecipient(addressedText, mentions, agents) ||
-      (!mentions.size && reply?.role === 'assistant' ? agents.find(contact => contact.id === reply.contactId) : null)) : null;
-    const targets = agents.filter(contact => {
-      if (artifactHandoff) return contact.id === artifactHandoff.agentId;
-      if (thread.kind === 'direct') return true;
-      const policy = thread.responsePolicies[contact.id] || 'auto';
-      if (focus) return policy !== 'manual' && contact.id === focus.id;
-      return policy !== 'manual' && (policy === 'auto' || policy === 'always' || mentions.has('all') || mentions.has(contact.handle) || reply?.contactId === contact.id);
-    });
     if (artifactHandoff && targets.length !== 1) fail(t('serverchat.artifact.agentChanged'), 409, 'handoff_agent_changed');
     const assignments = plan ? plan.stages.flatMap(({ contactIds, instruction, sharePrevious, shareAttachments }, stage) =>
       contactIds.map(contactId => ({ contact: agents.find(agent => agent.id === contactId), instruction, stage, sharePrevious, shareAttachments }))) : targets.map(contact => ({ contact }));

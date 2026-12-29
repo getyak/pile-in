@@ -5765,7 +5765,8 @@ final class RoomStore {
         guard let current = account, stillAccessible() else { throw CancellationError() }
         let service = FriendsTransport(http: http, origin: current.origin)
         let value = try await service.conversationDraft(token: current.token, actorCode: current.profile.code,
-                                                        key: access.key, pending: pending)
+                                                        key: access.key, supportsContext: contactState?.conversationDraftContext == true,
+                                                        pending: pending)
         guard account?.token == current.token, stillAccessible() else { throw CancellationError() }
         return value
     }

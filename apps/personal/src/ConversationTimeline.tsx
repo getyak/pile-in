@@ -148,6 +148,8 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
       timeline.querySelector<HTMLElement>(`[data-decision-id="${CSS.escape(id)}"]`) ||
       timeline.querySelector<HTMLElement>(`[data-timeline-key="${CSS.escape(`message:${id}`)}"]`);
     if (!node) return false;
+    const disclosure = node.closest("details");
+    if (disclosure) disclosure.open = true;
     node.tabIndex = -1;
     node.dataset.replyFocus = "";
     node.addEventListener("blur", () => delete node.dataset.replyFocus, { once: true });

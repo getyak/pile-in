@@ -41,6 +41,63 @@ struct RoomAccountDraftTest {
         echoed.receive(.init(version: 3, text: "Same words"))
         precondition(echoed.editNumber != submitted)
         precondition(echoed.text == "Same words" && echoed.version == 3)
-        print("iPhone account draft conflict, late receipt and offline reconciliation passed.")
+        try contextualDrafts()
+        print("iPhone account draft context, conflict recovery, late receipt and offline reconciliation passed.")
+    }
+
+    private static func contextualDrafts() throws {
+        let key = "group/A"
+        let quote = "f296e1ec-b878-496f-a41c-db5109758a61"
+        let agent = "719fa856-9979-4a04-aebf-b88b6b3eb3b6"
+        let context = RoomDraftContext(replyTo: quote, targetAgentId: agent)
+        let wire = Data("""
+            {"draft":{"key":"group/A","version":3,"text":"Ready?","replyTo":"\(quote)","targetAgentId":"\(agent)"}}
+            """.utf8)
+        let reply = try JSONDecoder().decode(RoomAccountDraftReply.self, from: wire)
+        let remote = try reply.value(for: key)
+        precondition(remote.context == context)
+        let write = try RoomAccountDraftRequest(key: key, supportsContext: true, pending: remote)
+        precondition(write.fields["targetAgentId"] == agent && write.fields["replyTo"] == quote)
+        precondition(write.numbers == ["contextVersion": 1, "version": 3])
+        let read = try RoomAccountDraftRequest(key: "direct/B", supportsContext: true, pending: nil)
+        precondition(read.numbers == ["contextVersion": 1])
+        let plain = try RoomAccountDraftRequest(key: "agent/C", supportsContext: true, pending: nil)
+        precondition(plain.numbers.isEmpty)
+        precondition((try? RoomAccountDraftRequest(key: key, supportsContext: false, pending: remote)) == nil)
+        precondition((try? RoomAccountDraftRequest(key: "direct/B", supportsContext: true, pending: remote)) == nil)
+        let wrongTarget = RoomAccountDraftReply(draft: .init(key: "direct/B", version: 3, text: "Ready?", targetAgentId: agent))
+        precondition((try? wrongTarget.value(for: "direct/B")) == nil)
+
+        var draft = RoomAccountDraft()
+        draft.edit("", context: context)
+        draft.receive(.init(version: 1, text: ""))
+        precondition(draft.context == context && draft.pending == nil)
+        draft.edit("Ready?")
+        let encoded = try JSONEncoder().encode(draft.localDraft)
+        var restored = RoomAccountDraft()
+        restored.restoreLocal(try JSONDecoder().decode(RoomLocalAccountDraft.self, from: encoded))
+        precondition(restored.pending?.context == context)
+        let legacy = try JSONDecoder().decode(RoomLocalAccountDraft.self, from: Data(#"{"text":"legacy","version":1}"#.utf8))
+        precondition(legacy.context == nil)
+
+        // The words alone cannot distinguish a question for everyone from one for an Agent.
+        draft.edit("Ready?", context: .init())
+        draft.receive(remote)
+        precondition(draft.conflict == remote && draft.pending == nil)
+        draft.useRemote()
+        precondition(draft.context == context && draft.replaced?.context.isEmpty == true)
+        draft.undoChoice()
+        precondition(draft.context.isEmpty && draft.pending == .init(version: 3, text: "Ready?"))
+        draft.receive(.init(version: 4, text: "Changed", context: context))
+        draft.keepLocal()
+        precondition(draft.pending == .init(version: 4, text: "Ready?"))
+        draft.undoChoice()
+        draft.didSave(.init(version: 5, text: "Ready?"))
+        precondition(draft.pending == .init(version: 5, text: "Changed", context: context))
+        draft.edit("")
+        precondition(draft.pending?.context.isEmpty == true)
+        draft.edit("", context: .init())
+        draft.didSave(.init(version: 6, text: ""))
+        precondition(draft.context.isEmpty && draft.pending == nil && draft.replaced == nil)
     }
 }

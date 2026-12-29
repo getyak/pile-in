@@ -68,6 +68,7 @@ import { AgentOnboarding } from "./AgentOnboarding";
 import { AgentForkAction, ForkOrigin } from "./AgentFork";
 import { AgentProfile } from "./AgentProfile";
 import { AgentShareControls, canOpenAgentSharing, useVisitorApprovals, VisitorApproval } from "./AgentShareControls";
+import { GroupAudience, type PrivateChat } from "./GroupAudience";
 import { useGroupMentions } from "./GroupMentions";
 import { DirectChatActions, WebConversationOptions } from "./WebConversationOptions";
 import { HostDiscovery } from "./HostDiscovery";
@@ -449,6 +450,9 @@ function Messenger() {
   const [pendingMCPAddress, setPendingMCPAddress] = useState("");
   const [contactSelection, setContactSelection] = useState<{ kind: "local" | "matrix"; id: string } | null>(null);
   const [approvalKey, setApprovalKey] = useState<string | null>(null);
+  const [approvalReturn, setApprovalReturn] = useState<{
+    threadId: string; mode: ApprovalScreenMode; key: string; filter: typeof filter; search: string; agentId: string | null;
+  }>();
   const [approvalMode, setApprovalMode] = useState<ApprovalScreenMode>("pending");
   const showingWork = screen === "approvals" && approvalMode === "work";
   const [workSearch, setWorkSearch] = useState("");
@@ -489,7 +493,7 @@ function Messenger() {
     scope: JSON.stringify([communityOwner, browserAuthEpoch, friendsState?.communityUserId, matrixAccount?.mxid, matrixAccount?.deviceId]),
     keepFailure: true,
   });
-  const [details, setDetails] = useState<boolean | { threadId: string; runId?: string }>(false);
+  const [details, setDetails] = useState<boolean | { threadId: string; runId?: string; decisionId?: string }>(false);
   const [playOpen, setPlayOpen] = useState(false);
   useEffect(() => {
     const open = (event: Event) => { const threadId = (event as CustomEvent).detail; if (typeof threadId === "string" && /^thr_[A-Za-z0-9_-]+$/.test(threadId)) { setAgentActivity(undefined); setFriendsChat(undefined); setOwnedWorkspace(undefined); setSelected(threadId); setScreen("chats"); setPreferences(false); setMobileDetail(true); } };
@@ -680,6 +684,7 @@ function Messenger() {
   const notificationEpoch = useRef(0);
   const cancelNotificationRouting = useCallback(() => {
     notificationEpoch.current++;
+    setApprovalReturn(undefined);
     setNotificationRouting(false);
     setNotificationFocus(null);
     setNotificationNotice("");
@@ -1064,10 +1069,25 @@ function Messenger() {
 
   const focusMatrixComposer = () => requestAnimationFrame(() => matrixComposer.current?.focus({ preventScroll: true }));
 
-  const openApprovalChat = (selectedApproval: Approval) => {
-    const matrixRoom = selectedApproval.source?.matrix?.roomId;
-    if (matrixRoom) openMatrixRoom(matrixRoom);
-    else openThread(selectedApproval.threadId);
+  const openApprovalChat = async (approval: Approval) => {
+    const matrixRoom = approval.source?.matrix?.roomId;
+    if (matrixRoom) { openMatrixRoom(matrixRoom); return; }
+    const { threadId, id } = approval;
+    const request = openThread(threadId);
+    const epoch = notificationEpoch.current;
+    // A mirrored account chat may not contain the execution device's decision.
+    setLocalDetail(threadId);
+    setApprovalReturn({ threadId, mode: approvalMode, key: approvalOperationKey(id), filter, search, agentId: approvalAgentId });
+    const current = await request;
+    if (!mounted.current || notificationEpoch.current !== epoch || currentId.current !== threadId || !current) return;
+    const decision = current.decisions.find(item => item.id === id);
+    if (!decision) { setError(translate("timeline.locate.failed")); return; }
+    if (decision.webPermission && decision.decision?.basis?.startsWith("web_")) {
+      setDetails({ threadId, decisionId: id });
+      return;
+    }
+    nearBottom.current = false;
+    setWorkJump({ threadId, id });
   };
 
   const openMatrixAgent = (target: MatrixAgentTarget) => {
@@ -2574,6 +2594,16 @@ function Messenger() {
     setError("");
     input.current?.focus();
   };
+  const groupPrivateChat: PrivateChat = person => {
+    if (person.systemRole || person.externalGuest || person.groupLegacy || person.added === false || !canStartContactChat(person)) return;
+    const direct = localThreads.find(chat => chat.kind === "direct" && chat.memberIds?.length === 2 &&
+      chat.memberIds.includes("self") && chat.memberIds.includes(person.id));
+    const synced = direct && localAccountThreads.get(direct.id);
+    const destination = direct && (synced ? `workspace/${synced.sourceId}/${direct.id}` : "thread/" + direct.id);
+    const epoch = viewEpoch.current;
+    return { destination, open: () => void startChat(person, false, () => mounted.current && viewEpoch.current === epoch &&
+      currentId.current === selected && activeOwnedChat.current === ownedWorkspaceChat) };
+  };
   const mentions = useGroupMentions(thread, contacts, input, composerText, text => editDraft({ text }), 30000);
   const composerKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     mentions.keyDown(event);
@@ -2985,7 +3015,7 @@ function Messenger() {
             remoteProjectMaterials: executionContact?.connectionType === "a2a",
           } : undefined,
           openLocal: () => { void openThread(executionThread); setLocalDetail(executionThread); },
-          group: accountGroup ? { thread: groupDetail, actions: groupDetail && groupActions(groupDetail, true), contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,
+          group: accountGroup ? { thread: groupDetail, privateChat: groupPrivateChat, actions: groupDetail && groupActions(groupDetail, true), contacts, serviceAvatars, serviceImages, openContact: setProfileId, manage: manageGroup } : undefined,
           identity: accountGroup ? <ConversationIdentity testId="im-chat-info" name={accountGroup.title}
             status={translate("friends.chat.memberCount", { count: accountGroup.memberIds?.length ?? 0 })}
             portrait={<Avatar group members={groupAvatarMembers(accountGroup.memberIds, contacts)} size="small" />}
@@ -3053,6 +3083,16 @@ function Messenger() {
           if (saved.taskTeam?.finishedAt) openThread(saved.taskTeam.sourceThreadId);
           void refresh();
         }} />}
+        {approvalReturn && approvalReturn.threadId === selected && <button type="button" className="im-text-button im-return-approvals"
+          data-testid="im-return-approvals" onClick={() => {
+            switchScreen("approvals");
+            setApprovalMode(approvalReturn.mode); setApprovalKey(approvalReturn.key);
+            setFilter(approvalReturn.filter); setSearch(approvalReturn.search); setApprovalAgentId(approvalReturn.agentId);
+            requestAnimationFrame(() => {
+              const item = document.querySelector<HTMLElement>('.im-approval-entry[data-approval-key="' + CSS.escape(approvalReturn.key) + '"]');
+              (item ?? searchInput.current)?.focus();
+            });
+          }}>{translate("approvals.backToInbox")}</button>}
         {thread?.decisions.some(d => isWorkspaceApproval(d) && unresolvedApproval(d)) && <button type="button" className="im-pending-bar" data-testid="im-pending-bar"
           onClick={() => { cancelNotificationRouting(); setApprovalAgentId(null); clearApprovalSelection(); setApprovalMode("pending"); setApprovalKey(approvalOperationKey(thread.decisions.find(d => isWorkspaceApproval(d) && unresolvedApproval(d))!.id)); setMobileDetail(true); setFilter("all"); setSearch(""); setScreen("approvals"); }}>
           <ShieldCheck size={17} /><span>{translate("messenger.header.pendingApprovals", { count: thread.decisions.filter(d => isWorkspaceApproval(d) && unresolvedApproval(d)).length })}</span><ChevronRight size={17} />
@@ -3061,7 +3101,7 @@ function Messenger() {
         <AgentMessageList desktop list={bindTimeline} onScroll={e => { const node = e.currentTarget; nearBottom.current = node.scrollHeight - node.clientHeight - node.scrollTop < 100; if (nearBottom.current) setNewMessages(false); }}>
           {selected && selected !== "new" && !thread && !loading && !visiblePendingText && <div className="im-conversation-start" data-testid="im-history-unavailable"><p>{translate("messenger.conversation.historyUnavailable")}</p></div>}
           {thread && !visiblePendingText && orderedRows.length === 0 && <div className="im-conversation-start"><Avatar contact={directContact} group={thread.kind === "group"} members={groupAvatarMembers(thread.memberIds, contacts)} size="large" /><h2>{thread.kind === "group" ? translate("messenger.conversation.start.groupTitle") : translate("card.empty.startChat", { name: directContact?.name || thread.title })}</h2>{directContact?.replyCheck && thread.kind === "direct" ? <p data-testid="im-local-check-example">{translate("localagents.check.passed")} · {translate(`localagents.example.${directContact.replyCheck.example}`)}</p>
-            : <p>{thread.kind === "group" ? translate("messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p>}</div>}
+            : <p>{thread.kind === "group" ? translate(thread.publishedGroupAgentIds ? "composer.audience.shared" : "messenger.conversation.start.groupHint") : directContact?.instructions || directContact?.description || translate("messenger.conversation.start.directHint")}</p>}</div>}
           {showBotWelcome && welcomeCard}
           {!showBotWelcome && thread && orderedThread && <ConversationTimeline planDrafts={planDrafts} onChatTools={() => setQuickToolsThread(thread.id)} directTitles={directTitles} directoryFailureIds={directoryData?.directoryFailureIds}
             directoryRecovery={retryRun ? { runId: retryRun.id, content: directoryRecovery } : undefined} thread={orderedThread} orderedRows={orderedRows} preserveWindow={!nearBottom.current}
@@ -3129,6 +3169,11 @@ function Messenger() {
             directoryPending={workingDirectoryPending} directoryFailed={workingDirectory.state.status === "error"}
             onCheckDirectory={() => { input.current?.focus(); workingDirectory.reload(); }} />}
           {draft.pending && !rejectedSend && !confirmedText && !sending && <div className="im-send-recovery" data-testid="im-send-recovery" role="status">{translate("messenger.composer.retryHint")}</div>}
+          {thread?.id === selected && thread?.kind === "group" && !draft.artifactHandoff && !draft.pending &&
+            (!appendTarget || appendMode === "reply") && <GroupAudience thread={thread} contacts={contacts}
+              draft={{ text: composerText, replyTo: draft.replyTo, hasFiles: !!draft.attachments.length, hasMedia: draft.attachments.some(file => !!file.media) }}
+              disabled={!connected || sending || !!busy || !!draft.recoveryError || accountDraft.changedOnAnotherDevice || uploadingAttachments.includes(thread.id)}
+              change={text => { editDraft({ text }); input.current?.focus(); }} privateChat={groupPrivateChat} />}
           {mentions.picker}
           {!retryRun && !rejectedSend && directoryRecovery}
           {retryRun && sendOnce && <div className="im-directory-recovery">{sendOnce}</div>}
@@ -3367,7 +3412,7 @@ function Messenger() {
       }}/> :
       contactEditor && <ContactEditor onDsh={contactEditor === "new" ? undefined : () => { setContactEditor(null); setProfileId(null); setNativeAgent(contactEditor); }} contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen(saved.kind === "agent" ? "agents" : "contacts"); setMobileDetail(true); }} />}
     {details && thread && (details === true || details.threadId === thread.id) && <ConversationDetails
-      initialRunId={details === true ? undefined : details.runId} directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
+      initialDecisionId={details === true ? undefined : details.decisionId} initialRunId={details === true ? undefined : details.runId} directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
     {playOpen && thread?.kind === "group" && (!inviteReview || inviteReview.threadId === thread.id) && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
       recipients={inviteReview?.friends}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setInviteReview(undefined); }} />}

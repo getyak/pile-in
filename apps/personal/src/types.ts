@@ -247,6 +247,7 @@ export type Thread = ThreadSummary & {
   decisions: Decision[];
   events: { id: string; type: string; text: string; createdAt: string }[];
   responsePolicies?: Record<string, ResponsePolicy>;
+  publishedGroupAgentIds?: string[];
   allowSilence?: boolean | null;
 };
 export type Connection = {

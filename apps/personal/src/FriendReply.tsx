@@ -18,8 +18,10 @@ export function FriendReplyButton({ disabled, onReply }: { disabled: boolean; on
     title={t("timeline.action.reply")} data-reply data-testid="friends-reply-message" onClick={onReply}><Reply size={15} /></button>;
 }
 
-export function FriendReplyQuote({ target, author, onJump }: { target?: FriendReplyTarget; author?: string; onJump: (id: string) => void }) {
+export function FriendReplyQuote({ target, author, onJump, targetId }: { targetId?: string; target?: FriendReplyTarget; author?: string; onJump: (id: string) => void }) {
   useI18n();
+  if (!target && targetId) return <button type="button" className="friends-reply-context friends-reply-jump"
+    data-testid="friends-reply-quote" onClick={() => onJump(targetId)}>{t("friendmedia.reply.viewOlder")}</button>;
   if (!target) return <small className="friends-reply-context" data-testid="friends-reply-quote">{t("friendmedia.reply.older")}</small>;
   return <button type="button" className="friends-reply-context friends-reply-jump" data-testid="friends-reply-quote"
     title={t("friendmedia.reply.viewQuoted")} onClick={() => onJump(target.id)}>
@@ -40,12 +42,13 @@ export function FriendReplyPreview({ target, disabled, onCancel }: {
 
 export function jumpToFriendMessage(list: HTMLDivElement | null, id: string) {
   const target = list?.querySelector<HTMLElement>(`[data-friend-message-id="${CSS.escape(id)}"]`);
-  if (!target) return;
+  if (!target) return false;
   target.scrollIntoView({ block: "nearest" });
   target.focus({ preventScroll: true });
   // Pointer-initiated jumps don't necessarily match :focus-visible. Mark only
   // the jump destination, never a regular click on a message.
-  if (document.activeElement !== target || target.hasAttribute("data-friend-jump")) return;
+  if (document.activeElement !== target || target.hasAttribute("data-friend-jump")) return true;
   target.dataset.friendJump = "";
   target.addEventListener("blur", () => { delete target.dataset.friendJump; }, { once: true });
+  return true;
 }

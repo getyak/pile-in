@@ -32,6 +32,7 @@ export type LocalGroup = {
   serviceImages: Record<string, string>;
   openContact(id: string): void;
   manage(): void;
+  privateChat?: import("./GroupAudience").PrivateChat;
   actions?: import("./WebConversationOptions").GroupAction[];
 };
 

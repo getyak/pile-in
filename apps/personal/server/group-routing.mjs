@@ -34,7 +34,7 @@ export function followupGroupReply(text, thread, agents) {
   const replies = thread.messages.filter(message => message.role === 'assistant' && runs.some(run => run.id === message.runId && run.status === 'completed'));
   if (new Set(replies.map(message => message.contactId)).size !== 1) return null;
   const latest = replies.at(-1);
-  const member = thread.members.find(item => item.contactId === latest.contactId);
+  const member = thread.members?.find(item => item.contactId === latest.contactId);
   const accepted = runs.find(run => run.id === latest.runId).participantMemberships?.find(item => item.contactId === latest.contactId);
   if (!member || (accepted?.membershipId && accepted.membershipId !== member.membershipId)) return null;
   return agents.some(agent => agent.id === latest.contactId) ? latest : null;
@@ -102,4 +102,35 @@ export function explicitGroupPlan(text, agents) {
   if (new Set(participants).size === 1 && directGroupRecipient(text, mentionedHandles(text), agents)?.id === participants[0]) return null;
   if (participants.length > 6 || stages.length > 4) return { error: '一次群聊派工最多安排 4 个阶段、6 个任务。' };
   return { stages, total: participants.length };
+}
+
+// Desktop and iPhone encode a reply as a leading Markdown quote, a blank
+// line and the new text. Keep the original text in history and receipts.
+export function groupReplyBody(text) {
+  if (!text.startsWith('> ')) return;
+  const separator = text.indexOf('\n\n');
+  if (separator < 0 || !text.slice(0, separator).split('\n').every(line => line.startsWith('> '))) return;
+  return text.slice(separator + 2).trim();
+}
+
+// Shared by the local composer and the authoritative dispatch path. The
+// caller supplies the eligible roster. Availability and permissions are
+// always checked again on the server before any run is created.
+export function routeGroupMessage(thread, text, agents, { personalGroup, explicitReply, accountGroupReply, taskPlan, artifactHandoff }) {
+  // Only the trusted account adapter supplies this option. Quoted handles
+  // belong to the earlier turn, including @all and other Agents' names.
+  const addressedText = accountGroupReply ?? text;
+  const mentions = mentionedHandles(addressedText);
+  const plan = taskPlan || (!artifactHandoff && personalGroup && !explicitReply ? explicitGroupPlan(text, agents) : null);
+  const reply = explicitReply || (personalGroup && !mentions.size && !plan ? followupGroupReply(text, thread, agents) : null);
+  const focus = personalGroup && !plan ? (directGroupRecipient(addressedText, mentions, agents) ||
+    (!mentions.size && reply?.role === 'assistant' ? agents.find(contact => contact.id === reply.contactId) : null)) : null;
+  const targets = agents.filter(contact => {
+    if (artifactHandoff) return contact.id === artifactHandoff.agentId;
+    if (thread.kind === 'direct') return true;
+    const policy = thread.responsePolicies?.[contact.id] || 'auto';
+    if (focus) return policy !== 'manual' && contact.id === focus.id;
+    return policy !== 'manual' && (policy === 'auto' || policy === 'always' || mentions.has('all') || mentions.has(contact.handle) || reply?.contactId === contact.id);
+  });
+  return { mentions, plan, reply, focus, targets };
 }

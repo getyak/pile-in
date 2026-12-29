@@ -182,6 +182,8 @@
 "Everyone" = "所有人";
 "Group Agent" = "群 Agent";
 "Agent unavailable" = "Agent 暂不可用";
+"Everyone can see this message. The Agent is selected for this message only." = "群内可见，仅本条请该 Agent 回答。";
+"Choose another Agent or Everyone to send." = "请选择其他 Agent 或「所有人」后再发送。";
 "Sharing paused" = "分享已暂停";
 "Sent to %@" = "发给 %@";
 "This group is no longer available." = "这个群聊已不可用。";
@@ -622,6 +624,11 @@
 "Visitor requests waiting: %lld" = "%lld 条访客申请待处理";
 "Jump to latest message" = "回到最新消息";
 "The draft changed on another device." = "另一台设备也编辑了草稿。";
+"Compare drafts" = "比较草稿";
+"This iPhone" = "这台 iPhone";
+"Empty draft" = "空草稿";
+"Draft selected" = "已选择草稿";
+"Undo selection" = "撤销选择";
 "Keep this draft" = "保留这里的草稿";
 "Use the other draft" = "使用另一台设备的草稿";
 "Connect encrypted contacts" = "连接加密联系人";

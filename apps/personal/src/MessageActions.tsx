@@ -30,6 +30,13 @@ export function ForwardProvider({ scope, current, targets, children }: {
     } }}>{children}</Forward.Provider>;
 }
 
+// Reuse the same scoped, expiring preview for a private follow-up from a group.
+export function useDraftTransfer(destination?: string) {
+  const context = useContext(Forward);
+  const target = destination && context?.targets.find(item => item.key === destination);
+  return target && context ? (text: string) => context.stage(target, text) : undefined;
+}
+
 // Deliberately no send callback. The destination owns draft persistence and pending-send locks.
 export function ForwardDraft({ destination, draft, change, locked, limit }: {
   destination: string; draft: string; change(value: string): void; locked?: boolean; limit?: number;

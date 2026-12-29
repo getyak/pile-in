@@ -31,7 +31,7 @@ export type LocalOverlay = {
   friendInbox?: FriendsState["friendInbox"];
 };
 
-export type LocalDraftRecord = { text: string; version?: number; editId?: string; dirty?: boolean };
+export type LocalDraftRecord = { text: string; replyTo?: string; targetAgentId?: string; version?: number; editId?: string; dirty?: boolean };
 
 export type LocalFirstAccount = {
   scope: string;

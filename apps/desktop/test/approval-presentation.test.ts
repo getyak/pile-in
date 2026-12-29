@@ -18,6 +18,20 @@ const row = (value: Approval, person?: Contact) => renderToStaticMarkup(createEl
 }));
 const detail = (value: Approval, person?: Contact) => renderToStaticMarkup(createElement(ApprovalSource, { approval: value, contact: person, canOpenContact: Boolean(person), onContact() {}, onChat() {} }));
 
+describe("approval history receipts", () => {
+  const accepted = { ...approval, state: "decided", decision: { choice: "approve", decidedAt: "2026-12-30T00:00:00Z" } };
+  it.each([
+    ["failed", "failed", "执行失败"], ["unknown", null, "结果待核查"], ["completed", "failed", "核验未通过"],
+    ["running", null, "执行中"], [null, null, null],
+  ])("separates the choice from execution %s and verification %s", (actionState, verificationState, result) => {
+    const [entry] = approvalInboxItems([{ ...accepted, actionState, verificationState }], [], [], []);
+    expect(entry).toMatchObject({ mode: "history", needsDecision: false, status: result ? "已同意 · " + result : "已同意" });
+  });
+  it("does not infer an execution from a provider choice", () => {
+    expect(approvalInboxItems([{ ...accepted, kind: "provider_approval", actionState: "failed" }], [], [], [])).toEqual([]);
+  });
+});
+
 describe("visible approval sender", () => {
   it("distinguishes unnamed Bots in the primary sender on every card", () => {
     for (const botId of ["bot_alpha", "bot_beta"]) {
