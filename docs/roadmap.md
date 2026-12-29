@@ -6,6 +6,7 @@
 
 请在 [getyak/pile-in 的发布页](https://github.com/getyak/pile-in/releases)选择版本，核对对应的安装包、SHA-256 和 `release.json`。本机构建和正式分发使用不同的[签名与更新流程](../apps/desktop/README.md#macos-updates)。
 
+- [Mac alpha.43](releases/0.2.0-alpha.43.md) 在「Agent 工作」集中查看任务进度、待处理事项、交付和分步用量。iPhone 0.1.18 (23) 可从配对会话跟踪正在执行的定时任务。
 - [Mac alpha.42](releases/0.2.0-alpha.42.md) 手机同步和 Mac 间共享 Agent 目录时，按批读取会话状态，减少对消息收发的影响。
 - [Mac alpha.41](releases/0.2.0-alpha.41.md) 刷新联系人时只读取一次会话历史，缩短长记录账号收发消息时的等待。
 - [Mac alpha.40](releases/0.2.0-alpha.40.md) 让点击和键盘发送后能继续输入。好友私信与群聊在确认前保持气泡位置，重连后按服务端指定的时间重试。
