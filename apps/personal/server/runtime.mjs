@@ -187,6 +187,24 @@ const autonomousParticipation = strictParticipation;
 import { scoutSkill } from './support-skills.mjs';
 import { executeDsh } from './dsh.mjs';
 
+// In a private, one-shot Claude turn an explicit request for a text-only
+// answer can remove the entire tool catalog. Never infer permission from
+// wording, quoted material, other speakers, an earlier turn or a tool result.
+function requestsNoTools(thread, run) {
+  if (run.localAgentId !== 'claude' || thread.kind !== 'direct' || thread.purpose || thread.sharedAgent ||
+      run.sharedGroup || run.workingProject || run.projectSnapshot || run.collaboration || run.artifactHandoff ||
+      run.groupTask || run.agentSchedule || run.workspaceTrigger || run.remoteToolResults?.length ||
+      run.executionSnapshot?.runtime) return false;
+  const message = thread.messages.find(item => item.id === run.messageId);
+  if (message?.role !== 'user' || message.contactId !== 'self' || message.replyTo || message.attachments?.length) return false;
+  // Only a final sentence beginning with an explicit prohibition. A list
+  // of further exclusions can follow. Do not pattern-match quoted examples.
+  const sentence = (message.text || '').trim().replace(/[.!。！]+$/u, '').split(/[.!?。！？\n]/u).at(-1).trim();
+  return /^(?:请|請)?(?:不要|勿|禁止|不)(?:使用|调用|調用)(?:任何)?工具(?:$|、)/u.test(sentence)
+    || /^(?:please )?(?:no tools|(?:do not|don't) (?:use|call) (?:any )?tools)(?:$|,)/i.test(sentence)
+    || /^(?:ツールを使用しないでください|ツールは使わないでください)$/u.test(sentence);
+}
+
 export function conversationPrompt(store, thread, run, nativeTools = false, creation, suppliedContext) {
   const context = suppliedContext || threadContext(store, thread, run, creation);
   const documentInstructions = context.taskDocument
@@ -268,7 +286,7 @@ function recordLocalUsage(run, measurement, identity) {
   if (usage) run.usage = usage;
 }
 
-async function executeCodex(store, thread, run, options, signal, customPrompt, onProgress, toolSession, conversationSession) {
+async function executeCodex(store, thread, run, options, signal, customPrompt, onProgress, toolSession, conversationSession, textOnly = false) {
   const assertDeviceAccess = thread.purpose === 'device_request' ? () => options.assertDeviceRun(thread, run) : undefined;
   const access = assertDeviceAccess?.();
   // A connection planner can propose an exact tool call. It never gains host shell access.
@@ -295,7 +313,7 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
     const commitDirectory = checkDirectory ? () => options.executionProjects.dispatch(thread, run, workspace) : undefined;
     if (options.executeLocalAgent) commitDirectory?.();
     return await (options.executeLocalAgent || executeLocalAgent)({ id: run.localAgentId, commitDirectory: options.executeLocalAgent ? undefined : commitDirectory,
-      prompt, mediaFiles: staged.files,
+      prompt, mediaFiles: staged.files, ...(textOnly && { textOnly: true }),
       workspace, signal, executionSnapshot: run.executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject: Boolean(checkDirectory), onProcess: conversationSession?.onProcess || (checkDirectory ? ({ pid }) => {
         store.updateThread(thread.id, item => {
           const selected = item.runs.find(entry => entry.id === run.id);
@@ -1285,8 +1303,9 @@ export class PersonalWorker {
     const localChat = run.contactSnapshot && !run.agentSchedule && !run.workspaceTrigger && run.mode === 'codex' && (dsh || !this.options.codexArgs) && run.executionSnapshot?.runtime?.protocol !== 'acp';
     const useTools = !thread.taskTeam && sourceTools && creation && localChat && (dsh || isSharedAgentHarness(run.localAgentId));
     const acpTools = acpChat(thread, run) && run.contactSnapshot && run.mode === 'codex' && !this.options.codexArgs && this.options.chatTools;
-    const useChatTools = acpTools || (!thread.purpose || thread.sharedAgent) && this.options.chatTools && localChat && isCliAgentId(run.localAgentId);
-    const useMCPTools = sourceTools && this.options.mcpAccess && (acpTools || localChat && isCliAgentId(run.localAgentId));
+    const textOnly = localChat && requestsNoTools(thread, run);
+    const useChatTools = acpTools || !textOnly && (!thread.purpose || thread.sharedAgent) && this.options.chatTools && localChat && isCliAgentId(run.localAgentId);
+    const useMCPTools = !textOnly && sourceTools && this.options.mcpAccess && (acpTools || localChat && isCliAgentId(run.localAgentId));
     const progress = event => {
       if (thread.kind === 'group') return this.progress(threadId, runId, { ...event, groupDraft: true });
       if (run.agentSchedule?.mode === 'autonomous') return this.progress(threadId, runId, { ...event, text: '' });
@@ -1340,7 +1359,7 @@ export class PersonalWorker {
         else {
           const prompt = conversation?.prompt || conversationPrompt(this.store, thread, run, Boolean(session), creation) + mediaContext;
           body = dsh ? await executeDsh(this, thread, run, prompt, session, signal, progress, current)
-            : await executeCodex(this.store, thread, run, this.options, signal, prompt, progress, session, conversation);
+            : await executeCodex(this.store, thread, run, this.options, signal, prompt, progress, session, conversation, textOnly);
         }
       } catch (error) {
         // A tool-capability failure must stay visible. Retrying without the
@@ -1351,7 +1370,7 @@ export class PersonalWorker {
         throw error;
       }
       if (signal.aborted) return;
-      if ((useTools || useMCPTools) && creation && !creation.canPublishConversation(threadId, runId)) throw new APIError(409, 'audience_changed', t('serverrun.run.audienceChangedReplyKept'));
+      if ((useTools || useMCPTools || textOnly) && creation && !creation.canPublishConversation(threadId, runId)) throw new APIError(409, 'audience_changed', t('serverrun.run.audienceChangedReplyKept'));
     } finally {
       conversation?.onSteering?.(null);
       if (this.active.get(runId)?.steering) this.store.updateThread(threadId, item => {

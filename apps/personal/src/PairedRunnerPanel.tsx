@@ -101,6 +101,10 @@ function storedDraft(account: string | undefined, runnerId: string): Draft {
 function latestChat(previous: Chat | undefined, next: Chat | undefined) {
   if (!previous?.historyLoaded || previous.runner.id !== next?.runner.id) return next;
   const turns = new Map(previous.turns.map(turn => [turn.id, turn]));
+  // Another device can advance past an entire page. Joining disjoint windows
+  // would lose the only cursor that can retrieve the intervening turns.
+  if (next.nextBefore && !next.turns.some(turn => turns.has(turn.id))) return next;
+  if (next.locatedTurn && turns.has(next.locatedTurn.id)) turns.set(next.locatedTurn.id, next.locatedTurn);
   for (const turn of next.turns) turns.set(turn.id, turn);
   return { ...next, turns: [...turns.values()], nextBefore: previous.nextBefore, historyLoaded: true };
 }
@@ -161,6 +165,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   const [pendingSend, setPendingSend] = useState(initialDraft.pending);
   const [recoveredJob, setRecoveredJob] = useState<string>();
   const [taskCopied, setTaskCopied] = useState(false);
+  const [taskUnavailable, setTaskUnavailable] = useState(false);
   const [sessionInvalid, setSessionInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -172,7 +177,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   const applying = useRef(false);
   const latest = useRef(0);
   const messages = useRef<HTMLDivElement>(null);
-  const loadingScroll = useRef<{ height: number; top: number } | null>(null);
+  const loadingScroll = useRef<{ head: string; height: number; top: number } | null>(null);
   const headId = chat?.turns[0]?.id;
   const tailId = chat?.turns.at(-1)?.id;
   const tailStatus = chat?.turns.at(-1)?.status;
@@ -184,10 +189,10 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   const pairExpired = pair !== undefined && Date.parse(pair.expiresAt) <= Date.now();
 
   useLayoutEffect(() => {
-    if (messages.current && loadingScroll.current) {
-      const { height, top } = loadingScroll.current;
-      messages.current.scrollTop = top + messages.current.scrollHeight - height;
-      loadingScroll.current = null;
+    const scroll = loadingScroll.current;
+    loadingScroll.current = null;
+    if (messages.current && scroll && scroll.head === headId) {
+      messages.current.scrollTop = scroll.top + messages.current.scrollHeight - scroll.height;
       return;
     }
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
@@ -205,7 +210,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   }, [onSessionChanged, pages, selected]);
 
   useEffect(() => {
-    if (!unfolded || sessionInvalid) return;
+    if (!unfolded || sessionInvalid || taskUnavailable) return;
     const controller = new AbortController();
     let timeout: number;
     // One chain only: a wake-up while a read is in flight must not start a second chain that keeps polling on its own.
@@ -231,7 +236,8 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
           setVerified(false);
           setChat(undefined);
           if (selected) pages?.forget("runner/" + selected);
-          setConnectionError(message(error));
+          if (task && error instanceof RequestError && error.code === "runner_not_found") setTaskUnavailable(true);
+          else setConnectionError(message(error));
           sessionFailed(error);
         }
       } finally {
@@ -251,7 +257,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
       document.removeEventListener("visibilitychange", wake);
       window.removeEventListener("online", wake);
     };
-  }, [accountScope, conversationId, pages, selected, sessionFailed, sessionInvalid, task, unfolded]);
+  }, [accountScope, conversationId, pages, selected, sessionFailed, sessionInvalid, task, taskUnavailable, unfolded]);
 
   async function apply(task: () => Promise<void>) {
     if (applying.current || sessionInvalid) return;
@@ -331,8 +337,9 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
       setChat(previous => previous && { ...previous, historyLoaded: true });
       const page = await readChat(accountScope, runner.id, undefined, { before: nextBefore });
       const box = messages.current;
-      if (box && page.turns.length) loadingScroll.current = { height: box.scrollHeight, top: box.scrollTop };
-      setChat(previous => previous?.runner.id === runner.id ? {
+      if (box && page.turns[0]) loadingScroll.current = { head: page.turns[0].id, height: box.scrollHeight, top: box.scrollTop };
+      // A concurrent refresh can reset the window while this older page is in flight.
+      setChat(previous => previous?.runner.id === runner.id && previous.nextBefore === nextBefore ? {
         ...previous, turns: [...page.turns, ...previous.turns], nextBefore: page.nextBefore,
       } : previous);
     });
@@ -427,6 +434,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   // A task link is read-only and never loads local drafts, offers a resend, or
   // implies that an old turn will be the runner's current execution context.
   if (task) {
+    if (taskUnavailable) return <p role="status" data-testid="web-conversation-unavailable">{t("webworkspace.detail.unavailable")}</p>;
     const turn = chat?.locatedTurn?.id === task ? chat.locatedTurn : null;
     return <div className="runner-panel" data-testid="runner-panel">
       <section className="friends-chat runner-conversation" data-testid="runner-task">
@@ -441,7 +449,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
           {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} /></div>}
           <TurnStatus turn={turn} />
         </div>}
-        {chat && <button type="button" className="friends-button" data-testid="runner-task-latest"
+        {chat && onOpenConversation && <button type="button" className="friends-button" data-testid="runner-task-latest"
           onClick={() => open(chat.runner.id)}>{t("webchat.jump.latest")}</button>}
       </section>
     </div>;

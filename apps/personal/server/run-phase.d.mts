@@ -17,7 +17,7 @@ export declare function isRunUnresolved(run: RunState): boolean | undefined;
 export declare function blocksTaskTeamFinish(run: RunState): boolean;
 
 export type RunUsage = {
-  source: 'codex' | 'claude' | 'pi';
+  source: import('./local-agent-ids.mjs').CliAgentId;
   scope: 'run';
   inputTokens?: number;
   cachedInputTokens?: number;

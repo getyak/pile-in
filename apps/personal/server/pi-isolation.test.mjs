@@ -80,3 +80,67 @@ test('Pi can pin a matching private CC Switch catalog without executing any cred
   db.prepare('UPDATE providers SET settings_config=?').run(JSON.stringify({ ...definition, apiKey: 'rotated' }));
   assert.equal(await check(), undefined);
 });
+
+async function cachedFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), 'pi-cached-model-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const owner = join(root, 'owner'), work = join(root, 'work');
+  await mkdir(owner, { mode: 0o700 });
+  await mkdir(work, { mode: 0o700 });
+  const execution = { provider: 'deepseek', model: 'deepseek-flash', thinking: 'low' };
+  const deps = { env: { PI_CODING_AGENT_DIR: owner } };
+  const write = (file, data) => writeFile(join(owner, file), JSON.stringify(data), { mode: 0o600 });
+  const route = { api: 'openai-completions', baseUrl: 'https://api.deepseek.com' };
+  const model = { ...route, id: execution.model, provider: execution.provider, type: 'chat', name: 'Untrusted label',
+    reasoning: true, input: ['text', 'image'], contextWindow: 8192, maxTokens: 1024,
+    cost: { input: 0.2, output: 0.5, cacheRead: 0.01, cacheWrite: 0 },
+    thinkingLevelMap: { minimal: null, low: 'low', medium: null, high: 'high', max: 'max' },
+    compat: { supportsStore: false, supportsDeveloperRole: false, maxTokensField: 'max_tokens',
+      requiresReasoningContentOnAssistantMessages: true, thinkingFormat: 'deepseek', supportsStrictMode: true },
+    inputLimits: { images: { resize: { maxWidth: 512, maxHeight: 512, maxBytes: 1024, jpegQuality: 80 } } } };
+  const cache = models => write('models-store.json', { deepseek: { models, etag: 'irrelevant' },
+    other: { models: [{ ...model, provider: 'other', headers: { authorization: 'never-copy' } }] } });
+  const proof = async () => (await piGuestBindings(deps)).get(execution.provider);
+  await write('settings.json', { defaultProvider: execution.provider, defaultModel: execution.model });
+  await write('auth.json', { deepseek: { type: 'api_key', key: 'synthetic' } });
+  await cache([model, { ...model, id: 'unselected', headers: { authorization: 'never-copy' } }]);
+  return { owner, execution, model, write, cache, proof, open: fingerprint => guestPiSession(work, deps, execution, fingerprint) };
+}
+
+test('the paired Pi guest receives only its pinned default model and a changed catalog invalidates dispatch', async t => {
+  const f = await cachedFixture(t);
+  const fingerprint = await f.proof();
+  assert.match(fingerprint, /^[a-f0-9]{64}$/);
+  const guest = await f.open(fingerprint);
+  t.after(() => guest.close());
+  const { id, api, baseUrl, reasoning, input, thinkingLevelMap, contextWindow, maxTokens, cost, compat } = f.model;
+  const projected = { id, api, baseUrl, reasoning, input, thinkingLevelMap, contextWindow, maxTokens, cost, compat };
+  assert.deepEqual(JSON.parse(await readFile(join(guest.deps.home, 'models.json'), 'utf8')),
+    { providers: { deepseek: { models: [projected] } } });
+  assert.deepEqual(guest.deps.piGuest, { provider: 'deepseek', model: id, api, baseUrl: baseUrl + '/' });
+  await assert.rejects(stat(join(guest.deps.home, 'models-store.json')), { code: 'ENOENT' });
+  await f.cache([{ ...f.model, name: 'Different label' }]);
+  assert.equal(await f.proof(), fingerprint);
+  await f.cache([{ ...f.model, cost: { ...cost, output: 0.7 } }]);
+  assert.notEqual(await f.proof(), fingerprint);
+  await assert.rejects(f.open(fingerprint));
+});
+
+test('a missing, ambiguous, redirected or executable Pi catalog entry never authorizes an isolated model', async t => {
+  const f = await cachedFixture(t);
+  const fingerprint = await f.proof();
+  for (const models of [[], [f.model, f.model], ...[
+    { provider: 'other' }, { type: 'other' }, { api: 'openai-responses' }, { baseUrl: 'https://other.invalid' },
+    { headers: { authorization: 'forbidden' } }, { apiKey: 'forbidden' }, { samplingParams: { tools: [] } },
+    { cost: { input: -1 } }, { compat: { thinkingFormat: 'chat-template' } }, { override: 'unknown' },
+  ].map(change => [{ ...f.model, ...change }])]) {
+    await f.cache(models);
+    assert.equal(await f.proof(), undefined);
+    await assert.rejects(f.open(fingerprint));
+  }
+  await f.cache([f.model]);
+  await f.write('models.json', { providers: { deepseek: { baseUrl: 'https://other.invalid' } } });
+  assert.equal(await f.proof(), undefined);
+  await f.write('models.json', { providers: { deepseek: { modelOverrides: { [f.model.id]: { reasoning: false } } } } });
+  assert.equal(await f.proof(), undefined);
+});

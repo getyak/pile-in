@@ -1,12 +1,12 @@
 import { activeLocale, numberFormat, t } from "@agentstudio/i18n";
 import { ChevronDown } from "lucide-react";
+import { CLI_AGENT_NAMES } from "../server/local-agent-ids.mjs";
 import { runUsage, type RunUsage } from "../server/run-phase.mjs";
 import { useI18n } from "./use-i18n";
 import { formatUsd, summarizePlanUsage, tokenCount } from "./execution-usage";
 import type { TaskCardStep } from "./task-card";
 import "./execution-usage.css";
 
-const sourceName = { claude: "Claude", codex: "Codex", pi: "Pi" };
 type Figures = Partial<Pick<RunUsage, "inputTokens" | "cachedInputTokens" | "outputTokens" | "costUsd">> & { partial?: boolean };
 
 function estimate(cost?: number) {
@@ -28,7 +28,7 @@ export function RunUsageLine({ usage }: { usage: RunUsage }) {
   const item = usage.scope === "run" && runUsage(usage.source, usage);
   if (!item) return null;
   return <div className="run-usage" data-testid="im-run-usage">
-    <span>{[sourceName[item.source], item.model, estimate(item.costUsd)].filter(Boolean).join(" · ")}</span>
+    <span>{[CLI_AGENT_NAMES[item.source], item.model, estimate(item.costUsd)].filter(Boolean).join(" · ")}</span>
     <span>{breakdown(item)}</span>
   </div>;
 }
@@ -55,7 +55,7 @@ export function PlanUsage({ steps, total }: { steps: readonly TaskCardStep[]; to
       const share = ceiling !== undefined && ceiling > 0 && amount !== undefined ? amount / ceiling : undefined;
       return <div key={group.key} className="plan-usage-row" data-testid="im-agent-work-usage-group">
         <div><strong dir="auto">{group.name}</strong><span>{t("task.usage.steps", { numbers: group.steps.join(", ") })}</span>
-          <bdi>{sourceName[group.source]}{group.model && " · " + group.model}</bdi></div>
+          <bdi>{CLI_AGENT_NAMES[group.source]}{group.model && " · " + group.model}</bdi></div>
         <div><span>{breakdown(group)}</span><strong>{estimate(group.costUsd)}</strong>
           {group.priced > 0 && group.priced < group.steps.length &&
             <span>{t("task.usage.priced", { count: group.priced, total: group.steps.length })}</span>}</div>

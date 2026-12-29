@@ -79,7 +79,7 @@ else if ((args[0] === 'login' || args[0] === 'auth') && args[1] === 'status') la
 });
 else if (args[0] === '--help') {
   if (fixture.stream) write('--include-partial-messages --verbose ');
-  setTimeout(() => write(mode === 'old-cli' ? '--print --output-format' : '--safe-mode --print --input-format --output-format --tools --strict-mcp-config --mcp-config --allowedTools --disallowedTools --permission-mode --disable-slash-commands --no-session-persistence --settings --setting-sources'), fixture.helpDelayMs || 0);
+  setTimeout(() => write(mode === 'old-cli' ? '--print --output-format' : '--safe-mode --system-prompt --print --input-format --output-format --tools --strict-mcp-config --mcp-config --allowedTools --disallowedTools --permission-mode --disable-slash-commands --no-session-persistence --settings --setting-sources'), fixture.helpDelayMs || 0);
 } else {
   let input = '';
   process.stdin.setEncoding('utf8'); process.stdin.on('data', chunk => input += chunk);
@@ -423,6 +423,18 @@ test('Claude uses fixed no-tool/no-MCP noninteractive options without a model/pr
   assert.equal(args[args.indexOf('--output-format') + 1], 'json');
   assert.ok(!args.some(x => /bypass|dangerously|fallback|--model|--provider/.test(x)));
   assert.ok(input.includes('synthetic prompt'));
+});
+
+test('Claude text replies stay in safe mode with empty tool sets and a chat-only system prompt', async t => {
+  const f = await fixture(t);
+  await f.execute('claude', { textOnly: true });
+  const { args } = JSON.parse(await readFile(f.trace));
+  assert.ok(args.includes('--safe-mode'));
+  assert.match(args[args.indexOf('--system-prompt') + 1], /text-only Pile In/);
+  assert.equal(args[args.indexOf('--tools') + 1], '');
+  assert.equal(args[args.indexOf('--mcp-config') + 1], '{"mcpServers":{}}');
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'plan');
+  assert.ok(!args.includes('--allowedTools'));
 });
 
 test('old Claude without required safety flags fails before any model invocation', async t => {

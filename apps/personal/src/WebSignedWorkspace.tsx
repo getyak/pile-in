@@ -584,10 +584,12 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     (!route.thread || item.id === route.thread));
   const workspaceThread = route.thread ?? workspaceEntry?.id;
   const hasSelection = destinationKinds.some(kind => route[kind]);
-  // A deep link can outlive the conversation it names, so a group or runner is only opened while the account still
-  // lists it. While the runner catalog is loading or failed, the panel keeps its own state instead of a guess.
   const groupOpen = Boolean(route.group) && rooms.some(room => room.id === route.group);
-  const runnerOpen = runnerIdPattern.test(route.runner ?? "") && (loadingRunners || Boolean(runnerError) || runners.some(runner => runner.id === route.runner));
+  // The inbox only lists 100 runners. For a read-only task link, the account-
+  // scoped chat lookup decides whether older history is still accessible.
+  const runnerListed = runners.some(runner => runner.id === route.runner);
+  const runnerOpen = runnerIdPattern.test(route.runner ?? "") && (route.job
+    ? runnerIdPattern.test(route.job) : loadingRunners || Boolean(runnerError) || runnerListed);
   const back = () => { pendingReadOpen.current = undefined; go(newChats); };
   const selection = hasSelection ? routeHref(route) : "";
   const settledSelection = useRef("");
@@ -1011,7 +1013,7 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         route.runner && runnerOpen ? <section className="web-conversation-pane web-runner-chat" aria-label={t("webworkspace.detail.runner")} data-testid="web-runner-chat">
           <button type="button" className="web-button" aria-label={t("webchat.chat.back")} data-testid="web-chat-back" onClick={back}><ArrowLeft size={16} aria-hidden="true" />{t("webworkspace.nav.chats")}</button>
           <div className="friends-panel"><PairedRunnerPanel key={route.runner} accountScope={profile.code} conversationId={route.runner} jobId={route.job}
-            onOpenConversation={runner => go({ view: "chats", runner })} onSessionChanged={onSessionChanged} /></div>
+            onOpenConversation={runnerListed ? runner => go({ view: "chats", runner }) : undefined} onSessionChanged={onSessionChanged} /></div>
         </section> :
         officialSelection && (loadingAgents || Boolean(error)) ? <div className="web-empty" data-testid="web-conversation-unavailable">
           {!loadingAgents && <p role="alert">{error}</p>}
