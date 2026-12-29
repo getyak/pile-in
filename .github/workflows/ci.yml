@@ -131,6 +131,7 @@ jobs:
           mkdir -p output/playwright/agent-card output/playwright/paired-runner
           AGENTROOM_EVIDENCE_DIR=output/playwright/agent-card node dev/agent-card-browser-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR=output/playwright/paired-runner node dev/paired-runner-browser-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/runner-continuity" node dev/paired-runner-continuity.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-replies" node dev/friends-reply-browser-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-direct-image" node dev/friends-direct-image-browser-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/friends-read" node dev/friends-read-browser-acceptance.mjs

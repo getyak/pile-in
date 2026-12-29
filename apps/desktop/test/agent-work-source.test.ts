@@ -49,3 +49,20 @@ it("never clears unread on a failed write, and allows recovery after a failed lo
   expect(publish).toHaveBeenCalledWith(empty);
   expect(publish).not.toHaveBeenCalledWith({ tasks: [], seen: ["a"] });
 });
+
+it("reuses identical snapshots across a failed poll, but checks every field on the next read", async () => {
+  const published = vi.fn(), fail = vi.fn();
+  const task = { team: null, origin: { threadId: "a", decisionId: "1" } };
+  const first = { tasks: [task], seen: [] };
+  const changed = { tasks: [{ ...task, origin: { ...task.origin, decisionId: "2" } }], seen: [] };
+  const read = vi.fn().mockResolvedValueOnce(first).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(structuredClone(first)).mockResolvedValueOnce(changed).mockResolvedValueOnce(empty);
+  const source = createAgentWorkSource(read, vi.fn(), published, fail);
+  expect(await source.poll()).toBe(first);
+  expect(await source.poll()).toBeNull();
+  expect(await source.poll()).toBe(first);
+  expect(published).toHaveBeenCalledTimes(2);
+  expect(await source.reload()).toBe(changed);
+  expect(await source.reload()).toBe(empty);
+  expect(read).toHaveBeenCalledTimes(5);
+});

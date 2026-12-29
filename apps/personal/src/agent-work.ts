@@ -31,6 +31,8 @@ const order = new Map(agentWorkGroups.map(([group], index) => [group, index]));
 // The same task may be followed from more than one chat; the row that points at a real card wins.
 const rank = (row: AgentWorkRow) => (order.get(row.group) ?? 0) * 2 + (row.target.decisionId || row.target.messageId ? 0 : 1);
 
+const taskId = (task: AgentWorkTask) => task.team?.id || `proposal:${task.origin.decisionId}`;
+
 function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set<string>): AgentWorkRow | null {
   const state = taskCardState({ team: task.team ?? undefined, decision: task.decision, contacts });
   const pending = state.phase === "pending" ? task.team?.decisions.find(decision => decision.state === "pending") : undefined;
@@ -38,7 +40,7 @@ function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set
   const superseded = task.origin.supersededProposalId;
   const unseen = state.deliveries.filter(delivery => !seenIds.has(delivery.artifactId));
   const current = state.steps.find(step => step.runId === state.currentRunId);
-  const teamId = task.team?.id || `proposal:${task.origin.decisionId}`;
+  const teamId = taskId(task);
   const originTarget = { threadId: task.origin.threadId, ...(task.origin.decisionId ? { decisionId: task.origin.decisionId } : {}),
     ...(task.origin.receiptMessageId ? { messageId: task.origin.receiptMessageId } : {}) };
   const teamTarget = { threadId: task.team?.id || task.origin.threadId, ...(pending ? { decisionId: pending.id } : {}) };
@@ -114,7 +116,9 @@ export function filterAgentWorkRows(rows: readonly AgentWorkRow[], search: strin
 // Following a stale row re-reads the list first: a read that failed is not the same as a task that is gone.
 export function lookupAgentWorkRow(fresh: { tasks: readonly AgentWorkTask[]; seen: readonly string[] } | null, contacts: readonly Contact[], teamId: string): AgentWorkLookup {
   if (!fresh) return { status: "unavailable" };
-  const row = agentWorkRows(fresh.tasks, contacts, fresh.seen).find(item => item.teamId === teamId);
+  // Rank every origin of this task, without building and sorting unrelated cards.
+  const matches = fresh.tasks.filter(task => taskId(task) === teamId);
+  const [row] = agentWorkRows(matches, contacts, fresh.seen);
   return row ? { status: "found", row } : { status: "missing" };
 }
 

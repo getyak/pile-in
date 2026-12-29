@@ -181,3 +181,20 @@ it("does not infer a remote source or offer a retry for an unverified plain foll
   expect(row.action.kind).toBe("open");
   expect(row.target.threadId).toBe("team");
 });
+
+it("resolves all origins of the selected task without projecting unrelated cards", () => {
+  const other = team({ id: "unrelated" });
+  Object.defineProperty(other, "runs", { get() { throw new Error("unrelated run lookup"); } });
+  const tasks = [
+    { team: other, origin: { threadId: "other" } },
+    { team: team(), origin: { threadId: "team" } },
+    { team: team(), origin: { threadId: "origin", decisionId: "dec" } },
+    { team: null, origin: { threadId: "origin", decisionId: "pending" } },
+  ];
+  expect(lookupAgentWorkRow({ tasks, seen: [] }, contacts, "team")).toMatchObject({
+    status: "found", row: { target: { threadId: "origin", decisionId: "dec" } },
+  });
+  expect(lookupAgentWorkRow({ tasks, seen: [] }, contacts, "proposal:pending")).toMatchObject({
+    status: "found", row: { teamId: "proposal:pending" },
+  });
+});

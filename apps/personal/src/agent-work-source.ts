@@ -17,7 +17,12 @@ export function createAgentWorkSource(
   const acknowledged = new Set<string>();
   function read() {
     active = fetchList().then(next => {
-      snapshot = acknowledged.size ? { ...next, seen: [...new Set([...next.seen, ...acknowledged])] } : next;
+      const received = acknowledged.size ? { ...next, seen: [...new Set([...next.seen, ...acknowledged])] } : next;
+      // Compare the whole JSON projection, including withdrawals, usage and
+      // seen markers. An unchanged poll need not rebuild every task card.
+      // Always publish to clear a preceding read error, even on a match.
+      if (received.tasks.length !== snapshot.tasks.length || received.seen.length !== snapshot.seen.length ||
+          JSON.stringify(received) !== JSON.stringify(snapshot)) snapshot = received;
       publish(snapshot);
       return snapshot;
     }).catch(error => {

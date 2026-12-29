@@ -3,7 +3,7 @@ import type { Contact, Message, Run } from "./types";
 import { taskLifecycle, taskRunNeedsCheck, type TaskPhase } from "./task-lifecycle";
 
 // A card reads a task's shape, not its whole chat history, so the work list can project only these fields.
-export type TaskCardRun = Pick<Run, "id" | "status" | "groupTask" | "contactId" | "contactSnapshot" | "progress" | "requiresReconciliation" | "stopUnconfirmed" | "cancelPending" | "error">;
+export type TaskCardRun = Pick<Run, "id" | "status" | "groupTask" | "contactId" | "contactSnapshot" | "progress" | "requiresReconciliation" | "stopUnconfirmed" | "cancelPending" | "error" | "usage">;
 export type TaskCardMessage = { id: string; artifactId?: string; text: string; attachments?: { name: string }[] };
 export type TaskCardArtifact = { id: string; title: string; createdAt?: string };
 export type TaskCardDecision = { id: string; state: string; title: string; createdAt?: string };
@@ -46,6 +46,8 @@ export type TaskCardDelivery = {
 };
 
 export type TaskCardStep = {
+  usage?: Run["usage"];
+  contactId?: string;
   runId: string;
   step: number;
   name: string;
@@ -96,7 +98,7 @@ function pinnedDeliveries(team: TaskCardTeam, nameOf: (id?: string) => string | 
 
 function stepState(run: TaskCardRun, name: string, delivered: boolean): TaskCardStep {
   const step = run.groupTask?.step ?? 0;
-  const base = { runId: run.id, step, name };
+  const base = { runId: run.id, step, name, ...(run.usage && { usage: run.usage, contactId: run.contactId }) };
   if (taskRunNeedsCheck(run)) return { ...base, state: "check", text: t("task.needsCheck") };
   if (run.cancelPending) return { ...base, state: "active", text: t("runs.status.confirmingStop") };
   if (run.status === "completed") return { ...base, state: "done", text: delivered ? t("task.step.delivered") : t("timeline.run.completed") };

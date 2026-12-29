@@ -18,7 +18,7 @@ import { acceptsOwnerMedia, prepareAgentMedia } from './agent-media.mjs';
 import { localAttachmentContext, runChatAttachments, stageRunChatAttachments } from './chat-attachments.mjs';
 import { a2aSendTarget, callStandardA2A, hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
 import { Decisions, canonical, connectionBinding } from './decisions.mjs';
-import { executeLocalAgent, conversationCodexCapability, conversationPiCapability } from './local-agents.mjs';
+import { executeLocalAgent, codexTurnUsage, conversationCodexCapability, conversationPiCapability } from './local-agents.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { guestCodexSession } from './play-executor.mjs';
 import { MCP_AGENT_TOOLS } from './mcp-access.mjs';
@@ -31,7 +31,7 @@ import { chatStyle, chatBubbles, conversational } from './chat-reply.mjs';
 import { agentWorkspaceContext } from './agent-workspaces.mjs';
 import { hasIMPolicy, strictParticipation, participationDecision, audienceForRun, acknowledgeInput, addReaction, REACTIONS } from './im-participation.mjs';
 import { t } from './i18n.mjs';
-import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { isActiveRunStatus, isProcessingRunStatus, runUsage } from './run-phase.mjs';
 import { CLI_AGENT_NAMES, isCliAgentId } from './local-agent-ids.mjs';
 
 const chatMessageEligible = (thread, run) => (!thread.purpose || thread.sharedAgent) && run.contactSnapshot && !run.collaboration && !run.agentSchedule && run.mode === 'connection';
@@ -258,6 +258,16 @@ function terminate(child) {
   child.once('close', () => clearTimeout(timer));
 }
 
+// A local planner can also run on behalf of a connection. Its measurements
+// do not describe the remote executor. Never accumulate a replayed receipt.
+function recordLocalUsage(run, measurement, identity) {
+  if (run?.mode !== 'codex' || measurement?.scope !== 'run' || !isProcessingRunStatus(run.status)) return;
+  const source = run.localAgentId || 'codex';
+  if (source !== measurement.source || (identity?.id && identity.id !== source)) return;
+  const usage = runUsage(source, measurement);
+  if (usage) run.usage = usage;
+}
+
 async function executeCodex(store, thread, run, options, signal, customPrompt, onProgress, toolSession, conversationSession) {
   const assertDeviceAccess = thread.purpose === 'device_request' ? () => options.assertDeviceRun(thread, run) : undefined;
   const access = assertDeviceAccess?.();
@@ -306,6 +316,7 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
         const selected = item.runs.find(entry => entry.id === run.id);
         if (selected) {
           selected.localAgentIdentity = result.identity;
+          recordLocalUsage(selected, result.usage, result.identity);
           if (result.verification?.scope === 'acp_text_output') selected.acpPermissionsDenied = result.verification.permissionsDenied;
         }
       });
@@ -345,23 +356,31 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
       clearTimeout(timer); signal.removeEventListener('abort', onAbort);
       if (signal.aborted) return reject(signal.reason || new Error('Cancelled'));
       if (exceeded) return reject(new APIError(503, 'codex_interrupted', t('serverrun.codex.limitReached')));
-      let finalText = '', reportedFailure = false, completedTurn = false;
+      let finalText = '', reportedFailure = false, completedTurn = false, usage;
       for (const line of output.split('\n')) {
         try {
           const event = JSON.parse(line);
-          if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') finalText = event.item.text;
+          if (!completedTurn && event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') finalText = event.item.text;
           if (event.type === 'turn.failed' || event.type === 'error') reportedFailure = true;
-          if (event.type === 'turn.completed') completedTurn = true;
+          if (event.type === 'turn.completed' && !completedTurn) {
+            completedTurn = true;
+            usage = codexTurnUsage(event.usage);
+          }
         } catch { /* only structured assistant events are deliverables */ }
       }
       if (code !== 0 || reportedFailure || !completedTurn || !finalText.trim()) {
         const quota = /quota|usage.limit|insufficient|billing|credits|rate.limit|429/i.test(stderr + output);
         return reject(new APIError(503, quota ? 'provider_limit' : 'codex_failed', quota ? t('serverrun.codex.providerLimit') : t('serverrun.codex.noStructuredResult')));
       }
-      resolve(finalText);
+      resolve({ markdown: finalText, usage });
     });
     child.stdin.end(prompt + localAttachmentContext(staged.files));
     if (signal.aborted) onAbort();
+  }).then(({ markdown, usage }) => {
+    if (usage && !signal.aborted && run.mode === 'codex') store.updateThread(thread.id, item => {
+      recordLocalUsage(item.runs.find(entry => entry.id === run.id), usage);
+    });
+    return markdown;
   }).finally(staged.close);
 }
 

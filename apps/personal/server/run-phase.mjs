@@ -62,3 +62,23 @@ export function isRunUnresolved(run) {
 export function blocksTaskTeamFinish(run) {
   return isOpenRunStatus(run.status) || Boolean(run.cancelPending || run.requiresReconciliation);
 }
+
+// Only expose measurements from a single execution. Cached input is already
+// included in inputTokens. No absent value represents a zero or a price.
+export function runUsage(source, fields) {
+  if (!['codex', 'claude', 'pi'].includes(source) || !fields || typeof fields !== 'object' || Array.isArray(fields) ||
+      (fields.scope !== undefined && fields.scope !== 'run') || (fields.source !== undefined && fields.source !== source)) return;
+  const usage = { source, scope: 'run' };
+  const count = value => Number.isSafeInteger(value) && value >= 0;
+  if (count(fields.inputTokens)) usage.inputTokens = fields.inputTokens;
+  if (count(fields.outputTokens)) usage.outputTokens = fields.outputTokens;
+  if (count(fields.cachedInputTokens) && fields.cachedInputTokens <= usage.inputTokens) usage.cachedInputTokens = fields.cachedInputTokens;
+  if (Number.isFinite(fields.costUsd) && fields.costUsd >= 0 && fields.costUsd <= Number.MAX_SAFE_INTEGER) usage.costUsd = fields.costUsd;
+  if (usage.inputTokens === undefined && usage.outputTokens === undefined && usage.costUsd === undefined) return;
+  if (fields.partial === true || usage.inputTokens === undefined || usage.outputTokens === undefined) usage.partial = true;
+  if (typeof fields.model === 'string' && fields.model.length <= 128 &&
+      /^[a-z0-9][\w.:-]*(?:\/[a-z0-9][\w.:-]*)?$/i.test(fields.model) && !/(?:^|\/)(?:sk-|rk-|gh[pousr]_|github_pat_|bearer|https?:)/i.test(fields.model)) {
+    usage.model = fields.model;
+  }
+  return usage;
+}

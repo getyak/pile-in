@@ -1441,7 +1441,11 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && path === '/api/approvals') return json(response, 200, { approvals: decisions.read(), collaboration: creation.approvalInbox(), planDrafts: scheduler.pendingDrafts() });
       if (method === 'GET' && path === '/api/agent-plans') return json(response, 200, { plans: scheduler.overview() });
-      if (method === 'GET' && path === '/api/agent-work') return json(response, 200, agentWork.list());
+      if (method === 'GET' && path === '/api/agent-work') {
+        const encoded = agentWork.responseJSON();
+        response.writeHead(200, { 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' });
+        return response.end(encoded);
+      }
       if (method === 'POST' && path === '/api/agent-work/seen') {
         const body = await readJSON(request);
         if (Object.keys(body).some(key => key !== 'artifactId')) invalid(t('servercore.workspace.agentWorkFields'));
@@ -2096,7 +2100,7 @@ export async function createPersonalServer(options = {}) {
       await a2aDirectory.close();
       let assistantStopError;
       try { await assistants?.close(); } catch (error) { assistantStopError = error; }
-      await providerApprovals.close(); await scheduler.close(); await worker.close(); await federatedAgentHost?.close(); await roomie.close(); await creation.close(); await mcpAccess.close(); await chatTools.close(); await mcpOAuth.close(); artifactAPI.close(); await stopped; store.close();
+      await providerApprovals.close(); await scheduler.close(); await worker.close(); await federatedAgentHost?.close(); await roomie.close(); await creation.close(); await mcpAccess.close(); await chatTools.close(); await mcpOAuth.close(); artifactAPI.close(); await stopped; agentWork.clearProjection(); store.close();
       if (assistantStopError) throw assistantStopError;
     },
   };

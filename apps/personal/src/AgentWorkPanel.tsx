@@ -7,6 +7,7 @@ import { createAgentWorkSource, type WorkSnapshot } from "./agent-work-source";
 import { EmptyList } from "./InboxEmpty";
 import type { Contact } from "./types";
 import { useI18n } from "./use-i18n";
+import { PlanUsage } from "./ExecutionUsage";
 import "./agent-work.css";
 
 export function useAgentWork(contacts: readonly Contact[], search: string, visible: boolean) {
@@ -142,6 +143,7 @@ export function AgentWorkDetail({ row, toolbar, busy, onOpen, onRead, onTeam, on
             {t("runs.recovery.viewRecords")}<ArrowUpRight size={14} aria-hidden="true" />
           </button>
         </div>}
+        <PlanUsage steps={card.steps} total={card.total} />
         {card.steps.length > 0 && <section>
           <h3>{t("task.work.steps")}{card.phase !== "proposal" && <span>{t("task.progress.steps", { completed: card.completed, total: card.total })}</span>}</h3>
           <ol>{card.steps.map(step => {

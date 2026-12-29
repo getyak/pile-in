@@ -93,7 +93,7 @@ async function runTurn(client, jobId, execute, signal, pollMs, retryMs) {
   if (job.cancel === true) cancellation.abort();
   const heartbeat = watchLease(client, lease, controller, cancellation, heartbeatSignal, pollMs);
   let result;
-  let unconfirmed;
+  let terminal;
   try {
     executionSignal.throwIfAborted();
     const reply = await execute(job, executionSignal);
@@ -101,23 +101,32 @@ async function runTurn(client, jobId, execute, signal, pollMs, retryMs) {
     result = typeof reply === 'string' && reply.trim() ? { text: reply.trim().slice(0, 12_000) } : { failed: true };
   } catch (error) {
     const reason = error?.code === 'stop_unconfirmed' ? 'stop_unconfirmed' : signal.aborted ? 'runner_stopped'
-      : timeout.aborted || error?.code === 'timeout' ? 'execution_timeout' : 'execution_failed';
+      : timeout.aborted || error?.code === 'timeout' ? 'execution_timeout'
+      : error?.code === 'model_unavailable' ? 'model_unavailable' : 'execution_failed';
     result = { failed: true, reason };
-    if (error?.code === 'stop_unconfirmed') unconfirmed = error;
+    if (reason === 'stop_unconfirmed' || reason === 'model_unavailable') terminal = error;
   } finally {
     stopHeartbeat.abort();
     await heartbeat;
   }
   const outcome = { ...lease, ...result };
   if (!controller.signal.aborted) {
-    if (signal.aborted || unconfirmed) {
-      try { await client.act('finish', outcome, AbortSignal.timeout(2500)); }
-      catch { /* The service lease expires if the final receipt cannot be delivered. */ }
+    if (signal.aborted || terminal) {
+      const deadline = AbortSignal.timeout(2500);
+      try { await client.act('finish', outcome, deadline); }
+      catch (error) {
+        // Older services reject unknown failure reasons before committing the
+        // receipt. Reuse the same lease only on that explicit validation error.
+        if (outcome.reason === 'model_unavailable' && error?.status === 400 && error.code === 'runner_invalid') {
+          await client.act('finish', { ...outcome, reason: 'runner_stopped' }, deadline).catch(() => {});
+        }
+        // If delivery failed the lease will expire. Never run the job again.
+      }
     } else {
       await retry(client, 'finish', outcome, AbortSignal.any([signal, receiptDeadline]), retryMs, Infinity);
     }
   }
-  if (unconfirmed) throw unconfirmed;
+  if (terminal) throw terminal;
 }
 
 export async function runPairedRunner({ client, execute, signal, pollMs = 5000, retryMs = 800, beforePoll, onConnectionState }) {
@@ -137,7 +146,7 @@ export async function runPairedRunner({ client, execute, signal, pollMs = 5000, 
           continue;
         }
       } catch (error) {
-        if (error?.code === 'stop_unconfirmed' || error?.status === 401 || error?.status === 403) throw error;
+        if (error?.code === 'stop_unconfirmed' || error?.code === 'model_unavailable' || error?.status === 401 || error?.status === 403) throw error;
         if (signal.aborted) return;
         if (error?.status !== 409 && connected !== false) {
           connected = false;

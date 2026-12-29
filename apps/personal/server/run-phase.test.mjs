@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUN_STATUSES, TERMINAL_RUN_PHASES, RUN_ACTIVITY_PHASES, RUN_PROCESSING_STATUSES, RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES,
-  blocksTaskTeamFinish, isRunUnresolved, isRunStatus, isTerminalRunPhase, isRunActivityPhase, isProcessingRunStatus, isActiveRunStatus, isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
+  runUsage, blocksTaskTeamFinish, isRunUnresolved, isRunStatus, isTerminalRunPhase, isRunActivityPhase, isProcessingRunStatus, isActiveRunStatus, isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
 
 const personalRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const canonicalPhaseModule = join(personalRoot, 'server', 'run-phase.mjs');
@@ -161,5 +161,21 @@ test('unknown results and pending cancellations remain unresolved independently 
     assert.equal(isRunUnresolved({ status, requiresReconciliation: false }), status === 'unknown', status);
     assert.equal(isRunUnresolved({ status, cancelPending: true }), true, status);
     assert.equal(isRunUnresolved({ status, cancelPending: true, requiresReconciliation: true }), true, status);
+  }
+});
+
+test('run usage only projects known numeric measurements belonging to one execution', () => {
+  const record = { source: 'codex', scope: 'run', model: 'gpt-5.4', inputTokens: 128, cachedInputTokens: 64, outputTokens: 17 };
+  assert.deepEqual(runUsage('codex', { ...record, message: 'private', credential: 'private' }), record);
+  assert.equal(runUsage('pi', record), undefined);
+  assert.equal(runUsage('codex', { ...record, scope: 'session' }), undefined);
+  assert.equal(runUsage('custom', { costUsd: 5 }), undefined);
+  assert.equal(runUsage('claude', { inputTokens: '1', outputTokens: -1, costUsd: Infinity }), undefined);
+  assert.equal(runUsage('claude', { inputTokens: 1.1, outputTokens: 2 ** 53, costUsd: -1 }), undefined);
+  assert.deepEqual(runUsage('claude', { costUsd: 0 }), { source: 'claude', scope: 'run', costUsd: 0, partial: true });
+  assert.deepEqual(runUsage('pi', { inputTokens: 2, cachedInputTokens: 5, costUsd: '0' }),
+    { source: 'pi', scope: 'run', inputTokens: 2, partial: true });
+  for (const model of ['private message', '<html>', 'sk-invalid', 'provider/sk-invalid', 'github_pat_invalid', '/path/to/file', 'x'.repeat(129)]) {
+    assert.equal(runUsage('codex', { ...record, model }).model, undefined);
   }
 });

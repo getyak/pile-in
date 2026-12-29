@@ -1,5 +1,5 @@
 import { t } from './i18n.mjs';
-import { blocksTaskTeamFinish } from './run-phase.mjs';
+import { blocksTaskTeamFinish, runUsage } from './run-phase.mjs';
 import { APIError, now } from './store.mjs';
 import { isOpenTaskTeamFor } from './task-identity.mjs';
 
@@ -15,7 +15,10 @@ function runView(run) {
     ...(run.stopUnconfirmed && { stopUnconfirmed: true }) };
   // A plain follow-up can still block finishing. It contributes no plan step, identity or transcript.
   if (!run.groupTask) return state;
-  return { ...state, contactId: run.contactId, groupTask: run.groupTask,
+  // Only first-party executor receipts are part of the work projection.
+  const usage = run.mode === 'codex' && run.usage?.scope === 'run' && run.usage.source === run.localAgentId
+    ? runUsage(run.localAgentId, run.usage) : undefined;
+  return { ...state, ...(usage && { usage }), contactId: run.contactId, groupTask: run.groupTask,
     ...(run.contactSnapshot && { contactSnapshot: { id: run.contactSnapshot.id, name: run.contactSnapshot.name } }),
     ...(run.progress && { progress: { phase: run.progress.phase, text: clip(run.progress.text, 200), updatedAt: run.progress.updatedAt } }),
     ...(run.error && { error: clip(run.error, 200) }) };
@@ -67,14 +70,18 @@ function matchesPin(report, threadId, pin, artifact) {
 const candidateFilter = `kind='thread' AND instr(body, '"taskTeam') > 0`;
 
 export class AgentWork {
+  #projection;
+  #expiry;
+
   constructor(store) {
     this.store = store;
+    this.version = store.db.prepare('SELECT total_changes() AS writes, data_version AS commits FROM pragma_data_version');
     // SQLite maintains this sparse index on writes. Polls visit candidate rows in
     // the existing rowid order without scanning every conversation body.
     store.db.exec(`CREATE INDEX IF NOT EXISTS documents_agent_work ON documents(kind) WHERE ${candidateFilter}`);
     this.candidates = store.db.prepare(`SELECT body FROM documents WHERE ${candidateFilter} ORDER BY rowid DESC`);
     // The material index already checks the message audience, completed run and verified
-    // report when a thread changes. Recheck ownership and author visibility on every read.
+    // report when a thread changes. Check ownership and author visibility when building the projection.
     this.report = store.db.prepare(`
       SELECT a.thread_id AS threadId, json_extract(a.body, '$.runId') AS runId,
         json_extract(m.metadata, '$.source.messageId') AS messageId,
@@ -85,6 +92,39 @@ export class AgentWork {
       LEFT JOIN documents seen ON seen.kind='agent_work_seen' AND seen.id=a.id
       WHERE a.kind='artifact' AND a.id=? AND COALESCE(json_extract(author.body,'$.externalGuest'),0)=0
     `);
+  }
+
+  // HTTP polling and click-time lookup often read the very same state.
+  // total_changes covers local writes (including triggers), data_version
+  // covers commits by other connections. Never reuse a transaction's view.
+  // A new credential can appear without a database write. Reuse encoded
+  // bytes only when the vault was empty and is still empty. Otherwise
+  // redact the small projection again against the current secret set.
+  responseJSON() {
+    const { db, vault } = this.store;
+    const encode = data => JSON.stringify(vault.redact(data));
+    if (db.isTransaction !== false) return encode(this.list());
+    const { writes, commits } = this.version.get();
+    const prior = this.#projection;
+    if (prior && prior.writes === writes && prior.commits === commits) {
+      return prior.encoded && !vault.secrets.size ? prior.encoded : encode(prior.data);
+    }
+
+    this.clearProjection();
+    const data = this.list();
+    const encoded = encode(data);
+    // Hold at most one short-lived projection per workspace.
+    if (Buffer.byteLength(encoded) <= 2 * 1024 * 1024) {
+      this.#projection = { writes, commits, data, encoded: vault.secrets.size ? undefined : encoded };
+      this.#expiry = setTimeout(() => this.clearProjection(), 15_000);
+      this.#expiry.unref();
+    }
+    return encoded;
+  }
+
+  clearProjection() {
+    clearTimeout(this.#expiry);
+    this.#projection = undefined;
   }
 
   list() {

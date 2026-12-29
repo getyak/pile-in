@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join, relative, sep } from 'node:path';
 import { digest } from './store.mjs';
+import { runUsage } from './run-phase.mjs';
 import { guestCodexSession } from './codex-isolation.mjs';
 
 export const CODEX_CONVERSATION_VERSION = '0.163.0';
@@ -72,7 +73,7 @@ export async function inspectCodexReceipt(session, manifest) {
 export function codexDialogue({conversation, selection, workspace, home, sessionsRoot, serviceTier, prompt, mediaFiles = [], toolSession, onProgress}) {
   const previous = conversation.session.receipt;
   const settings = {cwd:workspace,model:selection.model,modelProvider:selection.provider,approvalPolicy:'never',sandbox:'read-only',...(serviceTier ? {serviceTier} : {})};
-  let phase='initialize', threadId, turnId, file, result;
+  let phase='initialize', threadId, turnId, file, result, usage;
   let steering, requestId = 4;
   const seen = new Set();
   const publishItem = item => {
@@ -108,6 +109,13 @@ export function codexDialogue({conversation, selection, workspace, home, session
         return;
       }
       if (phase === 'turn' && message.params?.threadId === threadId && message.params?.turnId === turnId) {
+        if (message.method === 'thread/tokenUsage/updated') {
+          // total spans the entire thread. last is only the most recent
+          // request and can omit earlier tool rounds, even on a new thread.
+          const last = message.params.tokenUsage?.last;
+          usage = runUsage('codex', { model: selection.model, inputTokens: last?.inputTokens,
+            cachedInputTokens: last?.cachedInputTokens, outputTokens: last?.outputTokens, partial: true }) ?? usage;
+        }
         if (message.method === 'item/agentMessage/delta' && typeof message.params.delta === 'string' &&
             !seen.has(message.params.itemId)) onProgress?.(message.params.delta, message.params.itemId);
         if (message.method === 'item/completed') publishItem(message.params.item);
@@ -122,7 +130,7 @@ export function codexDialogue({conversation, selection, workspace, home, session
           result = { terminalError: turn.error.message };
         } else if (turn.status === 'completed' && !turn.error && answer?.text?.trim()) {
           for (const item of turn.items) publishItem(item);
-          result = {threadId,turnId,file,markdown:answer.text};
+          result = {threadId,turnId,file,markdown:answer.text,...(usage ? {usage} : {})};
         } else {
           throw failure();
         }

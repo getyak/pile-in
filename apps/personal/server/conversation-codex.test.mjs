@@ -103,7 +103,7 @@ if (args[0] === 'exec') {
   for await (const chunk of process.stdin) inputBytes+=chunk.length;
   appendFileSync(trace,JSON.stringify({threadMethod:'exec',inputBytes})+'\\n');
   console.log(JSON.stringify({type:'item.completed',item:{type:'agent_message',text:'Compatibility reply'}}));
-  console.log(JSON.stringify({type:'turn.completed'}));
+  console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:23,output_tokens:4}}));
   process.exit(0);
 }
 if (args[0] !== 'app-server' || !args.includes('--stdio')) process.exit(1);
@@ -165,6 +165,8 @@ for await (const line of createInterface({input:process.stdin})) {
       output({method:'item/agentMessage/delta',params:{threadId,turnId,delta:'partial synthetic text'}});
       continue;
     }
+    output({method:'thread/tokenUsage/updated',params:{threadId,turnId,tokenUsage:{
+      total:{inputTokens:10000,outputTokens:750},last:{inputTokens:threadMethod==='thread/resume'?30:20,outputTokens:5}}}});
     const userMessage = {type:'userMessage',content:params.input};
     if (request === '[ECHO]') for (const phase of ['item/started','item/completed']) output({method:phase,params:{threadId,turnId,item:userMessage}});
     output({method:'turn/completed',params:{threadId,turn:{id:turnId,status:'completed',items:[userMessage,{type:'agentMessage',phase:'final_answer',text:'Native reply'}]}}});
@@ -229,6 +231,8 @@ workerTest('private Codex chat resumes one native thread after a worker restart'
   const second = await fixture.send('Follow up');
   assert.equal(second.runs[1].status,'completed',second.runs[1].error);
   assert.equal(second.runs[1].contextDispatch?.mode,'delta');
+  assert.deepEqual(second.runs.map(run => run.usage), [20, 30].map(inputTokens =>
+    ({ source: 'codex', scope: 'run', model: 'fixture-model', inputTokens, outputTokens: 5, partial: true })));
   const calls = await fixture.calls();
   assert.deepEqual(calls.map(call=>[call.threadMethod,call.threadId,call.broker]),[['thread/start',threadId,true],['thread/resume',threadId,true]]);
   for (const run of second.runs) {
@@ -367,6 +371,7 @@ workerTest('long Codex inputs keep legacy compatibility while native prompt echo
   const second = await fixture.wait(thread=>['completed','blocked','unknown'].includes(thread.runs[1]?.status));
   assert.equal(second.runs[1].status,'completed',second.runs[1].error);
   assert.equal(second.runs[1].contextDispatch,undefined);
+  assert.deepEqual(second.runs[1].usage, { source: 'codex', scope: 'run', model: 'fixture-model', inputTokens: 23, outputTokens: 4 });
   assert.equal(fixture.app.store.get('conversation_input',second.runs[1].id),null);
   assert.deepEqual((await fixture.calls()).map(call=>call.threadMethod),['thread/start','exec']);
 });
@@ -487,4 +492,24 @@ workerTest('quoted input and subsequent plain input cannot overtake the queue', 
   assert.deepEqual(queued.body.runs.map(r => r.status), ['running','queued','queued']);
   await f.api('/threads/' + f.chat.id + '/cancel', { runId: live.runs[0].id });
   await f.wait(thread => thread.runs[2]?.status === 'completed');
+});
+
+test('Codex resume never attributes thread totals or other turns to the current run', () => {
+  for (const reported of [false, true]) {
+    const f = fixture(true, true);
+    f.ready();
+    const update = (last, ids = {}) => f.receive({ method: 'thread/tokenUsage/updated',
+      params: { threadId, turnId, ...ids, tokenUsage: { total: { inputTokens: 800, outputTokens: 500 }, last } } });
+    update(undefined);
+    if (reported) {
+      update({ inputTokens: 10, outputTokens: 6 });
+      update({ inputTokens: 25, cachedInputTokens: 5, outputTokens: 7, costUsd: 30 });
+    }
+    update({ inputTokens: 50, outputTokens: 70 }, { threadId: 'another' });
+    update({ inputTokens: 51, outputTokens: 71 }, { turnId: 'earlier' });
+    f.receive({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'completed',
+      items: [{ type: 'agentMessage', phase: 'final_answer', text: 'Answer' }] } } });
+    assert.deepEqual(f.client.result().usage, reported ? { source: 'codex', scope: 'run', model: 'model-a',
+      inputTokens: 25, cachedInputTokens: 5, outputTokens: 7, partial: true } : undefined);
+  }
 });

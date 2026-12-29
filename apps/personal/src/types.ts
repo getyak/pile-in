@@ -104,6 +104,7 @@ export type Message = {
   skippedContacts?: { id: string; name: string; reason: string }[];
 };
 export type Run = {
+  usage?: import("../server/run-phase.mjs").RunUsage;
   scheduleDraftId?: string;
   scheduleDraftIds?: string[];
   agentSchedule?: { planId?: string; trigger: "timer" | "manual" | "preview"; goal: { text: string; title?: string } };

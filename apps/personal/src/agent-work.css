@@ -14,7 +14,9 @@
 .im-agent-work h3 { margin: 0 10px 5px; color: var(--im-muted); font-size: 12px; }
 .im-agent-work h3 span, .work-detail h3 span { color: var(--im-muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .im-agent-work ul, .work-detail :is(ol, ul) { list-style: none; margin: 0; padding: 0; }
-.im-agent-work-row { margin: 2px 0; border-radius: 11px; }
+/* Keep all rows reachable by keyboard and search. Defer offscreen layout
+   and reuse the measured row height as it leaves the viewport. */
+.im-agent-work-row { margin: 2px 0; border-radius: 11px; content-visibility: auto; contain-intrinsic-block-size: auto 96px; }
 .im-agent-work-row:hover { background: var(--im-hover); }
 .im-agent-work-row[data-selected="true"] { background: var(--im-selection); box-shadow: var(--im-row-shadow); }
 .im-agent-work-main {

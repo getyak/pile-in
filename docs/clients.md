@@ -352,6 +352,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Approval modes and count | `im-approval-modes`, `im-approval-pending`, `im-filter-outgoing`, `im-filter-history`, `im-approval-count` |
 | Agent work navigation | `im-nav-work`, `im-pin-nav-work`, `im-more-work`, `im-work-count`, `im-approval-work` (both counts include only tasks needing the owner) |
 | Agent work list | `im-agent-work`, `im-agent-work-group-<needs-you\|running\|new-delivery>` when nonempty, `im-agent-work-row` with `data-group`, `data-phase` and `data-selected`, `im-agent-work-select`, `im-agent-work-unseen`, `im-agent-work-<answer\|open\|read>`, `im-agent-work-empty`, `im-agent-work-error`, `im-agent-work-retry` |
+| Agent usage | `im-agent-work-usage`, `im-agent-work-usage-toggle`, `im-agent-work-usage-group` per contact, source and model. `im-run-usage` in execution records when reported. |
 | Agent work detail | `im-agent-work-detail`, `im-agent-work-step`, `im-agent-work-delivery`, `im-agent-work-action`, `im-agent-work-team` for a separate team destination, `im-agent-work-recovery` and `im-agent-work-records` for checks and blockers. The matching `im-execution-record` receives focus. On compact screens `im-back` restores focus to the selected work row. |
 | Approval category and empty state | `im-filter-people`, `im-filter-groups`, `im-filter-agents`, `im-filter-operations`, `im-approval-empty` |
 | Resolved incoming Matrix Agent call | `matrix-agent-approval-history`, `matrix-agent-approval-execution` |
@@ -977,6 +978,7 @@ Mac 在支持的服务上通过 `im-agent-share-duration` 选择分享链接期�
 - iPhone 可按住 `room-chat-dictation` 进行设备端听写。松手将文字追加到草稿，上滑后松手取消。轻点也可开始或停止。键盘的发送键与输入栏按钮共用发送路径。通过 `room-chat-add` 按会话能力选择最近照片、照片图库、文件与云盘中的文本文件或联系人链接。
 - iPhone 联系人页通过 `room-edit-contact` 调整分类。编辑控件使用 `room-contact-alias`、`room-contact-note`、`room-contact-new-tag`、`room-contact-add-tag`、`room-contact-favorite`、`room-contact-hide`、`room-contact-save` 和 `room-contact-cancel`。列表使用 `room-contact-tag-filter` 和 `room-show-hidden-contacts`。
 - 运行器配对 `runner-panel`、`runner-setup-open`、`runner-setup`、`runner-platform`、`runner-platform-<darwin|wsl2|linux>`、`runner-wsl-help`、`runner-harness`、`runner-download`、`runner-install-command`、`runner-pair-start`、`runner-pair-code`、`runner-pair-command`。对话 `runner-open-<id>`、`runner-chat`、`runner-messages`、`runner-message`、`runner-reply-<jobId>`、`runner-send`、`runner-load-older`、`runner-ask-revoke` 和 `runner-revoke`。
+- 配对运行器的消息菜单提供 `runner-copy-task-<jobId>-<question|reply>`，成功时显示 `runner-task-copied`。`/app?runner=<runnerId>&job=<jobId>` 只读打开 `runner-task`，原结果仍为 `runner-reply-<jobId>`。找不到该任务时显示 `runner-task-missing`，无权访问的会话显示 `web-conversation-unavailable`。用 `runner-task-latest` 返回最新对话。发送回执已移出当前分页窗口时，`runner-recovered-task` 可以打开该条确认记录。
 
 ## 浏览器工作区
 

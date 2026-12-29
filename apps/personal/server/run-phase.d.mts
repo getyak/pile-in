@@ -15,3 +15,15 @@ export declare function isOpenRunStatus(value: unknown): boolean;
 type RunState = { status: string; cancelPending?: boolean; requiresReconciliation?: boolean };
 export declare function isRunUnresolved(run: RunState): boolean | undefined;
 export declare function blocksTaskTeamFinish(run: RunState): boolean;
+
+export type RunUsage = {
+  source: 'codex' | 'claude' | 'pi';
+  scope: 'run';
+  inputTokens?: number;
+  cachedInputTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+  model?: string;
+  partial?: true;
+};
+export declare function runUsage(source: unknown, fields: unknown): RunUsage | undefined;

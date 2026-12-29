@@ -12,7 +12,7 @@ const RUN_LEASE = 2 * 60_000;
 const VISIBLE_TURNS = 200;
 const runnerPlatforms = ['darwin', 'linux', 'wsl2'];
 const runnerReports = ['configuration_changed', 'stopped', 'stop_unconfirmed'];
-const failureReasons = ['execution_failed', 'execution_timeout', 'runner_stopped', 'stop_unconfirmed'];
+const failureReasons = ['execution_failed', 'execution_timeout', 'model_unavailable', 'runner_stopped', 'stop_unconfirmed'];
 const codePattern = /^[A-Za-z0-9_-]{16}$/;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -23,7 +23,7 @@ const workerFields = {
 };
 const browserFields = {
   react: ['runnerId', 'jobId', 'part', 'emoji'],
-  'start-pair': ['platform', 'harness'], state: [], chat: ['runnerId', 'before', 'limit'], send: ['runnerId', 'clientId', 'text'],
+  'start-pair': ['platform', 'harness'], state: [], chat: ['runnerId', 'before', 'limit', 'clientId', 'jobId'], send: ['runnerId', 'clientId', 'text'],
   cancel: ['runnerId', 'jobId'], revoke: ['runnerId'],
 };
 const actions = { ...workerFields, ...browserFields, pair: ['code', 'name', 'harness', 'platform'] };
@@ -51,10 +51,14 @@ function publicRunner(runner, now) {
     lastSeenAt: iso(lastSeen), status, online: status === 'ready', ready: status === 'ready', revoked };
 }
 
+function turnStatus(turn) {
+  return turn.status === 'running' && turn.cancel_requested_at !== null ? 'cancelling' : turn.status;
+}
+
 function publicTurn(turn) {
-  const status = turn.status === 'running' && turn.cancel_requested_at !== null ? 'cancelling' : turn.status;
-  return { id: turn.id, text: turn.text, reply: turn.reply, status, createdAt: iso(turn.created_at),
-    startedAt: iso(turn.started_at), finishedAt: iso(turn.finished_at), reason: turn.failure_reason };
+  return { id: turn.id, text: turn.text, reply: turn.reply, status: turnStatus(turn), createdAt: iso(turn.created_at),
+    startedAt: iso(turn.started_at), finishedAt: iso(turn.finished_at), reason: turn.failure_reason,
+    ...turnReactions(turn), outgoingClientId: turn.client_id };
 }
 
 export class PairedRunnerService {
@@ -79,6 +83,7 @@ export class PairedRunnerService {
         cancel_requested_at INTEGER, started_at INTEGER, failure_reason TEXT,
         UNIQUE(runner_id, client_id)
       );
+      CREATE INDEX IF NOT EXISTS paired_runner_turn_order ON paired_runner_turns(runner_id);
       CREATE UNIQUE INDEX IF NOT EXISTS runner_one_unfinished_turn ON paired_runner_turns(runner_id)
         WHERE status IN ('queued', 'running');
     `);
@@ -167,6 +172,27 @@ export class PairedRunnerService {
     return { runner: publicRunner(this.db.prepare('SELECT * FROM paired_runners WHERE id=?').get(id), now), token };
   }
 
+  catalog(owner, now) {
+    // The runner index includes rowid. Seek the latest job per runner, skipping the
+    // completed, reply-less /stop command that would mask the actual cancellation.
+    const query = this.db.prepare(`SELECT r.*, t.id AS job_id, t.status, t.cancel_requested_at,
+      t.created_at AS queued_at, t.started_at, t.finished_at, t.deadline
+      FROM (SELECT * FROM paired_runners WHERE owner=?
+        ORDER BY (revoked_at IS NULL) DESC, created_at DESC LIMIT 100) r
+      LEFT JOIN paired_runner_turns t ON t.rowid=(
+        SELECT rowid FROM paired_runner_turns WHERE runner_id=r.id AND (status!='completed' OR reply IS NOT NULL)
+        ORDER BY rowid DESC LIMIT 1
+      ) ORDER BY (r.revoked_at IS NULL) DESC, r.created_at DESC`);
+    let rows = query.all(owner);
+    const expired = rows.filter(row => (row.status === 'queued' || row.status === 'running') && row.deadline <= now);
+    for (const row of expired) this.expire(row, now);
+    if (expired.length) rows = query.all(owner);
+    return { runners: rows.map(row => ({
+      ...publicRunner(row, now),
+      lastTurn: row.job_id ? { id: row.job_id, status: turnStatus(row), at: iso(row.finished_at ?? row.started_at ?? row.queued_at) } : null,
+    })) };
+  }
+
   browser(owner, input, now) {
     if (input.action === 'start-pair') {
       const { platform, harness } = input;
@@ -183,10 +209,7 @@ export class PairedRunnerService {
         .run(platform === undefined ? codeHash : pairTargetKey(codeHash, platform, harness), owner, now + PAIR_LIFETIME);
       return { code, expiresAt: iso(now + PAIR_LIFETIME) };
     }
-    if (input.action === 'state') return {
-      runners: this.db.prepare('SELECT * FROM paired_runners WHERE owner=? ORDER BY (revoked_at IS NULL) DESC, created_at DESC LIMIT 100').all(owner)
-        .map(runner => publicRunner(runner, now)),
-    };
+    if (input.action === 'state') return this.catalog(owner, now);
     const runnerId = string(input.runnerId, 36, uuidPattern);
     const runner = this.db.prepare('SELECT * FROM paired_runners WHERE owner=? AND id=?').get(owner, runnerId);
     if (!runner) throw unavailable();
@@ -259,8 +282,19 @@ export class PairedRunnerService {
     } else {
       rows = this.db.prepare('SELECT * FROM paired_runner_turns WHERE runner_id=? ORDER BY rowid DESC LIMIT ?').all(runner.id, limit + 1);
     }
-    const turns = rows.slice(0, limit).reverse().map(row => ({ ...publicTurn(row), ...turnReactions(row), outgoingClientId: row.client_id }));
-    return { runner: publicRunner(runner, now), turns, nextBefore: rows.length > limit ? turns[0].id : null };
+    const turns = rows.slice(0, limit).reverse().map(publicTurn);
+    const page = { runner: publicRunner(runner, now), turns, nextBefore: rows.length > limit ? turns[0].id : null };
+    if (input.clientId === undefined && input.jobId === undefined) return page;
+
+    // A receipt can fall outside the latest page while another device is active.
+    // Locate it separately so older-page cursors never skip intervening jobs.
+    if (input.actorCode !== runner.owner || input.before !== undefined) throw invalid();
+    const clientId = input.clientId === undefined ? null : string(input.clientId, 36, uuidPattern);
+    const jobId = input.jobId === undefined ? null : string(input.jobId, 36, uuidPattern);
+    const row = jobId
+      ? this.db.prepare('SELECT * FROM paired_runner_turns WHERE runner_id=? AND id=?').get(runner.id, jobId)
+      : this.db.prepare('SELECT * FROM paired_runner_turns WHERE runner_id=? AND client_id=?').get(runner.id, clientId);
+    return { ...page, locatedTurn: row && (!clientId || row.client_id === clientId) ? publicTurn(row) : null };
   }
 
   worker(runner, input, now) {
@@ -308,7 +342,8 @@ export class PairedRunnerService {
     const status = cancelled ? 'cancelled' : input.failed ? 'failed' : 'completed';
     this.db.prepare('UPDATE paired_runner_turns SET status=?,reply=?,finished_at=?,finish_hash=?,failure_reason=? WHERE id=?')
       .run(status, cancelled ? null : reply, now, hash, cancelled ? null : reason, id);
-    const runtimeStatus = reason === 'stop_unconfirmed' ? reason : reason === 'runner_stopped' ? 'stopped' : runner.runtime_status;
+    const runtimeStatus = reason === 'stop_unconfirmed' ? reason
+      : reason === 'runner_stopped' || reason === 'model_unavailable' ? 'stopped' : runner.runtime_status;
     this.db.prepare('UPDATE paired_runners SET last_seen=?,runtime_status=? WHERE id=?').run(now, runtimeStatus, runner.id);
     return {};
   }

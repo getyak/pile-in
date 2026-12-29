@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef } from "react";
 import { FileText, History } from "lucide-react";
 import { activeLocale, dateTimeFormat, numberFormat, t, type MessageId } from "@agentstudio/i18n";
 import { DecisionView, Modal } from "./ConversationPanels";
+import { RunUsageLine } from "./ExecutionUsage";
 import { MCPAccess } from "./MCPAccess";
 import { agentActivityPresentation, localWorkspaceRunActivity } from "./conversation-status";
 import { useI18n } from "./use-i18n";
@@ -118,6 +119,7 @@ export function ConversationDetails({ thread, initialRunId, directoryFailureIds,
             role={target ? "group" : undefined} aria-labelledby={target ? headingId : undefined}>
           <div className="im-execution-heading" id={target ? headingId : undefined}><strong>{run.contactSnapshot?.name || (run.mode === "local" ? t("runs.details.localName") : run.mode === "connection" ? connections.find(c => c.id === run.connectionId)?.name || t("runs.details.connectionFallback") : t("runs.details.assistantName"))}</strong><span>{label}</span></div>
           <time>{dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(run.createdAt))}</time>
+          {run.mode === "codex" && run.usage && run.usage.source === run.localAgentId && <RunUsageLine usage={run.usage} />}
           {run.directoryDispatch && <p>{t("workdirs.recovery.dispatch", run.directoryDispatch)}</p>}
           {run.managedOnce && <p>{t("workdirs.picker.managedDirectory")}</p>}
           {run.error && <p className="im-error">{run.error}</p>}

@@ -866,6 +866,12 @@ Explicit role planning now accepts 0–3 model-authored roles; a proposed group 
 
 网页通过验证账号的 Cookie 调用同源 `POST /api/agent-runner`，并附当前页面的 `actorCode`。账号已切换时返回 `409 friend_login_changed`，旧客户端可以省略该字段。`start-pair` 可同时传入 `platform`（`darwin`、`linux`、`wsl2`）和 `harness`（`codex`、`pi`），将一次性码绑定到所选运行环境。两项均省略时兼容旧网页。CLI 上报的系统或助手与绑定不一致时返回 `409 runner_pair_target_mismatch`，保留配对码供正确的运行器使用。`chat` 接受 `runnerId`、可选的 `limit` 和 `before`，返回 `turns`、`runner` 和下一页的 `nextBefore`。`send` 接受 `runnerId`、`clientId` 和正文。`cancel` 接受 `runnerId` 和 `jobId`，正在运行的任务须等运行器回执才显示已取消。
 
+运行器 `state` 在每个设备上返回 `lastTurn: { id, status, at } | null`。该字段只描述最后一项实际任务，不含正文、回复或发送请求标识。时间为最近一次完成、开始或入队的 ISO 时间。单独的 `/stop` 确认行不会覆盖原任务的取消状态。读取会结算到期的队列和执行租约。
+
+`chat` 的最新页可附加 `jobId` 或 `clientId` 定位一条任务。这种读取要求 `actorCode`，不能同时传 `before`。两个 ID 都传时必须指向同一条记录。同一账号、同一运行器下匹配的任务单独返回为 `locatedTurn`，字段与 `turns` 中的一项一致，找不到则为 `null`。正常分页和 `nextBefore` 不变。未指定任何定位 ID 时不返回 `locatedTurn`。撤销设备配对会立即禁止该运行器领取和提交任务，原账号仍可查询历史。撤销该浏览器的登录会话后，下一次读取或发送返回 `401`。
+
+运行器收到模型不可用的错误后，通过同一次领取的 `finish` 提交 `failed: true` 和 `reason: model_unavailable`，设备进入 `stopped`，不再轮询。服务端不会记录提供商原始报错。旧服务若明确拒绝新原因并返回 `400 runner_invalid`，新运行器只会用同一租约改交 `runner_stopped` 回执。旧运行器上报的通用停止原因保持原义。失效、撤权或冲突的租约不能降级重试。
+
 后台进程以一次性 `pair` 换取独立运行器凭据，之后用 `Runner` 授权和短期租约轮询、领取、发送心跳和提交结果。配对与诊断 `probe` 不改变在线状态。运行器发布状态使用固定枚举。独立运行包和 SHA-256 校验和分别使用同源 `GET /downloads/pile-in-runner` 和 `GET /downloads/pile-in-runner-checksum`。既有 `/downloads/agentroom-runner.tar.gz` 和 `/downloads/agentroom-runner.sha256` 仍可访问。见[网页配对本机 Agent](personal/paired-runner.md)。
 
 ## 浏览器工作区与远程 Agent
@@ -967,6 +973,7 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 - `team` 包含 `{id,title,updatedAt,taskTeam:{sourceThreadId,sourceMessageId,runIds?,finishedAt?,outcome?,deliveries},runs,messages,artifacts,decisions}`。旧任务缺少 `runIds` 时响应仍省略该字段。工作列表和任务卡共用计划进度与待处理状态，角标只计需要本人操作的条目。
 - `runs` 保留所有带 `groupTask` 的运行及其步骤、负责人、进度和错误摘要。普通补充请求仅在尚未解决或标有 `stopUnconfirmed` 时返回，限于 `{id,status,cancelPending?,requiresReconciliation?,stopUnconfirmed?}`。两类运行的标记只在为真时返回。补充运行可以阻止任务结束，不增加计划步数。
+- 本地执行回执可以带 `usage:{source,scope:"run",model?,inputTokens?,cachedInputTokens?,outputTokens?,costUsd?,partial?}`。来源为 `codex`、`claude` 或 `pi`，必须与原执行器相符。输入已含缓存读取和写入，`cachedInputTokens` 只列已知的缓存读取。金额为 CLI 报告的美元估算，未提供时省略。Codex 持续会话只取当次最后一次模型请求并标注 `partial:true`，不使用累计会话数。没有可靠回执的运行可以没有 `usage`。工作列表仅向组队步骤投影这些字段，普通补充请求不带用量。
 - `deliveries`、`messages` 和 `artifacts` 仅包含当前可见的固定交付、对应消息摘要和成果元数据。交付按资料库的来源消息、受众、作者和成果所属群核对，固定记录的 `runId` 必须与会话中的成果元数据和资料库中保存的原始成果同时一致。完整内容仍需按当前权限通过 `/api/library/materials/open` 读取。`seen` 只列出当前可见交付的已读记录。
 - `decisions` 仅包含待决定项。每个决定和来源 `decision` 限于 `{id,state,title,createdAt}`，待确认提案另带 `decision` 的选择摘要与 `taskTeamDraft:{title,steps:[{contactId,instruction}]}`，不带决定的 payload 或 preview。`origin` 为 `{threadId,decisionId?,decisionPending?,receiptMessageId?,supersededProposalId?}`，只有本人仍在来源会话时才提供原决定或回执定位信息。
 

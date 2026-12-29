@@ -25,7 +25,7 @@ const versions = { codex: '0.163.0', pi: '0.85.1' };
 const harnessNames = { codex: 'Codex', pi: 'Pi' };
 const platformNames = { darwin: 'Mac', linux: 'Linux', wsl2: 'Windows (WSL 2)' };
 const blockingExecutionErrors = new Set(['not_installed', 'unsupported_cli_version', 'authentication_required', 'authentication_unknown',
-  'guest_configuration_unsupported', 'model_unavailable', 'provider_authentication_failed']);
+  'guest_configuration_unsupported', 'provider_authentication_failed']);
 class RunnerSetupError extends Error {
   constructor(message, code) {
     super(message);
@@ -284,6 +284,10 @@ async function run(path, configPath) {
     await report('stopped');
     process.stdout.write('Pile In 运行器已停止。\n');
   } catch (error) {
+    if (error?.code === 'model_unavailable') {
+      await report('stopped');
+      throw new RunnerSetupError('当前模型不可用，运行器已停止。请检查本机助手的模型权限和默认模型，运行 doctor 后再启动。原任务不会自动重试。', 'model_unavailable');
+    }
     if (error?.code === 'stop_unconfirmed') await report('stop_unconfirmed');
     else if (bindingChanged) await report('configuration_changed');
     throw error;
