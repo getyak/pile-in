@@ -1109,7 +1109,7 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 
 ### 发送和同步
 
-按下发送后，当前客户端先接受消息并清空输入框。文字会先以待发消息出现在时间线，后台继续同步好友服务、加密会话或来源工作区。存有下一条草稿时，上一条回执保留新草稿。Friends 私信和群聊按会话排队，以 `friends-pending-message` 显示待发内容。照片与说明一同移动到待发消息，预览为 `friends-pending-image`。通过 `friends-pending-retry` 重试时沿用原请求 ID。尚未确认的发送会保留相应的状态和恢复入口。配对运行器通过 `runner-pending-message` 显示本地消息，回执到达后保留此时正在编辑的新草稿。`runner-pending-discard` 放弃未确认的发送但保留原请求标识，`runner-abandoned-message` 在 `runner-messages` 实时区域内保留被放弃消息的文字，`runner-abandoned-note` 说明这条消息可能已经发出、重新发送相同内容不会重复执行；文字与上次不同时，`runner-abandoned-changed` 说明这次会作为新消息发送、可能重复执行。运行器读取因登录变更被拒时，独立的 `/friends` 页与工作区一样立刻锁定当前账号并重新读取：回到登录入口，或直接切到新登录的账号。
+按下发送后，当前客户端先接受消息并清空输入框。文字会先以待发消息出现在时间线，后台继续同步好友服务、加密会话或来源工作区。存有下一条草稿时，上一条回执保留新草稿。Friends 私信和群聊按会话排队，以 `friends-pending-message` 显示待发内容。离线时排队的附件在当前页面保留文件引用，重连后继续上传。刷新页面后，未完成上传的附件需要重新选择。照片与说明一同移动到待发消息，预览为 `friends-pending-image`。通过 `friends-pending-retry` 重试时沿用原请求 ID。尚未确认的发送会保留相应的状态和恢复入口。配对运行器通过 `runner-pending-message` 显示本地消息，回执到达后保留此时正在编辑的新草稿。`runner-pending-discard` 放弃未确认的发送但保留原请求标识，`runner-abandoned-message` 在 `runner-messages` 实时区域内保留被放弃消息的文字，`runner-abandoned-note` 说明这条消息可能已经发出、重新发送相同内容不会重复执行；文字与上次不同时，`runner-abandoned-changed` 说明这次会作为新消息发送、可能重复执行。运行器读取因登录变更被拒时，独立的 `/friends` 页与工作区一样立刻锁定当前账号并重新读取：回到登录入口，或直接切到新登录的账号。
 
 Web 和 Mac 的共享输入框在点击发送或用键盘激活发送按钮后保留输入焦点。回执不会把焦点从用户当前操作的位置抢回来。Friends 私信和群聊中的发送中消息在气泡旁显示时钟，排队等待的消息可用 `friends-pending-discard` 单独移除。远程 Agent 忙碌时，提交下一条消息即显示队列末尾。后台轮到这条消息时保留用户正在阅读的位置。
 

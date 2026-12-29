@@ -191,6 +191,26 @@ try {
   const groupSend = page.getByTestId('friends-group-send');
   const preview = page.getByTestId('friends-reply-preview');
   const peerView = () => act(peer, 'group-view', { groupId: room.id, actorCode: peerCode });
+  const interrupted = 'Queued before a storage failure';
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('agentroom.chat-send.') && JSON.parse(value)[0]?.attempted) {
+        Storage.prototype.setItem = save;
+        throw new DOMException('Full', 'QuotaExceededError');
+      }
+      return save.call(this, key, value);
+    };
+  });
+  await groupComposer.fill(interrupted);
+  await groupSend.click();
+  await expect(page.getByTestId('friends-pending-retry')).toBeEnabled();
+  assert.equal((await peerView()).messages.some(row => row.text === interrupted), false);
+  await page.getByTestId('friends-pending-retry').click();
+  await expect(groupMessage(interrupted)).toHaveCount(1);
+  assert.equal((await peerView()).messages.filter(row => row.text === interrupted).length, 1);
+  console.log('PASS a preflight storage failure leaves a retryable message');
+
   const throttled = 'Queued across a retry deadline';
   const attempts = [];
   const limitOnce = async route => {
@@ -316,11 +336,20 @@ try {
   ]);
   await groupComposer.fill('');
   await expect(groupSend).toBeEnabled();
+  await viewer.setOffline(true);
+  try {
+    await groupComposer.press('Enter');
+    await expect(page.getByTestId('friends-pending-discard')).toBeVisible();
+    await expect(page.getByTestId('friends-pending-recover-media')).toHaveCount(0);
+  } catch (error) {
+    await viewer.setOffline(false);
+    throw error;
+  }
   const [mediaResponse] = await Promise.all([
     page.waitForResponse(response => response.request().method() === 'POST' &&
       response.request().postDataJSON()?.action === 'group-send' &&
       response.request().postDataJSON()?.content?.parts?.some(part => part.type === 'media')),
-    groupComposer.press('Enter'),
+    viewer.setOffline(false),
   ]);
   assert.equal(mediaResponse.status(), 200, (await mediaResponse.json()).error?.code);
   const album = page.getByTestId('friends-group-message').filter({ has: page.getByTestId('friends-media-open').filter({ hasText: 'First photo.png' }) });

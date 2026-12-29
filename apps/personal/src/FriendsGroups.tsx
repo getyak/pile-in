@@ -356,16 +356,19 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       if (pinnedRequest.current === request) pinnedRequest.current = null;
     }
   };
-  // Only the attempted message owns a send failure and its retry deadline.
+  // A failed preflight also needs a retry action on the queued row.
   const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string }>();
   const transmit = async (submission: ChatSend) => {
     if ((submission.retryAt ?? 0) > Date.now() || pending.transfer || submission.mediaExpired || !verified || !showRoom || transmitting.current || pending.current[0]?.clientId !== submission.clientId) return;
     const { clientId, text, target: destination, replyTo, media: files } = submission;
     if (files?.length && (messageReceiptVersion !== 1 || friendMediaVersion !== 1) || destination && !targets.some(agent => agent.id === destination) || replyTo && !messageReplies) {
-      setError(t("friends.group.sendFailed"));
+      setSendFailure({ clientId, message: t("friends.group.sendFailed") });
       return;
     }
-    if (!outbox.markAttempted(submission)) { setError(t("friends.group.outboxFailed")); return; }
+    if (!outbox.markAttempted(submission)) {
+      setSendFailure({ clientId, message: t("friends.group.outboxFailed") });
+      return;
+    }
     transmitting.current = true;
     setSending(true);
     setError("");

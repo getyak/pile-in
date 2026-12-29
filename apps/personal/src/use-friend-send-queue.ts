@@ -31,14 +31,14 @@ export function useFriendSendQueue(scope: string) {
     queue.current = next;
     for (const listener of queue.listeners) listener();
     // The inbox list shows queued text before confirmation, so it refreshes after queue changes.
-    queueMicrotask(() => window.dispatchEvent(new CustomEvent(friendOutboxChanged, { detail: { scope } })));
+    queueMicrotask(() => window.dispatchEvent(new CustomEvent(friendOutboxChanged, { detail: { scope, localQueue: true } })));
     return true;
   }, [queue, scope]);
   // Another tab or the background recovery worker can commit this queue.
   useEffect(() => {
     const reload = () => {
       if (queue.transfer) return;
-      const saved = readChatQueue(scope);
+      const saved = readChatQueue(scope, undefined, queue.current);
       if (JSON.stringify(saved) === JSON.stringify(queue.current)) return;
       queue.current = saved;
       for (const listener of queue.listeners) listener();
@@ -47,7 +47,8 @@ export function useFriendSendQueue(scope: string) {
       if (event.key === null || event.key === chatQueueKey(scope)) reload();
     };
     const onChanged = (event: Event) => {
-      if ((event as CustomEvent).detail?.scope === scope) reload();
+      const detail = (event as CustomEvent).detail;
+      if (detail?.scope === scope && !detail.localQueue) reload();
     };
     window.addEventListener("storage", onStorage);
     window.addEventListener(friendOutboxChanged, onChanged);
@@ -63,8 +64,12 @@ export function useFriendSendQueue(scope: string) {
     const next = { ...send, attempted: true as const, attemptedAt: Date.now(), retryAt: undefined, lastError: undefined };
     return update(queue.current.map(item => item.clientId === send.clientId ? next : item));
   };
-  const defer = (clientId: string, retryAt: number) =>
-    update(queue.current.map(item => item.clientId === clientId ? { ...item, retryAt } : item));
+  const defer = (clientId: string, retryAt: number) => {
+    const next = queue.current.map(item => item.clientId === clientId ? { ...item, retryAt } : item);
+    if (update(next)) return;
+    queue.current = next;
+    for (const listener of queue.listeners) listener();
+  };
   const markError = (clientId: string, message: string) =>
     update(queue.current.map(item => item.clientId === clientId
       ? { ...item, attempted: true as const, attemptedAt: Date.now(), lastError: message.slice(0, 300) } : item));

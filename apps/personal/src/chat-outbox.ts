@@ -59,10 +59,29 @@ function isChatSend(value: unknown): value is ChatSend {
     Boolean(item.text.trim() || item.image || item.media?.length);
 }
 
-export function readChatQueue(scope: string, storage?: SendStorage): ChatSend[] {
+// A failed storage write must not release a throttled send in this renderer.
+// This covers the background worker as well as a later conversation mount.
+const deferred = new Map<string, { clientId: string; retryAt: number }>();
+const withoutFiles = (field: string, value: unknown) => field === "localFiles" ? undefined : value;
+
+export function readChatQueue(scope: string, storage?: SendStorage, current?: readonly ChatSend[]): ChatSend[] {
   try {
     const value: unknown = JSON.parse((storage ?? defaultStorage()).getItem(chatQueueKey(scope)) ?? "null");
-    return (Array.isArray(value) ? value : [value]).filter(isChatSend).map(item => item.uploading ? { ...item, mediaExpired: true as const, attempted: true as const } : item);
+    const wait = deferred.get(scope);
+    const now = Date.now();
+    if (wait && wait.retryAt <= now) deferred.delete(scope);
+    const uploads = current && new Map(current.filter(item => item.localFiles).map(item => [item.clientId, item]));
+    return (Array.isArray(value) ? value : [value]).filter(isChatSend).map(item => {
+      // An unchanged row in this conversation can still own its in-memory
+      // files after a storage event. A new tab or page has no such reference.
+      if (wait?.clientId === item.clientId && wait.retryAt > Math.max(now, item.retryAt ?? 0)) {
+        item.retryAt = wait.retryAt;
+      }
+      const local = uploads?.get(item.clientId);
+      if (local?.localFiles && JSON.stringify(local, withoutFiles) === JSON.stringify(item)) return local;
+      if (item.uploading) return { ...item, mediaExpired: true as const, attempted: true as const };
+      return item;
+    });
   } catch { return []; }
 }
 
@@ -73,10 +92,15 @@ export function readChatSend(scope: string, storage?: SendStorage) {
 export function saveChatQueue(scope: string, queue: ChatSend[], storage?: SendStorage): boolean {
   try {
     const tab = storage ?? defaultStorage();
-    if (queue.length) tab.setItem(chatQueueKey(scope), JSON.stringify(queue, (field, value) => field === "localFiles" ? undefined : value));
+    if (queue.length) tab.setItem(chatQueueKey(scope), JSON.stringify(queue, withoutFiles));
     else tab.removeItem(chatQueueKey(scope));
+    deferred.delete(scope);
     return true;
-  } catch { return false; }
+  } catch {
+    const head = queue[0];
+    if (head?.retryAt && head.retryAt > Date.now()) deferred.set(scope, { clientId: head.clientId, retryAt: head.retryAt });
+    return false;
+  }
 }
 
 export function saveChatSend(scope: string, send: ChatSend | undefined, storage?: SendStorage) {

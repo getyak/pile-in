@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pendingChatRow, readChatSend, saveChatSend } from "../src/chat-outbox.ts";
+import { pendingChatRow, readChatQueue, readChatSend, saveChatSend } from "../src/chat-outbox.ts";
 import { rejectWorkingDirectory, retryWorkingDirectory } from "../src/conversation-state.ts";
 
 
@@ -65,4 +65,27 @@ test("a reload during upload never sends a caption alone or persists local file 
   assert.deepEqual(readChatSend("me/direct/phone", tab), { ...send, media, uploading: true, attempted: true, mediaExpired: true });
   assert.ok(saveChatSend("me/direct/phone", { ...send, media, localFiles, attempted: true }, tab));
   assert.deepEqual(readChatSend("me/direct/phone", tab), { ...send, media, attempted: true });
+});
+
+test("a live queue keeps files only for the same persisted upload", () => {
+  const tab = storage();
+  const media = [{ id: "one", name: "photo.jpg" }];
+  const localFiles = [{ id: "one", file: new File(["example"], "photo.jpg") }];
+  const row = { ...send, media, localFiles, uploading: true };
+  assert.ok(saveChatSend("upload", row, tab));
+  assert.equal(readChatQueue("upload", tab, [row])[0], row);
+  assert.ok(saveChatSend("upload", { ...row, expectedAudience: "changed" }, tab));
+  assert.equal(readChatQueue("upload", tab, [row])[0].mediaExpired, true);
+});
+
+test("a quota failure cannot release the current send before its retry deadline", () => {
+  const tab = storage();
+  const row = { ...send, attempted: true };
+  const retryAt = Date.now() + 60000;
+  assert.ok(saveChatSend("limited", row, tab));
+  const full = { ...tab, setItem() { throw new Error("full"); } };
+  assert.equal(saveChatSend("limited", { ...row, retryAt }, full), false);
+  assert.equal(readChatSend("limited", tab).retryAt, retryAt);
+  assert.ok(saveChatSend("limited", { ...row, clientId: "other" }, tab));
+  assert.equal(readChatSend("limited", tab).retryAt, undefined);
 });

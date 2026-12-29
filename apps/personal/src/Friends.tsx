@@ -420,17 +420,20 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
     } finally { if (active.current) setPreparingImage(false); }
   };
 
-  // Only the attempted message owns a send failure and its retry deadline.
+  // A failed preflight also needs a retry action on the queued row.
   const [sendFailure, setSendFailure] = useState<{ clientId: string; message: string }>();
   const transmit = async (submission: ChatSend) => {
     if ((submission.retryAt ?? 0) > Date.now() || pending.transfer || submission.mediaExpired || !accessVerified || sending.current || pending.current[0]?.clientId !== submission.clientId || (handoff && !handoff.canSend())) return;
     const { clientId, text, replyTo, image, media: files } = submission;
     if (files?.length && (messageReceiptVersion !== 1 || !canAttachFiles || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion) ||
         replyTo && !messageReplies || image && (!canSendImage || !media?.isCurrent() || submission.relationshipVersion !== media.relationshipVersion)) {
-      setError(t("friends.chat.contactPermissionFailed"));
+      setSendFailure({ clientId, message: t("friends.chat.contactPermissionFailed") });
       return;
     }
-    if (!outbox.markAttempted(submission)) { setError(t("friends.group.outboxFailed")); return; }
+    if (!outbox.markAttempted(submission)) {
+      setSendFailure({ clientId, message: t("friends.group.outboxFailed") });
+      return;
+    }
     sending.current = true;
     setBusy(true);
     setError("");
