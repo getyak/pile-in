@@ -162,6 +162,10 @@ test('idle wakes skip completed transcripts and queued events, then observe the 
   store.list = kind => { if (kind === 'thread') scans++; return list(kind); };
   assert.equal(worker.next(), undefined);
   assert.equal(scans, 0);
+  // A pasted path or code sample can include a literal backslash-u forever.
+  store.updateThread(thread.id, item => { item.title = String.raw`C:\users\example \u1234`; });
+  assert.equal(worker.next(), undefined);
+  assert.equal(scans, 0);
   assert.throws(() => store.transaction(() => {
     const queued = enqueue(thread, 'b');
     assert.equal(worker.next().run.id, queued.id);
@@ -182,7 +186,7 @@ test('idle queue probe tolerates pretty-printed imports and escaped status strin
   const data = store.require('thread', thread.id);
   data.status = 'running';
   const pretty = JSON.stringify(data, null, 2);
-  for (const body of [pretty, pretty.replaceAll('"queued"', '"q\\u0075eued"')]) {
+  for (const body of [pretty, pretty.replaceAll('"queued"', '"q\\u0075eued"').replace('"runs"', '"r\\u0075ns"').replaceAll('"status"', '"stat\\u0075s"')]) {
     store.db.prepare("UPDATE documents SET body=? WHERE kind='thread' AND id=?").run(body, thread.id);
     assert.equal(worker.next()?.run.id, queued.id);
   }

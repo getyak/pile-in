@@ -109,7 +109,14 @@ export class PersonalStore {
       }
       this.db.exec('CREATE INDEX IF NOT EXISTS documents_thread ON documents(kind,thread_id);');
       this.db.exec(`CREATE INDEX IF NOT EXISTS documents_possible_queue ON documents(kind) WHERE ${possibleQueue}`);
-      this.possibleQueue = this.db.prepare(`SELECT 1 FROM documents WHERE ${possibleQueue} LIMIT 1`);
+      // Filter escaped candidates after the sparse index lookup. A pasted
+      // Windows path must not wake every conversation. Decode the whole
+      // object because the runs key itself can also be Unicode-escaped.
+      this.possibleQueue = this.db.prepare(String.raw`
+        SELECT 1 FROM documents WHERE ${possibleQueue} AND CASE
+          WHEN instr(body, '\u') = 0 OR NOT json_valid(body) THEN 1
+          ELSE EXISTS (SELECT 1 FROM json_tree(documents.body) WHERE key='status' AND atom='queued')
+        END LIMIT 1`);
       // Recheck under the exclusive worker lock before starting recovery,
       // approval polling or any other process that can send on a stored binding.
       if (connectorFree && hasNativeBindings(this.db)) throw new Error('Native registrations require a compatibility workspace');
