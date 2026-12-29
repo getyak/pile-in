@@ -3,7 +3,10 @@ import { mkdtemp, open, rm, writeFile, lstat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, scrypt } from 'node:crypto';
+import { promisify } from 'node:util';
+
+const deriveBinding = promisify(scrypt);
 import { isLoopbackHost } from './loopback.mjs';
 
 const providerId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
@@ -157,9 +160,19 @@ async function guestConfigs(deps) {
     if (!credential && !literal(definition?.apiKey)) continue;
     let cached;
     try { cached = await cachedDefaultModel(directory, provider, definition); } catch { continue; }
-    // The pairing and pre-dispatch checks both recompute this binding.
-    const fingerprint = createHash('sha256').update(JSON.stringify({ provider, credential, definition, cached })).digest('hex');
-    configs.set(provider, { credential, definition, cached, fingerprint });
+    if (cached) {
+      // The new catalog binding must be reproducible by a separate runner
+      // process. Scope the derivation to the public, validated model metadata.
+      const key = await deriveBinding(JSON.stringify({ provider, credential, definition }),
+        'pile-in/pi/catalog/v1/' + JSON.stringify(cached), 32);
+      configs.set(provider, { credential, definition, cached, fingerprint: key.toString('hex') });
+      key.fill(0);
+      continue;
+    }
+    // Keep the existing identity format for configurations that do not
+    // import a catalog entry, including previously paired devices.
+    const fingerprint = createHash('sha256').update(JSON.stringify({ provider, credential, definition })).digest('hex');
+    configs.set(provider, { credential, definition, fingerprint });
   }
   return configs;
 }

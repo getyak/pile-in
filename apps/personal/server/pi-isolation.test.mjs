@@ -22,7 +22,8 @@ test('Pi guest keeps the selected transport and credential in a private home', a
   await write('settings.json', { packages: ['untrusted-plugin'], theme: 'private-theme' });
   const deps = { env: { PI_CODING_AGENT_DIR: owner, PATH: '/usr/bin', PI_CODING_AGENT_SESSION_DIR: '/private/history', OWNER_SECRET: 'synthetic-secret' } };
   const proof = (await piGuestBindings(deps)).get('selected');
-  assert.match(proof, /^[a-f0-9]{64}$/);
+  // Existing installations without a cached model keep their original pairing.
+  assert.equal(proof, '9f1981c0a4a791b3570c8e9f97bc160087533f4cada2e33ac5c429c650ac46bc');
   const session = await guestPiSession(work, deps, { provider: 'selected', model: 'selected', thinking: 'low' }, proof);
   const read = async name => JSON.parse(await readFile(join(session.deps.home, name), 'utf8'));
   assert.deepEqual(await read('auth.json'), { selected: credential });
@@ -120,6 +121,11 @@ test('the paired Pi guest receives only its pinned default model and a changed c
   assert.deepEqual(guest.deps.piGuest, { provider: 'deepseek', model: id, api, baseUrl: baseUrl + '/' });
   await assert.rejects(stat(join(guest.deps.home, 'models-store.json')), { code: 'ENOENT' });
   await f.cache([{ ...f.model, name: 'Different label' }]);
+  assert.equal(await f.proof(), fingerprint);
+  await f.write('auth.json', { deepseek: { type: 'api_key', key: 'changed-fixture' } });
+  assert.notEqual(await f.proof(), fingerprint);
+  await assert.rejects(f.open(fingerprint));
+  await f.write('auth.json', { deepseek: { type: 'api_key', key: 'synthetic' } });
   assert.equal(await f.proof(), fingerprint);
   await f.cache([{ ...f.model, cost: { ...cost, output: 0.7 } }]);
   assert.notEqual(await f.proof(), fingerprint);
