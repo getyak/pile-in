@@ -189,6 +189,21 @@ export function useFriendHistory<T extends Message>(actorCode: string, target: T
     }
   }, [quote, history, loading, error, follow, timeline]);
 
+  // A reader may scroll back instead of using the return action. Only
+  // release the read hold after leaving the bottom and coming back to it.
+  useEffect(() => {
+    const node = timeline.current;
+    if (!node || !quote || quote.phase === "finding") return;
+    const atBottom = () => node.scrollHeight - node.scrollTop - node.clientHeight < 2;
+    let away = !atBottom();
+    const observe = () => {
+      if (!atBottom()) away = true;
+      else if (away) setQuote(undefined);
+    };
+    node.addEventListener("scroll", observe);
+    return () => node.removeEventListener("scroll", observe);
+  }, [timeline, quote]);
+
   return { readPage, quote, locateQuote, messages: history.messages, hasMore: Boolean(history.historyCursor), loading, error, older, latest, clear, cancelOlder, append, react };
 }
 

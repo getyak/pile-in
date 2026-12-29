@@ -2057,7 +2057,7 @@ struct RoomChatView: View {
 
     private var canSend: Bool {
         let targetAvailable = groupTarget == nil || groupDetail?.callableAgent(groupTarget) != nil
-        guard !sending, !isDictating, directFileURL == nil, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
+        guard !draftActions.hasConflict, !sending, !isDictating, directFileURL == nil, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
               targetAvailable, store.messages[chat.id] != nil,
               replyID == nil || chat.kind == .agent || (store.supportsFriendReplies && replyTarget != nil) else { return false }
         if chat.id == RoomChat.cloudBotID && (store.cloudBusy || store.cloudAvailability?.state != "ready" ||

@@ -175,9 +175,23 @@ export class GroupSharing extends Playrooms {
     this.store.put('play_session', { id: digest(`${room.id}:${body.clientId}`), hash: digest(secret), roomId: room.id, actorId: accepted.actorId, expiresAt: room.expiresAt });
     this.changed(); return { secret, room: this.project(current, accepted.actorId) };
   }
+  messageScope(thread, room) {
+    const publication = room?.state === 'published' ? room : null;
+    return { version: thread.version, shareId: publication?.id ?? null, scopeVersion: publication?.scopeVersion ?? null };
+  }
+  assertMessageScope(thread, body, room) {
+    if (!Object.hasOwn(body, 'expectedGroupScope')) return;
+    const expected = body.expectedGroupScope, actual = this.messageScope(thread, room);
+    if (thread.kind !== 'group' || expected?.version !== actual.version || expected?.shareId !== actual.shareId ||
+        expected?.scopeVersion !== actual.scopeVersion) {
+      groupError(409, 'group_scope_changed', t('serveractions.inviteChanged'));
+    }
+  }
   prepareMessage(thread, body, actorId) {
     this.retireExpired(thread);
-    const room = this.current(thread.id); if (!room || room.state !== 'published') return null;
+    const room = this.current(thread.id);
+    this.assertMessageScope(thread, body, room);
+    if (!room || room.state !== 'published') return null;
     this.active(room); this.member(thread.id, actorId);
     groupText(body.text, 4000);
     if (thread.messages.filter(m => m.groupShareId === room.id).length >= 300) groupError(429, 'message_limit', t('serveractions.messageLimit'));
@@ -190,8 +204,11 @@ export class GroupSharing extends Playrooms {
     if (!contact || !thread.memberIds.includes(agent.contactId) || JSON.stringify(contact.binding) !== JSON.stringify(expected)) groupError(409, 'published_agent_changed', t('serveractions.bindingReview'));
   }
   agentAllowed(thread, contactId) { const room = this.current(thread.id); if (!room || room.state !== 'published') return true; const agent = room.agents.find(a => a.contactId === contactId); if (agent) this.validateAgent(thread, agent); return Boolean(agent); }
-  validateDispatch(thread, inputs) {
-    const room = this.current(thread.id); if (!room || room.state !== 'published') return;
+  validateDispatch(thread, inputs, body) {
+    const room = this.current(thread.id);
+    // A publication can expire while resolving the recipients, even inside one transaction.
+    this.assertMessageScope(thread, body, room);
+    if (!room || room.state !== 'published') return;
     const pending = this.store.list('thread').flatMap(t => t.runs).filter(r => r.sharedGroup && isLiveRunStatus(r.status));
     if (pending.length + inputs.length > 20) groupError(429, 'queue_full', t('serveractions.tooBusy'));
     if (room.turns + inputs.length > room.maxTurns) groupError(429, 'turn_limit', t('serveractions.agentQuota'));

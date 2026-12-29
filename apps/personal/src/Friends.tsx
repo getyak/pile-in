@@ -520,6 +520,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
       setError(t("friends.group.draftSaveFailed"));
       return;
     }
+    if (history.quote) history.cancelOlder();
     follow.current = true;
     draftSync.clearSent(delivery);
     setImage(undefined);

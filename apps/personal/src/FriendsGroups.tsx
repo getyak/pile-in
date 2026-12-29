@@ -444,6 +444,7 @@ export function FriendRoom({ groupId, groupHint, requestedAgent, revision, refre
       setError(t("friends.group.draftSaveFailed"));
       return;
     }
+    if (history.quote) cancelOlder();
     closeContext();
     draftSync.clearSent(delivery);
     fileDraft.clear();

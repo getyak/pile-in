@@ -191,7 +191,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
   // summarize activity once at the question, without creating empty bubbles.
   const participants = new Map<string, Run[]>();
   if (thread.kind === "group") for (const run of thread.runs) {
-    if (run.groupTask || run.collaboration || run.progress?.text || run.remoteReconnecting ||
+    if (run.groupTask || run.collaboration || run.progress?.text || run.recheckingReply || run.remoteReconnecting ||
         run.cancelPending || run.requiresReconciliation || run.stopUnconfirmed ||
         !(isProcessingRunStatus(run.status) || run.status === "queued")) continue;
     const peers = participants.get(run.messageId) ?? [];

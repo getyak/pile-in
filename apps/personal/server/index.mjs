@@ -698,7 +698,8 @@ export async function createPersonalServer(options = {}) {
     const accountAttachment = mobileCompanion?.localAttachmentScope(thread);
     const cards = creation.forThread(thread.id);
     const room = thread.kind === 'group' && playrooms.current(thread.id);
-    return { ...(room?.state === 'published' && { publishedGroupAgentIds: room.agents?.map(agent => agent.contactId) ?? [] }),
+    return { ...(thread.kind === 'group' && { groupScope: playrooms.messageScope(thread, room) }),
+      ...(room?.state === 'published' && { publishedGroupAgentIds: room.agents?.map(agent => agent.contactId) ?? [] }),
       ...(thread.agentDirect && !agentPair(thread, store) && { agentDirect: undefined }),
       ...(accountAttachment && { accountAttachment, accountAttachmentIds: mobileCompanion.localAttachmentIds(thread, accountAttachment) }),
       creation: cards, timelineOrder: store.conversationOrder.project(thread, cards) };

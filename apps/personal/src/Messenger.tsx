@@ -1040,13 +1040,15 @@ function Messenger() {
     const frame = requestAnimationFrame(() => {
       if (anchor) {
         nearBottom.current = false;
+        const disclosure = anchor.closest("details");
+        if (disclosure) disclosure.open = true;
         anchor.dataset.notificationFocus = "";
         anchor.scrollIntoView({ block: "center" });
         anchor.tabIndex = -1;
         anchor.focus({ preventScroll: true });
         anchor.addEventListener("blur", () => delete anchor.dataset.notificationFocus, { once: true });
         if (kind === "result") setNotificationNotice(translate("messenger.notice.reply.located"));
-      } else setNotificationNotice(translate("messenger.notice.reminder.conversationOpened"));
+      } else setNotificationNotice(translate(kind === "decision" ? "timeline.locate.failed" : "messenger.notice.reminder.conversationOpened"));
       setNotificationFocus(null);
       setNotificationRouting(false);
     });
@@ -1073,21 +1075,22 @@ function Messenger() {
     const matrixRoom = approval.source?.matrix?.roomId;
     if (matrixRoom) { openMatrixRoom(matrixRoom); return; }
     const { threadId, id } = approval;
-    const request = openThread(threadId);
+    // Use the original local thread and suspend follow/read reporting until
+    // the decision is located, even when cached messages render immediately.
+    const request = openThread(threadId, true, true);
     const epoch = notificationEpoch.current;
-    // A mirrored account chat may not contain the execution device's decision.
-    setLocalDetail(threadId);
     setApprovalReturn({ threadId, mode: approvalMode, key: approvalOperationKey(id), filter, search, agentId: approvalAgentId });
     const current = await request;
-    if (!mounted.current || notificationEpoch.current !== epoch || currentId.current !== threadId || !current) return;
+    if (!mounted.current || notificationEpoch.current !== epoch || currentId.current !== threadId) return;
+    if (!current) { setNotificationRouting(false); return; }
     const decision = current.decisions.find(item => item.id === id);
-    if (!decision) { setError(translate("timeline.locate.failed")); return; }
+    if (!decision) { setNotificationRouting(false); setError(translate("timeline.locate.failed")); return; }
     if (decision.webPermission && decision.decision?.basis?.startsWith("web_")) {
       setDetails({ threadId, decisionId: id });
+      setNotificationRouting(false);
       return;
     }
-    nearBottom.current = false;
-    setWorkJump({ threadId, id });
+    setNotificationFocus({ kind: "decision", threadId, id });
   };
 
   const openMatrixAgent = (target: MatrixAgentTarget) => {
@@ -1499,7 +1502,9 @@ function Messenger() {
       thread.runs.find(run => run.status === "running" && run.mode === "codex" && run.localAgentId === "codex");
     const request: NonNullable<Draft["pending"]> = retried || pending || { body: task
       ? { text, clientId: key(), attachments: snapshot.attachments.map(({ name, text }) => ({ name, text })), mode: snapshot.mode ?? (thread?.runs.at(-1)?.requestedMode || thread?.runs.at(-1)?.mode) ?? "local", connectionId: (snapshot.connectionId ?? thread?.runs.at(-1)?.connectionId) || undefined, memoryIds: data?.memories.map(m => m.id) || [] }
-      : { text, attachments: snapshot.attachments.map(attachment => attachment.media ? { mediaId: attachment.media.id } : attachment), replyTo: snapshot.replyTo, memoryIds: data?.memories.map(m => m.id) || [], clientId: key(),
+      : { text, attachments: snapshot.attachments.map(attachment => attachment.media ? { mediaId: attachment.media.id } : attachment), replyTo: snapshot.replyTo,
+        memoryIds: thread?.publishedGroupAgentIds ? [] : data?.memories.map(m => m.id) || [], clientId: key(),
+        ...(thread?.groupScope && { expectedGroupScope: thread.groupScope }),
         ...(steer && { steerRunId: steer.id }),
         ...(!handoff && workingProjectId !== undefined && { workingProjectId, ...(managedOnce && { managedOnce }) }),
         ...(handoff ? { artifactHandoff: { artifactId: handoff.artifactId, revisionId: handoff.revisionId, agentId: handoff.agentId } } : {}),
@@ -1577,6 +1582,9 @@ function Messenger() {
         }
       }
       if (currentId.current === id && viewEpoch.current === sendingView) {
+        if (rejected && e.code === "group_scope_changed") {
+          void loadThread(id).catch(error => { if (currentId.current === id) reportActionError(error); });
+        }
         if (currentLocalChat.current === id && directoryRejected && workingDirectoryPath) {
           workingDirectory.reload();
           setError("");

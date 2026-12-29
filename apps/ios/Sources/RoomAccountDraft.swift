@@ -78,6 +78,8 @@ struct RoomAccountDraft: Equatable, Sendable {
         .init(version: version ?? 0, text: text, context: context)
     }
 
+    var hasConflict: Bool { conflict != nil }
+
     var pending: RoomAccountDraftValue? {
         guard let version, isDirty, conflict == nil else { return nil }
         // A quote or Agent can be picked before entering text. Keep it in the composer only.
@@ -115,11 +117,22 @@ struct RoomAccountDraft: Equatable, Sendable {
         text == remote.text && (text.isEmpty || context == remote.context)
     }
 
-    mutating func receive(_ remote: RoomAccountDraftValue) {
+    mutating func receive(_ remote: RoomAccountDraftValue, supportsContext: Bool = true) {
         guard remote.version >= max(version ?? 0, conflict?.version ?? 0) else { return }
         if matches(remote) {
             // Reading an empty server draft must not undo a fresh selection made before typing.
             accept(text.isEmpty ? .init(version: remote.version, text: "", context: context) : remote)
+        } else if !supportsContext && !text.isEmpty && !context.isEmpty {
+            // A legacy service only knows the body. Keep the intended recipient
+            // locally, and compare instead of accepting a concurrent edit.
+            isDirty = true
+            if version == remote.version || (version == nil && remote.text.isEmpty) {
+                version = remote.version
+                conflict = nil
+            } else {
+                if conflict?.version != remote.version { editNumber += 1 }
+                conflict = remote
+            }
         } else if !isDirty && !(text.isEmpty && !context.isEmpty) {
             replaced = nil
             accept(remote)

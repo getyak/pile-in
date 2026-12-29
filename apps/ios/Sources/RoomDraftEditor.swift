@@ -15,7 +15,7 @@ struct RoomDraftActions {
     let editContext: ((inout RoomDraftContext) -> Void) -> Void
     let choose: (Choice) -> Void
 
-    var hasConflict: Bool { comparison?.conflict != nil }
+    var hasConflict: Bool { comparison?.hasConflict == true }
 }
 
 @MainActor
@@ -145,7 +145,7 @@ final class RoomDraftEditor {
                 if reads.remove(access) != nil {
                     let remote = try await store.readDraft(access)
                     guard !Task.isCancelled, access.sessionID == store.accountSessionID else { return }
-                    drafts[chatID, default: .init()].receive(remote)
+                    drafts[chatID, default: .init()].receive(remote.value, supportsContext: remote.supportsContext)
                     saveLocal(access)
                 }
                 if draft(for: chatID).pending != nil {

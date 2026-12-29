@@ -25,7 +25,9 @@ export class FriendsDrafts {
   read(owner, key, contextVersion) {
     this.directory.requireConversationAccess(owner, key);
     if (contextVersion !== undefined && contextVersion !== 1) throw this.invalid();
-    const draft = this.directory.db.prepare(`SELECT version,text,reply_to,target_agent_id FROM friend_conversation_drafts
+    const draft = this.directory.db.prepare(`SELECT version,text,
+      CASE WHEN version=context_version THEN reply_to END AS reply_to,
+      CASE WHEN version=context_version THEN target_agent_id END AS target_agent_id FROM friend_conversation_drafts
       WHERE owner=? AND key=?`).get(owner, key);
     // A text-only client must not restore or replace a targeted draft as an ordinary group message.
     if ((draft?.reply_to || draft?.target_agent_id) && contextVersion !== 1) throw this.invalid();
@@ -98,10 +100,10 @@ export class FriendsDrafts {
   #advance(owner, current, text, editId, replyTo, targetAgentId) {
     const draft = { key: current.key, version: current.version + 1, text, ...(replyTo && { replyTo }), ...(targetAgentId && { targetAgentId }) };
     this.directory.db.prepare(`
-      INSERT INTO friend_conversation_drafts(owner,key,version,text,edit_id,reply_to,target_agent_id) VALUES (?,?,?,?,?,?,?)
+      INSERT INTO friend_conversation_drafts(owner,key,version,text,edit_id,reply_to,target_agent_id,context_version) VALUES (?,?,?,?,?,?,?,?)
       ON CONFLICT(owner,key) DO UPDATE SET version=excluded.version,text=excluded.text,edit_id=excluded.edit_id,
-        reply_to=excluded.reply_to,target_agent_id=excluded.target_agent_id
-    `).run(owner, draft.key, draft.version, text, editId ?? null, replyTo ?? null, targetAgentId ?? null);
+        reply_to=excluded.reply_to,target_agent_id=excluded.target_agent_id,context_version=excluded.context_version
+    `).run(owner, draft.key, draft.version, text, editId ?? null, replyTo ?? null, targetAgentId ?? null, draft.version);
     this.directory.bump(owner);
     return { draft };
   }

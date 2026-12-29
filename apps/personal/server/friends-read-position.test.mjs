@@ -46,7 +46,7 @@ async function fixture(t, verified = true) {
     }
     const code = state.profile.code;
     return {
-      code, call, act,
+      code, call, act, dataDir,
       read: fields => act('read-position', { actorCode: code, ...fields }),
       revision: async () => (await act()).revision,
       mediaCount: () => {
@@ -1060,4 +1060,20 @@ test('drafts bind the quote and Agent to the original conversation and preserve 
   assert.equal((await write(2, { targetAgentId, text: 'Unsent' })).body.draft.targetAgentId, targetAgentId);
   assert.deepEqual((await web.act('conversation-draft-clear', { ...scoped, version: 3 })).draft, { key, text: '', version: 4 });
   assert.equal((await web.act('conversation-draft', owner)).draft.text, '');
+
+  // Reproduce the exact UPSERT of a text-only server after a downgrade.
+  const legacy = new DatabaseSync(join(phone.dataDir, 'friends.sqlite'));
+  try {
+    const overwrite = legacy.prepare(`INSERT INTO friend_conversation_drafts(owner,key,version,text,edit_id) VALUES (?,?,?,?,?)
+      ON CONFLICT(owner,key) DO UPDATE SET version=excluded.version,text=excluded.text,edit_id=excluded.edit_id`);
+    const replacement = randomUUID();
+    await host.act('group-agent-add', { groupId, agentId: replacement, name: 'Helper' });
+    for (const [version, text] of [[4, 'New group draft'], [6, '']]) {
+      assert.equal((await write(version, { ...quoted, targetAgentId: replacement })).status, 200);
+      overwrite.run(phone.code, key, version + 2, text, null);
+      const expected = { key, text, version: version + 2 };
+      assert.deepEqual((await web.act('conversation-draft', scoped)).draft, expected);
+      assert.deepEqual((await web.act('conversation-draft', owner)).draft, expected);
+    }
+  } finally { legacy.close(); }
 });

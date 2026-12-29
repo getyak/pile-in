@@ -78,7 +78,7 @@ export function AgentWorkPanel({ work, searching, onClearSearch, onSelect, selec
       if (!items.length && !collapsible) return null;
       return <section key={group} data-testid={`im-agent-work-group-${group}`}>
         {collapsible ? <button type="button" className="im-work-reviewed" data-testid="im-agent-work-reviewed"
-          aria-expanded={work.expanded} onClick={() => work.setShowReviewed(!work.expanded)}>
+          aria-expanded={work.expanded} disabled={busy} onClick={() => work.setShowReviewed(!work.expanded)}>
           <ChevronDown size={15} aria-hidden="true" />{t(labelId)}<span>{work.reviewed}</span>
         </button> : <h3>{t(labelId)}<span>{items.length}</span></h3>}
         <ul>{items.map(row => {

@@ -446,6 +446,11 @@ class FriendDirectory {
     if (!this.db.prepare('PRAGMA table_info(friend_conversation_drafts)').all().some(column => column.name === 'edit_id')) {
       this.db.exec('ALTER TABLE friend_conversation_drafts ADD COLUMN edit_id TEXT');
     }
+    // A previous release writes only the body and version. Never attach
+    // retained context columns to text written during a rollback.
+    if (!this.db.prepare('PRAGMA table_info(friend_conversation_drafts)').all().some(column => column.name === 'context_version')) {
+      this.db.exec('ALTER TABLE friend_conversation_drafts ADD COLUMN context_version INTEGER');
+    }
     for (const field of ['reply_to', 'target_agent_id']) {
       if (!this.db.prepare('PRAGMA table_info(friend_conversation_drafts)').all().some(column => column.name === field)) {
         this.db.exec(`ALTER TABLE friend_conversation_drafts ADD COLUMN ${field} TEXT`);

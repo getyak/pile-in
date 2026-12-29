@@ -5748,8 +5748,10 @@ final class RoomStore {
         return .init(chatID: chat.id, key: chat.preferenceKey, sessionID: accountSessionID, localID: localID)
     }
 
-    func readDraft(_ access: RoomDraftAccess) async throws -> RoomAccountDraftValue {
-        try await requestDraft(access, pending: nil)
+    func readDraft(_ access: RoomDraftAccess) async throws -> (value: RoomAccountDraftValue, supportsContext: Bool) {
+        let supportsContext = contactState?.conversationDraftContext == true
+        let value = try await requestDraft(access, pending: nil)
+        return (value, supportsContext)
     }
 
     func writeDraft(_ draft: RoomAccountDraftValue, access: RoomDraftAccess) async throws -> RoomAccountDraftValue {

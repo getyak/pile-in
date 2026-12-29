@@ -728,7 +728,7 @@ export class Messenger {
       return [this.options.groupSharing?.prepareRun(thread, prepared, body, actorId) || prepared];
     });
     if (resumeMessageId && !inputs.length) fail(t('serverchat.message.cannotResume'), 409, 'agent_unavailable');
-    this.options.groupSharing?.validateDispatch(thread, inputs);
+    this.options.groupSharing?.validateDispatch(thread, inputs, body);
     let messageId = resumeMessageId;
     const stageRuns = new Map();
     for (const { groupStage, ...input } of inputs) {

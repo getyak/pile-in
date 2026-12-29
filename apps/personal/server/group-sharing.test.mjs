@@ -73,6 +73,37 @@ test('an accepted visitor writes the same canonical thread and worker run with p
   assert.ok(!JSON.stringify(f.sharing.contextForRun(thread, run)).includes('PRIVATE'));
   const current = await f.request(`/g-api/${a.body.id}`, undefined, a.cookie); assert.equal(current.body.thread.id, f.thread.id); assert.ok(current.body.thread.messages.some(m => m.id === message.id)); assert.ok(!JSON.stringify(current.body).includes('PRIVATE'));
 });
+test('the owner must review a changed group scope before any message or Agent run is saved', async t => {
+  const f = await fixture(t), thread = () => f.store.require('thread', f.thread.id);
+  const scope = () => f.sharing.messageScope(thread(), f.sharing.current(f.thread.id));
+  const send = (expectedGroupScope, validate = f.sharing.options.validateInput) =>
+    f.messenger.appendMessage(thread(), { text: '确认本次范围', expectedGroupScope, memoryIds: [] }, validate);
+  const stale = (expected, validate) => {
+    assert.throws(() => send(expected, validate), { status: 409, code: 'group_scope_changed' });
+    assert.equal(thread().messages.length, 1);
+    assert.equal(thread().runs.length, 0);
+  };
+  const privateScope = scope(), draft = f.prepare();
+  f.publish();
+  stale(privateScope);
+  const published = scope(), now = f.sharing.clock;
+  const expired = () => { f.sharing.clock = () => Date.parse(f.store.require('play_room', draft.id).expiresAt) + 1; };
+  expired();
+  stale(published);
+  f.sharing.clock = now;
+  stale(published, body => { expired(); return f.sharing.options.validateInput(body); });
+  f.sharing.clock = now;
+  f.sharing.action(draft.id, 'self', { type: 'close', clientId: crypto.randomUUID() });
+  stale(published);
+  f.prepare(); f.publish();
+  stale(published);
+  stale({ ...scope(), version: scope().version - 1 });
+  stale({ ...scope(), scopeVersion: scope().scopeVersion - 1 });
+  send(scope());
+  assert.equal(thread().runs.length, 1);
+  assert.equal(thread().runs[0].sharedGroup.id, scope().shareId);
+  assert.deepEqual(thread().runs[0].memoryIds, []);
+});
 test('owner normal-message entry obeys the exact same public scope', async t => {
   const f = await fixture(t); f.prepare(); f.publish();
   f.messenger.appendMessage(f.store.require('thread', f.thread.id), { text: '主人在群里发言' }, body => ({ text: body.text, mode: body.mode, localAgentId: 'codex', attachments: [], memoryIds: [] }));
