@@ -123,6 +123,11 @@ try {
   await byId('im-search').fill('新成员');
   await byId('im-agent-work-action').click();
   await expect(byId('im-task-team-progress')).toHaveAttribute('data-phase', 'ready');
+  // Seed before the finish refresh so the test never depends on a background poll.
+  // Repeated owners keep separate plan steps. Browsing all steps must not read any delivery.
+  seed('thr_review', '研究报告复核', Array(4).fill('completed'), [
+    ['访谈摘要', '提取主题'], ['问题归类', '整理线索'], ['核对引文', '复核表述'], ['复核清单', '补充遗漏'],
+  ], true, [1, 2, 1, 2]);
   await byId('im-task-team-finish').click();
   await expect(byId('im-task-card')).toHaveAttribute('data-phase', 'finished');
   expect(server.store.get('thread', 'thr_origin').messages.at(-1).taskTeamReceipt.threadId).toBe(guide.id);
@@ -131,12 +136,6 @@ try {
   await byId('im-nav-work').click();
   await expect(byId('im-work-count')).toHaveText('1');
   await expect(byId('im-agent-work-group-running').getByTestId('im-agent-work-row')).toHaveCount(1);
-  // Repeated owners keep separate plan steps. Browsing all steps must not read any delivery.
-  await byId('im-nav-chats').click();
-  seed('thr_review', '研究报告复核', Array(4).fill('completed'), [
-    ['访谈摘要', '提取主题'], ['问题归类', '整理线索'], ['核对引文', '复核表述'], ['复核清单', '补充遗漏'],
-  ], true, [1, 2, 1, 2]);
-  await byId('im-nav-work').click();
   await byId('im-search').fill('研究报告复核');
   await expect(select).toHaveCount(1);
   await select.click();
