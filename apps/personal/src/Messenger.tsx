@@ -455,6 +455,7 @@ function Messenger() {
   const agentWork = useAgentWork(contacts, workSearch, showingWork);
   const agentWorkNeedsYou = agentWorkCounts(agentWork.rows).needsYou;
   const [workBusy, setWorkBusy] = useState(false);
+  const selectedWorkButton = useRef<HTMLButtonElement>(null);
   const [mobileDetail, setMobileDetail] = useState(() => Boolean(selectedId() || new URL(location.href).searchParams.get("artifact")));
   const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   useEffect(() => {
@@ -488,7 +489,7 @@ function Messenger() {
     scope: JSON.stringify([communityOwner, browserAuthEpoch, friendsState?.communityUserId, matrixAccount?.mxid, matrixAccount?.deviceId]),
     keepFailure: true,
   });
-  const [details, setDetails] = useState(false);
+  const [details, setDetails] = useState<boolean | { threadId: string; runId?: string }>(false);
   const [playOpen, setPlayOpen] = useState(false);
   useEffect(() => {
     const open = (event: Event) => { const threadId = (event as CustomEvent).detail; if (typeof threadId === "string" && /^thr_[A-Za-z0-9_-]+$/.test(threadId)) { setAgentActivity(undefined); setFriendsChat(undefined); setOwnedWorkspace(undefined); setSelected(threadId); setScreen("chats"); setPreferences(false); setMobileDetail(true); } };
@@ -691,7 +692,7 @@ function Messenger() {
   const [newMessages, setNewMessages] = useState(false), [messageLimit, setMessageLimit] = useState(80);
   const timeline = useRef<HTMLDivElement>(null), nearBottom = useRef(true), input = useRef<HTMLTextAreaElement>(null), searchInput = useRef<HTMLInputElement>(null);
   const clearListSearch = () => {
-    if (showingWork) setWorkSearch("");
+    if (showingWork) { clearApprovalSelection(); setWorkSearch(""); }
     else {
       if (screen === "approvals") clearApprovalSelection();
       setSearch("");
@@ -1164,7 +1165,7 @@ function Messenger() {
     setWorkJump(undefined);
   }, [workJump, thread?.id]);
   // A withdrawn or rescoped task may no longer be reachable, so read the list again before following a stale row.
-  const followAgentWork = async (row: AgentWorkRow, artifactId?: string, openTeam = false) => {
+  const followAgentWork = async (row: AgentWorkRow, artifactId?: string, destination: "default" | "team" | "records" = "default") => {
     if (workBusy) return;
     setWorkBusy(true);
     cancelNotificationRouting();
@@ -1179,7 +1180,20 @@ function Messenger() {
         return;
       }
       if (fresh.status !== "found") { setError(translate("messenger.error.work.taskGone")); return; }
-      const target = openTeam ? { threadId: fresh.row.teamId } : fresh.row.target;
+      if (destination === "records") {
+        // Use the team's existing records UI. A late response cannot reopen it after navigation.
+        const id = fresh.row.teamId;
+        const request = openThread(id);
+        const epoch = notificationEpoch.current;
+        const current = await request;
+        if (!mounted.current || notificationEpoch.current !== epoch || currentId.current !== id || !current) return;
+        const runId = row.card.currentRunId;
+        if (current.id === id && current.taskTeam && current.memberIds?.includes("self") &&
+            (!runId || current.runs.some(run => run.id === runId))) setDetails({ threadId: id, runId });
+        else setError(translate("messenger.error.work.taskGone"));
+        return;
+      }
+      const target = destination === "team" ? { threadId: fresh.row.teamId } : fresh.row.target;
       void openThread(target.threadId);
       const id = target.decisionId || target.messageId;
       if (id) setWorkJump({ threadId: target.threadId, id });
@@ -1306,6 +1320,8 @@ function Messenger() {
       if (document.querySelector("dialog[open]")) return;
       if (value === "new") setNewChat(true);
       if (value === "search") {
+        cancelNotificationRouting();
+        if (screen === "approvals") clearApprovalSelection();
         setListHidden(false); setMobileDetail(false);
         requestAnimationFrame(() => (screen === "discover" || screen === "plugins" ? discoveryInput : searchInput).current?.focus());
       }
@@ -1319,7 +1335,7 @@ function Messenger() {
       if (value) { e.preventDefault(); command(value); }
     };
     window.addEventListener("keydown", shortcut); return () => { unsubscribe?.(); window.removeEventListener("keydown", shortcut); };
-  }, [desktop, screen, toggleList]);
+  }, [cancelNotificationRouting, clearApprovalSelection, desktop, screen, toggleList]);
   useLayoutEffect(() => {
     const node = timeline.current;
     if (!node || screen !== "chats" || notificationRouting) return;
@@ -2527,6 +2543,9 @@ function Messenger() {
   const backToApprovalList = () => {
     clearApprovalSelection();
     setMobileDetail(false);
+    if (compact && showingWork) requestAnimationFrame(() => {
+      (selectedWorkButton.current ?? searchInput.current)?.focus();
+    });
   };
   const openApprovalHistory = () => {
     if (receiptItem?.mode !== "history") return;
@@ -2653,7 +2672,7 @@ function Messenger() {
       <ListToolbar sourceFilter={sourceFilter} screen={screen} archived={showArchive} onArchive={value => {
           setShowArchive(value); setFilter("all"); setSearch("");
         }} work={showingWork} search={showingWork ? workSearch : search} filter={filter} attention={(data?.threads || []).filter(item => item.attentionKind).length} inputRef={searchInput}
-        onSearch={showingWork ? setWorkSearch : value => { if (screen === "approvals") clearApprovalSelection(); setSearch(value); }}
+        onSearch={value => { if (screen === "approvals") clearApprovalSelection(); if (showingWork) setWorkSearch(value); else setSearch(value); }}
         onFilter={value => { if (screen === "approvals") clearApprovalSelection(); setFilter(value); }} onNew={newAction}
         syncFailed={connected && !friendsOffline && Boolean(accountState?.accountSyncFailed)} />
       {directoryPage && <ContactLabelFilters />}
@@ -2753,7 +2772,7 @@ function Messenger() {
         {directoryPage && accountRows}
         {agentPage && !localSource && agentGroup("offline", translate("contacts.directory.offline"), inactive)}
         {agentPage && !localSource && agentGroup("setup", translate("contacts.directory.setup"), setup)}
-        {showingWork && <AgentWorkPanel {...workActions} work={agentWork} searching={Boolean(workSearch.trim())} onClearSearch={clearListSearch}
+        {showingWork && <AgentWorkPanel {...workActions} selectedButton={selectedWorkButton} work={agentWork} searching={Boolean(workSearch.trim())} onClearSearch={clearListSearch}
           onSelect={id => {
             clearApprovalSelection(); agentWork.select(id); setMobileDetail(true);
             if (compact) requestAnimationFrame(() => document.getElementById("im-main")?.focus({ preventScroll: true }));
@@ -2844,7 +2863,8 @@ function Messenger() {
           {contact.kind === "human" && <p className="im-callout">{translate("messenger.contact.noNetworkYet")}</p>}
         </div>
       </> : showingWork && agentWork.selected && !agentWork.error ? <AgentWorkDetail key={agentWork.selected.teamId}
-        {...workActions} row={agentWork.selected} onTeam={row => void followAgentWork(row, undefined, true)} toolbar={<>
+        {...workActions} row={agentWork.selected} onTeam={row => void followAgentWork(row, undefined, "team")}
+        onRecords={row => void followAgentWork(row, undefined, "records")} toolbar={<>
           <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>
           {focusControl}
         </>} />
@@ -2992,7 +3012,7 @@ function Messenger() {
         indexedVersion={ownedWorkspaceEntry?.historyVersion} appearance={ownedWorkspaceEntry ? ownedWorkspaceEntry.appearance ?? null : undefined}
         onBack={() => { pendingReadOpen.current = undefined; setMobileDetail(false); }} onSessionChanged={closeOwnedWorkspace} />
       : screen === "chats" && selected ? <>
-        <ConversationHeader onClose={() => setMobileDetail(false)} toolbar={focusControl} group={thread?.kind === "group" && !pair}>
+        <ConversationHeader onClose={() => { cancelNotificationRouting(); setMobileDetail(false); }} toolbar={focusControl} group={thread?.kind === "group" && !pair}>
           <ConversationIdentity name={selected === "new" ? translate("messenger.header.organize") : thread ? chatTitle(thread) : data?.threads.find(item => item.id === selected)?.title ?? ""} status={headerStatus || (pair ? translate("timeline.agentDM.label") :
               thread?.kind === "group" ? translate("friends.chat.memberCount", { count: thread.memberIds?.length ?? 0 }) : "")}
             portrait={pair ? <AgentPairAvatar ids={pair} contacts={contacts} /> : <Avatar contact={directContact} group={thread?.kind === "group"} members={groupAvatarMembers(thread?.memberIds, contacts)} size="small" />}
@@ -3346,7 +3366,8 @@ function Messenger() {
         setContactEditor(null);
       }}/> :
       contactEditor && <ContactEditor onDsh={contactEditor === "new" ? undefined : () => { setContactEditor(null); setProfileId(null); setNativeAgent(contactEditor); }} contact={contactEditor === "new" ? undefined : contactEditor} initialKind={contactEditorKind} contacts={contacts} onRefresh={refresh} onClose={() => setContactEditor(null)} onSaved={async saved => { setContactEditor(null); await refresh(); if (profileId === saved.id) return; setContactId(saved.id); setScreen(saved.kind === "agent" ? "agents" : "contacts"); setMobileDetail(true); }} />}
-    {details && thread && <ConversationDetails directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
+    {details && thread && (details === true || details.threadId === thread.id) && <ConversationDetails
+      initialRunId={details === true ? undefined : details.runId} directoryFailureIds={directoryData?.directoryFailureIds} thread={thread} contacts={contacts} connections={data?.connections || []} busy={busy} onClose={() => setDetails(false)} onRead={setReading} onRun={(run, action) => void mutateRun(run, action)} onDecide={(decision, choice) => void decide(decision, choice)} />}
     {playOpen && thread?.kind === "group" && (!inviteReview || inviteReview.threadId === thread.id) && <GroupCollaboration key={thread.id} contacts={contacts} owner={data?.workspace?.displayName || contacts.find(c => c.id === 'self')?.name || translate("messenger.group.ownerFallback")} thread={thread}
       recipients={inviteReview?.friends}
       onSendInvite={sendGroupFriendInvite} onChanged={refresh} onClose={() => { setPlayOpen(false); setInviteReview(undefined); }} />}

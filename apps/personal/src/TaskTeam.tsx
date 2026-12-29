@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
+import { isRunUnresolved } from "../server/run-phase.mjs";
 import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
@@ -105,17 +106,31 @@ export function TaskTeamDialog({ source, proposal, contacts, connections, onClos
   </Modal>;
 }
 
+// Key this control by run so a refresh that changes eligibility also discards the open confirmation.
+function TaskTeamStopCheck({ busy, onConfirm }: { busy: boolean; onConfirm: () => void }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button type="button" className="im-text-button" disabled={busy}
+      data-testid="im-task-team-check-stop" onClick={() => setOpen(true)}>{t("task.progress.action.checkStop")}</button>
+    {open && <Modal title={t("task.progress.modal.title")} className="im-dialog" onClose={() => { if (!busy) setOpen(false); }}>
+      <p>{t("task.progress.modal.body")}</p>
+      <button type="button" className="im-primary" data-testid="im-task-team-confirm-stop" disabled={busy}
+        onClick={onConfirm}>{t("task.progress.modal.confirm")}</button>
+    </Modal>}
+  </>;
+}
+
 export function TaskTeamProgress({ thread, onUpdated }: { thread: Thread; onUpdated: (thread: Thread) => void }) {
   useI18n();
   const team = thread.taskTeam!;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef<{ action: string; clientId: string }>(null);
-  const [confirmStop, setConfirmStop] = useState("");
   const locked = useRef(false);
   const { plan: runs, completed, total, canFinish, phase, label } = taskLifecycle(thread);
+  // A pending cancellation alone never authorizes manual confirmation.
   const unconfirmedStop = thread.runs.find(run => run.mode === "connection" && (!run.externalTaskId || run.phase === "reconcile") &&
-    (run.status === "unknown" || run.requiresReconciliation));
+    !run.cancelPending && isRunUnresolved(run));
   // Old teams can display inferred steps, but retry requires explicit plan membership.
   const resumable = runs.find(run => team.runIds?.includes(run.id) && run.mode === "connection" && run.status === "blocked" && run.phase === "prepare" &&
     run.deliveryState === "not_sent" && run.actionState === "not_started" && !run.taskTeamBlock &&
@@ -137,7 +152,6 @@ export function TaskTeamProgress({ thread, onUpdated }: { thread: Thread; onUpda
     try {
       const resource = action === "retry" ? "threads" : "chats";
       const saved = await api<Thread>(`/${resource}/${thread.id}/${action}`, { clientId: request.current.clientId, ...(runId ? { runId } : {}) });
-      setConfirmStop("");
       request.current = null;
       onUpdated(saved);
     } catch (cause) {
@@ -155,13 +169,8 @@ export function TaskTeamProgress({ thread, onUpdated }: { thread: Thread; onUpda
     </button>}
     {!team.finishedAt && <button type="button" className="im-text-button" disabled={!canFinish || busy} data-testid="im-task-team-finish" onClick={() => void update("finish-task-team")}>
       {total > 0 && completed === total ? t("task.progress.action.complete") : t("task.progress.action.end")}</button>}
-    {unconfirmedStop && !team.finishedAt && <button type="button" className="im-text-button" disabled={busy}
-      data-testid="im-task-team-check-stop" onClick={() => setConfirmStop(unconfirmedStop.id)}>{t("task.progress.action.checkStop")}</button>}
-    {confirmStop && <Modal title={t("task.progress.modal.title")} className="im-dialog" onClose={() => { if (!busy) setConfirmStop(""); }}>
-      <p>{t("task.progress.modal.body")}</p>
-      <button type="button" className="im-primary" data-testid="im-task-team-confirm-stop" disabled={busy}
-        onClick={() => void update("acknowledge-task-team-stop", confirmStop)}>{t("task.progress.modal.confirm")}</button>
-    </Modal>}
+    {unconfirmedStop && !team.finishedAt && <TaskTeamStopCheck key={unconfirmedStop.id} busy={busy}
+      onConfirm={() => void update("acknowledge-task-team-stop", unconfirmedStop.id)} />}
     {error && <p role="alert" className="im-error">{error}</p>}
   </div>;
 }

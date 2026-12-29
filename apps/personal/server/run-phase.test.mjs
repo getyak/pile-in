@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUN_STATUSES, TERMINAL_RUN_PHASES, RUN_ACTIVITY_PHASES, RUN_PROCESSING_STATUSES, RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES,
-  blocksTaskTeamFinish, isRunStatus, isTerminalRunPhase, isRunActivityPhase, isProcessingRunStatus, isActiveRunStatus, isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
+  blocksTaskTeamFinish, isRunUnresolved, isRunStatus, isTerminalRunPhase, isRunActivityPhase, isProcessingRunStatus, isActiveRunStatus, isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
 
 const personalRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const canonicalPhaseModule = join(personalRoot, 'server', 'run-phase.mjs');
@@ -141,5 +141,25 @@ test('task finish includes all open runs and unresolved effects retained by term
     assert.equal(blocksTaskTeamFinish({ status }), isOpenRunStatus(status));
     assert.equal(blocksTaskTeamFinish({ status, cancelPending: true }), true);
     assert.equal(blocksTaskTeamFinish({ status, requiresReconciliation: true }), true);
+  }
+});
+
+test('reconciliation in flight blocks finishing while the executor still owns the check', () => {
+  for (const status of ['queued', 'running', 'verifying']) {
+    const run = { status, phase: 'reconcile', requiresReconciliation: true };
+    assert.equal(isRunUnresolved(run), false, status);
+    assert.equal(blocksTaskTeamFinish(run), true, status);
+  }
+  for (const status of ['needs_input', 'unknown', ...TERMINAL_RUN_PHASES]) {
+    assert.equal(isRunUnresolved({ status, requiresReconciliation: true }), true, status);
+  }
+});
+
+test('unknown results and pending cancellations remain unresolved independently of reconciliation', () => {
+  for (const status of RUN_STATUSES) {
+    assert.equal(isRunUnresolved({ status }), status === 'unknown' ? true : undefined, status);
+    assert.equal(isRunUnresolved({ status, requiresReconciliation: false }), status === 'unknown', status);
+    assert.equal(isRunUnresolved({ status, cancelPending: true }), true, status);
+    assert.equal(isRunUnresolved({ status, cancelPending: true, requiresReconciliation: true }), true, status);
   }
 });

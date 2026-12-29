@@ -51,6 +51,12 @@ export function isOpenRunStatus(value) {
   return typeof value === 'string' && openRunStatuses.has(value);
 }
 
+// A queued or executing receipt check can still settle on its own.
+// Pending cancellation must remain unresolved even while the executor is live.
+export function isRunUnresolved(run) {
+  return run.status === 'unknown' || run.cancelPending || (run.requiresReconciliation && !isLiveRunStatus(run.status));
+}
+
 // Every run in the thread, including a follow-up outside the original plan,
 // must settle before the owner can finish a task team.
 export function blocksTaskTeamFinish(run) {

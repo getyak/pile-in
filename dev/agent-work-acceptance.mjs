@@ -80,6 +80,7 @@ try {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(detail).toHaveAttribute('data-phase', 'blocked');
+  await expect(byId('im-agent-work-recovery')).toContainText('失败原因');
   await shot('02-blocked');
   await byId('im-search').fill('Atlas');
   await expect(select).toHaveCount(1);
@@ -102,6 +103,8 @@ try {
   await shot('05-delivery');
   await byId('personal-modal-close').click();
   await byId('im-back').click();
+  await expect(select).toBeFocused();
+  await expect(byId('im-search')).toHaveValue('入门手册');
   await byId('im-search').fill('');
   await page.setViewportSize({ width: 1200, height: 780 });
   await byId('im-nav-approvals').click();
@@ -145,8 +148,106 @@ try {
   await expect(byId('im-agent-work-delivery')).toHaveCount(4);
   expect(server.store.list('agent_work_seen').map(item => item.id)).toEqual([guide.artifacts[1].id]);
   await shot('07-four-steps');
+
+  await byId('im-search').fill('产品页文案');
+  await expect(detail).toHaveAttribute('data-phase', 'blocked');
+  await byId('im-agent-work-records').click();
+  await expect(byId('im-execution-record')).toHaveCount(2);
+  await expect(byId('im-execution-record').first()).toContainText('Scout');
+  await expect(byId('im-execution-record').first()).toBeFocused();
+  await expect(byId('im-execution-record').first()).toBeInViewport();
+  await shot('08-records');
+  await page.keyboard.press('Escape');
+  await expect(byId('im-conversation-details')).toHaveCount(0);
+
+  // Restore the real restart shape without dispatching an external task.
+  const updateRun = async status => {
+    const thread = server.store.get('thread', 'thr_site');
+    Object.assign(thread.runs[0], { mode: 'connection', phase: 'reconcile', externalTaskId: 'fixture-task',
+      requiresReconciliation: true, status });
+    server.store.put('thread', thread);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  };
+  const checkStop = byId('im-task-team-check-stop');
+  const confirmStop = byId('im-task-team-confirm-stop');
+  await updateRun('unknown');
+  await checkStop.click();
+  await expect(confirmStop).toBeVisible();
+  await updateRun('queued');
+  await expect(checkStop).toHaveCount(0);
+  await expect(confirmStop).toHaveCount(0);
+  await expect(byId('im-task-team-retry')).toHaveCount(0);
+  await expect(byId('im-task-team-finish')).toBeDisabled();
+  await updateRun('unknown');
+  await expect(checkStop).toBeVisible();
+  await expect(confirmStop).toHaveCount(0);
+  expect(server.store.get('thread', 'thr_site').runs[0].ownerConfirmedRemoteStopAt).toBeUndefined();
+  await byId('im-nav-work').click();
+  await byId('im-search').fill('产品页文案');
+  await expect(byId('im-agent-work-recovery')).toContainText('可能已经执行');
+  await shot('09-needs-check');
+
+  // Hold the response until the user has changed context. A list poll might already be
+  // in flight, so wait for the user action to become busy before changing the filter.
+  const delayRecords = async (endpoint, leave) => {
+    let release;
+    const resume = new Promise(resolve => { release = resolve; });
+    const pause = async route => { await resume; await route.continue(); };
+    await page.route(endpoint, pause);
+    try {
+      const [request] = await Promise.all([page.waitForRequest(endpoint), byId('im-agent-work-records').click()]);
+      await leave();
+      release();
+      await (await request.response()).finished();
+    } finally {
+      release();
+      await page.unroute(endpoint, pause);
+    }
+  };
+  await delayRecords('**/api/agent-work', async () => {
+    await expect(byId('im-agent-work')).toHaveAttribute('aria-busy', 'true');
+    await byId('im-search').fill('用户访谈分析');
+  });
+  await expect(byId('im-agent-work')).toHaveAttribute('aria-busy', 'false');
+  await expect(detail).toHaveAttribute('data-phase', 'running');
+
+  // A blocked second step must focus its own record, not simply the first run.
+  const second = seed('thr_second', '核对报价', ['completed', 'failed'], []);
+  second.runs[1].error = '报价文件无法读取';
+  server.store.put('thread', second);
+  await byId('im-agent-work-action').click();
+  await expect(byId('im-task-team-progress')).toHaveAttribute('data-phase', 'running');
+  await byId('im-nav-work').click();
+  await byId('im-search').fill('核对报价');
+  await byId('im-agent-work-records').click();
+  await expect(byId('im-execution-record').nth(1)).toBeFocused();
+  await expect(byId('im-execution-record').nth(1)).toContainText('报价文件无法读取');
+  await shot('10-second-record');
+  await page.keyboard.press('Escape');
+
+  // Each target differs from the selected conversation, so a background refresh
+  // of that conversation cannot satisfy the wait for the navigation request.
+  for (const [id, title, leave] of [['thr_site', '产品页文案', 'back'], ['thr_second', '核对报价', 'search'], ['thr_site', '产品页文案', 'agents']]) {
+    await page.setViewportSize({ width: 1200, height: 780 });
+    await byId('im-nav-work').click();
+    await byId('im-search').fill(title);
+    await expect(select).toHaveCount(1);
+    if (leave !== 'agents') {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await select.click();
+    }
+    await delayRecords('**/api/threads/' + id, async () => {
+      await expect(byId('im-nav-chats')).toHaveAttribute('aria-current', 'page');
+      if (leave === 'agents') await byId('im-nav-agents').click();
+      else if (leave === 'search') await page.keyboard.press('Control+k');
+      else await byId('im-back').click();
+      await expect(byId('im-list-panel')).toBeVisible();
+    });
+    await expect(byId('im-nav-' + (leave === 'agents' ? 'agents' : 'chats'))).toHaveAttribute('aria-current', 'page');
+    await expect(byId('im-conversation-details')).toHaveCount(0);
+  }
   expect(errors).toEqual([]);
-  console.log('PASS Work queue, keyboard, search, compact navigation, exact delivery, withdrawal, finish, original receipt and four steps');
+  console.log('PASS Work queue, keyboard, search, compact navigation, exact delivery, withdrawal, finish, original receipt, four steps, records, recovery and navigation during pending reads');
 } finally {
   await browser?.close();
   await server.close();

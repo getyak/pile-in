@@ -288,6 +288,7 @@
 .im-result-row small { display: block; color: var(--im-muted); font-size: 10px; margin-top: 4px; }
 .im-execution-record { padding: 13px 0; border-bottom: 1px solid var(--im-line); font-size: 12px; }
 .im-execution-record:last-child { border-bottom: 0; }
+.im-execution-record[tabindex="-1"]:focus { outline: 2px solid var(--im-blue); outline-offset: 4px; border-radius: 6px; }
 .im-execution-heading { display: flex; justify-content: space-between; gap: 15px; }
 .im-execution-heading strong { font-size: 12px; font-weight: 550; }
 .im-execution-heading > span, .im-execution-record > time { color: var(--im-muted); font-size: 10px; }
