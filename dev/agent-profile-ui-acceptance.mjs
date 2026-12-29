@@ -105,6 +105,7 @@ try {
     if (request.method() === 'POST') mutations.push({ path, body });
     // This stub speaks only the older direct API, so local-first stays disabled.
     if (path.startsWith('/local-first/')) return fulfill({ error: { code: 'not_found', message: 'Not found' } }, 404);
+    if (path === '/artifacts/fixture_checklist') return fulfill({ body: '# 已核对行程' });
     if (path === '/bootstrap') return fulfill({ threads: Object.values(threads), connections: [], memories: [], settings: { defaultMode: 'local', codexAvailable: true },
       workspace: { displayName: '你', onboardingCompleted: onboardingComplete } });
     if (path === '/workspace/onboarding' && body?.action === 'complete') {
@@ -218,6 +219,9 @@ try {
         receipts.set(body.clientId, result); return fulfill(result);
       }
       Object.assign(control, { draft: false, version: control.version + 1, goal: body.goal, scheduler: body.scheduler, state: body.goal.status === 'paused' ? 'paused' : body.scheduler.enabled ? 'scheduled' : 'idle', nextRunAt: body.scheduler.enabled && body.goal.status === 'active' ? new Date(Date.now() + 3600000).toISOString() : null });
+      if (control.scheduler.maintainDocument) control.document = { id: 'fixture_plan', revision: 2,
+        artifact: { id: 'fixture_checklist', title: '行程记录', runId: 'run_synthetic', mimeType: 'text/markdown',
+          sha256: 'a'.repeat(64), size: 17, createdAt: now, verifiedAt: now } };
       receipts.set(body.clientId, structuredClone(control));
       if (dropNextSave) { dropNextSave = false; return route.abort('failed'); }
       return fulfill(control);
@@ -335,15 +339,24 @@ try {
   await page.getByTestId('im-agent-schedule-mode').selectOption('once');
   await page.getByTestId('im-plan-at').fill('2035-01-02T10:30');
   await page.getByTestId('im-agent-schedule-mode').selectOption('weekdays');
+  await expect(page.getByTestId('im-plan-document')).not.toBeChecked();
+  await page.getByTestId('im-plan-document').check();
   await page.getByTestId('im-plan-tools').check();
   await page.getByTestId('im-agent-save').click();
   await expect(page.getByTestId('im-agent-notice')).toContainText('已保存');
   assert.equal(controls.researcher.plans[0].scheduler.allowTools, true);
+  assert.equal(controls.researcher.plans[0].scheduler.maintainDocument, true);
+  await expect(page.getByTestId('im-plan-document-open')).toContainText('2');
+  await page.getByTestId('im-plan-document-open').click();
+  await expect(page.getByTestId('personal-reader')).toContainText('已核对行程');
+  await page.getByTestId('personal-modal-close').last().click();
+  check('the selected plan opens the pinned task document in the Markdown reader');
   await page.getByTestId('im-agent-runs-open').evaluate(el => el.scrollIntoView({ block: 'start' }));
   await page.screenshot({ path: join(output, 'plans.png') });
   await expectPlanToggleExposed(page);
   await page.getByTestId('im-plan-default').click();
   await expect(page.getByTestId('im-agent-goal')).toHaveValue(originalGoal);
+  await expect(page.getByTestId('im-plan-document-open')).toHaveCount(0);
   check('independent plan selection keeps time and background permissions separate');
   await page.getByTestId('personal-modal-close').last().click();
 

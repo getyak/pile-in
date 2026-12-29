@@ -1,9 +1,11 @@
+import type { Artifact } from "./types";
 export type AgentGoal = { title?: string; text: string; status: "active" | "paused" | "completed" };
 export type AgentSchedule = {
   enabled: boolean;
   mode: "interval" | "daily" | "autonomous" | "once" | "weekdays";
   at?: string;
   allowTools?: boolean;
+  maintainDocument?: boolean;
   intervalMinutes: number;
   time: string;
   timeZone: string;
@@ -25,5 +27,6 @@ export type AgentControl = {
   lastRunAt?: string;
   lastReason?: string;
   runsToday: number;
+  document?: { id: string; revision: number; artifact: Artifact };
   recentRuns: { trigger?: "manual" | "preview" | "timer"; runId: string; threadId: string; status: string; createdAt: string; error?: string }[];
 };

@@ -4,7 +4,7 @@ import { Check, GitFork, ChevronRight, Clock3, FolderOpen, Link2, Loader2, Pause
 import { t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api, key, RequestError } from "./api";
-import { Modal } from "./ConversationPanels";
+import { Modal, Reader } from "./ConversationPanels";
 import { ContactStatusDetails } from "./ContactStatusDetails";
 import type { AgentControl, AgentGoal, AgentSchedule } from "./agent-control-types";
 import type { Contact } from "./types";
@@ -75,6 +75,7 @@ export function AgentProfile({ onTemplate, initialFork, onForked, contact, onClo
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [changingVisibility, setChangingVisibility] = useState(false);
   const [control, setControl] = useState<AgentControl | null>(null);
+  const [reading, setReading] = useState<AgentControl["document"]>();
   const [plans, setPlans] = useState<AgentControl[]>([]);
   const savedPlans = plans.filter(plan => plan.version && plan.goal.text);
   const selection = useRef(initialPlanId);
@@ -236,7 +237,7 @@ export function AgentProfile({ onTemplate, initialFork, onForked, contact, onClo
             <div className="im-agent-section-heading"><h3>{t("agentprofile.schedule.plans")}</h3>
               {dirty ? <button type="button" className="im-text-button" disabled={Boolean(busy)} onClick={() => selectPlan(control)}>{t("agentprofile.schedule.discard")}</button>
                 : <button type="button" className="im-text-button" disabled={Boolean(busy) || !control.version || !control.supported} data-testid="im-plan-add" onClick={() => selectPlan({
-                  ...control, planId: "plan_" + key(), version: 0, draft: false, state: "idle", nextRunAt: null, lastReason: "", recentRuns: [],
+                  ...control, document: undefined, planId: "plan_" + key(), version: 0, draft: false, state: "idle", nextRunAt: null, lastReason: "", recentRuns: [],
                   goal: { text: "", status: "paused" }, scheduler: { enabled: false, mode: "daily", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, time: "09:00", intervalMinutes: 60, maxRunsPerDay: 4, allowTools: false },
                 })}>＋ {t("agentprofile.schedule.add")}</button>}
             </div>
@@ -274,6 +275,13 @@ export function AgentProfile({ onTemplate, initialFork, onForked, contact, onClo
               </details>
             </div>}
             {control.autonomousSupported && <label className="im-agent-switch im-plan-tools">
+              <input type="checkbox" checked={Boolean(settings.scheduler.maintainDocument)} disabled={Boolean(busy)} data-testid="im-plan-document"
+                onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, maintainDocument: event.target.checked } })} />
+              <span>{t("agentprofile.schedule.document")}<small>{t("agentprofile.schedule.documentHint")}</small></span>
+            </label>}
+            {control.document && <button className="im-text-button" type="button" data-testid="im-plan-document-open"
+              onClick={() => setReading(control.document)}>{t("agentprofile.schedule.openDocument", { revision: control.document.revision })}</button>}
+            {control.autonomousSupported && <label className="im-agent-switch im-plan-tools">
               <input type="checkbox" checked={Boolean(settings.scheduler.allowTools)} disabled={Boolean(busy)} data-testid="im-plan-tools"
                 onChange={event => change({ ...settings, scheduler: { ...settings.scheduler, allowTools: event.target.checked } })} />
               <span>{t("agentprofile.schedule.tools")}<small>{t("agentprofile.schedule.toolsHint")}</small></span>
@@ -302,6 +310,7 @@ export function AgentProfile({ onTemplate, initialFork, onForked, contact, onClo
             <button className="im-secondary" type="button" hidden={control.draft} disabled={Boolean(busy) || !control.supported || contact.availability !== "ready" || dirty || !control.goal.text.trim() || control.goal.status !== "active" || ["running", "queued"].includes(control.state) || conflict} data-testid="im-agent-run-now" onClick={() => void run()}>{busy === "run" ? <Loader2 size={15} className="working" /> : <Play size={15} />}{manualLabel(control)}</button>{control.goal.status === "active" && (control.scheduler.enabled || ["running", "queued", "scheduled"].includes(control.state)) && <button className="im-text-button" type="button" disabled={Boolean(busy) || dirty || conflict} data-testid="im-agent-pause" onClick={() => void save({ ...settings, goal: { ...settings.goal, status: "paused" }, scheduler: { ...settings.scheduler, enabled: false } }, "pause")}><Pause size={15} />{t("agentprofile.action.pauseFuture")}</button>}</div>
           {dirty && <p className="im-field-hint" data-testid="im-agent-unsaved">{t("agentprofile.notice.unsaved")}</p>}
         </form>}
+        {reading && reading.id === control?.document?.id && <Reader artifact={reading.artifact} sources={[]} onClose={() => setReading(undefined)} />}
         {control && <section className="im-agent-section im-agent-history" data-testid="im-agent-history"><h3>{t("agentprofile.section.recentRuns")}</h3>{control.recentRuns.length ? control.recentRuns.map(run => <div className="im-agent-history-item" key={run.runId} data-testid={`im-agent-run-${run.runId}`}><div><span>{run.trigger && <>{triggerName(run.trigger)} · </>}{runLabel(run.status)}</span><time dateTime={run.createdAt}>{formatDate(run.createdAt)}</time>{run.error && <p>{run.error}</p>}</div><button type="button" className="im-text-button" data-testid={`im-agent-run-open-${run.runId}`} onClick={() => onOpenThread(run.threadId)}>{t("matrixagentcard.action.viewChat")}<ChevronRight size={14} /></button></div>) : <p className="im-field-hint">{t("agentprofile.empty.noRuns")}</p>}</section>}
       </section>}
       <button type="button" className="im-agent-basic" data-testid="im-agent-basic" onClick={onEdit}><Settings2 size={17} /><span>{t("agentprofile.section.basic")}<small>{contact.kind === "agent" ? `${contact.providerName || t("agentprofile.basic.assistant")} · ${contact.binding?.type === "local" && contact.binding.localAgentId === "dsh" ? "API" : contact.execution?.model || t("agentprofile.model.default")}${contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}` : t("agentprofile.basic.contactDetails")}</small></span><ChevronRight size={16} /></button>

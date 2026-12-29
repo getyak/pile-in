@@ -128,7 +128,7 @@ If the initial send fails before dispatch or the conversation reports that it is
 
 ## Track an Agent run
 
-In a paired Mac Agent conversation, choose **Track run** below the owner message that started an eligible run. One run can be tracked at a time. When iOS allows Live Activities, its phase appears on the Lock Screen and Dynamic Island. **Stop tracking run** in the conversation ends the activity. Sources without run status support keep the usual conversation controls.
+In a paired Mac Agent conversation, choose **Track run** below the owner message that started an eligible run. For a running local timer, use **Track scheduled run** in the paired chat toolbar. The phone verifies the exact run before starting the activity. Each new timer slot requires a new tap. One run can be tracked at a time. When iOS allows Live Activities, its phase appears on the Lock Screen and Dynamic Island. **Stop tracking run** in the conversation ends the activity. Sources without run status support keep the usual conversation controls.
 
 The activity shows a generic label and phase. Tapping it rechecks the exact run using the signed-in account and paired source before opening the original conversation. When the signed iPhone build and both services support background updates, Friends reserves a registration, the paired Mac binds it to that owned run, and the iPhone sends the per-activity APNs token to Friends. The paired Mac never receives the token. The Lock Screen and Dynamic Island may then update while the app is suspended. Older services or an unavailable initial registration use foreground updates. When the display becomes stale, an authorized foreground read can refresh it.
 
@@ -258,6 +258,8 @@ dev-ios-session run --profile primary --udid "$AGENTROOM_TEST_UDID" -- \
   -only-testing:AgentRoomUITests/AgentRoomAcceptanceTests/testExactRunLiveActivity \
   "AGENTROOM_UI_FIXTURE_URL=$(cat "$DEV_ARTIFACT_DIR/fixture-url")"
 ```
+
+Run `testScheduledRunLiveActivity` separately with a fresh fixture and a different result bundle. It advances the scheduler to a due slot, starts a local Live Activity from the toolbar, captures SpringBoard, then verifies the terminal read, the document revision and the next slot. See [long-horizon evaluation](../../docs/personal/long-horizon-eval.md).
 
 The test records whether SpringBoard exposes the generic activity label. To verify the system UI on a compatible simulator, pause the Xcode test runner at `tap(stop)` in `testExactRunLiveActivity` so the source run is still held. Navigate out of the chat, then show the Lock Screen or expand Dynamic Island and confirm the generic label and phase. Tap the activity and confirm Pile In opens the paired chat. Resume the test and confirm the system activity disappears while the source run continues.
 

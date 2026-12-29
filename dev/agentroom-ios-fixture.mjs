@@ -256,6 +256,9 @@ const liveActivity = liveActivityEnabled ? {
 } : null;
 const heldRuns = new Map(liveActivity ? [liveActivity.blockerPrompt, liveActivity.targetPrompt]
   .map(prompt => [prompt, Promise.withResolvers()]) : []);
+const scheduledReply = Promise.withResolvers();
+const scheduledStarted = Promise.withResolvers();
+let schedulerTime = Date.now();
 const runReads = new Map();
 let legacySource = false;
 const legacyInbox = process.env.AGENTROOM_IOS_TEST_LEGACY_INBOX === '1';
@@ -334,7 +337,14 @@ const execute = async ({ signal } = {}) => {
   if (heldRuns.size && workspace?.worker.current) {
     const { threadId, runId } = workspace.worker.current;
     const currentThread = workspace.store.get('thread', threadId);
-    const messageId = currentThread?.runs.find(run => run.id === runId)?.messageId;
+    const run = currentThread?.runs.find(run => run.id === runId);
+    if (run?.agentSchedule?.trigger === 'timer') {
+      scheduledStarted.resolve(run.id);
+      await scheduledReply.promise;
+      signal?.throwIfAborted();
+      return { markdown: liveActivity.result };
+    }
+    const messageId = run?.messageId;
     const prompt = currentThread?.messages.find(message => message.id === messageId)?.text;
     const hold = heldRuns.get(prompt);
     if (hold) {
@@ -367,6 +377,7 @@ async function waitForExactRead(runId, phase) {
 }
 async function openWorkspace(folder, mobileCompanion) {
   const server = await createPersonalServer({
+    ...(liveActivity && { schedulerNow: () => new Date(schedulerTime), schedulerTickMs: 0 }),
     dataDir: join(directory, folder), port: 0, friendsOrigin: friends.origin, assistantManager: false,
     mobileCompanion, onMobilePairingPrompt: mobileCompanion ? prompt => { pendingPairingPrompt = prompt; } : undefined,
     ...(!model && {
@@ -1105,6 +1116,26 @@ control = createServer(async (request, response) => {
       return responseJSON(response, { ok: !sources.some(source => source.id === sourceId) &&
         original?.messages.some(message => message.role === 'user' && message.text === ownedPrompt) === true });
     }
+    if (liveActivity && command === 'live-activity-schedule') {
+      const path = '/contacts/' + agentId + '/control';
+      const plan = await desktop(path);
+      const saved = await desktop(path, { version: plan.version, clientId: randomUUID(),
+        goal: { text: 'Update the fixture task document.', status: 'active' },
+        scheduler: { ...plan.scheduler, enabled: true, mode: 'interval', intervalMinutes: 15, maintainDocument: true } });
+      schedulerTime = Date.parse(saved.nextRunAt);
+      await workspace.scheduler.tick();
+      const runId = await scheduledStarted.promise;
+      return responseJSON(response, { runId });
+    }
+    if (liveActivity && command === 'live-activity-finish-schedule') {
+      const runId = await scheduledStarted.promise;
+      await waitForExactRead(runId, 'running');
+      scheduledReply.resolve();
+      await waitForExactRead(runId, 'completed');
+      const plan = workspace.scheduler.get(agentId);
+      return responseJSON(response, { ok: plan.document?.revision === 1 && plan.document.artifact.runId === runId &&
+        plan.state === 'scheduled' && Date.parse(plan.nextRunAt) === schedulerTime + 900000 });
+    }
     if (liveActivity && command === 'live-activity-queued') {
       const blocker = findFixtureRun(liveActivity.blockerPrompt);
       const target = findFixtureRun(liveActivity.targetPrompt);
@@ -1224,6 +1255,7 @@ async function close() {
   releaseSharedValidation();
   releaseAccountState();
   for (const action of imGates.keys()) releaseIM(action);
+  scheduledReply.resolve();
   for (const hold of heldRuns.values()) hold.resolve();
   try {
     await new Promise(resolve => control.close(resolve));

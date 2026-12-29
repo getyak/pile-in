@@ -675,6 +675,16 @@ struct RoomChatView: View {
                     Button("Stop tracking run", systemImage: "xmark.circle") { store.stopTrackingAgentRun() }
                         .accessibilityIdentifier("room-stop-tracking-run")
                 }
+            } else if let run = store.scheduledRuns[chat.id], run.phase?.isTerminal == false,
+                      store.canTrackAgentRun(in: chat) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Track scheduled run", systemImage: "clock.arrow.circlepath") {
+                        Task { await store.trackAgentRun(run, in: chat) }
+                    }
+                    .disabled(store.isStartingAgentRunActivity)
+                    .accessibilityValue(run.phase.map { Text($0.title) } ?? Text(""))
+                    .accessibilityIdentifier("room-track-scheduled-run-\(run.runId)")
+                }
             }
         }
         .sheet(item: $composerSheet, onDismiss: {

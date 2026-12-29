@@ -315,3 +315,184 @@ test('renaming preserves an autonomous checkpoint or blocked state and cannot in
     assert.equal(after.lastReason, status);
   }
 });
+
+test('a delayed older callback cannot move the next slot or replace a newer decision', async t => {
+  const f = await setup(t);
+  save(f, { mode: 'autonomous' });
+  const complete = minutes => {
+    const turn = f.service.runNow('agent_codex', { version: 1 });
+    f.store.updateThread(turn.threadId, thread => Object.assign(thread.runs.at(-1), {
+      status: 'completed', goalDecision: { goalStatus: 'continue', nextRunMinutes: minutes, reason: String(minutes) },
+    }));
+    f.service.afterRun(turn.threadId, turn.runId);
+    return turn;
+  };
+  const first = complete(15);
+  f.advance(1);
+  complete(120);
+  const expected = f.service.get('agent_codex');
+  f.advance(5);
+  f.service.afterRun(first.threadId, first.runId);
+  assert.deepEqual(f.service.get('agent_codex'), expected);
+  f.restart();
+  assert.deepEqual(f.service.get('agent_codex'), expected);
+});
+
+test('a daily turn queued overnight consumes the day it starts even with spare quota', async t => {
+  const f = await setup(t);
+  save(f, { mode: 'daily', time: '10:00', maxRunsPerDay: 4 });
+  f.advance(60);
+  await f.service.tick();
+  const thread = f.store.list('thread')[0];
+  f.at('2026-11-12T00:30:00Z');
+  assert.equal(f.service.beforeRun(thread, thread.runs[0]), true);
+  f.store.updateThread(thread.id, item => { item.runs[0].status = 'completed'; });
+  f.service.afterRun(thread.id, thread.runs[0].id);
+  assert.equal(f.service.get('agent_codex').nextRunAt, '2026-11-13T02:00:00.000Z');
+});
+
+test('90 daily slots across DST and restarts keep one admission per local date', async t => {
+  const f = await setup(t);
+  f.at('2026-09-15T04:01:00Z');
+  save(f, { mode: 'daily', time: '01:30', timeZone: 'America/New_York' });
+  const days = new Set();
+  for (let index = 0; index < 90; index++) {
+    if (index % 11 === 0) f.restart();
+    const instant = f.service.get('agent_codex').nextRunAt;
+    const day = new Date(instant).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    assert.equal(day, new Date(Date.UTC(2026, 8, 15 + index)).toISOString().slice(0, 10));
+    assert.ok(!days.has(day));
+    days.add(day);
+    f.at(instant);
+    await Promise.all([f.service.tick(), f.service.tick()]);
+    const thread = f.store.list('thread')[0], current = thread.runs.at(-1);
+    assert.equal(thread.runs.length, index + 1);
+    assert.equal(current.agentSchedule.slot, instant);
+    assert.equal(f.service.beforeRun(thread, current), true);
+    f.store.updateThread(thread.id, item => { item.runs.at(-1).status = 'completed'; });
+    f.service.afterRun(thread.id, current.id);
+  }
+  assert.equal(days.size, 90);
+});
+
+async function documentWorkspace(t, reply) {
+  const { createPersonalServer } = await import('./index.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'plan-document-'));
+  const changes = new EventEmitter(), prompts = [];
+  let app, clock = Date.parse('2026-12-20T01:00:00Z');
+  const open = async () => {
+    app = await createPersonalServer({ dataDir: dir, port: 0, schedulerTickMs: 0, schedulerNow: () => new Date(clock),
+      codexCommand: process.execPath, discoverLocalAgents: async () => detected, onChange: () => changes.emit('change'),
+      executeLocalAgent: async ({ prompt }) => {
+        prompts.push(prompt);
+        return { markdown: await reply(prompts.length, prompt) };
+      } });
+    await app.listen();
+    const response = await fetch('http://127.0.0.1:' + app.address().port + '/api/contacts/agent_codex/control');
+    assert.equal(response.status, 200);
+    await response.json();
+  };
+  await open();
+  t.after(async () => { await app.close(); await rm(dir, { recursive: true, force: true }); });
+  const current = (planId = 'default') => app.scheduler.get('agent_codex', planId);
+  const enable = (planId, mode = 'daily') => {
+    const plan = current(planId);
+    return app.scheduler.save('agent_codex', { planId, version: plan.version,
+      goal: { status: 'active', text: 'Maintain the release checklist.' },
+      scheduler: { ...plan.scheduler, enabled: true, mode, maintainDocument: true } });
+  };
+  const settle = async (planId = 'default') => {
+    await new Promise((resolve, reject) => {
+      const done = error => { clearTimeout(timer); changes.off('change', check); error ? reject(error) : resolve(); };
+      const check = () => { if (!['queued', 'running'].includes(current(planId).state) && !app.scheduler.busy('agent_codex')) done(); };
+      const timer = setTimeout(() => done(new Error('Plan did not settle')), 8000);
+      changes.on('change', check);
+      check();
+    });
+    return current(planId);
+  };
+  return { current, enable, prompts, get app() { return app; },
+    async restart() { await app.close(); await open(); },
+    async tick() { clock += 86400000; await app.scheduler.tick(); return settle(); },
+    async run(planId = 'default', preview = false) {
+      clock += 60000;
+      app.scheduler.runNow('agent_codex', { planId, version: current(planId).version, preview });
+      app.worker.kick();
+      return settle(planId);
+    } };
+}
+
+test('document: a month of worker ticks updates one Markdown head and keeps every verified revision', async t => {
+  const f = await documentWorkspace(t, n => '# Checklist\n\n' + Array.from({ length: n }, (_, i) => '- [x] milestone ' + (i + 1)).join('\n'));
+  f.enable();
+  const receipts = [];
+  for (let n = 1; n <= 31; n++) {
+    if (n === 8 || n === 22) await f.restart();
+    const { document } = await f.tick();
+    assert.equal(document?.revision, n);
+    assert.ok(document.id && (n === 1 || receipts[0].id === document.id));
+    const context = JSON.parse(f.prompts.at(-1).split('<untrusted_thread_context>')[1].split('</untrusted_thread_context>')[0]);
+    assert.equal(context.taskDocument.revision, n - 1);
+    assert.equal(context.taskDocument.markdown, n > 1 ? receipts.at(-1).body : '');
+    assert.equal(context.messages.length, 1);
+    const result = await fetch('http://127.0.0.1:' + f.app.address().port + '/api/artifacts/' + document.artifact.id);
+    assert.equal(result.status, 200);
+    const artifact = await result.json();
+    assert.equal(artifact.sha256, document.artifact.sha256);
+    assert.ok(artifact.body.endsWith('milestone ' + n));
+    receipts.push({ id: document.id, artifactId: artifact.id, body: artifact.body });
+  }
+  assert.equal(new Set(receipts.map(r => r.artifactId)).size, 31);
+  for (const receipt of receipts) assert.equal(f.app.store.require('artifact', receipt.artifactId).body, receipt.body);
+  assert.equal(f.current().recentRuns.length, 10);
+});
+
+test('document: two plans, preview and renaming never mix content or replace the wrong head', async t => {
+  const f = await documentWorkspace(t, n => ['# Alpha private', '# Beta private', '# Preview', '# Alpha revised'][n - 1]);
+  f.enable(); f.enable('plan_beta');
+  const a = await f.run(), b = await f.run('plan_beta');
+  assert.ok(a.document && b.document && a.document.id !== b.document.id);
+  assert.ok(!f.prompts[1].includes('Alpha private'));
+  await f.run('default', true);
+  assert.match(f.prompts[2], /Alpha private/);
+  assert.doesNotMatch(f.prompts[2], /Beta private/);
+  assert.deepEqual(f.current().document, a.document);
+  f.app.scheduler.save('agent_codex', { ...a, goal: { ...a.goal, title: 'New name' } });
+  const updated = await f.run();
+  assert.equal(updated.document.id, a.document.id);
+  assert.equal(updated.document.revision, 2);
+  assert.ok(f.prompts[3].includes('Alpha private'));
+  assert.doesNotMatch(f.prompts[3], /Beta private|# Preview/);
+  assert.deepEqual(f.current('plan_beta').document, b.document);
+});
+
+test('document: autonomous needs_input, malformed output and replay retain the last good version', async t => {
+  const f = await documentWorkspace(t, n => n === 3 ? 'bad json' : JSON.stringify({
+    reply: n === 1 ? '# Accepted' : 'Missing dates', reason: 'Verify dates',
+    goalStatus: n === 1 ? 'continue' : 'needs_input', nextRunMinutes: n === 1 ? 30 : null }));
+  f.enable('default', 'autonomous');
+  const first = await f.run();
+  assert.equal(first.document?.revision, 1);
+  for (const trigger of [() => f.tick(), () => f.run()]) {
+    const blocked = await trigger();
+    assert.equal(blocked.state, 'blocked');
+    assert.equal(blocked.nextRunAt, null);
+    assert.deepEqual(blocked.document, first.document);
+    await f.restart();
+    assert.deepEqual(f.current().document, first.document);
+  }
+});
+
+test('document: lost or altered prior content blocks continuation before dispatch', async t => {
+  const f = await documentWorkspace(t, () => '# Original');
+  f.enable();
+  const { document } = await f.run();
+  assert.ok(document);
+  const artifact = f.app.store.require('artifact', document.artifact.id);
+  f.app.store.put('artifact', { ...artifact, body: '# Unverified' });
+  const result = await f.tick();
+  assert.equal(result.state, 'blocked');
+  assert.equal(result.nextRunAt, null);
+  assert.deepEqual(result.document, document);
+  assert.equal(f.prompts.length, 1);
+});

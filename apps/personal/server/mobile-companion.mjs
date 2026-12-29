@@ -19,6 +19,7 @@ import { createOwnedWorkspaceWorker } from './owned-workspace-worker.mjs';
 import { createOwnedRoomApprovals, originalOnly, ownedApprovalCategory, reviewableOwnedApproval } from './owned-workspace-approval.mjs';
 import { maximumOwnedApprovalPreviews } from './owned-workspace-relay.mjs';
 import { normalizeEmail } from './friends-account.mjs';
+import { hasTimerReceipt } from './agent-scheduler.mjs';
 import { createMobileRunActivityRelay } from './mobile-run-live-activity.mjs';
 import { mobileThreadIndexBatchSize } from './friends-mobile-sources.mjs';
 import { contactPhoto, sharedAppearance } from './peer-avatars.mjs';
@@ -354,8 +355,11 @@ export function createMobileCompanion({
   }
 
   const ownedRunStatus = (thread, run, agentId, message) => {
-    if (!run || thread.sharedAgent || run.contactId !== agentId || message?.role !== 'user' ||
-        message.contactId !== 'self' || store.get('mcp_request', run.id)) return null;
+    if (!run || !message || thread.sharedAgent || run.contactId !== agentId || store.get('mcp_request', run.id)) return null;
+    if (run.agentSchedule) {
+      if (message.role !== 'system' || message.contactId !== null || message.trigger !== 'agent_schedule' ||
+          !hasTimerReceipt(store, thread, run)) return null;
+    } else if (message.role !== 'user' || message.contactId !== 'self') return null;
     return projectRunStatus(run, thread.decisions);
   };
   // A paired phone only needs public reaction values. Never expose contact snapshots or recipients.
@@ -375,6 +379,14 @@ export function createMobileCompanion({
     if (canReact(thread)) detail.supportsReactions = true;
     if (!includeTrackedRuns) return { thread: { ...detail, messages } };
     const runs = thread.runs || [], trackedRuns = [];
+    // A timer has no visible owner bubble. Project only the current phase,
+    // independently of pagination or the cap on trackable owner messages.
+    const scheduled = runs.findLast(run => run.agentSchedule?.trigger === 'timer' && !isTerminalRunPhase(run.status));
+    if (scheduled) {
+      const message = thread.messages.find(item => item.id === scheduled.messageId);
+      const status = ownedRunStatus(thread, scheduled, detail.agentId, message);
+      if (status) detail.scheduledRun = status;
+    }
     for (let index = runs.length - 1; index >= 0 && trackedRuns.length < 20; index--) {
       const run = runs[index];
       const status = ownedRunStatus(thread, run, detail.agentId, byId.get(run.messageId));
