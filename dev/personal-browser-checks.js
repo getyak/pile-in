@@ -5,7 +5,15 @@ async (page, until) => {
   const verify = (condition, name) => { if (!condition) throw new Error(name); checks.push(name); };
   const get = async path => (await page.request.get(`${base}/api${path}`)).json();
   const waitCompleted = (id, count = 1) => until(async () => { const t = await get(`/threads/${id}`); return t.status === "completed" && t.artifacts.length >= count; });
-  const result = async () => { await testId("im-results").click(); await testId("im-artifact").last().click(); await testId("personal-reader").waitFor(); };
+  const result = async ordinal => {
+    // The service may have finished before the conversation receives its update.
+    // Wait for that specific row, then check the reader opened the intended report.
+    const artifact = (await get(`/threads/${threadId}`)).artifacts[ordinal - 1];
+    await testId("im-results").click();
+    await testId("im-artifact").nth(ordinal - 1).click();
+    await testId("personal-reader").waitFor();
+    verify(await testId("personal-reader-download").getAttribute("href") === `/api/artifacts/${artifact.id}/download`, `opened report ${ordinal}`);
+  };
   const closeResult = async () => { await page.keyboard.press("Escape"); await page.keyboard.press("Escape"); };
   const notes = async () => { await testId("im-new").click(); await testId("im-new-notes").click(); };
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -39,7 +47,7 @@ async (page, until) => {
   await waitCompleted(threadId, 2);
   await until(async () => await testId("im-send").isEnabled());
   verify(await testId("im-message-input").inputValue() === "发送过程中继续写的下一段草稿。", "typing during send is preserved");
-  await page.unroute(messageURL); await result();
+  await page.unroute(messageURL); await result(2);
   const reader = testId("personal-reader");
   await until(async () => (await reader.innerText()).includes("LONG-SOURCE-END"));
   verify((await reader.locator("strong").filter({ hasText: "结论：" }).count()) > 0, "Chinese punctuation emphasis remains bold");
@@ -61,7 +69,7 @@ async (page, until) => {
   const scroll = await reader.evaluate(node => node.scrollTop);
   await page.screenshot({ path: `${shot}/qa-reader-desktop.png` }); await closeResult();
   verify(await testId("im-message-input").inputValue() === "发送过程中继续写的下一段草稿。", "closing reader retains the conversation draft");
-  await result(); await until(async () => Math.abs(await reader.evaluate(node => node.scrollTop) - scroll) < 3);
+  await result(2); await until(async () => Math.abs(await reader.evaluate(node => node.scrollTop) - scroll) < 3);
   checks.push("reader position returns"); await closeResult();
   await testId("im-skip").focus(); await page.keyboard.press("Enter");
   verify(new URL(page.url()).searchParams.get("thread") === threadId, "internal fragment does not become a conversation route");
@@ -91,7 +99,7 @@ async (page, until) => {
   await until(async () => await testId("im-send").isEnabled()); checks.push("reconnection reloads authoritative state");
   await page.setViewportSize({ width: 390, height: 844 });
   verify(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "390px conversation has no page overflow");
-  await result();
+  await result(2);
   verify(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "390px reader has no page overflow");
   await page.screenshot({ path: `${shot}/qa-reader-narrow.png` }); await closeResult();
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -102,7 +110,7 @@ async (page, until) => {
   await page.screenshot({ path: `${shot}/qa-conversation-narrow.png` }); await page.setViewportSize({ width: 1440, height: 1000 });
   const sourceId = saved.messages.flatMap(item => item.attachments || [])[0].id;
   await testId("im-message-input").fill(`请核对[已保存资料](#source-${sourceId})。`); await testId("im-send").click();
-  await waitCompleted(threadId, 3); await result();
+  await waitCompleted(threadId, 3); await result(3);
   await reader.locator('a[href^="#source-"]').first().click();
   await until(async () => await page.getByTestId("personal-modal").count() === 3);
   checks.push("report citation opens the original saved source"); await page.keyboard.press("Escape");

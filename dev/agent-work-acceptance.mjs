@@ -14,7 +14,7 @@ const server = await createPersonalServer({ dataDir, port: 0, autoGroupNetwork: 
   discoverLocalAgents: async () => ({ agents: [] }),
   staticDir: resolve(process.env.AGENTROOM_PERSONAL_STATIC_DIR || 'apps/personal/dist') });
 
-function seed(id, title, states, results, finished = false) {
+function seed(id, title, states, results, finished = false, owners = [1, 2, 3]) {
   const stamp = new Date(Date.now() - ({ thr_launch: 60000, thr_study: 30000, thr_site: 15000 }[id] || 0)).toISOString();
   const members = ['self', 'agent_scout', 'agent_edit', 'agent_research'];
   const team = { id, title, version: 1, kind: 'group', status: "completed", members: members.map(contactId => ({ contactId, membershipId: contactId })), responsePolicies: {}, memberIds: members, createdAt: stamp, updatedAt: stamp,
@@ -22,8 +22,9 @@ function seed(id, title, states, results, finished = false) {
   if (finished) Object.assign(team.taskTeam, { finishedAt: stamp, outcome: 'completed' });
   states.forEach((status, index) => {
     const runId = 'run_' + id + index;
-    const contactId = members[index + 1];
-    const contactSnapshot = { id: contactId, name: ['Scout', 'Mira', 'Atlas'][index] };
+    const owner = owners[index];
+    const contactId = members[owner];
+    const contactSnapshot = { id: contactId, name: ['Scout', 'Mira', 'Atlas'][owner - 1] };
     const groupTask = { step: index + 1, total: states.length, prerequisiteRunIds: team.taskTeam.runIds.slice() };
     team.taskTeam.runIds.push(runId);
     team.runs.push({ id: runId, status, participantMemberships: team.members, contactId, contactSnapshot, groupTask, createdAt: stamp, updatedAt: stamp,
@@ -130,8 +131,23 @@ try {
   await byId('im-nav-work').click();
   await expect(byId('im-work-count')).toHaveText('1');
   await expect(byId('im-agent-work-group-running').getByTestId('im-agent-work-row')).toHaveCount(1);
+  // Repeated owners keep separate plan steps. Browsing all steps must not read any delivery.
+  await byId('im-nav-chats').click();
+  seed('thr_review', '研究报告复核', Array(4).fill('completed'), [
+    ['访谈摘要', '提取主题'], ['问题归类', '整理线索'], ['核对引文', '复核表述'], ['复核清单', '补充遗漏'],
+  ], true, [1, 2, 1, 2]);
+  await byId('im-nav-work').click();
+  await byId('im-search').fill('研究报告复核');
+  await expect(select).toHaveCount(1);
+  await select.click();
+  const steps = byId('im-agent-work-step');
+  await expect(steps).toHaveCount(4);
+  await expect(steps).toContainText(['Scout', 'Mira', 'Scout', 'Mira']);
+  await expect(byId('im-agent-work-delivery')).toHaveCount(4);
+  expect(server.store.list('agent_work_seen').map(item => item.id)).toEqual([guide.artifacts[1].id]);
+  await shot('07-four-steps');
   expect(errors).toEqual([]);
-  console.log('PASS Work queue, keyboard, search, compact navigation, exact delivery, withdrawal, finish and original receipt');
+  console.log('PASS Work queue, keyboard, search, compact navigation, exact delivery, withdrawal, finish, original receipt and four steps');
 } finally {
   await browser?.close();
   await server.close();
