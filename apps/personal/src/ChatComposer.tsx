@@ -35,7 +35,19 @@ export function ChatComposer({ children, tools, send, onFiles }: {
     onFiles(files);
   }
   return <div className="chat-composer" data-dragging={dragging || undefined}
-    onInputCapture={() => setUnavailable(false)} onClickCapture={() => setUnavailable(false)}
+    onInputCapture={() => setUnavailable(false)}
+    onMouseDown={event => {
+      // Keep the editor (and the software keyboard) active through a pointer send.
+      if (event.button === 0 && event.target instanceof Element && event.target.closest('button[type="submit"]') &&
+          event.currentTarget.querySelector("textarea") === document.activeElement) event.preventDefault();
+    }}
+    onClickCapture={event => {
+      setUnavailable(false);
+      if (!(event.target instanceof Element) || !event.target.closest('button[type="submit"]:enabled')) return;
+      // Keyboard activation also disables or replaces the submit button. Restore
+      // focus now, never after a receipt that could arrive in another chat.
+      event.currentTarget.querySelector<HTMLTextAreaElement>("textarea:enabled:not([readonly])")?.focus({ preventScroll: true });
+    }}
     onPasteCapture={event => {
       const data = event.clipboardData;
       if (!data?.types.includes("Files") && !data?.files?.length && !Array.from(data?.items ?? []).some(item => item.kind === "file")) return;

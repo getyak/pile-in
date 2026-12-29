@@ -78,6 +78,7 @@ export function GroupGuestConversation({ room, offline, onAction }: { room: Grou
       setError(t('friends.group.draftSaveFailed'));
       return;
     }
+    followBottom.current = true;
     pending.current = envelope;
     current.current = '';
     setPendingState(envelope);

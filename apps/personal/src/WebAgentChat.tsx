@@ -648,7 +648,10 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     const current = liveOutbox.current;
     const pending = current.attempt && !current.attempt.abandoned ? current.attempt : null;
     if (!text) {
-      if (pending && canRetryPending && !needsMessage && !requestInFlight.current && !hostedUnavailable) await dispatch(pending);
+      if (pending && canRetryPending && !needsMessage && !requestInFlight.current && !hostedUnavailable) {
+        scrollToEnd();
+        await dispatch(pending);
+      }
       return;
     }
     if (!loaded || hasControlCharacters(liveDraft.current) || hostedUnavailable) return;
@@ -697,6 +700,9 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
       setActionError(t("friends.group.draftSaveFailed"));
       return;
     }
+    // A follow-up can queue without dispatching. Reveal it on submit, not
+    // later when the worker picks it up while the reader browses history.
+    attach.current = true;
     setReply(undefined);
     resetSearch();
     updateDraft("");
@@ -710,7 +716,6 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
     setSending(true);
     setActionError("");
     setQuery("");
-    attach.current = true;
     try {
       const result = await webAgentAction<{ jobId: string; cleared?: boolean }>(actorCode, "send", { agentId: agent.id, ...sendPayload(input) });
       chatPages?.supersede(pageKey);
@@ -1103,7 +1108,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
       </>} send={canRetryPending && !needsMessage && !draft.trim()
-        ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
+        ? <button type="submit" className="im-send" tabIndex={0} disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
         : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={routing || readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending && !draft.trim()} />} />
     </form>

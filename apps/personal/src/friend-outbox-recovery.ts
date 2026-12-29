@@ -54,6 +54,7 @@ function canSend(scope: FriendOutboxScope, state: WorkerState): boolean {
 }
 
 function recoverable(head: ChatSend, state: WorkerState): boolean {
+  if (head.retryAt && head.retryAt > Date.now()) return false;
   if (!head.text.trim() || head.mediaExpired || head.uploading || head.localFiles || head.image || head.media?.length ||
       head.abandoned || head.lastError) return false;
   if (head.replyTo && !state.messageReplies) return false;
@@ -97,7 +98,7 @@ async function recoverScope(scope: FriendOutboxScope, state: WorkerState, signal
   inflight.add(key);
   try {
     const currentKey = scopeKey(scope);
-    if (!updateHead(currentKey, head.clientId, { attempted: true, attemptedAt: Date.now(), lastError: undefined }, storage)) return;
+    if (!updateHead(currentKey, head.clientId, { attempted: true, attemptedAt: Date.now(), retryAt: undefined, lastError: undefined }, storage)) return;
     if (signal.aborted) return;
     const sent = await deliver(scope, head, state, signal);
     if (signal.aborted) return;
@@ -105,6 +106,9 @@ async function recoverScope(scope: FriendOutboxScope, state: WorkerState, signal
   } catch (error) {
     if (signal.aborted) return;
     if (error instanceof RequestError && (error.status === 401 || error.code === "friend_login_changed")) return;
+    if (error instanceof RequestError && error.retryAfter) {
+      updateHead(scopeKey(scope), head.clientId, { retryAt: Date.now() + error.retryAfter * 1000 }, storage);
+    }
     const terminal = error instanceof RequestError && [400, 403, 404, 409, 413].includes(error.status);
     if (terminal) {
       updateHead(scopeKey(scope), head.clientId, { lastError: error.message.slice(0, 300), attempted: true, attemptedAt: Date.now() }, storage);

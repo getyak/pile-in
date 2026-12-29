@@ -36,7 +36,8 @@ export function ChatSendButton({ disabled, sending, label, testId = "im-send" }:
   disabled?: boolean; sending?: boolean; label?: string; testId?: string;
 }) {
   useI18n();
-  return <button className="im-send" type="submit" aria-label={label ?? t("message.send.label")} data-testid={testId} disabled={disabled} aria-busy={sending}>
+  // WebKit can skip native buttons on Tab unless they explicitly join the tab order.
+  return <button className="im-send" tabIndex={0} type="submit" aria-label={label ?? t("message.send.label")} data-testid={testId} disabled={disabled} aria-busy={sending}>
     <ArrowUp size={23} aria-hidden="true" />
   </button>;
 }

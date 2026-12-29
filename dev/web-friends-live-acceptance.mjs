@@ -108,6 +108,9 @@ try {
   await page.getByTestId('web-nav-chats').click();
   assert.equal(maxPending, 1, 'The embedded Friends panel must share the account watch');
 
+  // A read-position update may just have completed the previous watch.
+  // Hide the tab with a request in flight so the abort is observable.
+  await expect.poll(() => pendingWatches.size, { timeout: 3500 }).toBe(1);
   await Promise.all([
     page.waitForEvent('requestfailed', { predicate: isWatch, timeout: 3500 }),
     visibility(true),

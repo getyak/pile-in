@@ -46,3 +46,22 @@ export function webMessagesInSequence(current: TimedSender, previous: TimedSende
   const gap = time.getTime() - last.getTime();
   return gap >= 0 && gap <= sequenceWindowMs && !startsPeerMessageDay(time, last);
 }
+
+// A receipt can be newer than the next queued timestamp. Only the boundary
+// between the local clock and the server clock can run backwards.
+export function pendingMessageLayout<T extends { createdAt: string }>(queue: readonly T[], from: string, last?: TimedSender, boundary = false) {
+  return queue.map((item, index) => {
+    const { createdAt } = item;
+    const current = { createdAt, from };
+    const prior = queue[index - 1];
+    const previous = prior ? { createdAt: prior.createdAt, from } : last;
+    const connected = index ? webMessagesInSequence(current, previous)
+      : Boolean(!boundary && last && (webMessagesInSequence(current, last) || webMessagesInSequence(last, current)));
+    const next = queue[index + 1];
+    return {
+      item, connected,
+      continues: Boolean(next && webMessagesInSequence({ createdAt: next.createdAt, from }, current)),
+      startsDay: startsPeerMessageDay(new Date(createdAt), new Date(previous?.createdAt ?? NaN)),
+    };
+  });
+}

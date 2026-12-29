@@ -135,6 +135,7 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
     }
     let alive = true, inFlight = false, readRequested = true;
     let timer: number | undefined;
+    let retryAt = 0;
     const active = () => {
       const current = getSnapshot();
       return alive && requestedScope.current === scope && current.browserAuthEpoch === session &&
@@ -143,7 +144,7 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
     const schedule = (read = false, delay = read ? 0 : 450) => {
       readRequested ||= read;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => void synchronize(), delay);
+      timer = window.setTimeout(() => void synchronize(), Math.max(delay, retryAt - Date.now()));
     };
     const synchronize = async () => {
       if (!active() || inFlight || !navigator.onLine) return;
@@ -173,6 +174,7 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
           blocked = true;
           if (error.status !== 400 && model.current.version !== undefined) apply(() => ({ text: "", dirty: false }));
         } else {
+          if (error instanceof RequestError && error.retryAfter) retryAt = Date.now() + error.retryAfter * 1000;
           readRequested = true;
           retry = true;
         }
@@ -197,7 +199,27 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
     };
   }, [scope, identity, key, session, getSnapshot, actorCode, apply]);
 
-  useEffect(() => { worker.current?.schedule(true); }, [account.state?.revision]);
+  // Opening a conversation already reads its draft. Coalesce account-wide
+  // changes, but bound the delay even when messages keep arriving. A preview
+  // is a hint only: different drafts can share the same prefix.
+  const revision = account.state?.revision;
+  const preview = key ? account.state?.conversationDraftPreviews?.[key] : undefined;
+  const observed = useRef({ scope, session, revision, preview, since: 0 });
+  useEffect(() => {
+    const last = observed.current;
+    const current = { scope, session, revision, preview, since: 0 };
+    observed.current = current;
+    if (!scope || scope !== last.scope || session !== last.session || revision === last.revision) return;
+    current.since = last.since || Date.now();
+    const idle = !preview && !model.current.text && !model.current.dirty;
+    const delay = preview !== last.preview ? 100
+      : Math.min(idle ? 2500 : 1200, current.since + (idle ? 6000 : 3000) - Date.now());
+    const timer = window.setTimeout(() => {
+      current.since = 0;
+      worker.current?.schedule(true);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [scope, session, revision, preview]);
 
   const edit = useCallback((value: string | ((current: string) => string)) => {
     apply(current => editAccountDraft(current, typeof value === "function" ? value(current.text) : value));
