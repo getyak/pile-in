@@ -146,3 +146,16 @@ it("attributes the first unread delivery to its own step and never replaces a wi
   finished.taskTeam!.deliveries!.shift();
   expect(lookupAgentWorkDelivery(lookupAgentWorkRow(fresh, contacts, "team"), "art1")).toBeUndefined();
 });
+
+it("keeps the follow-up author's identity when its step number repeats the original plan", () => {
+  const done = team({
+    runs: [...team().runs.map(run => ({ ...run, status: "completed" })),
+      { id: "extra", status: "completed", contactSnapshot: { name: "编辑" },
+        groupTask: { step: 1, total: 1, prerequisiteRunIds: [] } }],
+    artifacts: [{ id: "revision", title: "校对稿" }],
+    taskTeam: { ...team().taskTeam, outcome: "completed", finishedAt: "2026-12-09T02:00:00Z",
+      deliveries: [{ runId: "extra", step: 1, artifactId: "revision" }] },
+  });
+  const [row] = agentWorkRows([{ team: done, origin: { threadId: "origin" } }], contacts, []);
+  expect(row).toMatchObject({ handler: "编辑", card: { total: 2, completed: 2, deliveries: [{ author: "编辑" }] } });
+});

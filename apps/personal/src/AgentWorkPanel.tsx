@@ -149,12 +149,11 @@ export function AgentWorkDetail({ row, toolbar, busy, onOpen, onRead, onTeam }: 
         {card.deliveries.length > 0 && <section>
           <h3>{t("task.work.deliveries")}<span>{card.deliveries.length}</span></h3>
           <ul>{card.deliveries.map(item => {
-            const author = card.steps.find(step => step.runId === item.runId)?.name;
             return <li key={item.artifactId}>
               <button type="button" data-testid="im-agent-work-delivery" disabled={busy} onClick={() => onRead(row, item.artifactId)}>
                 <FileText size={19} aria-hidden="true" />
                 <span><strong dir="auto">{item.title}</strong>
-                  <small>{[author, item.step > 0 && t("task.card.step", { step: item.step })].filter(Boolean).join(" · ")}</small>
+                  <small>{[item.author, item.step > 0 && t(card.steps.some(step => step.runId === item.runId) ? "task.card.step" : "task.work.extraStep", { step: item.step })].filter(Boolean).join(" · ")}</small>
                   {item.summary && <span dir="auto">{item.summary}</span>}
                 </span>
                 {row.unseen.some(unseen => unseen.artifactId === item.artifactId) && <em>{t("task.work.unread")}</em>}

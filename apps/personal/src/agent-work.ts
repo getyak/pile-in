@@ -75,8 +75,7 @@ function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set
   }
   const first = unseen[0];
   if (!first) return null;
-  const author = state.steps.find(step => step.runId === first.runId);
-  return { ...base, group: "new-delivery", handler: author?.name || t("timeline.run.assistant"),
+  return { ...base, group: "new-delivery", handler: first.author,
     detail: t("task.work.detail.newDelivery", { title: clip(first.title) }),
     action: { kind: "read", label: t("task.delivery.read"), artifactId: first.artifactId }, target: cardTarget };
 }
@@ -99,7 +98,7 @@ export function filterAgentWorkRows(rows: readonly AgentWorkRow[], search: strin
   const query = search.trim().toLocaleLowerCase();
   if (!query) return rows;
   return rows.filter(row => [row.title, row.handler, row.detail, row.card.status,
-    ...row.card.steps.map(step => step.name), ...row.card.deliveries.map(delivery => delivery.title)]
+    ...row.card.steps.map(step => step.name), ...row.card.deliveries.flatMap(delivery => [delivery.title, delivery.author])]
     .some(text => text.toLocaleLowerCase().includes(query)));
 }
 

@@ -47,15 +47,14 @@ export type SupplementState = { state: "withdrawn" | "applied-current" | "applie
 
 // Where a supplement stands, read from the runs it created and the rounds that already read it.
 export function supplementState(thread: Thread | undefined, message: Message): SupplementState {
-  const planRunIds = thread?.taskTeam?.runIds || [];
-  const own = thread?.runs.filter(run => run.messageId === message.id) || [];
-  // Only a task conversation has a plan to tell apart from what the owner adds later; an ordinary chat has none.
-  if (!thread?.taskTeam && !own.some(run => planRunIds.includes(run.id))) return null;
-  // The message that opened the task carries the plan itself; only what the owner adds later is a supplement.
-  if (own.length > 0 && own.every(run => planRunIds.includes(run.id))) return null;
+  if (!thread?.taskTeam) return null;
+  const { runIds } = thread.taskTeam;
+  const own = thread.runs.filter(run => run.messageId === message.id);
+  // Before plan IDs were stored, only staged runs belonged to the original plan.
+  if (own.length && own.every(run => runIds?.includes(run.id) ?? Boolean(run.groupTask))) return null;
   if (message.withdrawnAt) return { state: "withdrawn", label: t("append.state.withdrawn") };
   // A round that is still reading this message wins, so the label names the current round rather than an earlier one.
-  const readers = thread?.runs.filter(run => run.inputReceipt?.messageIds.includes(message.id)) || [];
+  const readers = thread.runs.filter(run => run.inputReceipt?.messageIds.includes(message.id));
   const read = readers.find(run => isProcessingRunStatus(run.status)) ?? readers.at(-1);
   if (read) {
     const active = isProcessingRunStatus(read.status);

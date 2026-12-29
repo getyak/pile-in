@@ -57,7 +57,8 @@ function sourceIndex(thread) {
 }
 
 function matchesPin(report, threadId, pin, artifact) {
-  return report?.threadId === threadId && Boolean(pin.runId) && artifact?.runId === pin.runId &&
+  return report?.threadId === threadId && Boolean(pin.runId) && report.runId === pin.runId &&
+    artifact?.runId === pin.runId &&
     (!pin.messageId || pin.messageId === report.messageId);
 }
 
@@ -75,7 +76,8 @@ export class AgentWork {
     // The material index already checks the message audience, completed run and verified
     // report when a thread changes. Recheck ownership and author visibility on every read.
     this.report = store.db.prepare(`
-      SELECT a.thread_id AS threadId, json_extract(m.metadata, '$.source.messageId') AS messageId,
+      SELECT a.thread_id AS threadId, json_extract(a.body, '$.runId') AS runId,
+        json_extract(m.metadata, '$.source.messageId') AS messageId,
         seen.id IS NOT NULL AS seen
       FROM documents a
       JOIN library_materials m ON m.id='report:' || a.thread_id || ':' || a.id AND m.thread_id=a.thread_id

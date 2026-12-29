@@ -39,6 +39,7 @@ export type TaskCardDelivery = {
   runId: string;
   step: number;
   title: string;
+  author: string;
   summary: string;
   files: string[];
   materialId: string;
@@ -70,16 +71,20 @@ const clip = (text: string | undefined, max = 48) => {
 };
 
 // Every step pins the immutable result it published, so a later version never rewrites this card.
-function pinnedDeliveries(team: TaskCardTeam): TaskCardDelivery[] {
+function pinnedDeliveries(team: TaskCardTeam, nameOf: (id?: string) => string | undefined): TaskCardDelivery[] {
+  // Follow-ups can publish their own deliveries without becoming original plan steps.
+  const runs = new Map(team.runs.map(run => [run.id, run]));
   const artifacts = new Map(team.artifacts.map(artifact => [artifact.id, artifact]));
   const messages = new Map(team.messages.map(message => [message.id, message]));
   return (team.taskTeam?.deliveries || []).flatMap(pin => {
     const artifact = artifacts.get(pin.artifactId);
     if (!artifact) return [];
+    const run = runs.get(pin.runId);
     const message = (pin.messageId && messages.get(pin.messageId)) || team.messages.find(item => item.artifactId === pin.artifactId);
     return [{
       artifactId: pin.artifactId,
       runId: pin.runId,
+      author: run?.contactSnapshot?.name || nameOf(run?.contactId) || t("timeline.run.assistant"),
       step: pin.step,
       title: artifact.title || t("task.delivery.titleFallback"),
       summary: clip(message?.text, 80),
@@ -131,7 +136,7 @@ export function taskCardState({ decision, receipt, team, contacts }: {
     };
   }
   const { plan, phase, current, label, hasPrerequisites, completed, total } = taskLifecycle(team);
-  const deliveries = pinnedDeliveries(team);
+  const deliveries = pinnedDeliveries(team, nameOf);
   const deliveredRuns = new Set(deliveries.map(delivery => delivery.runId));
   const steps = plan.map(run => {
     const step = stepState(run, run.contactSnapshot?.name || nameOf(run.contactId) || t("timeline.run.assistant"), deliveredRuns.has(run.id));

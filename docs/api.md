@@ -967,7 +967,7 @@ Enqueue, status, and cancel return `{state:"queued"|"delivering",sourceOnline}`,
 
 - `team` 包含 `{id,title,updatedAt,taskTeam:{sourceThreadId,sourceMessageId,runIds?,finishedAt?,outcome?,deliveries},runs,messages,artifacts,decisions}`。旧任务缺少 `runIds` 时响应仍省略该字段。工作列表和任务卡共用计划进度与待处理状态，角标只计需要本人操作的条目。
 - `runs` 保留所有带 `groupTask` 的运行及其步骤、负责人、进度和错误摘要。普通补充请求仅在尚未解决或标有 `stopUnconfirmed` 时返回，限于 `{id,status,cancelPending?,requiresReconciliation?,stopUnconfirmed?}`。两类运行的标记只在为真时返回。补充运行可以阻止任务结束，不增加计划步数。
-- `deliveries`、`messages` 和 `artifacts` 仅包含当前可见的固定交付、对应消息摘要和成果元数据。交付按资料库的来源消息、受众、作者和成果所属群核对，固定记录的 `runId` 还必须与成果的运行 ID 一致。完整内容仍需按当前权限通过 `/api/library/materials/open` 读取。`seen` 只列出当前可见交付的已读记录。
+- `deliveries`、`messages` 和 `artifacts` 仅包含当前可见的固定交付、对应消息摘要和成果元数据。交付按资料库的来源消息、受众、作者和成果所属群核对，固定记录的 `runId` 必须与会话中的成果元数据和资料库中保存的原始成果同时一致。完整内容仍需按当前权限通过 `/api/library/materials/open` 读取。`seen` 只列出当前可见交付的已读记录。
 - `decisions` 仅包含待决定项。每个决定和来源 `decision` 限于 `{id,state,title,createdAt}`，待确认提案另带 `decision` 的选择摘要与 `taskTeamDraft:{title,steps:[{contactId,instruction}]}`，不带决定的 payload 或 preview。`origin` 为 `{threadId,decisionId?,decisionPending?,receiptMessageId?,supersededProposalId?}`，只有本人仍在来源会话时才提供原决定或回执定位信息。
 
 `POST /api/agent-work/seen` 接受 `{artifactId}` 并返回 `{seen:true}`。重复请求保留首次阅读时间。未固定的中间稿、已撤销访问或来源不符的交付返回 404。缺少 `artifactId`、空字符串或带其他字段返回 400。客户端打开前重新读取列表，按原任务和所选交付 ID 核对。列表读取失败与任务已不可达分别提示。

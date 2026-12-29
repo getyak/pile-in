@@ -496,6 +496,11 @@ test('agent work read receipts stay scoped to the visible pinned report and its 
     assert.deepEqual(list.tasks[0].team.artifacts, []);
     assert.equal((await mark()).status, 404);
   };
+  // The canonical report can disagree with an older copy on the thread.
+  const report = store.get('artifact', delivery.id);
+  store.put('artifact', { ...report, runId: 'other_author' });
+  await hidden();
+  store.put('artifact', report);
   pin.runId = 'other_author';
   store.put('thread', team);
   await hidden();
