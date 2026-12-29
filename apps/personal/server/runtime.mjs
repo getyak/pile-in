@@ -885,6 +885,9 @@ export class PersonalWorker {
   }
 
   next() {
+    // Most changes just wake an idle worker. Any candidate still needs all
+    // threads to check unresolved transports, directory locks and ordering.
+    if (!this.store.mayHaveQueuedRuns()) return;
     const threads = this.store.list('thread').reverse();
     const candidates = threads.flatMap(thread => {
       // An MCP child is a continuation of a running DSH turn. Only the exact

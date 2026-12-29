@@ -102,7 +102,9 @@ export class AgentWork {
   // redact the small projection again against the current secret set.
   responseJSON() {
     const { db, vault } = this.store;
-    const encode = data => JSON.stringify(vault.redact(data));
+    // The projection consists only of plain JSON. With no active secrets,
+    // encoding can consume it directly without copying every field first.
+    const encode = data => JSON.stringify(vault.secrets.size ? vault.redact(data) : data);
     if (db.isTransaction !== false) return encode(this.list());
     const { writes, commits } = this.version.get();
     const prior = this.#projection;

@@ -38,6 +38,16 @@ function matrixAgentProcessAbsent(pid) {
   });
 }
 
+// A historical event with type "queued" is not itself a queued run.
+// Include escaped Unicode and nonstandard rows conservatively. SQLite
+// compacts whitespace in imported arrays without changing their contents.
+const possibleQueue = String.raw`kind='thread' AND (
+  instr(body, '\u') > 0 OR CASE
+    WHEN instr(body, '"queued"') = 0 THEN 0
+    WHEN json_valid(body) THEN instr(json(body), '"status":"queued"') > 0
+    ELSE 1 END
+)`;
+
 // SQLite owns the durable queue, transcripts, decisions, and immutable deliverables.
 // A separate rollback-journal SQLite connection holds an OS-backed exclusive lock
 // for the entire worker lifetime. Never unlink its inode: process death releases it.
@@ -98,6 +108,8 @@ export class PersonalStore {
         } catch (error) { this.db.exec('ROLLBACK'); throw error; }
       }
       this.db.exec('CREATE INDEX IF NOT EXISTS documents_thread ON documents(kind,thread_id);');
+      this.db.exec(`CREATE INDEX IF NOT EXISTS documents_possible_queue ON documents(kind) WHERE ${possibleQueue}`);
+      this.possibleQueue = this.db.prepare(`SELECT 1 FROM documents WHERE ${possibleQueue} LIMIT 1`);
       // Recheck under the exclusive worker lock before starting recovery,
       // approval polling or any other process that can send on a stored binding.
       if (connectorFree && hasNativeBindings(this.db)) throw new Error('Native registrations require a compatibility workspace');
@@ -294,6 +306,10 @@ export class PersonalStore {
         message.runId === prior.id && message.role === 'assistant' && message.text?.trim() && message.recipientIds?.includes(run.contactId))) return 'missing_result';
     }
     return waiting ? 'waiting' : 'ready';
+  }
+
+  mayHaveQueuedRuns() {
+    return Boolean(this.possibleQueue.get());
   }
 
   nextQueuedRun(thread, eligible = () => true) {
