@@ -114,3 +114,14 @@ it("names what an append cannot carry to the task", () => {
   expect(appendScopeNote([])).toBeNull();
   expect(appendScopeNote(["附件"])).toContain("附件");
 });
+
+it("distinguishes legacy staged plans from supplements and preserves an explicit empty plan", () => {
+  const chat = taskThread([
+    { id: "a", messageId: "m1", status: "queued", groupTask: { step: 1 } },
+    { id: "b", messageId: "m2", status: "queued" },
+  ]);
+  expect(supplementState(chat, message("m1"))?.state).toBe("queued");
+  delete chat.taskTeam!.runIds;
+  expect(supplementState(chat, message("m1"))).toBeNull();
+  expect(supplementState(chat, message("m2"))?.state).toBe("queued");
+});

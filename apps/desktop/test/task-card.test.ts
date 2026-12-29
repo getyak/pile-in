@@ -1,6 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
 import { setActiveLocale } from "../../personal/src/i18n";
-import { taskCardState } from "../../personal/src/task-card";
+import { taskCardState, type TaskCardRun } from "../../personal/src/task-card";
+import { taskLifecycle } from "../../personal/src/task-lifecycle";
 import type { Contact, Decision, Thread } from "../../personal/src/types";
 
 // The copy follows the active language, so every case states which language it asserts.
@@ -98,6 +99,85 @@ it("reports a remote result that still needs checking instead of a finished task
   expect(state.phase).toBe("needs-check");
   expect(state.status).toBe("需核查");
   expect(state.steps[1]).toMatchObject({ state: "check", text: "需核查" });
+});
+
+it("distinguishes ready for review from an owner ending a partial task", () => {
+  const ready = team({ runs: settledRuns() });
+  expect(taskCardState({ team: ready, contacts })).toMatchObject({ phase: "ready", status: "待验收" });
+  expect(taskLifecycle(ready)).toMatchObject({ completed: 2, total: 2, canFinish: true });
+  const partial = team({
+    runs: [ready.runs[0], { ...ready.runs[1], status: "cancelled" }],
+    taskTeam: { ...ready.taskTeam!, finishedAt: "2026-12-09T01:30:00Z", outcome: "partial" },
+  });
+  expect(taskCardState({ team: partial, contacts })).toMatchObject({ phase: "finished", status: "已结束" });
+  expect(taskLifecycle(partial)).toMatchObject({ completed: 1, total: 2, canFinish: false });
+});
+
+it("follows the first eligible queued step, never its dependent", () => {
+  const runs = team().runs.map(run => ({ ...run, status: "queued" as const }));
+  const state = taskCardState({ team: team({ runs: [runs[1], runs[0]] }), contacts });
+  expect(state).toMatchObject({ phase: "running", currentRunId: "run1" });
+  expect(state.steps[1].text).toBe("等待前序完成");
+  const blocked = team({ runs: [{ ...runs[0], status: "failed" }, runs[1]] });
+  expect(taskCardState({ team: blocked, contacts })).toMatchObject({ phase: "blocked", currentRunId: "run1" });
+  expect(taskLifecycle(blocked).canFinish).toBe(false);
+});
+
+it.each(["blocked", "failed", "cancelled"] as const)("surfaces a %s step for the owner to handle or end", status => {
+  const original = team();
+  const stopped = team({ runs: [original.runs[0], { ...original.runs[1], status }] });
+  const state = taskCardState({ team: stopped, contacts });
+  expect(state).toMatchObject({ phase: "blocked", status: "受阻", currentRunId: "run2" });
+  expect(state.steps[1].state).toBe("stopped");
+  expect(taskLifecycle(stopped).canFinish).toBe(true);
+});
+
+it("keeps a stopping run out of the working and waiting copy, even before it settles", () => {
+  const current = team();
+  current.runs[1].cancelPending = true;
+  const state = taskCardState({ team: current, contacts });
+  expect(state).toMatchObject({ phase: "running", currentRunId: "run2", status: "正在确认停止" });
+  expect(state.steps[1].text).toBe(state.status);
+  expect(taskLifecycle(current).canFinish).toBe(false);
+});
+
+it("separates pending decisions from a request for input", () => {
+  const waiting = team({ runs: settledRuns() });
+  waiting.runs[1].status = "needs_input";
+  expect(taskCardState({ team: waiting, contacts })).toMatchObject({ phase: "needs-input", currentRunId: "run2" });
+  const pending = team({ runs: settledRuns(), decisions: [{ ...decision, state: "pending" }] });
+  expect(taskCardState({ team: pending, contacts }).phase).toBe("pending");
+  for (const task of [waiting, pending]) expect(taskLifecycle(task).canFinish).toBe(false);
+});
+
+it("counts only the original steps while a plain or staged follow-up prevents finishing", () => {
+  const followUps: TaskCardRun[] = [
+    { id: "plain", status: "running" },
+    { ...team().runs[1], id: "staged", status: "queued" },
+  ];
+  for (const followUp of followUps) {
+    const task = { ...team(), runs: [...settledRuns(), followUp] };
+    const state = taskCardState({ team: task, contacts });
+    expect(state).toMatchObject({ phase: "running", currentRunId: followUp.id });
+    expect(state.steps.map(step => step.runId)).toEqual(["run1", "run2"]);
+    expect(taskLifecycle(task)).toMatchObject({ completed: 2, total: 2, canFinish: false, label: "task.status.followUp" });
+  }
+});
+
+it("separates reconciliation warnings from the server's finish gate on follow-ups", () => {
+  const task = { ...team(), runs: [...settledRuns(), { id: "extra", status: "cancelled" as const, stopUnconfirmed: true }] };
+  expect(taskCardState({ team: task, contacts })).toMatchObject({ phase: "needs-check", currentRunId: "extra" });
+  expect(taskLifecycle(task).canFinish).toBe(true);
+  const uncertain = { ...task, runs: [...settledRuns(), { id: "extra", status: "cancelled" as const, requiresReconciliation: true }] };
+  expect(taskLifecycle(uncertain)).toMatchObject({ phase: "needs-check", canFinish: false });
+});
+
+it("uses group steps on legacy teams and never declares an incomplete projection ready", () => {
+  const legacy = { ...team(), taskTeam: { sourceThreadId: "origin" }, runs: settledRuns() };
+  expect(taskLifecycle(legacy)).toMatchObject({ phase: "ready", completed: 2, total: 2 });
+  expect(taskLifecycle({ ...legacy, runs: [] }).phase).toBe("blocked");
+  const missing = team({ runs: settledRuns().slice(0, 1) });
+  expect(taskLifecycle(missing)).toMatchObject({ phase: "blocked", completed: 1, total: 2 });
 });
 
 it("follows the active language", () => {

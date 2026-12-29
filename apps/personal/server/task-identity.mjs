@@ -1,3 +1,10 @@
+// Before task teams recorded explicit plan IDs, every staged run counted as a step.
+// Keep the stored shape untouched. In particular, an explicit empty list stays empty.
+export function taskPlanRunIds(thread) {
+  if (!thread.taskTeam) return [];
+  return thread.taskTeam.runIds ?? thread.runs.filter(run => run.groupTask).map(run => run.id);
+}
+
 // One task can be written down twice: a proposal that still waits for the owner, and a team the owner built by hand from the same chat.
 // They describe the same work when the group name and every step's owner and instruction match.
 const planKey = thread => (thread.taskTeam?.runIds || []).map(id => (thread.runs || []).find(run => run.id === id)).filter(Boolean)

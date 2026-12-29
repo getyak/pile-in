@@ -28,7 +28,8 @@ import { discoverMCP, initializeMCP, inspectMCPEndpoint, readMCPCatalog } from '
 import { agentPair } from './agent-direct.mjs';
 import { FriendOperations } from './friend-operations.mjs';
 import { ChatTools } from './chat-tools.mjs';
-import { currentTaskTeam, isOpenTaskTeamFor } from './task-identity.mjs';
+import { currentTaskTeam } from './task-identity.mjs';
+import { AgentWork } from './agent-work.mjs';
 import { MCPAccess, quickMCPBinding } from './mcp-access.mjs';
 import { NangoConnections } from './nango.mjs';
 import { MCPOAuth } from './mcp-oauth.mjs';
@@ -179,39 +180,6 @@ function connectionView(connection) {
     capabilities: connection.type === 'a2a' ? ['message/send', 'tasks/get'] : ['tools/list', 'approved tools/call'] };
 }
 
-// The work list projects what one task card reads, never a whole chat history: pinned deliveries, group runs and pending decisions only.
-// A card reads a decision's shape, not its payload: the owner already has the full record in the chat.
-const decisionCardView = decision => ({ id: decision.id, state: decision.state, title: decision.title, createdAt: decision.createdAt });
-const proposalCardView = decision => ({ ...decisionCardView(decision), decision: decision.decision ? { choice: decision.decision.choice } : null,
-  ...(decision.taskTeamDraft ? { taskTeamDraft: { title: decision.taskTeamDraft.title,
-    steps: (decision.taskTeamDraft.steps || []).map(step => ({ contactId: step.contactId, instruction: step.instruction })) } } : {}) });
-
-function taskTeamWorkView(thread) {
-  const pins = thread.taskTeam.deliveries || [];
-  const pinnedArtifacts = new Set(pins.map(pin => pin.artifactId));
-  const pinnedMessages = new Set(pins.map(pin => pin.messageId).filter(Boolean));
-  const clip = (text, max) => (typeof text === 'string' && text.length > max ? text.slice(0, max) + '…' : text);
-  return {
-    id: thread.id, title: thread.title, updatedAt: thread.updatedAt,
-    taskTeam: { sourceThreadId: thread.taskTeam.sourceThreadId, sourceMessageId: thread.taskTeam.sourceMessageId ?? null,
-      // A team saved before runIds existed keeps that absence, so the list and the card filter its steps the same way.
-      ...(Array.isArray(thread.taskTeam.runIds) ? { runIds: thread.taskTeam.runIds } : {}), ...(thread.taskTeam.finishedAt ? { finishedAt: thread.taskTeam.finishedAt } : {}),
-      ...(thread.taskTeam.outcome ? { outcome: thread.taskTeam.outcome } : {}),
-      deliveries: pins.map(pin => ({ runId: pin.runId, step: pin.step, artifactId: pin.artifactId, messageId: pin.messageId ?? null, at: pin.at })) },
-    runs: thread.runs.filter(run => run.groupTask).map(run => ({ id: run.id, status: run.status, contactId: run.contactId,
-      ...(run.contactSnapshot ? { contactSnapshot: { id: run.contactSnapshot.id, name: run.contactSnapshot.name } } : {}),
-      groupTask: run.groupTask, ...(run.progress ? { progress: { phase: run.progress.phase, text: clip(run.progress.text, 200), updatedAt: run.progress.updatedAt } } : {}),
-      ...(run.requiresReconciliation ? { requiresReconciliation: true } : {}), ...(run.stopUnconfirmed ? { stopUnconfirmed: true } : {}),
-      ...(run.error ? { error: clip(run.error, 200) } : {}) })),
-    messages: thread.messages.filter(message => pinnedMessages.has(message.id) || (message.artifactId && pinnedArtifacts.has(message.artifactId)))
-      .map(message => ({ id: message.id, artifactId: message.artifactId, text: clip(message.text, 400),
-        attachments: (message.attachments || []).map(attachment => ({ name: attachment.name })) })),
-    artifacts: thread.artifacts.filter(artifact => pinnedArtifacts.has(artifact.id))
-      .map(artifact => ({ id: artifact.id, title: artifact.title, createdAt: artifact.createdAt })),
-    decisions: thread.decisions.filter(decision => decision.state === 'pending').map(decision => decisionCardView(decision)),
-  };
-}
-
 export async function createPersonalServer(options = {}) {
   const build = { ref: String(options.buildRef || process.env.PERSONAL_BUILD_REF || 'development').slice(0, 200), serverFiles: {} };
   for (const filename of [...copiedRuntimeFiles, ...bundledRuntimeFiles]) {
@@ -350,6 +318,7 @@ export async function createPersonalServer(options = {}) {
   creation.artifacts.recover(); creation.runtime.recover();
   const artifactAPI = new ArtifactAPI(creation, () => worker.kick());
   const materialAPI = new MaterialAPI(creation);
+  const agentWork = new AgentWork(store);
   const providerApprovals = new ProviderApprovals(store, messenger, notify, () => worker.kick(), options.providerApprovals);
   const decisions = worker.decisions;
   const presets = options.toolPresets || TOOL_PRESETS;
@@ -1472,44 +1441,12 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'GET' && path === '/api/approvals') return json(response, 200, { approvals: decisions.read(), collaboration: creation.approvalInbox(), planDrafts: scheduler.pendingDrafts() });
       if (method === 'GET' && path === '/api/agent-plans') return json(response, 200, { plans: scheduler.overview() });
-      if (method === 'GET' && path === '/api/agent-work') {
-        const threads = store.list('thread');
-        const teams = threads.filter(thread => thread.taskTeam && thread.memberIds?.includes('self'));
-        const byTeam = new Map();
-        const tasks = teams.map(thread => {
-          const source = threads.find(item => item.id === thread.taskTeam.sourceThreadId);
-          // Only a temporary task team decision is this task's origin; an ordinary chat action may also point at the team thread.
-          const decision = source?.decisions.find(item => item.taskTeamDraft && item.result?.threadId === thread.id);
-          const receipt = source?.messages.find(message => message.taskTeamReceipt?.threadId === thread.id);
-          const task = { team: taskTeamWorkView(thread), decision: decision ? decisionCardView(decision) : undefined,
-            origin: { threadId: thread.taskTeam.sourceThreadId, ...(decision ? { decisionId: decision.id, decisionPending: decision.state === 'pending' } : {}),
-              ...(receipt ? { receiptMessageId: receipt.id } : {}) } };
-          byTeam.set(thread.id, task);
-          return task;
-        });
-        // A proposal that still waits for the owner has no team thread yet, but it is the same task.
-        for (const thread of threads.filter(item => item.memberIds?.includes('self'))) {
-          for (const decision of thread.decisions) {
-            if (!decision.taskTeamDraft || decision.state !== 'pending' || decision.result?.threadId) continue;
-            // The owner may already have built this team by hand while the proposal waited; then it is one task, not two.
-            const twin = teams.find(team => isOpenTaskTeamFor(team, thread, decision.taskTeamDraft, decision.createdAt));
-            const task = twin && byTeam.get(twin.id);
-            if (task && !task.origin.supersededProposalId) { task.origin.supersededProposalId = decision.id; continue; }
-            tasks.push({ team: null, decision: proposalCardView(decision), origin: { threadId: thread.id, decisionId: decision.id, decisionPending: true } });
-          }
-        }
-        return json(response, 200, { tasks, seen: store.list('agent_work_seen').map(item => item.id) });
-      }
+      if (method === 'GET' && path === '/api/agent-work') return json(response, 200, agentWork.list());
       if (method === 'POST' && path === '/api/agent-work/seen') {
         const body = await readJSON(request);
         if (Object.keys(body).some(key => key !== 'artifactId')) invalid(t('servercore.workspace.agentWorkFields'));
         if (typeof body.artifactId !== 'string' || !body.artifactId) invalid(t('servercore.workspace.agentWorkIdRequired'));
-        // Only a delivery the task pinned counts: an intermediate draft is not something the owner has been shown.
-        const visible = store.list('thread').some(thread => thread.taskTeam && thread.memberIds?.includes('self') &&
-          (thread.taskTeam.deliveries || []).some(pin => pin.artifactId === body.artifactId));
-        if (!visible) throw new APIError(404, 'not_found', t('servercore.workspace.deliveryNotFound'));
-        store.put('agent_work_seen', { id: body.artifactId, seenAt: now() });
-        return json(response, 200, { seen: true });
+        return json(response, 200, agentWork.markSeen(body.artifactId));
       }
       if (method === 'POST' && (match = path.match(/^\/api\/chats\/([A-Za-z0-9_-]+)\/(task-team|finish-task-team|acknowledge-task-team-stop)$/))) {
         const [, threadId, action] = match, body = await readJSON(request);

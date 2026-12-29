@@ -1,6 +1,6 @@
 import { t } from './i18n.mjs';
 import { APIError, terminal } from './store.mjs';
-import { currentTaskTeam } from './task-identity.mjs';
+import { currentTaskTeam, taskPlanRunIds } from './task-identity.mjs';
 import { isProcessingRunStatus } from './run-phase.mjs';
 
 const SELF = 'self';
@@ -26,7 +26,7 @@ function currentRound(team) {
 
 // The message that opened the task carries the plan itself; its runs are the plan's own steps, not a supplement.
 function planMessage(thread, message) {
-  const planRunIds = thread.taskTeam?.runIds || [];
+  const planRunIds = taskPlanRunIds(thread);
   const own = thread.runs.filter(run => run.messageId === message.id);
   return own.length > 0 && own.every(run => planRunIds.includes(run.id));
 }

@@ -50,3 +50,9 @@ export function isLiveRunStatus(value) {
 export function isOpenRunStatus(value) {
   return typeof value === 'string' && openRunStatuses.has(value);
 }
+
+// Every run in the thread, including a follow-up outside the original plan,
+// must settle before the owner can finish a task team.
+export function blocksTaskTeamFinish(run) {
+  return isOpenRunStatus(run.status) || Boolean(run.cancelPending || run.requiresReconciliation);
+}

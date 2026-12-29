@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUN_STATUSES, TERMINAL_RUN_PHASES, RUN_ACTIVITY_PHASES, RUN_PROCESSING_STATUSES, RUN_ACTIVE_STATUSES, RUN_LIVE_STATUSES, RUN_OPEN_STATUSES,
-  isRunStatus, isTerminalRunPhase, isRunActivityPhase, isProcessingRunStatus, isActiveRunStatus, isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
+  blocksTaskTeamFinish, isRunStatus, isTerminalRunPhase, isRunActivityPhase, isProcessingRunStatus, isActiveRunStatus, isLiveRunStatus, isOpenRunStatus } from './run-phase.mjs';
 
 const personalRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const canonicalPhaseModule = join(personalRoot, 'server', 'run-phase.mjs');
@@ -134,4 +134,12 @@ test('production code does not hand-maintain processing, active, live or open ru
     }
   }
   assert.deepEqual(offenders, []);
+});
+
+test('task finish includes all open runs and unresolved effects retained by terminal runs', () => {
+  for (const status of RUN_STATUSES) {
+    assert.equal(blocksTaskTeamFinish({ status }), isOpenRunStatus(status));
+    assert.equal(blocksTaskTeamFinish({ status, cancelPending: true }), true);
+    assert.equal(blocksTaskTeamFinish({ status, requiresReconciliation: true }), true);
+  }
 });

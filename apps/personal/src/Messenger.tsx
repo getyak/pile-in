@@ -112,9 +112,9 @@ import { MyProfile } from "./MyProfile";
 import { ApprovalSource } from "./ApprovalSource";
 import { SentAgentRequests } from "./SentAgentRequests";
 import { ApprovalInboxRow, approvalEmptyText, ApprovalModes } from "./ApprovalInbox";
-import { AgentWorkPanel, useAgentWork } from "./AgentWorkPanel";
+import { AgentWorkDetail, AgentWorkPanel, useAgentWork } from "./AgentWorkPanel";
 import { appendActions, appendBlocked, appendScopeLimits, appendScopeNote, appendText, claimAppend, type AppendClaim, type AppendOptions } from "./append-options";
-import { agentWorkCounts, agentWorkRows, lookupAgentWorkRow, type AgentWorkRow } from "./agent-work";
+import { agentWorkCounts, lookupAgentWorkDelivery, lookupAgentWorkRow, type AgentWorkRow } from "./agent-work";
 import { approvalInboxItems, approvalOperationKey, filterApprovalInbox, isWorkspaceApproval, unresolvedApproval, type ApprovalMode, type ApprovalScreenMode } from "./approval-inbox";
 import { useI18n } from "./use-i18n";
 import { relationshipApprovals, RelationshipApprovalDetail, type CollaborationApprovals } from "./RelationshipApprovals";
@@ -452,9 +452,9 @@ function Messenger() {
   const [approvalMode, setApprovalMode] = useState<ApprovalScreenMode>("pending");
   const showingWork = screen === "approvals" && approvalMode === "work";
   const [workSearch, setWorkSearch] = useState("");
-  const agentWork = useAgentWork(data);
-  const agentWorkRowList = agentWorkRows(agentWork.tasks, contacts, agentWork.seen);
-  const agentWorkNeedsYou = agentWorkCounts(agentWorkRowList).needsYou;
+  const agentWork = useAgentWork(contacts, workSearch, showingWork);
+  const agentWorkNeedsYou = agentWorkCounts(agentWork.rows).needsYou;
+  const [workBusy, setWorkBusy] = useState(false);
   const [mobileDetail, setMobileDetail] = useState(() => Boolean(selectedId() || new URL(location.href).searchParams.get("artifact")));
   const [compact, setCompact] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   useEffect(() => {
@@ -1164,30 +1164,40 @@ function Messenger() {
     setWorkJump(undefined);
   }, [workJump, thread?.id]);
   // A withdrawn or rescoped task may no longer be reachable, so read the list again before following a stale row.
-  const currentAgentWorkRow = async (teamId: string) => lookupAgentWorkRow(await agentWork.reload(), contacts, teamId);
-  const openAgentWork = async (row: AgentWorkRow) => {
+  const followAgentWork = async (row: AgentWorkRow, artifactId?: string, openTeam = false) => {
+    if (workBusy) return;
+    setWorkBusy(true);
     cancelNotificationRouting();
-    const lookup = await currentAgentWorkRow(row.teamId);
-    if (lookup.status !== "found") { setError(lookup.status === "unavailable" ? translate("messenger.error.work.unavailable") : translate("messenger.error.work.taskGone")); return; }
-    const current = lookup.row;
-    void openThread(current.target.threadId);
-    const id = current.target.decisionId || current.target.messageId;
-    if (id) setWorkJump({ threadId: current.target.threadId, id });
+    try {
+      const fresh = lookupAgentWorkRow(await agentWork.reload(), contacts, row.teamId);
+      if (!approvalViewStillCurrent()) return;
+      if (fresh.status === "unavailable") { setError(translate("messenger.error.work.unavailable")); return; }
+      if (artifactId) {
+        const delivery = lookupAgentWorkDelivery(fresh, artifactId);
+        if (!delivery) { setError(translate("messenger.error.work.deliveryGone")); return; }
+        await readTaskDelivery(delivery, approvalViewStillCurrent);
+        return;
+      }
+      if (fresh.status !== "found") { setError(translate("messenger.error.work.taskGone")); return; }
+      const target = openTeam ? { threadId: fresh.row.teamId } : fresh.row.target;
+      void openThread(target.threadId);
+      const id = target.decisionId || target.messageId;
+      if (id) setWorkJump({ threadId: target.threadId, id });
+    } finally {
+      setWorkBusy(false);
+    }
   };
-  const readAgentWork = async (row: AgentWorkRow) => {
-    const lookup = await currentAgentWorkRow(row.teamId);
-    if (lookup.status !== "found") { setError(lookup.status === "unavailable" ? translate("messenger.error.work.unavailable") : translate("messenger.error.work.deliveryGone")); return; }
-    const delivery = lookup.row.unseen[0];
-    if (!delivery) { setError(translate("messenger.error.work.deliveryGone")); return; }
-    await readTaskDelivery(delivery);
-  };
-  const readTaskDelivery = async (delivery: TaskCardDelivery) => {
+  const workActions = { busy: workBusy, onOpen: followAgentWork, onRead: followAgentWork };
+  const readTaskDelivery = async (delivery: TaskCardDelivery, isCurrent = () => mounted.current) => {
     try {
       const opened = await api<{ report?: Artifact }>("/library/materials/open", { id: delivery.materialId });
-      if (!opened.report) throw new Error(translate("messenger.error.delivery.unopenable"));
-      void agentWork.markSeen(delivery.artifactId);
+      if (!isCurrent()) return;
+      if (opened.report?.id !== delivery.artifactId || opened.report.runId !== delivery.runId || typeof opened.report.body !== "string") {
+        throw new Error(translate("messenger.error.delivery.unopenable"));
+      }
       setReading(opened.report);
-    } catch (cause) { reportActionError(cause); }
+      void agentWork.markSeen(delivery.artifactId);
+    } catch (cause) { if (isCurrent()) reportActionError(cause); }
   };
   const handOffTaskDelivery = async (delivery: TaskCardDelivery) => {
     try {
@@ -2618,7 +2628,9 @@ function Messenger() {
         : refreshFeedback.state === "done" ? translate("messenger.refresh.done")
         : refreshFeedback.state === "failed" ? translate("messenger.refresh.failed") : ""}
     </p>
-    <NavigationRail onPlans={() => setPlanCenter(true)} ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
+    <NavigationRail work={{ selected: showingWork, count: agentWorkNeedsYou, open: () => {
+      switchScreen("approvals"); setApprovalMode("work"); setWorkSearch("");
+    } }} onPlans={() => setPlanCenter(true)} ownerContact={ownerContact} page={screen} owner={data?.workspace?.displayName || ownerContact?.name || translate("nav.me")}
       pending={pendingCount} unread={localUnread}
       friendsUnread={Boolean(friendsState?.devicePeers?.some(item => item.unread)) || directInbox.some(item => item.unread) || Boolean(friendInbox?.groupUnread.length) ||
         Boolean(conversationReading.enabled && effectiveReads?.some(item => item.manualUnread)) ||
@@ -2741,8 +2753,11 @@ function Messenger() {
         {directoryPage && accountRows}
         {agentPage && !localSource && agentGroup("offline", translate("contacts.directory.offline"), inactive)}
         {agentPage && !localSource && agentGroup("setup", translate("contacts.directory.setup"), setup)}
-        {showingWork && <AgentWorkPanel allRows={agentWorkRowList} search={workSearch} onClearSearch={clearListSearch}
-          loading={agentWork.loading} error={agentWork.error} onOpen={openAgentWork} onRead={readAgentWork} />}
+        {showingWork && <AgentWorkPanel {...workActions} work={agentWork} searching={Boolean(workSearch.trim())} onClearSearch={clearListSearch}
+          onSelect={id => {
+            clearApprovalSelection(); agentWork.select(id); setMobileDetail(true);
+            if (compact) requestAnimationFrame(() => document.getElementById("im-main")?.focus({ preventScroll: true }));
+          }} />}
         {screen === "approvals" && approvalMode !== "work" && shownApprovals.map(item => <ApprovalInboxRow key={item.key} entry={item}
           selected={selectedInboxItem?.key === item.key} select={() => { clearApprovalSelection(); setApprovalKey(item.key); setMobileDetail(true); }} />)}
         {screen === "approvals" && outgoingRequestsActor &&
@@ -2828,11 +2843,19 @@ function Messenger() {
           {contact.kind === "agent" && <details className="im-profile-info"><summary>{translate("messenger.contact.connectionSection")}</summary><dl><div><dt>{translate("messenger.contact.assistantUsed")}</dt><dd>{contact.providerName}</dd></div><div><dt>{translate("messenger.contact.nextUse")}</dt><dd>{contact.execution?.model || translate("messenger.contact.defaultModel")}{contact.execution?.thinking ? ` · ${contact.execution.thinking}` : ""}</dd></div><div><dt>{translate("approvals.thread.direct")}</dt><dd>{translate("messenger.contact.directChatValue")}</dd></div><div><dt>{translate("approvals.thread.group")}</dt><dd>{translate("messenger.contact.groupChatValue")}</dd></div></dl><button type="button" className="im-text-button" onClick={() => setPreferences(true)}>{translate("discovery.manageConnections")}<ChevronRight size={15} /></button></details>}
           {contact.kind === "human" && <p className="im-callout">{translate("messenger.contact.noNetworkYet")}</p>}
         </div>
-      </> : showingWork ? <div className="im-welcome">
-        <div className="im-welcome-toolbar">{focusControl}</div>
+      </> : showingWork && agentWork.selected && !agentWork.error ? <AgentWorkDetail key={agentWork.selected.teamId}
+        {...workActions} row={agentWork.selected} onTeam={row => void followAgentWork(row, undefined, true)} toolbar={<>
+          <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>
+          {focusControl}
+        </>} />
+      : showingWork ? <div className="im-welcome">
+        <div className="im-welcome-toolbar">
+          {compact && <IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>}
+          {focusControl}
+        </div>
         <div className="im-welcome-symbol"><ListChecks size={37} strokeWidth={1.4} aria-hidden="true" /></div>
         <h2>{translate("approvals.mode.work")}</h2>
-        <p>{translate("messenger.work.description")}</p>
+        <p>{agentWork.error || translate(agentWork.loading ? "task.work.loading" : workSearch.trim() ? "task.work.emptySearch" : "task.work.empty")}</p>
       </div> : screen === "approvals" && selectedVisitor ? <>
         <header className="im-header"><IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>{focusControl}<strong>{translate("messenger.approvals.visitorTitle")}</strong></header>
         <div className="im-approval-content"><VisitorApproval key={selectedVisitor.requestId} request={selectedVisitor} refresh={visitorApprovals.refresh} onResolved={onApprovalResolved} /></div>
@@ -3006,6 +3029,7 @@ function Messenger() {
           onOpen={id => { if (timeline.current) setPinJump({ id, threadId: thread.id, timeline: timeline.current }); }} />}
         {thread?.taskTeam && <TaskTeamProgress key={thread.id} thread={thread} onUpdated={saved => {
           setThread(saved); rememberThread(saved);
+          void agentWork.reload();
           if (saved.taskTeam?.finishedAt) openThread(saved.taskTeam.sourceThreadId);
           void refresh();
         }} />}
@@ -3335,7 +3359,7 @@ function Messenger() {
       }}
         managedAvailable={Boolean(managedMatrixProfile)} connectManaged={managedMatrix.connect} />}
       onWelcome={() => { setAgentActivity(undefined); setPreferences(false); currentId.current = null; setSelected(null); setFriendsChat(undefined); setOwnedWorkspace(undefined); setThread(null); setScreen("chats"); setMobileDetail(true); const url = new URL(location.href); url.searchParams.delete("thread"); url.searchParams.delete("artifact"); url.searchParams.delete("revision"); url.searchParams.delete("material"); url.hash = ""; history.replaceState(null, "", url); if (guideThreadId) { openThread(guideThreadId, false); setOpenGuidePins(guideThreadId); } }} onClose={() => { setPreferences(false); refreshSafely(); }} />}
-    {reading && <Reader artifact={reading} sources={thread?.messages.flatMap(m => m.attachments || []) || []} onClose={() => setReading(null)} />}
+    {reading && <Reader key={reading.id} artifact={reading} sources={thread?.artifacts.some(item => item.id === reading.id) ? thread.messages.flatMap(m => m.attachments || []) : []} onClose={() => setReading(null)} />}
     {source && <Modal title={source.name} className="reader-modal" onClose={() => setSource(null)}>{sourcePreview?.materialId && <div className="library-preview-toolbar"><CommittedMaterialActions key={sourcePreview.materialId} id={sourcePreview.materialId} onOpenArtifact={openArtifact} onChanged={refreshLibrary} /></div>}<div className="reader-scroll">{source.media ? <ChatAttachmentContent key={source.media.id} attachment={{ ...source, media: source.media }} /> : <RichText text={source.text} reading />}</div></Modal>}
   </div></ForwardProvider>;
 }

@@ -43,7 +43,9 @@ export function Reader({
   onClose: () => void;
 }) {
   useI18n();
-  const [body, setBody] = useState<string | null>(null);
+  // An authorized material open already returned the pinned report. Avoid a second, unscoped read.
+  const [fetched, setFetched] = useState<{ id: string; text: string }>();
+  const body = artifact.body ?? (fetched?.id === artifact.id ? fetched.text : null);
   const [error, setError] = useState("");
   const [sourceError, setSourceError] = useState("");
   const [large, setLarge] = useState(storage.get("large-type", false));
@@ -53,10 +55,11 @@ export function Reader({
   const desktop = desktopBridge();
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (artifact.body !== undefined) return;
     let current = true;
     api<Artifact>(`/artifacts/${artifact.id}`)
       .then((result) => {
-        if (current) setBody(result.body ?? "");
+        if (current) setFetched({ id: artifact.id, text: result.body ?? "" });
       })
       .catch((e) => {
         if (current) setError(errorText(e));
@@ -64,7 +67,7 @@ export function Reader({
     return () => {
       current = false;
     };
-  }, [artifact.id]);
+  }, [artifact.id, artifact.body]);
   useEffect(() => {
     if (body !== null && scroll.current)
       scroll.current.scrollTop = storage.get(`reader.${artifact.id}`, 0);

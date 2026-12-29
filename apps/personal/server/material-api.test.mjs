@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPersonalServer } from './index.mjs';
+import { AgentWork } from './agent-work.mjs';
 import { bindChatAttachments, stageChatAttachment } from './chat-attachments.mjs';
 import { PersonalStore, digest } from './store.mjs';
 
@@ -428,4 +429,148 @@ test('agent work keeps a proposal apart from a team that is not the same task', 
     'proposal:dec_twin_b', 'thr_neg_approved', 'thr_neg_name', 'thr_neg_step', 'thr_neg_twin']);
   assert.equal(listed.body.tasks.find(task => task.team?.id === 'thr_neg_twin').origin.supersededProposalId, 'dec_twin_a');
   assert.equal(listed.body.tasks.filter(task => task.origin.supersededProposalId).length, 1);
+});
+
+test('agent work exposes follow-up blockers without turning extra turns into steps or revealing their content', async t => {
+  const f = await fixture(t);
+  const store = f.app.store;
+  const source = thread('thr_append_source', 'Source');
+  const team = thread('thr_append_team', 'Review', { kind: 'group', version: 1 });
+  store.put('thread', source);
+  const delivery = savedReply(store, team, { runId: 'run_plan' });
+  team.runs[0].groupTask = { instruction: 'Outline', step: 1, total: 1, prerequisiteRunIds: [] };
+  team.taskTeam = { sourceThreadId: source.id, runIds: ['run_plan'],
+    deliveries: [{ runId: 'run_plan', step: 1, artifactId: delivery.id, messageId: 'msg_run_plan', at: stamp }] };
+  team.runs.push({ id: 'run_settled', status: 'completed' });
+  const followUp = { id: 'run_extra', contactId: 'private-contact', contactSnapshot: { name: 'private-name' },
+    progress: { text: 'private-progress' }, error: 'private-error', externalTaskId: 'private-task' };
+  const finish = () => f.request('chats/' + team.id + '/finish-task-team', { clientId: 'finish-append' });
+  for (const state of [
+    { status: 'needs_input' },
+    { status: 'unknown' },
+    { status: 'cancelled', cancelPending: true },
+    { status: 'blocked', stopUnconfirmed: true, requiresReconciliation: true },
+  ]) {
+    team.runs[2] = { ...followUp, ...state };
+    store.put('thread', team);
+    const listed = await f.request('agent-work');
+    const projected = listed.body.tasks[0].team;
+    assert.deepEqual(projected.taskTeam.runIds, ['run_plan']);
+    assert.deepEqual(projected.runs[0].groupTask, team.runs[0].groupTask);
+    assert.deepEqual(projected.runs.slice(1), [{ id: 'run_extra', ...state }]);
+    assert.equal((await finish()).status, 409);
+  }
+  team.runs[2].requiresReconciliation = false;
+  team.runs[2].stopUnconfirmed = false;
+  store.put('thread', team);
+  assert.equal((await f.request('agent-work')).body.tasks[0].team.runs.length, 1);
+  const finished = await finish();
+  assert.equal(finished.status, 200);
+  assert.equal(finished.body.taskTeam.outcome, 'completed');
+});
+
+test('agent work read receipts stay scoped to the visible pinned report and its original audience', async t => {
+  const f = await fixture(t);
+  const store = f.app.store;
+  const team = thread('thr_scope_team', 'Review', { kind: 'group' });
+  const source = thread('thr_scope_source', 'Source', { memberIds: ['agent_example'] });
+  source.decisions.push({ id: 'dec_removed', state: 'decided', title: 'private-source', taskTeamDraft: {}, result: { threadId: team.id } });
+  store.put('thread', source);
+  const delivery = savedReply(store, team, { runId: 'run_scope' });
+  const pin = { runId: 'run_scope', step: 1, artifactId: delivery.id, messageId: 'msg_run_scope', at: stamp };
+  team.taskTeam = { sourceThreadId: source.id, runIds: ['run_scope'], deliveries: [pin] };
+  store.put('thread', team);
+  const mark = () => f.request('agent-work/seen', { artifactId: delivery.id });
+  assert.equal((await mark()).status, 200);
+  assert.equal((await mark()).status, 200);
+  const listed = (await f.request('agent-work')).body;
+  assert.deepEqual(listed.seen, [delivery.id]);
+  assert.deepEqual(listed.tasks[0].origin, { threadId: source.id });
+  assert.equal(listed.tasks[0].decision, undefined);
+
+  const hidden = async () => {
+    const list = (await f.request('agent-work')).body;
+    assert.deepEqual(list.seen, []);
+    assert.deepEqual(list.tasks[0].team.taskTeam.deliveries, []);
+    assert.deepEqual(list.tasks[0].team.messages, []);
+    assert.deepEqual(list.tasks[0].team.artifacts, []);
+    assert.equal((await mark()).status, 404);
+  };
+  // The canonical report can disagree with an older copy on the thread.
+  const report = store.get('artifact', delivery.id);
+  store.put('artifact', { ...report, runId: 'other_author' });
+  await hidden();
+  store.put('artifact', report);
+  pin.runId = 'other_author';
+  store.put('thread', team);
+  await hidden();
+  pin.runId = 'run_scope';
+  pin.messageId = 'other_message';
+  store.put('thread', team);
+  await hidden();
+  pin.messageId = 'msg_run_scope';
+  team.messages[0].recipientIds = ['agent_example'];
+  store.put('thread', team);
+  await hidden();
+  team.messages[0].recipientIds = ['self'];
+  store.put('thread', team);
+  store.put('contact', { id: 'agent_example', externalGuest: true });
+  await hidden();
+  store.put('contact', { id: 'agent_example', externalGuest: false });
+  assert.deepEqual((await f.request('agent-work')).body.seen, [delivery.id]);
+  team.memberIds = ['agent_example'];
+  store.put('thread', team);
+  assert.deepEqual((await f.request('agent-work')).body, { tasks: [], seen: [] });
+  assert.equal((await mark()).status, 404);
+});
+
+test('finishing a legacy team uses staged runs and links one receipt without inventing runIds', async t => {
+  const f = await fixture(t);
+  const store = f.app.store;
+  const source = thread('thr_old_plan_source', 'Source');
+  const team = thread('thr_old_plan_team', 'Review', { kind: 'group', version: 1 });
+  store.put('thread', source);
+  const delivery = savedReply(store, team, { runId: 'run_old_plan' });
+  team.runs[0].groupTask = { instruction: 'Outline', step: 1, total: 1, prerequisiteRunIds: [] };
+  team.runs.push({ id: 'run_extra', status: 'failed' });
+  team.taskTeam = { sourceThreadId: source.id, deliveries: [{ runId: 'run_old_plan', step: 1, artifactId: delivery.id, at: stamp }] };
+  store.put('thread', team);
+  const finish = () => f.request('chats/' + team.id + '/finish-task-team', { clientId: 'finish-legacy' });
+  const finished = await finish();
+  assert.equal(finished.status, 200);
+  assert.equal(finished.body.taskTeam.outcome, 'completed');
+  assert.equal((await finish()).status, 200);
+  const [task] = (await f.request('agent-work')).body.tasks;
+  assert.equal('runIds' in task.team.taskTeam, false);
+  assert.equal(task.team.messages[0].id, 'msg_run_old_plan');
+  const messages = store.get('thread', source.id).messages;
+  assert.equal(messages.length, 1);
+  assert.equal(task.origin.receiptMessageId, messages[0].id);
+  assert.equal(messages[0].taskTeamReceipt.artifactId, delivery.id);
+});
+
+test('agent work indexes existing task candidates and tracks later changes without treating text as a task', async t => {
+  const source = thread('thr_index_source', 'Source');
+  const proposal = { id: 'dec_index', state: 'pending', title: 'Plan', taskTeamDraft: { title: 'Review', steps: [] } };
+  source.decisions.push(proposal);
+  const f = await fixture(t, store => {
+    store.put('thread', source);
+    const unrelated = thread('thr_index_other', 'Unrelated');
+    unrelated.messages.push(message('msg_index', [], { text: 'A quoted "taskTeam" property' }));
+    store.put('thread', unrelated);
+  });
+  const store = f.app.store;
+  const work = new AgentWork(store);
+  const plan = store.db.prepare('EXPLAIN QUERY PLAN ' + work.candidates.sourceSQL).all();
+  assert.ok(plan.some(row => row.detail.includes('documents_agent_work')), JSON.stringify(plan));
+  const proposals = () => work.list().tasks.map(task => task.origin.decisionId);
+  assert.deepEqual(proposals(), [proposal.id]);
+  source.decisions = [];
+  store.put('thread', source);
+  assert.deepEqual(proposals(), []);
+  source.decisions.push(proposal);
+  store.put('thread', source);
+  assert.deepEqual(proposals(), [proposal.id]);
+  store.delete('thread', source.id);
+  assert.deepEqual(proposals(), []);
 });

@@ -64,6 +64,7 @@ flowchart TB
 | 联系人与会话 | `messenger.mjs`、`unread.mjs` | 采用关系、身份、成员可见范围、消息/运行快照、阅读位置。 |
 | 发现与引导 | `local-agents.mjs`、`agent-profiles.mjs`、`host-discovery.mjs`、`workspace-guide.mjs`、`agent-onboarding.mjs` | 配置投影、向导绑定、实际探测后生成角色建议、明确采用。 |
 | 执行与调度 | `runtime.mjs`、`agent-scheduler.mjs` | 接受后的执行身份、并发通道、流式正文、停止、核查和可选定时触发。 |
+| Agent 工作 | [AgentWork](../apps/personal/server/agent-work.mjs)、[列表读取](../apps/personal/src/agent-work-source.ts)、[任务阶段](../apps/personal/src/task-lifecycle.ts) | 从会话和资料索引读取任务，按交付 ID 记录已读。任务卡、工作列表和任务群共用阶段判断。实际执行仍归原 worker。 |
 | 连接与决定 | `integrations.mjs`、`native-services.mjs`、`decisions.mjs`、`decision-views.mjs`、`provider-approvals.mjs` | 连接身份、统一决定入口、受控派发授权、原服务回执和未知写入保护；原 worker 负责执行。 |
 | 聊天应用工具 | `chat-tools.mjs` | 本地和远端 Agent 共用联系人、聊天检索与具名操作策略；聊天操作在统一决定入口执行，保留源资料范围与每轮远端回执。 |
 | 群聊工具与 Nango | `mcp-access.mjs`、`nango.mjs` | 本机 Agent/聊天/工具范围、发现回执、具名 MCP 子申请，以及 Nango 限定会话与独立凭据。实际派发仍由 Decisions/PersonalWorker 持有。 |
@@ -72,6 +73,26 @@ flowchart TB
 | 共享词表与判定 | `local-agent-ids.mjs`、`local-harness.mjs`、`run-phase.mjs`、`loopback.mjs` | 本机 Agent ID/名称/路由正则与守卫由服务端、渲染器和桌面端共同导入；共享 Agent/scoped-tool 集合由服务端导入（渲染器导入共享 Agent 守卫），运行状态阶段由服务端和渲染器导入；回环判定在服务端用 `server/loopback.mjs`，渲染器/桌面用 `src/loopback.mjs` 的同义实现。 |
 
 上述文件均位于 `apps/personal/server`。固定调用接口和对象约束见[详细设计](detailed-design.md)与 [API 契约](api.md)。UI 由 `apps/personal/src` 共享，桌面和辅助 Web 的宿主适配各自保留。
+
+### 个人工作区的 Agent 工作
+
+```mermaid
+flowchart LR
+  Thread[任务群和来源会话] --> Index[SQLite 候选索引]
+  Index --> Work[AgentWork]
+  Materials[可见资料索引] --> Work
+  Work -->|工作列表| Feed[合并刷新和已读回执]
+  Feed --> State[任务阶段]
+  Thread -->|完整会话| State
+  State --> List[工作列表与详情]
+  State --> Card[原聊天卡片]
+  State --> Team[任务群进度]
+  List -->|原任务与交付 ID| Open[按当前权限打开资料]
+  Open -->|打开后标记已读| Work
+  Team -->|重试或结束| Messenger[原会话命令和回执]
+```
+
+索引和列表均可从工作区重建。列表仅保存每份交付的首次已读时间。任务步骤、授权和结束回执由原会话持有。客户端在前台定期刷新，重新进入工作页、回到前台或收到本地结束回执时刷新。后台读取合并，点击时若已有请求在途，等待其结束后再读一次。已确认的阅读回执会并入同时在途的旧快照，下一次完整读取以工作区返回的可见范围为准。详见[接口](api.md#agent-工作列表)和[交互](personal/approval-center.md#agent-工作)。
 
 ## 数据所有权
 

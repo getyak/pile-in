@@ -1,5 +1,5 @@
 import { t, type MessageId } from "@agentstudio/i18n";
-import { taskCardState, type TaskCardDelivery, type TaskCardProposal, type TaskCardTeam } from "./task-card";
+import { taskCardState, type TaskCardDelivery, type TaskCardState, type TaskCardProposal, type TaskCardTeam } from "./task-card";
 import type { Contact } from "./types";
 
 export type AgentWorkOrigin = { threadId: string; decisionId?: string; decisionPending?: boolean; receiptMessageId?: string; supersededProposalId?: string };
@@ -10,6 +10,7 @@ export type AgentWorkRow = {
   teamId: string;
   title: string;
   group: AgentWorkGroup;
+  card: TaskCardState;
   handler: string;
   detail: string;
   action: { kind: "answer" | "open" | "read"; label: string; artifactId?: string };
@@ -30,15 +31,11 @@ const rank = (row: AgentWorkRow) => (order.get(row.group) ?? 0) * 2 + (row.targe
 
 function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set<string>): AgentWorkRow | null {
   const state = taskCardState({ team: task.team ?? undefined, decision: task.decision, contacts });
-  const pending = task.team?.decisions.find(decision => decision.state === "pending");
-  const needsInput = task.team?.runs.find(run => run.status === "needs_input");
+  const pending = state.phase === "pending" ? task.team?.decisions.find(decision => decision.state === "pending") : undefined;
+  const needsInput = state.phase === "needs-input";
   const superseded = task.origin.supersededProposalId;
   const unseen = state.deliveries.filter(delivery => !seenIds.has(delivery.artifactId));
-  const group: AgentWorkGroup | null = task.origin.decisionPending || pending || needsInput || superseded || state.phase === "needs-check" ? "needs-you"
-    : state.phase === "running" ? "running"
-    : unseen.length ? "new-delivery" : null;
-  if (!group) return null;
-  const current = state.steps.find(step => step.state === "active") ?? state.steps.findLast(step => step.state === "waiting") ?? state.steps.at(-1);
+  const current = state.steps.find(step => step.runId === state.currentRunId);
   const teamId = task.team?.id || `proposal:${task.origin.decisionId}`;
   const originTarget = { threadId: task.origin.threadId, ...(task.origin.decisionId ? { decisionId: task.origin.decisionId } : {}),
     ...(task.origin.receiptMessageId ? { messageId: task.origin.receiptMessageId } : {}) };
@@ -47,31 +44,40 @@ function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set
   // A task the owner built by hand has no card in the chat it came from until it finishes.
   const hasOriginCard = Boolean(task.origin.decisionId || task.origin.receiptMessageId);
   const updatedAt = task.team?.updatedAt || task.decision?.createdAt || "";
-  if (group === "needs-you") {
-    const proposal = task.origin.decisionPending || !task.team;
-    const detail = proposal ? t("task.work.detail.confirmSplit")
-      : pending ? t("task.work.detail.decide", { title: clip(pending.title) })
-      : needsInput ? t("task.work.detail.answer")
-      : superseded ? t("task.work.detail.superseded")
-      : t("task.work.detail.needsCheck");
-    // Only a question the owner answers reads as an answer; the others point at the record that has to be checked.
-    const action = proposal ? { kind: "answer" as const, label: t("task.work.action.confirmSplit") }
-      : pending ? { kind: "answer" as const, label: t("task.work.action.decide") }
-      : needsInput ? { kind: "answer" as const, label: t("task.work.action.answer") }
-      : superseded ? { kind: "open" as const, label: t("task.work.action.viewProposal") }
-      : { kind: "open" as const, label: hasOriginCard ? t("task.work.action.viewCard") : t("task.work.action.openTeam") };
-    return { teamId, title: state.title, group, handler: t("timeline.sender.you"), detail, action,
-      target: task.team && (pending || needsInput) ? teamTarget : proposalTarget || (hasOriginCard ? originTarget : teamTarget), unseen, updatedAt };
+  const base = { teamId, title: state.title, card: state, unseen, updatedAt };
+  const cardTarget = hasOriginCard ? originTarget : teamTarget;
+  const view = hasOriginCard ? t("task.work.action.viewCard") : t("task.work.action.openTeam");
+  const owner = { ...base, group: "needs-you" as const, handler: t("timeline.sender.you") };
+  if (task.origin.decisionPending || !task.team) {
+    return { ...owner, detail: t("task.work.detail.confirmSplit"), target: originTarget,
+      action: { kind: "answer", label: t("task.work.action.confirmSplit") } };
   }
-  if (group === "running") {
-    const working = current && (current.state === "active" || current.state === "waiting");
-    return { teamId, title: state.title, group, handler: current?.name || t("timeline.run.assistant"), detail: working ? current.text : state.status,
-      action: { kind: "open", label: hasOriginCard ? t("task.work.action.viewCard") : t("task.work.action.openTeam") }, target: hasOriginCard ? originTarget : teamTarget, unseen, updatedAt };
+  if (pending || needsInput) {
+    return { ...owner, target: teamTarget,
+      detail: pending ? t("task.work.detail.decide", { title: clip(pending.title) }) : t("task.work.detail.answer"),
+      action: { kind: "answer", label: pending ? t("task.work.action.decide") : t("task.work.action.answer") } };
+  }
+  if (proposalTarget) {
+    return { ...owner, detail: t("task.work.detail.superseded"), target: proposalTarget,
+      action: { kind: "open", label: t("task.work.action.viewProposal") } };
+  }
+  if (state.phase === "needs-check") {
+    return { ...owner, detail: t("task.work.detail.needsCheck"), target: cardTarget, action: { kind: "open", label: view } };
+  }
+  if (state.phase === "blocked" || state.phase === "ready") {
+    // The retry and finish controls live on the team thread, never on the source proposal.
+    return { ...owner, handler: current?.name || owner.handler, detail: state.status, target: teamTarget, action: { kind: "open",
+      label: state.phase === "ready" ? t("task.work.action.review") : t("task.work.action.resolve") } };
+  }
+  if (state.phase === "running") {
+    return { ...base, group: "running", handler: current?.name || t("timeline.run.assistant"), detail: current?.text || state.status,
+      action: { kind: "open", label: view }, target: cardTarget };
   }
   const first = unseen[0];
   if (!first) return null;
-  return { teamId, title: state.title, group, handler: current?.name || t("timeline.run.assistant"), detail: t("task.work.detail.newDelivery", { title: clip(first.title) }),
-    action: { kind: "read", label: t("task.delivery.read"), artifactId: first.artifactId }, target: hasOriginCard ? originTarget : teamTarget, unseen, updatedAt };
+  return { ...base, group: "new-delivery", handler: first.author,
+    detail: t("task.work.detail.newDelivery", { title: clip(first.title) }),
+    action: { kind: "read", label: t("task.delivery.read"), artifactId: first.artifactId }, target: cardTarget };
 }
 
 // One task is one row, whichever chat it is followed from. The card and this list read the same state.
@@ -91,7 +97,8 @@ export function agentWorkRows(tasks: readonly AgentWorkTask[], contacts: readonl
 export function filterAgentWorkRows(rows: readonly AgentWorkRow[], search: string) {
   const query = search.trim().toLocaleLowerCase();
   if (!query) return rows;
-  return rows.filter(row => [row.title, row.handler, row.detail, ...row.unseen.map(delivery => delivery.title)]
+  return rows.filter(row => [row.title, row.handler, row.detail, row.card.status,
+    ...row.card.steps.map(step => step.name), ...row.card.deliveries.flatMap(delivery => [delivery.title, delivery.author])]
     .some(text => text.toLocaleLowerCase().includes(query)));
 }
 
@@ -100,6 +107,12 @@ export function lookupAgentWorkRow(fresh: { tasks: readonly AgentWorkTask[]; see
   if (!fresh) return { status: "unavailable" };
   const row = agentWorkRows(fresh.tasks, contacts, fresh.seen).find(item => item.teamId === teamId);
   return row ? { status: "found", row } : { status: "missing" };
+}
+
+// A refresh can change both the order and the unread subset. Never substitute the new first item.
+export function lookupAgentWorkDelivery(fresh: AgentWorkLookup, artifactId: string) {
+  if (fresh.status !== "found") return;
+  return fresh.row.card.deliveries.find(item => item.artifactId === artifactId);
 }
 
 export function withSeen(seen: readonly string[], artifactId: string) {

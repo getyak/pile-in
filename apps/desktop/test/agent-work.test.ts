@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { agentWorkCounts, agentWorkRows, filterAgentWorkRows, lookupAgentWorkRow, withSeen } from "../../personal/src/agent-work";
+import { agentWorkCounts, agentWorkRows, filterAgentWorkRows, lookupAgentWorkDelivery, lookupAgentWorkRow, withSeen } from "../../personal/src/agent-work";
 import { setActiveLocale } from "../../personal/src/i18n";
 import type { TaskCardProposal, TaskCardTeam } from "../../personal/src/task-card";
 import type { Contact } from "../../personal/src/types";
@@ -114,4 +114,48 @@ it("tells a failed re-read apart from a task that is gone", () => {
 it("clears a delivery hint once, and only for that delivery", () => {
   expect(withSeen(["a"], "b")).toEqual(["a", "b"]);
   expect(withSeen(["a", "b"], "b")).toEqual(["a", "b"]);
+});
+
+it.each(["failed", "blocked", "cancelled", "completed"])("routes a %s final step to owner review in the team", status => {
+  const row = agentWorkRows([{
+    team: team({ runs: team().runs.map(run => run.id === "run2" ? { ...run, status } : run) }),
+    origin: { threadId: "origin", decisionId: "original" },
+  }], contacts, [])[0];
+  expect(row).toMatchObject({ group: "needs-you", target: { threadId: "team" }, card: { phase: status === "completed" ? "ready" : "blocked" } });
+});
+
+it("does not name an agent waiting for a prerequisite as the current handler", () => {
+  const waiting = team({ runs: team().runs.map(run => ({ ...run, status: "queued" })) });
+  const rows = agentWorkRows([{ team: waiting, origin: { threadId: "origin" } }], contacts, []);
+  expect(rows[0]).toMatchObject({ handler: "张三", card: { currentRunId: "run1" } });
+  expect(filterAgentWorkRows(rows, "旅行助手")).toEqual(rows);
+});
+
+it("attributes the first unread delivery to its own step and never replaces a withdrawn delivery", () => {
+  const finished = team({ runs: team().runs.map(run => ({ ...run, status: "completed" })),
+    artifacts: [...team().artifacts, { id: "art2", title: "修订" }],
+    taskTeam: { ...team().taskTeam, finishedAt: "2026-12-09T02:00:00Z", outcome: "completed", deliveries: [
+      ...team().taskTeam!.deliveries!, { artifactId: "art2", step: 2, runId: "run2" },
+    ] } });
+  const fresh = { tasks: [{ team: finished, origin: { threadId: "origin" } }], seen: [] as string[] };
+  expect(lookupAgentWorkRow(fresh, contacts, "team")).toMatchObject({ row: { handler: "张三", action: { artifactId: "art1" } } });
+  fresh.seen.push("art1");
+  const changed = lookupAgentWorkRow(fresh, contacts, "team");
+  expect(changed).toMatchObject({ row: { handler: "旅行助手", action: { artifactId: "art2" } } });
+  expect(lookupAgentWorkDelivery(changed, "art1")?.runId).toBe("run1");
+  finished.taskTeam!.deliveries!.shift();
+  expect(lookupAgentWorkDelivery(lookupAgentWorkRow(fresh, contacts, "team"), "art1")).toBeUndefined();
+});
+
+it("keeps the follow-up author's identity when its step number repeats the original plan", () => {
+  const done = team({
+    runs: [...team().runs.map(run => ({ ...run, status: "completed" })),
+      { id: "extra", status: "completed", contactSnapshot: { name: "编辑" },
+        groupTask: { step: 1, total: 1, prerequisiteRunIds: [] } }],
+    artifacts: [{ id: "revision", title: "校对稿" }],
+    taskTeam: { ...team().taskTeam, outcome: "completed", finishedAt: "2026-12-09T02:00:00Z",
+      deliveries: [{ runId: "extra", step: 1, artifactId: "revision" }] },
+  });
+  const [row] = agentWorkRows([{ team: done, origin: { threadId: "origin" } }], contacts, []);
+  expect(row).toMatchObject({ handler: "编辑", card: { total: 2, completed: 2, deliveries: [{ author: "编辑" }] } });
 });

@@ -206,7 +206,7 @@ export type ThreadSummary = {
   agentDirect?: { fromContactId: string; toContactId: string };
   conversationPreferenceKey?: string;
   conversationPreferenceReady?: boolean;
-  taskTeam?: { sourceThreadId: string; sourceMessageId: string | null; runIds: string[]; finishedAt?: string; outcome?: "completed" | "partial";
+  taskTeam?: { sourceThreadId: string; sourceMessageId: string | null; runIds?: string[]; finishedAt?: string; outcome?: "completed" | "partial";
     deliveries?: { runId: string; step: number; artifactId: string; messageId: string; at: string }[] };
   id: string;
   title: string;
