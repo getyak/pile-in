@@ -2189,7 +2189,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         try await signIn(fixture, at: endpoint, in: app)
         pairWorkspace(fixture, in: app)
         let pairedAgent = prefix("room-agent-", ending: "/agent_pi", in: app)
-        XCTAssertTrue(pairedAgent.wait(for: \.isHittable, equalTo: true, timeout: 25))
+        XCTAssertTrue(pairedAgent.wait(for: \.isHittable, toEqual: true, timeout: 25))
         pairedAgent.tap()
         tap(app.buttons["room-open-agent-chat"])
         wait(identified("room-chat-detail", in: app))
@@ -2261,7 +2261,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         struct Scheduled: Decodable { let runId: String }
         let run: Scheduled = try await read("live-activity-schedule", at: endpoint)
         let pairedAgent = prefix("room-agent-", ending: "/agent_pi", in: app)
-        XCTAssertTrue(pairedAgent.wait(for: \.isHittable, equalTo: true, timeout: 25))
+        XCTAssertTrue(pairedAgent.wait(for: \.isHittable, toEqual: true, timeout: 25))
         pairedAgent.tap()
         tap(app.buttons["room-open-agent-chat"])
         wait(identified("room-chat-detail", in: app))

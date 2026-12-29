@@ -381,11 +381,11 @@ export function createMobileCompanion({
     const runs = thread.runs || [], trackedRuns = [];
     // A timer has no visible owner bubble. Project only the current phase,
     // independently of pagination or the cap on trackable owner messages.
-    const scheduled = runs.findLast(run => run.agentSchedule?.trigger === 'timer' && !isTerminalRunPhase(run.status));
+    const scheduled = runs.findLast(run => run.agentSchedule?.trigger === 'timer');
     if (scheduled) {
       const message = thread.messages.find(item => item.id === scheduled.messageId);
       const status = ownedRunStatus(thread, scheduled, detail.agentId, message);
-      if (status) detail.scheduledRun = status;
+      if (status && !isTerminalRunPhase(status.phase)) detail.scheduledRun = status;
     }
     for (let index = runs.length - 1; index >= 0 && trackedRuns.length < 20; index--) {
       const run = runs[index];

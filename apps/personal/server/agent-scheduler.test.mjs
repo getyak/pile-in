@@ -496,3 +496,31 @@ test('document: lost or altered prior content blocks continuation before dispatc
   assert.deepEqual(result.document, document);
   assert.equal(f.prompts.length, 1);
 });
+
+test('document: lost new artifact during recovery cannot displace a verified head', async t => {
+  const f = await documentWorkspace(t, n => '# Revision ' + n);
+  f.enable();
+  const first = await f.run();
+  const previous = f.app.scheduler.record('agent_codex');
+  const second = await f.run();
+  const candidate = second.document.artifact;
+  // Simulate a crash after committing the reply but before processing its receipt.
+  const pending = { ...previous, state: 'queued', nextRunAt: null, lastAcceptedRunId: candidate.runId };
+  const artifact = f.app.store.require('artifact', candidate.id);
+  for (const failure of ['missing', 'corrupted']) {
+    f.app.store.put('agent_control', pending);
+    if (failure === 'missing') f.app.store.delete('artifact', candidate.id);
+    else f.app.store.put('artifact', { ...artifact, body: '# Damaged' });
+    await f.restart();
+    assert.equal(f.current().state, 'blocked');
+    assert.equal(f.current().nextRunAt, null);
+    assert.deepEqual(f.current().document, first.document);
+  }
+  f.app.store.put('artifact', artifact);
+  f.app.store.put('agent_control', pending);
+  await f.restart();
+  assert.deepEqual(f.current().document, second.document);
+  await f.restart();
+  assert.deepEqual(f.current().document, second.document);
+  assert.equal(f.prompts.length, 2);
+});

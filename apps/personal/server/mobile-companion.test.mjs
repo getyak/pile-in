@@ -878,7 +878,16 @@ test('scheduled activity: exact owner timer receipt exposes phase only and never
   assert.deepEqual(detail.scheduledRun, { runId: run.id, phase: 'running', createdAt: run.createdAt });
   assert.deepEqual(detail.messages, []);
   assert.doesNotMatch(JSON.stringify([status, detail]), /Private prompt|plan_eval|agent_schedule/);
-  f.store.updateThread(f.visible.id, thread => { thread.runs[0].status = 'completed'; });
+  for (const [flags, phase] of [
+    [{ cancelPending: true }, 'stopping'],
+    [{ cancelPending: false, requiresReconciliation: true }, 'unknown'],
+  ]) {
+    f.store.updateThread(f.visible.id, thread => Object.assign(thread.runs[0], { status: 'cancelled', ...flags }));
+    const current = (await f.api(path)).value;
+    assert.equal(current.phase, phase);
+    assert.deepEqual((await f.api('/threads/' + f.visible.id)).value.thread.scheduledRun, current);
+  }
+  f.store.updateThread(f.visible.id, thread => Object.assign(thread.runs[0], { status: 'completed', requiresReconciliation: false }));
   assert.equal((await f.api(path)).value.phase, 'completed');
   assert.equal((await f.api('/threads/' + f.visible.id)).value.thread.scheduledRun, undefined);
   f.store.put('schedule_slot', { ...receipt, threadId: f.hidden.id });

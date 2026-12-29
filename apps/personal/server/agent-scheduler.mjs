@@ -104,13 +104,22 @@ function privateOwnerChat(thread, run) {
 
 // The plan owns a stable document ID. Its head references an immutable, verified
 // reply in the original chat. Never persist a second copy in schedule receipts.
-function nextDocument(thread, run, record) {
+function verifiedDocumentBody(store, thread, run, metadata) {
+  if (!metadata?.verifiedAt || metadata.threadId !== thread.id || metadata.runId !== run.id ||
+      run.verificationState !== 'verified' || run.verification?.artifactId !== metadata.id ||
+      run.verification.sha256 !== metadata.sha256) return null;
+  const artifact = store.get('artifact', metadata.id);
+  if (!artifact?.verifiedAt || artifact.threadId !== thread.id || artifact.runId !== run.id ||
+      artifact.id !== metadata.id || artifact.sha256 !== metadata.sha256 ||
+      typeof artifact.body !== 'string' || !artifact.body.trim() || digest(artifact.body) !== metadata.sha256) return null;
+  return artifact.body;
+}
+
+function nextDocument(store, thread, run, record) {
   const verification = run.verification;
   const artifact = thread.artifacts?.find(item => item.id === verification?.artifactId);
-  if (!privateOwnerChat(thread, run) || run.verificationState !== 'verified' ||
-      !artifact?.verifiedAt || artifact.runId !== run.id || artifact.threadId !== thread.id ||
-      artifact.sha256 !== verification.sha256 || !artifact.size ||
-      (record.document?.revision ?? 0) !== run.agentSchedule.documentRevision) return null;
+  if (!privateOwnerChat(thread, run) || (record.document?.revision ?? 0) !== run.agentSchedule.documentRevision ||
+      !verifiedDocumentBody(store, thread, run, artifact)) return null;
   return { id: record.id, revision: run.agentSchedule.documentRevision + 1, artifact };
 }
 
@@ -119,16 +128,16 @@ export function taskDocumentContext(store, thread, run, readable) {
   const unavailable = () => fail(t('serverrun.scheduler.documentUnavailable'), 'plan_document_unavailable', 409);
   if (!privateOwnerChat(thread, run)) unavailable();
   if (!revision) return { revision: 0, markdown: '' };
-  const artifact = store.get('artifact', documentArtifactId);
+  const artifact = thread.artifacts?.find(item => item.id === documentArtifactId);
   const previous = thread.runs.find(item => item.id === artifact?.runId);
   // Use the normal conversation visibility and dependency checks. A pointer
   // alone cannot grant access to a withdrawn message or to another plan.
-  if (!artifact?.verifiedAt || artifact.threadId !== thread.id || previous?.contactId !== run.contactId ||
-      !matches(previous, run.agentSchedule) || previous.agentSchedule.documentRevision !== revision - 1 ||
-      previous.verification?.sha256 !== artifact.sha256 || previous.verification.artifactId !== documentArtifactId ||
-      !readable.some(message => message.role === 'assistant' && message.runId === previous.id && message.artifactId === documentArtifactId) ||
-      typeof artifact.body !== 'string' || digest(artifact.body) !== artifact.sha256) unavailable();
-  return { revision, markdown: artifact.body };
+  if (previous?.contactId !== run.contactId || !matches(previous, run.agentSchedule) ||
+      previous.agentSchedule.documentRevision !== revision - 1 ||
+      !readable.some(message => message.role === 'assistant' && message.runId === previous.id && message.artifactId === documentArtifactId)) unavailable();
+  const markdown = verifiedDocumentBody(store, thread, previous, artifact);
+  if (!markdown) unavailable();
+  return { revision, markdown };
 }
 
 /** Versioned plans per contact, with old records retained as the default plan; all actual work stays in the existing single worker. */
@@ -406,7 +415,7 @@ export class AgentScheduler {
     const updated = { ...record, lastProcessedRunId: runId, state: 'idle', nextRunAt: null, lastReason: '' };
     const writing = run.agentSchedule.documentRevision !== undefined && run.status === 'completed' &&
       (run.agentSchedule.mode !== 'autonomous' || ['completed', 'continue'].includes(run.goalDecision?.goalStatus));
-    const document = writing && nextDocument(thread, run, record);
+    const document = writing && nextDocument(this.store, thread, run, record);
     if (document) updated.document = document;
     if (writing && !document) { updated.state = 'blocked'; updated.lastReason = t('serverrun.scheduler.documentUnavailable'); }
     else if (run.status !== 'completed') { updated.state = 'blocked'; updated.lastReason = run.error || '上次运行未完成，已停止自动调度'; }

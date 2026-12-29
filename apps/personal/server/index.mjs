@@ -275,6 +275,8 @@ export async function createPersonalServer(options = {}) {
   const remoteNodes = new RemoteNodes(store, publicConnection);
   const clients = new Set();
   let mobileCompanion;
+  // Recovery can notify synchronously before the server starts listening.
+  let shuttingDown = false, switchPrepared = false;
   let scheduleRoomie = () => {};
   const notify = (event = {}) => {
     if (!event.progressOnly) {
@@ -546,7 +548,6 @@ export async function createPersonalServer(options = {}) {
   const integrationRequests = new Map();
   const agentInfoRequests = new Map();
   const usageRequests = new Map();
-  let shuttingDown = false;
   const json = (response, status, body) => {
     response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     response.end(JSON.stringify(store.vault.redact(body)));
@@ -622,7 +623,7 @@ export async function createPersonalServer(options = {}) {
     });
   }
 
-  let switchPrepared = false, activeMutations = 0, switchGeneration = 0;
+  let activeMutations = 0, switchGeneration = 0;
   const localRegistration = new LocalAgentRegistration({
     store, messenger, inventory: localAgents, deps: localAgentDeps,
     execute: options.executeLocalProbe || options.executeLocalAgent,
