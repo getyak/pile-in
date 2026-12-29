@@ -155,7 +155,13 @@ try {
     const pendingHeight = (await queuedBubble(delayed).boundingBox()).height;
     await expect(directComposer).toBeFocused();
     await page.keyboard.insertText(nextMessage);
-    await page.getByTestId('friends-send').press('Enter');
+    const sendButton = page.getByTestId('friends-send');
+    for (let step = 0; step < 8; step++) {
+      await page.keyboard.press('Tab');
+      if (await sendButton.evaluate(button => button === document.activeElement)) break;
+    }
+    await expect(sendButton).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(directComposer).toBeFocused();
     await expect(directComposer).toHaveValue('');
     await expect(page.getByTestId('friends-pending-message').filter({ hasText: nextMessage })).toBeVisible();

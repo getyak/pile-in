@@ -1108,7 +1108,7 @@ export function WebAgentChat({ desktopOrigin, toolbar, onFeedback, agent, actorC
           <Paperclip size={18} aria-hidden="true" />
         </button></>}
       </>} send={canRetryPending && !needsMessage && !draft.trim()
-        ? <button type="submit" className="im-send" disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
+        ? <button type="submit" className="im-send" tabIndex={0} disabled={readingFiles || clearConfirm || hostedUnavailable || Boolean(historyAction)} data-testid="web-agent-send">{t("card.pending.retry")}</button>
         : <ChatSendButton testId="web-agent-send" label={t("runner.send")} disabled={routing || readingFiles || clearConfirm || Boolean(historyAction) || !draft.trim() || controlDraft || !loaded || hostedUnavailable}
             sending={sending && !draft.trim()} />} />
     </form>

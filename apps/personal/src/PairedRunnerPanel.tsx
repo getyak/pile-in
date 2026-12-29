@@ -546,7 +546,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
             change={value => { setDraft(value); saveDraft(chat.runner.id, value, awaiting.current); }} />
           {reply && <ReplyPreview editor={composer} {...reply} cancel={() => setReply(undefined)} />}
           <ChatComposer send={pendingRetry && !pendingRetry.jobId
-            ? <button type="submit" className="im-send" data-testid="runner-send" disabled={busy || Boolean(committed)}>{t("card.pending.retry")}</button>
+            ? <button type="submit" className="im-send" tabIndex={0} data-testid="runner-send" disabled={busy || Boolean(committed)}>{t("card.pending.retry")}</button>
             : <ChatSendButton testId="runner-send" label={t("runner.send")} sending={busy}
               disabled={!verified || busy || Boolean(pendingRetry?.jobId) || Boolean(committed) || (!waiting && !chat.runner.ready) || !draft.trim()} />}>
             <textarea ref={composer} rows={1} maxLength={4000} data-testid="runner-message" value={draft}
