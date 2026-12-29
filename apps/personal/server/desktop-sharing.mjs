@@ -356,9 +356,18 @@ export class DesktopSharing {
       if (request.method === 'GET' && request.url === '/.well-known/agentroom-node.json') {
         await this.refreshForDirectory(); const latest = current(), origin = this.url(latest.config);
         const includeAppearance = request.headers['agentroom-appearance'] === '1';
+        const contacts = this.contacts().filter(c => visible(latest, c));
+        const runsByContact = new Map();
+        for (const thread of contacts.length ? this.store.list('thread') : []) {
+          if (thread.purpose === 'matrix_dm_agent') continue;
+          for (const run of thread.runs) {
+            if (!runsByContact.has(run.contactId)) runsByContact.set(run.contactId, []);
+            runsByContact.get(run.contactId).push(run);
+          }
+        }
         return send(200, { protocol: 'agentroom-node/1', kind: 'desktop', id: this.identity.nodeId, name: latest.config.name, ...(grant ? { scopedInvitation: true } : {}),
-          agents: this.contacts().filter(c => visible(latest, c)).map(c => {
-            const runs = this.store.list('thread').filter(t => t.purpose !== 'matrix_dm_agent').flatMap(t => t.runs).filter(r => r.contactId === c.id);
+          agents: contacts.map(c => {
+            const runs = runsByContact.get(c.id) ?? [];
             const deviceAccess = this.access(c, Boolean(grant) || trusted(latest.config));
             return { id: c.id, name: c.name, description: c.description, agentInfo: publicAgentInfo(c.agentInfo), ...(includeAppearance ? { appearance: sharedAppearance(c) } : {}),
               url: `${origin}/agents/${c.id}`, taskIdScheme: 'messageId',

@@ -522,8 +522,9 @@ export function createMobileCompanion({
       const agents = candidates.slice(0, 100).map(contact => contact.id);
       if (JSON.stringify(previous) !== JSON.stringify(agents)) store.put('setting', { id, agents });
     }
-    return internal.concat(candidates.slice(0, 100).map(contact => {
-      const info = messenger.publicContact(contact);
+    const selected = candidates.slice(0, 100);
+    return internal.concat(messenger.projectContacts(selected).map((info, index) => {
+      const contact = selected[index];
       return { id: info.id, name: directoryContactName(store, contact, info.name) || 'Agent', description: info.card?.description ?? (info.description || ''), status: info.availability || 'unknown',
         appearance: sharedAppearance(info),
         canShare: config.allowSharing && info.binding?.type === 'local' && isSharedAgentHarness(info.binding.localAgentId),

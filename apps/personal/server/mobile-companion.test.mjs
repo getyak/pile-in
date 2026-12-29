@@ -119,6 +119,27 @@ async function fixture(t, configChanges = {}, { refreshAgents, activityRelay, pu
     retireSource: () => { sourceRetired = true; } };
 }
 
+test('syncing the mobile catalog reads history once for activity across all shared Agents', async t => {
+  const agentIds = ['agent_b', 'agent_a', ...Array.from({ length: 8 }, (_, i) => 'mobile_' + i)];
+  const f = await fixture(t, { agentIds, allowApprovals: false });
+  await f.pair();
+  for (const id of agentIds.slice(2)) f.store.put('contact', { id, kind: 'agent', name: id, added: true });
+  const list = f.store.list.bind(f.store);
+  let reads = 0;
+  f.store.list = kind => {
+    if (kind === 'thread') reads++;
+    return list(kind);
+  };
+  const snapshot = await f.api('/state');
+  assert.equal(snapshot.status, 200);
+  assert.deepEqual(snapshot.value.agents.map(agent => agent.id), agentIds);
+  assert.equal(reads, 2, 'one activity scan plus the thread index');
+  f.store.put('contact', { ...f.store.get('contact', 'agent_b'), added: false });
+  const updated = (await f.api('/state')).value;
+  assert.deepEqual(updated.agents.map(agent => agent.id), agentIds.slice(1));
+  assert.ok(!updated.threads.some(thread => thread.agentId === 'agent_b'));
+});
+
 test('a native message delayed by Agent discovery cannot commit after the source is retired', { timeout: 5_000 }, async t => {
   const refreshing = Promise.withResolvers();
   const finishDiscovery = Promise.withResolvers();
