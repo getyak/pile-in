@@ -74,7 +74,7 @@ it("answers a run that waits for the owner in its own task chat", () => {
 it("sends an unverified remote result back to the original card instead of offering an answer", () => {
   const rows = agentWorkRows([{ team: team({ runs: team().runs.map((run, index) => index === 1 ? { ...run, status: "unknown", requiresReconciliation: true, progress: undefined } : run) }),
     origin: { threadId: "origin", decisionId: "dec" } }], contacts, []);
-  expect(rows[0]).toMatchObject({ group: "needs-you", detail: "远端结果待核查", action: { kind: "open", label: "查看原卡" } });
+  expect(rows[0]).toMatchObject({ group: "needs-you", detail: "执行结果待核查", action: { kind: "open", label: "查看原卡" } });
   expect(rows[0].target).toEqual({ threadId: "origin", decisionId: "dec" });
 });
 
@@ -158,4 +158,26 @@ it("keeps the follow-up author's identity when its step number repeats the origi
   });
   const [row] = agentWorkRows([{ team: done, origin: { threadId: "origin" } }], contacts, []);
   expect(row).toMatchObject({ handler: "编辑", card: { total: 2, completed: 2, deliveries: [{ author: "编辑" }] } });
+});
+
+it("keeps recovery copy specific to the failed step and out of the ready or running state", () => {
+  const help = (status: string, extra = {}) => agentWorkRows([{
+    team: team({ runs: team().runs.map((run, i) => i ? { ...run, status, ...extra } : run) }), origin: { threadId: "origin" },
+  }], contacts, [])[0].recovery;
+  expect(help("failed")).toContain("失败原因");
+  expect(help("cancelled")).toContain("已取消");
+  expect(help("blocked")).toContain("受阻原因");
+  expect(help("unknown")).toContain("可能已经执行");
+  expect(help("queued", { requiresReconciliation: true })).toContain("正在核查");
+  expect(help("running", { requiresReconciliation: true })).toContain("正在核查");
+  for (const status of ["completed", "running", "needs_input"]) expect(help(status)).toBeUndefined();
+});
+
+it("does not infer a remote source or offer a retry for an unverified plain follow-up", () => {
+  const follow = team({ runs: [...team().runs.map(run => ({ ...run, status: "completed" })), { id: "follow", status: "unknown" }] });
+  const [row] = agentWorkRows([{ team: follow, origin: { threadId: "origin" } }], contacts, []);
+  expect(row.detail).toBe("执行结果待核查");
+  expect(row.recovery).toContain("执行记录");
+  expect(row.action.kind).toBe("open");
+  expect(row.target.threadId).toBe("team");
 });

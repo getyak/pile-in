@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
 import { dateTimeFormat, t } from "@agentstudio/i18n";
 import { ArrowUpRight, CircleAlert, CircleCheck, CircleDashed, CirclePause, FileText, ListChecks, LoaderCircle } from "lucide-react";
 import { api } from "./api";
@@ -50,11 +50,12 @@ const phases = {
   blocked: CircleAlert, ready: CircleCheck, running: LoaderCircle, finished: FileText,
 };
 
-export function AgentWorkPanel({ work, searching, onClearSearch, onSelect, busy, onOpen, onRead }: WorkActions & {
+export function AgentWorkPanel({ work, searching, onClearSearch, onSelect, selectedButton, busy, onOpen, onRead }: WorkActions & {
   work: ReturnType<typeof useAgentWork>;
   searching: boolean;
   onClearSearch(): void;
   onSelect(teamId: string): void;
+  selectedButton: Ref<HTMLButtonElement>;
 }) {
   const { t } = useI18n();
   if (work.error) return <div className="im-list-empty" role="alert" data-testid="im-agent-work-error">
@@ -77,7 +78,7 @@ export function AgentWorkPanel({ work, searching, onClearSearch, onSelect, busy,
           const readId = row.action.artifactId;
           return <li key={row.teamId} className="im-agent-work-row" data-testid="im-agent-work-row" data-group={group}
             data-phase={row.card.phase} data-selected={selected}>
-            <button type="button" className="im-agent-work-main" data-testid="im-agent-work-select" aria-current={selected || undefined}
+            <button type="button" ref={selected ? selectedButton : undefined} className="im-agent-work-main" data-testid="im-agent-work-select" aria-current={selected || undefined}
               onClick={() => onSelect(row.teamId)}>
               <Icon size={17} aria-hidden="true" />
               <strong dir="auto">{row.title}</strong>
@@ -98,10 +99,11 @@ export function AgentWorkPanel({ work, searching, onClearSearch, onSelect, busy,
 }
 
 const stepIcons = { active: LoaderCircle, waiting: CircleDashed, done: CircleCheck, check: CircleAlert, stopped: CirclePause };
-export function AgentWorkDetail({ row, toolbar, busy, onOpen, onRead, onTeam }: WorkActions & {
+export function AgentWorkDetail({ row, toolbar, busy, onOpen, onRead, onTeam, onRecords }: WorkActions & {
   row: AgentWorkRow;
   toolbar: ReactNode;
   onTeam(row: AgentWorkRow): void;
+  onRecords(row: AgentWorkRow): void;
 }) {
   const { t, locale } = useI18n();
   const { card, updatedAt } = row;
@@ -134,6 +136,12 @@ export function AgentWorkDetail({ row, toolbar, busy, onOpen, onRead, onTeam }: 
             </button>
           </div>
         </div>
+        {row.recovery && <div className="work-recovery" data-testid="im-agent-work-recovery">
+          <p>{row.recovery}</p>
+          <button type="button" className="im-text-button" data-testid="im-agent-work-records" disabled={busy} onClick={() => onRecords(row)}>
+            {t("runs.recovery.viewRecords")}<ArrowUpRight size={14} aria-hidden="true" />
+          </button>
+        </div>}
         {card.steps.length > 0 && <section>
           <h3>{t("task.work.steps")}{card.phase !== "proposal" && <span>{t("task.progress.steps", { completed: card.completed, total: card.total })}</span>}</h3>
           <ol>{card.steps.map(step => {

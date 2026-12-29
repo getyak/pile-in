@@ -1,3 +1,4 @@
+import { useId, useLayoutEffect, useRef } from "react";
 import { FileText, History } from "lucide-react";
 import { activeLocale, dateTimeFormat, numberFormat, t, type MessageId } from "@agentstudio/i18n";
 import { DecisionView, Modal } from "./ConversationPanels";
@@ -82,12 +83,20 @@ function receiptSummary(receipt: unknown): ReceiptSummary | null {
     readback: readback === true ? t("runs.receipt.readbackMatch") : readback === false ? t("runs.receipt.readbackMismatch") : undefined,
   };
 }
-export function ConversationDetails({ thread, directoryFailureIds, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
-  directoryFailureIds?: string[]; thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
+export function ConversationDetails({ thread, initialRunId, directoryFailureIds, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
+  initialRunId?: string; directoryFailureIds?: string[]; thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
   onRead: (artifact: Artifact) => void; onRun: (run: Run, action: string) => void;
   onDecide: (decision: Decision, choice: string) => void;
 }) {
   useI18n();
+  const initialRecord = useRef<HTMLDivElement>(null);
+  const headingId = useId();
+  useLayoutEffect(() => {
+    const record = initialRecord.current;
+    if (!record) return;
+    record.scrollIntoView({ block: "center" });
+    record.focus({ preventScroll: true });
+  }, [initialRunId]);
   const tools = thread.creation?.toolActivity ?? [];
   const workspaceMessages = new Set(thread.messages.filter(message => message.role === "user" && message.contactId === "self" &&
     message.ownedWorkspaceExecution).map(message => message.id));
@@ -103,8 +112,11 @@ export function ConversationDetails({ thread, directoryFailureIds, contacts, con
           const action = !directoryFailureIds?.includes(run.id) && (["blocked", "failed", "unknown"].includes(run.status) || (run.status === "cancelled" && run.requiresReconciliation)) ? runRecovery(run) : null;
           const recovery = state === "needs-check" && action?.action === "retry" ? null : action;
           const label = state ? agentActivityPresentation(state, run.contactSnapshot?.name || t("runs.details.agentFallback")).label : runLabel(run);
-          return <div key={run.id} className="im-execution-record" data-testid="im-execution-record">
-          <div className="im-execution-heading"><strong>{run.contactSnapshot?.name || (run.mode === "local" ? t("runs.details.localName") : run.mode === "connection" ? connections.find(c => c.id === run.connectionId)?.name || t("runs.details.connectionFallback") : t("runs.details.assistantName"))}</strong><span>{label}</span></div>
+          const target = initialRunId === run.id;
+          return <div key={run.id} className="im-execution-record" data-testid="im-execution-record"
+            ref={target ? initialRecord : undefined} tabIndex={target ? -1 : undefined}
+            role={target ? "group" : undefined} aria-labelledby={target ? headingId : undefined}>
+          <div className="im-execution-heading" id={target ? headingId : undefined}><strong>{run.contactSnapshot?.name || (run.mode === "local" ? t("runs.details.localName") : run.mode === "connection" ? connections.find(c => c.id === run.connectionId)?.name || t("runs.details.connectionFallback") : t("runs.details.assistantName"))}</strong><span>{label}</span></div>
           <time>{dateTimeFormat(activeLocale(), { dateStyle: "short", timeStyle: "medium" }).format(new Date(run.createdAt))}</time>
           {run.directoryDispatch && <p>{t("workdirs.recovery.dispatch", run.directoryDispatch)}</p>}
           {run.managedOnce && <p>{t("workdirs.picker.managedDirectory")}</p>}

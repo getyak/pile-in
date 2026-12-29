@@ -1,5 +1,6 @@
 import { t, type MessageId } from "@agentstudio/i18n";
 import { taskCardState, type TaskCardDelivery, type TaskCardState, type TaskCardProposal, type TaskCardTeam } from "./task-card";
+import { isLiveRunStatus } from "../server/run-phase.mjs";
 import type { Contact } from "./types";
 
 export type AgentWorkOrigin = { threadId: string; decisionId?: string; decisionPending?: boolean; receiptMessageId?: string; supersededProposalId?: string };
@@ -13,6 +14,7 @@ export type AgentWorkRow = {
   card: TaskCardState;
   handler: string;
   detail: string;
+  recovery?: string;
   action: { kind: "answer" | "open" | "read"; label: string; artifactId?: string };
   target: { threadId: string; decisionId?: string; messageId?: string };
   unseen: TaskCardDelivery[];
@@ -62,11 +64,18 @@ function workRow(task: AgentWorkTask, contacts: readonly Contact[], seenIds: Set
       action: { kind: "open", label: t("task.work.action.viewProposal") } };
   }
   if (state.phase === "needs-check") {
-    return { ...owner, detail: t("task.work.detail.needsCheck"), target: cardTarget, action: { kind: "open", label: view } };
+    const run = task.team.runs.find(item => item.id === state.currentRunId);
+    const checking = run?.requiresReconciliation && isLiveRunStatus(run.status) && !run.cancelPending;
+    return { ...owner, detail: t("task.work.detail.needsCheck"), recovery: t(checking ? "task.work.help.checking" : "task.work.help.unknown"),
+      target: cardTarget, action: { kind: "open", label: view } };
   }
   if (state.phase === "blocked" || state.phase === "ready") {
     // The retry and finish controls live on the team thread, never on the source proposal.
-    return { ...owner, handler: current?.name || owner.handler, detail: state.status, target: teamTarget, action: { kind: "open",
+    const status = task.team.runs.find(item => item.id === state.currentRunId)?.status;
+    const recovery = state.phase === "ready" ? undefined
+      : status === "cancelled" ? t("task.work.help.cancelled")
+      : status === "failed" ? t("task.work.help.failed") : t("task.work.help.blocked");
+    return { ...owner, handler: current?.name || owner.handler, detail: state.status, recovery, target: teamTarget, action: { kind: "open",
       label: state.phase === "ready" ? t("task.work.action.review") : t("task.work.action.resolve") } };
   }
   if (state.phase === "running") {

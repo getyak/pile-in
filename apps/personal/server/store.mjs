@@ -7,7 +7,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { CredentialVault } from './vault.mjs';
 import { LibraryMaterialIndex } from './library-material-index.mjs';
 import { ConversationOrder, orderedConversationKinds } from './conversation-order.mjs';
-import { isActiveRunStatus, isLiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { isActiveRunStatus, isRunUnresolved, isProcessingRunStatus } from './run-phase.mjs';
 
 export const now = () => new Date().toISOString();
 export const id = (prefix) => `${prefix}_${randomUUID()}`;
@@ -278,7 +278,7 @@ export class PersonalStore {
   }
 
   unresolved(run) {
-    return run.status === 'unknown' || run.cancelPending || (run.requiresReconciliation && !isLiveRunStatus(run.status));
+    return isRunUnresolved(run);
   }
 
   groupTaskState(thread, run) {

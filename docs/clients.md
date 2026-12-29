@@ -352,7 +352,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Approval modes and count | `im-approval-modes`, `im-approval-pending`, `im-filter-outgoing`, `im-filter-history`, `im-approval-count` |
 | Agent work navigation | `im-nav-work`, `im-pin-nav-work`, `im-more-work`, `im-work-count`, `im-approval-work` (both counts include only tasks needing the owner) |
 | Agent work list | `im-agent-work`, `im-agent-work-group-<needs-you\|running\|new-delivery>` when nonempty, `im-agent-work-row` with `data-group`, `data-phase` and `data-selected`, `im-agent-work-select`, `im-agent-work-unseen`, `im-agent-work-<answer\|open\|read>`, `im-agent-work-empty`, `im-agent-work-error`, `im-agent-work-retry` |
-| Agent work detail | `im-agent-work-detail`, `im-agent-work-step`, `im-agent-work-delivery`, `im-agent-work-action`, `im-agent-work-team` for a separate team destination, `im-back` on compact screens |
+| Agent work detail | `im-agent-work-detail`, `im-agent-work-step`, `im-agent-work-delivery`, `im-agent-work-action`, `im-agent-work-team` for a separate team destination, `im-agent-work-recovery` and `im-agent-work-records` for checks and blockers. The matching `im-execution-record` receives focus. On compact screens `im-back` restores focus to the selected work row. |
 | Approval category and empty state | `im-filter-people`, `im-filter-groups`, `im-filter-agents`, `im-filter-operations`, `im-approval-empty` |
 | Resolved incoming Matrix Agent call | `matrix-agent-approval-history`, `matrix-agent-approval-execution` |
 | Approval source / contact / original chat | `im-approval-source`, `im-approval-contact`, `im-approval-source-chat` |
