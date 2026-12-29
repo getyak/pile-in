@@ -77,7 +77,7 @@ export function conversationRows(thread: Thread, pending?: PendingConversationMe
   });
   for (const run of thread.runs) {
     if (run.collaboration || !source.has(run.messageId) || lastReply.has(run.id) || run.status === "completed" && !run.groupTask) continue;
-    if (thread.kind === "group" && !run.groupTask && !run.progress?.text && !run.remoteReconnecting &&
+    if (thread.kind === "group" && !run.groupTask && !run.progress?.text && !run.recheckingReply && !run.remoteReconnecting &&
         !run.cancelPending && !run.requiresReconciliation && !run.stopUnconfirmed && isLiveRunStatus(run.status)) continue;
     add(`run:${run.id}`, run.id, { type: "reply", run }, run.createdAt, run.messageId);
   }

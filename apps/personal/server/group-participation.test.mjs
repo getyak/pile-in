@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
 import { createPersonalServer } from './index.mjs';
+import { groupAudience } from '../src/group-audience.ts';
 
 let sequence = 0;
 const key = () => `participation-${++sequence}`;
@@ -44,6 +45,32 @@ const group = async (f, members) => {
  return (await f.api('/chats',{kind:'group',title:'协作',memberIds:members,clientId:key()})).body;
 };
 const send = (f, chat, text, extra = {}) => f.api(`/threads/${chat.id}/messages`, { text, clientId: key(), ...extra });
+
+test('the group composer previews the same Agents the server calls, including attachments and quotes', async t => {
+  const f = await fixture(t, context => ({ action: 'reply', text: context.agentIdentity.handle }));
+  const members = [await contact(f, 'reviewer'), await contact(f, 'writer'), await contact(f, 'paused')];
+  const chat = await group(f, members.map(person => person.id));
+  const update = await f.api(`/chats/${chat.id}`, { version: chat.version, responsePolicies: { [members[2].id]: 'manual' }, clientId: key() });
+  assert.equal(update.status, 200);
+  const check = async (text, extra = {}) => {
+    const current = (await f.api('/threads/' + chat.id)).body;
+    const preview = groupAudience(current, members, { text, replyTo: extra.replyTo, hasFiles: !!extra.attachments, hasMedia: false });
+    const response = await send(f, chat, text, extra);
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body.runs.slice(current.runs.length).map(run => run.contactId), preview.targets.map(person => person.id));
+    assert.deepEqual(response.body.messages.findLast(message => message.role === 'user').recipientIds, chat.memberIds);
+    await f.wait(chat.id, thread => thread.runs.every(run => run.status === 'completed'));
+    return preview;
+  };
+  const first = await check('Review @reviewer');
+  assert.equal(first.targets.length, 2);
+  await check(first.focusedText, { attachments: [{ name: 'brief.txt', text: 'Review this brief' }] });
+  const reply = f.app.store.get('thread', chat.id).messages.findLast(message => message.role === 'assistant');
+  await check('More details', { replyTo: reply.id });
+  await check('@reviewer @writer Help');
+  await check('@paused Help');
+  await check('', { attachments: [{ name: 'only.txt', text: 'Review this' }] });
+});
 
 test('a leading single mention and a clear follow-up stay with the same group partner', async t => {
   const f = await fixture(t, context => ({ action: 'reply', text: `由 ${context.agentIdentity.handle} 回复` }));

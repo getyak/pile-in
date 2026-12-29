@@ -48,7 +48,19 @@ function operationStatus(item: Approval) {
   if (item.state === "sending") return t("approvals.status.sending");
   if (item.state === "unknown") return t("approvals.status.unknown");
   if (item.state === "cancelled") return t("approvals.status.cancelled");
-  if (item.decision?.choice === "approve") return t("approvals.status.approved");
+  if (item.decision?.choice === "approve") {
+    // Workspace approval, dispatch and verification have separate receipts.
+    const execution = item.facts?.execution || item.actionState;
+    const verification = item.facts?.verification || item.verificationState;
+    const response = item.facts?.response || item.deliveryState;
+    if (execution === "failed") return t("approvals.status.executionFailed");
+    if (execution === "unknown" || response === "unknown") return t("approvals.status.needsCheck");
+    if (verification === "failed") return t("approvals.status.verificationFailed");
+    if (response === "failed") return t("approvals.status.deliveryFailed");
+    if (execution === "running") return t("approvals.status.running");
+    if (execution === "not_started" && item.operationType === "mcp") return t("approvals.status.notStarted");
+    return t("approvals.status.approved");
+  }
   if (item.decision?.choice === "reject") return t("approvals.status.rejected");
   return item.choiceLabel || item.choices.find(choice => choice.key === item.decision?.choice)?.label || t("approvals.status.recorded");
 }

@@ -53,18 +53,58 @@ try {
   const page = await browser.newPage({ viewport: { width: 1180, height: 760 }, locale: 'zh-CN' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.name));
-  page.on('console', event => { if (['warning', 'error'].includes(event.type())) errors.push(event.type()); });
+  const sendURL = origin + '/api/threads/' + room.id + '/messages';
+  let expectConflict = false;
+  page.on('console', event => {
+    if (expectConflict && event.location().url === sendURL && event.text().includes('409')) return;
+    if (['warning', 'error'].includes(event.type())) errors.push(event.type());
+  });
   let progressReads = 0, bootstrapReads = 0;
   page.on('request', request => {
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/progress')) progressReads++;
     if (path === '/api/bootstrap') bootstrapReads++;
   });
+  const direct = await api('/chats', { kind: 'direct', memberIds: [memberIds[1]] });
   await page.goto(origin + '/?thread=' + room.id);
   const timeline = page.getByTestId('im-timeline'), input = page.getByTestId('im-message-input');
   await expect(input).toBeVisible();
   assert.equal(new URL(page.url()).searchParams.get('thread'), room.id);
   assert.ok(await page.title());
+  // Pin the target by membership, preserve both drafts, and never send on transfer.
+  await page.getByTestId('im-chat-' + direct.id).click();
+  await input.fill('原有的私聊草稿');
+  await page.getByTestId('im-chat-' + room.id).click();
+  await input.fill('周六要带雨衣吗？');
+  await page.getByTestId('im-mention-open').click();
+  await page.getByTestId('im-mention-' + memberIds[1]).click();
+  const audience = page.getByTestId('im-group-audience');
+  await expect(input).toHaveValue('周六要带雨衣吗？ @weather ');
+  await page.getByTestId('im-group-targets').click();
+  for (const name of ['行程助手', '天气助手', '小记']) await expect(audience).toContainText(name);
+  await page.screenshot({ path: join(output, 'group-targets.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId('im-group-focus-agent')).toBeInViewport();
+  assert.ok(await audience.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  await page.screenshot({ path: join(output, 'group-targets-narrow.png') });
+  await page.setViewportSize({ width: 1180, height: 760 });
+  await page.getByTestId('im-group-focus-agent').click();
+  await expect(input).toHaveValue('@weather 周六要带雨衣吗？');
+  await expect(audience).not.toContainText('行程助手');
+  await expect(audience).toContainText('天气助手');
+  await expect(input).toBeFocused();
+  await page.screenshot({ path: join(output, 'group-focused.png') });
+  await page.getByTestId('im-group-private').click();
+  await expect(page.getByTestId('message-forward-review')).toContainText('周六要带雨衣吗？');
+  await expect(input).toHaveValue('原有的私聊草稿');
+  await page.screenshot({ path: join(output, 'private-review.png') });
+  await page.getByTestId('message-forward-add').click();
+  await expect(input).toHaveValue('原有的私聊草稿\n\n周六要带雨衣吗？');
+  await page.getByTestId('im-chat-' + room.id).click();
+  await expect(input).toHaveValue('@weather 周六要带雨衣吗？');
+  assert.equal((await api('/threads/' + direct.id)).messages.length, 0);
+  assert.equal((await api('/threads/' + room.id)).messages.length, 0);
+
   await input.fill('@all 周六想去湖边走走。怎么安排行程，要带什么？');
   await input.press('Enter');
   await expect.poll(() => streams.size).toBe(3);
@@ -116,10 +156,15 @@ try {
     server.worker.notify({ threadId: room.id });
     await expect.poll(() => reading).toBe(true);
     await expect(timeline.getByTestId('im-streaming-message')).toHaveCount(0);
+    await expect(slot(0).getByTestId('im-run-status')).toBeVisible();
+    await expect(timeline).not.toContainText(route);
+    await expect(timeline).not.toContainText(weather);
+    assert.equal(await first.evaluate(node => node.isConnected), true);
     await expect(input).toHaveValue('还想带上相机');
   } finally { resumeRead.resolve(); }
   await expect(slot(0)).toContainText(route);
   await expect(slot(1)).toContainText(weather);
+  assert.equal(await first.evaluate(node => node.isConnected), true);
   await page.unroute(progressPath);
   gates.weather.resolve({ action: 'reply', text: weather });
   gates.quiet.resolve({ action: 'silence', reason: '无需补充' });
@@ -132,6 +177,35 @@ try {
   await expect(timeline.getByTestId('im-message')).toHaveCount(3);
   await expect(timeline.getByTestId('im-message').last()).toContainText(route);
   await expect(input).toHaveValue('还想带上相机');
+  // The preview must survive a policy change between pressing Send and acceptance.
+  await page.setViewportSize({ width: 1180, height: 760 });
+  const original = await api('/threads/' + room.id);
+  const changed = Promise.withResolvers();
+  await page.route(sendURL, async intercepted => {
+    const result = await api('/chats/' + room.id, { version: original.version,
+      responsePolicies: Object.fromEntries(memberIds.map(id => [id, 'mention'])) });
+    changed.resolve(result.groupScope);
+    await intercepted.continue();
+  }, { times: 1 });
+  expectConflict = true;
+  const rejection = page.waitForResponse(response => response.url() === sendURL);
+  await input.press('Enter');
+  const blocked = await rejection;
+  assert.deepEqual(blocked.request().postDataJSON().expectedGroupScope, original.groupScope);
+  assert.equal(blocked.status(), 409);
+  await expect(input).toHaveValue('还想带上相机');
+  await expect(page.getByTestId('im-group-targets')).toHaveCount(0);
+  assert.equal((await api('/threads/' + room.id)).messages.length, original.messages.length);
+  await page.screenshot({ path: join(output, 'group-scope-changed.png') });
+  expectConflict = false;
+  const retry = page.waitForResponse(response => response.url() === sendURL);
+  await input.press('Enter');
+  const sent = await retry;
+  assert.deepEqual(sent.request().postDataJSON().expectedGroupScope, await changed.promise);
+  assert.equal(sent.status(), 200);
+  const updated = await api('/threads/' + room.id);
+  assert.equal(updated.messages.filter(row => row.text === '还想带上相机').length, 1);
+  assert.equal(updated.runs.length, original.runs.length);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ origin, title: await page.title(), progressReads, bootstrapReads, errors, output }));
 } finally {

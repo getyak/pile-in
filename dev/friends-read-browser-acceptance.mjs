@@ -585,6 +585,7 @@ try {
     for (const [index, id] of joinedMessages.entries()) {
       add.run(id, longGroup.id, index % 2 ? groupReader.code : groupOwner.code, `Joined group message ${index + 1}`, clock);
     }
+    seed.prepare('UPDATE friend_group_messages SET reply_to=? WHERE id=?').run(joinedMessages[0], joinedMessages.at(-1));
     seed.exec('COMMIT');
   } finally {
     seed.close();
@@ -608,6 +609,30 @@ try {
   await expect(mobileWeb.getByTestId('friends-group-input')).toBeVisible();
   await mobileWeb.screenshot({ path: join(evidence, 'friends-group-history-430.png') });
   console.log('PASS narrow group history uses the exact joined scope and keeps the composer accessible');
+
+  await mobileWeb.reload();
+  const latestReply = groupRow(joinedMessages.at(-1));
+  const quoted = latestReply.getByTestId('friends-reply-quote');
+  await expect(quoted).toBeVisible();
+  await expect(groupRow(joinedMessages[0])).toHaveCount(0);
+  const offline = async route => actionBody(route.request())?.action === 'message-history' ? route.abort('failed') : route.continue();
+  await mobileWeb.route('**/api/friends', offline);
+  await quoted.click();
+  await expect(mobileWeb.getByTestId('friends-quote-continue')).toBeVisible();
+  await groupRow(joinedMessages[20]).scrollIntoViewIfNeeded();
+  await expect(groupRow(joinedMessages[20])).toBeInViewport();
+  await latestReply.scrollIntoViewIfNeeded();
+  await expect(latestReply).toBeInViewport();
+  await mobileWeb.unroute('**/api/friends', offline);
+  await mobileWeb.getByTestId('friends-quote-continue').click();
+  await expect(groupRow(joinedMessages[0])).toBeFocused();
+  await expect(groupRow(joinedMessages[0])).toBeInViewport();
+  await expect(groupRow(priorEntry.id)).toHaveCount(0);
+  await mobileWeb.screenshot({ path: join(evidence, 'friends-quote-430.png') });
+  await mobileWeb.getByTestId('friends-quote-return').click();
+  await expect(latestReply).toBeFocused();
+  await expect(latestReply).toBeInViewport();
+  console.log('PASS quoted history retries in the same group, focuses the authorized target and returns to the reply');
 
   await mobileWeb.reload();
   const olderHeld = Promise.withResolvers(), releaseOlder = Promise.withResolvers();

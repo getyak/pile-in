@@ -1334,9 +1334,12 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         XCTAssertTrue(groupReceipt.ok)
         tap(identified("room-group-agent-picker", in: app))
         tap(identified("room-group-agent-" + group.agentId, in: app))
+        let audienceHint = identified("room-group-agent-audience", in: app)
+        wait(audienceHint)
         let groupPrompt = fixture.inference?.group.prompt ?? "Please reply in this group."
         send(groupPrompt, in: app)
         wait(message(groupPrompt, in: app))
+        XCTAssertTrue(audienceHint.waitForNonExistence(timeout: 8))
         if let inference = fixture.inference {
             wait(message(inference.group.reply, in: app), timeout: 125)
             let receipt: Status = try await read("check-group-agent", at: endpoint)

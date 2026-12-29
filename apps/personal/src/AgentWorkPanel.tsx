@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode, type Ref } from "react";
 import { dateTimeFormat, t } from "@agentstudio/i18n";
-import { ArrowUpRight, CircleAlert, CircleCheck, CircleDashed, CirclePause, FileText, ListChecks, LoaderCircle } from "lucide-react";
+import { ArrowUpRight, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CirclePause, FileText, ListChecks, LoaderCircle } from "lucide-react";
 import { api } from "./api";
 import { agentWorkGroups, agentWorkRows, filterAgentWorkRows, type AgentWorkRow } from "./agent-work";
 import { createAgentWorkSource, type WorkSnapshot } from "./agent-work-source";
@@ -32,12 +32,16 @@ export function useAgentWork(contacts: readonly Contact[], search: string, visib
       window.clearInterval(timer);
     };
   }, [source, visible]);
-  const rows = useMemo(() => agentWorkRows(data.tasks, contacts, data.seen), [data, contacts, locale]);
-  const filtered = useMemo(() => filterAgentWorkRows(rows, search), [rows, search]);
+  const [showReviewed, setShowReviewed] = useState(false);
+  const rows = useMemo(() => agentWorkRows(data.tasks, contacts, data.seen, true), [data, contacts, locale]);
+  const matched = useMemo(() => filterAgentWorkRows(rows, search), [rows, search]);
+  const reviewed = matched.filter(row => row.group === "reviewed").length;
+  const expanded = showReviewed || !!search.trim();
+  const filtered = expanded ? matched : matched.filter(row => row.group !== "reviewed");
   const selected = filtered.find(row => row.teamId === selectedId) ?? filtered[0];
   // Pin the active item when the queue is resorted by a background refresh.
   useEffect(() => { if (visible) select(selected?.teamId); }, [visible, selected?.teamId]);
-  return { ...source, rows, filtered, selected, select, loading, error };
+  return { ...source, rows, filtered, selected, select, loading, error, reviewed, expanded, setShowReviewed };
 }
 
 type WorkActions = {
@@ -64,15 +68,19 @@ export function AgentWorkPanel({ work, searching, onClearSearch, onSelect, selec
     <button type="button" className="im-text-button" data-testid="im-agent-work-retry" onClick={() => void work.reload()}>{t("task.work.retry")}</button>
   </div>;
   if (work.loading) return <p className="im-list-empty" role="status">{t("task.work.loading")}</p>;
-  if (!work.filtered.length) return <EmptyList testId="im-agent-work-empty" onClear={searching ? onClearSearch : undefined}>
+  if (!work.filtered.length && !work.reviewed) return <EmptyList testId="im-agent-work-empty" onClear={searching ? onClearSearch : undefined}>
     {searching ? t("task.work.emptySearch") : t("task.work.empty")}
   </EmptyList>;
   return <div className="im-agent-work" data-testid="im-agent-work" aria-busy={busy}>
     {agentWorkGroups.map(([group, labelId]) => {
       const items = work.filtered.filter(row => row.group === group);
-      if (!items.length) return null;
+      const collapsible = group === "reviewed" && !searching && work.reviewed > 0;
+      if (!items.length && !collapsible) return null;
       return <section key={group} data-testid={`im-agent-work-group-${group}`}>
-        <h3>{t(labelId)}<span>{items.length}</span></h3>
+        {collapsible ? <button type="button" className="im-work-reviewed" data-testid="im-agent-work-reviewed"
+          aria-expanded={work.expanded} disabled={busy} onClick={() => work.setShowReviewed(!work.expanded)}>
+          <ChevronDown size={15} aria-hidden="true" />{t(labelId)}<span>{work.reviewed}</span>
+        </button> : <h3>{t(labelId)}<span>{items.length}</span></h3>}
         <ul>{items.map(row => {
           const Icon = phases[row.card.phase];
           const selected = row.teamId === work.selected?.teamId;
@@ -112,7 +120,7 @@ export function AgentWorkDetail({ row, toolbar, busy, onOpen, onRead, onTeam, on
   const Icon = phases[card.phase];
   const current = card.steps.find(step => step.runId === card.currentRunId);
   const hasTeam = card.phase !== "proposal" && row.target.threadId !== row.teamId;
-  const status = row.group === "new-delivery" ? card.status : row.detail;
+  const status = row.group === "new-delivery" || row.group === "reviewed" ? card.status : row.detail;
   return <>
     <header className="im-header">{toolbar}
       <div className="im-header-copy"><strong>{t("approvals.mode.work")}</strong></div>
@@ -138,7 +146,7 @@ export function AgentWorkDetail({ row, toolbar, busy, onOpen, onRead, onTeam, on
           </div>
         </div>
         {row.recovery && <div className="work-recovery" data-testid="im-agent-work-recovery">
-          <p>{row.recovery}</p>
+          <p>{current && card.phase === "blocked" && <strong>{t("task.card.step", { step: current.step })} · {current.name} · {current.text}</strong>}{row.recovery}</p>
           <button type="button" className="im-text-button" data-testid="im-agent-work-records" disabled={busy} onClick={() => onRecords(row)}>
             {t("runs.recovery.viewRecords")}<ArrowUpRight size={14} aria-hidden="true" />
           </button>

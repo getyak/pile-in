@@ -1217,3 +1217,9 @@ All clicks, fills, other URLs and Mac window access require a manual decision co
 Both tools use the existing MCP decision card with the endpoint and full action list. Approval is one-use and independent of web permissions and repeat grants. The Agent waits for the receipt in the same turn. Approved inputs and results are retained in the conversation and may reach the selected model. Page and window contents are untrusted. Cancelling does not roll back earlier steps. Interrupted dispatches retain uncertain delivery evidence and are never automatically replayed.
 
 For a manual acceptance, open a disposable TextEdit document named Pile-Test.txt, then ask a local Agent to fill the Text input on https://www.selenium.dev/selenium/web/web-form.html with a synthetic word and copy that word into the document using the AXTextArea role. Inspect both approval cards before approving. Check the visible page snapshot, the document and a separate readback. Repeat with a rejection to check that the document stays unchanged.
+
+## 草稿上下文与群聊派发预览
+
+Friends 登录快照中的 `conversationDraftContext: true` 声明支持草稿上下文。对 `direct/`、`group/` 会话，支持该协议的客户端在读取、写入和按回执清空草稿时携带 `contextVersion: 1`。写入和返回的草稿可有 `replyTo`，群聊还可有 `targetAgentId`。二者均为标识，改变任一项都会参与版本比较。清空正文同时清除上下文。服务端只在上下文保存版本与当前正文版本相同时返回引用和点名，防止旧服务改写正文后沿用上一版的对象。未声明版本的调用不能读取或覆盖带上下文的草稿。旧服务上带上下文的草稿只在本机保存。详见 [Friends](personal/friends.md)。
+
+本机 `GET /api/threads/:id` 在群聊已发布时返回 `publishedGroupAgentIds`，包括可能为空的可调用 Agent ID 列表。输入框以此收窄估计的调用范围。群聊还返回含成员与策略版本、发布 ID 和范围版本的 `groupScope`。客户端发送时以 `expectedGroupScope` 回传，已发布的群只发空的 `memoryIds`。发送事务重新核对范围，范围已变时返回 409 `group_scope_changed`，不落消息或派发任务。客户端保留输入并刷新预览，等用户再次发送。旧客户端仍由服务端执行授权检查。

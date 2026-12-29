@@ -16,6 +16,15 @@ struct RoomFriendsHistoryModelsTest {
             {"room":{"id":"g","title":"Group","owner":"owner","membership":"joined"},"people":[],"agents":[],"messages":[]}
             """#.utf8))
         precondition(groupDetail.historyCursor == nil)
+        let named = try decoder.decode(FriendGroupDetail.self, from: Data(#"""
+            {"room":{"id":"g","title":"Group","owner":"one","membership":"joined"},
+             "people":[{"code":"one","name":"Lee"},{"code":"two","name":"Lee"}],
+             "agents":[{"id":"first","name":"Scout","owner":"one","canCall":true},
+                       {"id":"paused","name":"Scout","owner":"two","canCall":false}],"messages":[]}
+            """#.utf8))
+        precondition(named.callableAgent("first")?.id == "first")
+        precondition(named.callableAgent("paused") == nil && named.callableAgent("missing") == nil)
+        precondition(named.agents.map(named.agentLabel) == ["Scout · Lee (one)", "Scout · Lee (two)"])
         precondition(groupDetail.room.preview == nil && groupDetail.room.lastMessageAt == nil)
         let inbox = try decoder.decode(FriendUnreadInbox.self, from: Data(#"""
             {"direct":[{"code":"new","lastMessageAt":5,"unread":true,"preview":{"kind":"text","text":"Lunch?"}},

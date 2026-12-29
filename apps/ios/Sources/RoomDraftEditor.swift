@@ -9,10 +9,13 @@ struct RoomDraftAccess: Hashable, Sendable {
 }
 
 struct RoomDraftActions {
-    let hasConflict: Bool
-    let editNumber: () -> Int
-    let keepLocal: () -> Void
-    let useRemote: () -> Void
+    enum Choice { case keepLocal, useRemote, undo }
+    let comparison: RoomAccountDraft?
+    let context: () -> RoomDraftContext
+    let editContext: ((inout RoomDraftContext) -> Void) -> Void
+    let choose: (Choice) -> Void
+
+    var hasConflict: Bool { comparison?.hasConflict == true }
 }
 
 @MainActor
@@ -39,8 +42,16 @@ final class RoomDraftEditor {
     }
 
     func edit(_ text: String, chatID: String, access: RoomDraftAccess?, store: RoomStore) {
-        if let access { restore(access) }
-        drafts[chatID, default: .init()].edit(text)
+        update(chatID, access: access, store: store) { $0.edit(text) }
+    }
+
+    private func update(_ chatID: String, access: RoomDraftAccess?, store: RoomStore,
+                        change: (inout RoomAccountDraft) -> Void) {
+        if let access {
+            guard access.sessionID == store.accountSessionID else { return }
+            restore(access)
+        }
+        change(&drafts[chatID, default: .init()])
         if let access {
             saveLocal(access)
             enqueue(access, read: false, store: store)
@@ -63,18 +74,26 @@ final class RoomDraftEditor {
     }
 
     func actions(for chatID: String, access: RoomDraftAccess?, store: RoomStore) -> RoomDraftActions {
-        RoomDraftActions(hasConflict: access != nil && draft(for: chatID).conflict != nil,
-            editNumber: { self.draft(for: chatID).editNumber },
-            keepLocal: {
-                self.drafts[chatID, default: .init()].keepLocal()
-                if let access {
-                    self.saveLocal(access)
-                    self.enqueue(access, read: false, store: store)
+        let snapshot = draft(for: chatID)
+        let compare = access != nil && (snapshot.conflict != nil || snapshot.replaced != nil)
+        return RoomDraftActions(comparison: compare ? snapshot : nil,
+            context: { self.draft(for: chatID).context },
+            editContext: { change in
+                self.update(chatID, access: access, store: store) { draft in
+                    var context = draft.context
+                    change(&context)
+                    draft.edit(draft.text, context: context)
                 }
             },
-            useRemote: {
-                self.drafts[chatID, default: .init()].useRemote()
-                if let access { self.saveLocal(access) }
+            choose: { choice in
+                guard let access, self.draft(for: chatID) == snapshot else { return }
+                self.update(chatID, access: access, store: store) { draft in
+                    switch choice {
+                    case .keepLocal: draft.keepLocal()
+                    case .useRemote: draft.useRemote()
+                    case .undo: draft.undoChoice()
+                    }
+                }
             })
     }
 
@@ -126,7 +145,7 @@ final class RoomDraftEditor {
                 if reads.remove(access) != nil {
                     let remote = try await store.readDraft(access)
                     guard !Task.isCancelled, access.sessionID == store.accountSessionID else { return }
-                    drafts[chatID, default: .init()].receive(remote)
+                    drafts[chatID, default: .init()].receive(remote.value, supportsContext: remote.supportsContext)
                     saveLocal(access)
                 }
                 if draft(for: chatID).pending != nil {

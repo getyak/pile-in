@@ -5748,8 +5748,10 @@ final class RoomStore {
         return .init(chatID: chat.id, key: chat.preferenceKey, sessionID: accountSessionID, localID: localID)
     }
 
-    func readDraft(_ access: RoomDraftAccess) async throws -> RoomAccountDraftValue {
-        try await requestDraft(access, pending: nil)
+    func readDraft(_ access: RoomDraftAccess) async throws -> (value: RoomAccountDraftValue, supportsContext: Bool) {
+        let supportsContext = contactState?.conversationDraftContext == true
+        let value = try await requestDraft(access, pending: nil)
+        return (value, supportsContext)
     }
 
     func writeDraft(_ draft: RoomAccountDraftValue, access: RoomDraftAccess) async throws -> RoomAccountDraftValue {
@@ -5765,7 +5767,8 @@ final class RoomStore {
         guard let current = account, stillAccessible() else { throw CancellationError() }
         let service = FriendsTransport(http: http, origin: current.origin)
         let value = try await service.conversationDraft(token: current.token, actorCode: current.profile.code,
-                                                        key: access.key, pending: pending)
+                                                        key: access.key, supportsContext: contactState?.conversationDraftContext == true,
+                                                        pending: pending)
         guard account?.token == current.token, stillAccessible() else { throw CancellationError() }
         return value
     }

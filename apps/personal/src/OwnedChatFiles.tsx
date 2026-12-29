@@ -125,6 +125,7 @@ export function useOwnedChatFiles(local: LocalChatFiles | undefined, actorCode: 
   const published = scout && id ? accepted?.accountAttachmentIds?.[id] : id;
   return {
     receiptId: published && messages.has(published) ? published : undefined,
+    hasMedia: Boolean(draft?.attachments.some(file => file.media)), changed,
     hasFiles, disabled, send, cards, activity, retry: Boolean(draft?.pending),
     onFiles: canAdd && !recording ? add : undefined,
     tools: linked && <><ChatFilePickers options={local} disabled={!canAdd || recording} onFiles={add} />

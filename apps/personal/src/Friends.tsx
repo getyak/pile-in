@@ -6,7 +6,7 @@ import { MessageActions, ForwardDraft } from "./MessageActions";
 import { CopyMessageButton } from "./ChatMessage";
 import type { DeviceIdentity, DevicePeer } from "./DeviceChats";
 import { DeviceAgent } from "./DeviceAgent";
-import { AccountDraftConflict, useAccountConversationDraft } from "./account-conversation-draft";
+import { AccountDraftConflict, MissingDraftReply, useAccountConversationDraft } from "./account-conversation-draft";
 import type { ConversationRead, ConversationReadHead } from "./conversation-reading";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, MonitorSmartphone, Check, Ellipsis, Hand, ImagePlus, Link2, RefreshCw, Search, UserPlus } from "lucide-react";
@@ -54,7 +54,7 @@ import type { ConversationPreference } from "./conversation-preferences";
 import type { ReceivedAgentPage } from "./received-agent-api";
 import type { OwnedThreadPage } from "./web-agent-api";
 import { FriendImageDraft, FriendMessageImage, prepareFriendImage } from "./FriendImage";
-import { FriendHistoryControl, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
+import { FriendHistoryControl, QuoteNavigation, useFriendHistory, type FriendHistoryPage } from "./FriendHistory";
 import { confirmedFriendMessage, friendMessageDisplay, friendTextPayload, hasVisibleText, type FriendMessageBody, type FriendSendReceipt } from "./friend-message-content";
 import { controlCharactersNotice, hasControlCharacters, stripControlCharacters } from "./composer-text";
 import { pendingChatRow, type ChatSend } from "./chat-outbox";
@@ -129,6 +129,7 @@ export type FriendsState = {
   dialogList?: { key: string; activityAt: number; pinOrder?: number; hasDraft?: boolean }[];
   conversationMute?: boolean;
   conversationDrafts?: boolean;
+  conversationDraftContext?: boolean;
   conversationDraftPreviews?: Record<string, string>;
   conversationPreferenceSources?: string[];
   receivedConversations?: ReceivedAgentPage;
@@ -305,7 +306,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
   useI18n();
   const draftSync = useAccountConversationDraft(profile.code, handoff || device ? undefined : `direct/${friend.code}`, handoff?.text);
   const { text: draft, edit: setDraft } = draftSync;
-  const [replyTarget, setReplyTarget] = useState<FriendReplyTarget | null>(null);
+  const setReplyTarget = (value: FriendReplyTarget | null) => draftSync.edit(text => text, { replyTo: value?.id });
   const [image, setImage] = useState<string>();
   const [imageEligible, setImageEligible] = useState(false);
   const [accessVerified, setAccessVerified] = useState(false);
@@ -318,7 +319,6 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
   const tooLong = draft.trim().length > (image ? 3990 : 4000);
   const blankDraft = Boolean(draft.trim()) && !hasVisibleText(draft);
   const controlDraft = hasControlCharacters(draft);
-  const replyUnavailable = Boolean(replyTarget && !messageReplies);
   const canSendImage = Boolean(media?.canWrite && imageEligible);
   const imageUnavailable = Boolean(image && !canSendImage);
   const [busy, setBusy] = useState(false);
@@ -341,15 +341,16 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
   const clearAccess = useCallback(() => {
     setAccessVerified(false);
     setImageEligible(false);
-    setReplyTarget(null);
   }, []);
   const history = useFriendHistory<FriendMessage>(profile.code, { code: friend.code }, list, problem => {
     generation.current++;
     clearAccess();
     setReadFailure(problem);
-  }, messageReceiptVersion === 1);
+  }, messageReceiptVersion === 1, follow);
   const { messages, latest, clear, readPage } = history;
   const byMessageId = useMemo(() => new Map(messages.map(message => [message.id, message])), [messages]);
+  const replyTarget = accessVerified && draftSync.replyTo ? byMessageId.get(draftSync.replyTo) : undefined;
+  const replyUnavailable = Boolean(draftSync.replyTo && (!replyTarget || !messageReplies));
   const last = messages.at(-1);
   const head = queued[0];
   const requiresReceipt = messageReceiptVersion === 1;
@@ -363,7 +364,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
     }
   }, [accessVerified, busy, handoff, head, messages, profile.code, removePending, requiresReceipt, setDraft]);
   const visibleForReading = !contact?.hidden && !workspace?.covered;
-  useFriendReadPosition(accessVerified && readPositions && visibleForReading ? profile.code : undefined, { code: friend.code }, last?.id, list, refreshCount);
+  useFriendReadPosition(accessVerified && readPositions && visibleForReading && !history.quote ? profile.code : undefined, { code: friend.code }, last?.id, list, refreshCount);
 
   useEffect(() => {
     active.current = true;
@@ -499,7 +500,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
   const send = async (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    if (blankDraft || controlDraft || (!text && !image && !fileDraft.files.length) || tooLong || (handoff && pending.current.length > 0) || preparingImage || replyUnavailable || imageUnavailable) return;
+    if (draftSync.changedOnAnotherDevice || blankDraft || controlDraft || (!text && !image && !fileDraft.files.length) || tooLong || (handoff && pending.current.length > 0) || preparingImage || replyUnavailable || imageUnavailable) return;
     if (handoff && !handoff.canSend()) {
       setError(t("friends.chat.relationshipChanged"));
       return;
@@ -519,9 +520,9 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
       setError(t("friends.group.draftSaveFailed"));
       return;
     }
+    if (history.quote) history.cancelOlder();
     follow.current = true;
     draftSync.clearSent(delivery);
-    setReplyTarget(null);
     setImage(undefined);
     fileDraft.clear();
   };
@@ -559,7 +560,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
         const startsDay = (workspace || webThread) && !welcomeOnDay && startsPeerMessageDay(sentAt, new Date(previous?.createdAt ?? NaN));
         const original = message.replyTo ? byMessageId.get(message.replyTo) : undefined;
         const quote = message.replyTo && <FriendReplyQuote target={original} author={original?.from === profile.code ? t("timeline.sender.you") : friend.name}
-          onJump={id => jumpToFriendMessage(list.current, id)} />;
+          targetId={message.replyTo} onJump={id => history.locateQuote(id, message.id)} />;
         const display = friendMessageDisplay(message, Boolean(message.image && media));
         const files = friendMediaParts(message);
         const emoji = !files.length && !message.replyTo && standaloneEmoji(display);
@@ -641,7 +642,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
         failure={sendFailure?.clientId === item.clientId ? sendFailure : item.lastError ? { clientId: item.clientId, message: item.lastError } : undefined}
         recoverMedia={item.mediaExpired ? () => {
           const quote = item.replyTo ? byMessageId.get(item.replyTo) : undefined;
-          if (draft.trim() || replyTarget || fileDraft.files.length || item.replyTo && !quote) {
+          if (draft.trim() || draftSync.replyTo || fileDraft.files.length || item.replyTo && !quote) {
             setError(t("friends.chat.draftConflict"));
             return;
           }
@@ -675,7 +676,9 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
       setReplyTarget(null);
       composerInput.current?.focus();
     }} />}
-    {replyUnavailable && <p role="status" className="friends-muted">{t("friends.chat.replyUnavailable")}</p>}
+    {draftSync.replyTo && !replyTarget && <MissingDraftReply remove={() => setReplyTarget(null)}
+      find={accessVerified && history.hasMore && !history.loading ? () => void history.locateQuote(draftSync.replyTo!) : undefined} />}
+    {replyTarget && replyUnavailable && <p role="status" className="friends-muted">{t("friends.chat.replyUnavailable")}</p>}
     {image && media && <FriendImageDraft base64={image} disabled={preparingImage} onRemove={() => {
       setImage(undefined);
       setImageError("");
@@ -683,7 +686,11 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
     }} />}
     {preparingImage && <p role="status" className="friends-muted">{t("friends.chat.preparingImage")}</p>}
     {imageUnavailable && media && <p role="status" className="friends-muted">{t("friends.chat.imagePaused")}</p>}
-    <AccountDraftConflict draft={draftSync} />
+    <AccountDraftConflict draft={draftSync} describe={value => {
+      const quote = accessVerified && value.replyTo ? byMessageId.get(value.replyTo) : undefined;
+      return !value.replyTo ? "" : quote ? t("friendmedia.draft.quote", { text: quote.text.slice(0, 100) })
+        : t("friendmedia.draft.missingReply");
+    }} />
   </>;
   const form = <form className={workspace ? "im-composer-area" : undefined} ref={composerForm} onSubmit={send}>
       {!webThread && attachments}
@@ -706,7 +713,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
         </label>}
         <ComposerEmojiButton input={composerInput} onChange={setDraft} disabled={lockedDraft} />
       </>} send={<ChatSendButton testId="friends-send" sending={busy}
-        disabled={Boolean(handoff && head) || preparingImage || tooLong || blankDraft || controlDraft || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
+        disabled={draftSync.changedOnAnotherDevice || Boolean(handoff && head) || preparingImage || tooLong || blankDraft || controlDraft || replyUnavailable || imageUnavailable || (!image && !draft.trim() && !fileDraft.files.length)} />}>
         <textarea ref={composerInput} aria-label={t("friends.chat.messageToFriend")} onKeyDown={submitComposerOnEnter} data-testid="friends-message-input"
           placeholder={t("friends.chat.composerPlaceholder")} rows={1} maxLength={4000} value={lockedDraft && head ? "" : draft} onChange={event => setDraft(event.target.value)} onPaste={paste.onPaste} readOnly={lockedDraft} />
       </ChatComposer>
@@ -737,6 +744,7 @@ function FriendChat({ profile, origin, device, friend, friendshipAt, workspace, 
       <div className="friends-portrait-label">{contactPortrait}<span><strong>{friend.name}</strong><small>{friend.code}</small></span></div>
       {searchHistory}
     </header>}
+    {!contact?.hidden && <QuoteNavigation {...history} />}
     {!contact?.hidden && <FriendsSyncStatus readFailure={readFailure} retryRead={refresh} />}
     {lockedDraft && <p className="friends-muted" data-testid="friends-draft-confirmed-recipient">{t("friends.chat.sendingTo", { name: friend.name, code: friend.code })}</p>}
     {webThread ? <WebFriendTimeline label={t("friends.chat.friendMessages")} list={list} follow={follow}>{timelineContent}</WebFriendTimeline>

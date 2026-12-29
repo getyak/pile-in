@@ -21,7 +21,7 @@ import { isLoopbackHost } from './loopback.mjs';
 import { APIError, PersonalStore, digest, id, matrixOwnAgentPurpose, now, terminal } from './store.mjs';
 import { t, withRequestLocale } from './i18n.mjs';
 import { controlCharacterCode, hasControlCharacters } from './message-control.mjs';
-import { groupReplyBody } from './workspace-agent-chats.mjs';
+import { groupReplyBody } from './group-routing.mjs';
 import { bindChatAttachments, chatAttachmentLimit, chatMessageFileLimit, draftChatAttachment, readChatAttachment, removeDraftChatAttachment, stageChatAttachment } from './chat-attachments.mjs';
 import { PersonalWorker, codexAvailable, validatedPlannedAction } from './runtime.mjs';
 import { discoverMCP, initializeMCP, inspectMCPEndpoint, readMCPCatalog } from './mcp-sdk.mjs';
@@ -697,7 +697,10 @@ export async function createPersonalServer(options = {}) {
   const projectTimeline = thread => {
     const accountAttachment = mobileCompanion?.localAttachmentScope(thread);
     const cards = creation.forThread(thread.id);
-    return { ...(thread.agentDirect && !agentPair(thread, store) && { agentDirect: undefined }),
+    const room = thread.kind === 'group' && playrooms.current(thread.id);
+    return { ...(thread.kind === 'group' && { groupScope: playrooms.messageScope(thread, room) }),
+      ...(room?.state === 'published' && { publishedGroupAgentIds: room.agents?.map(agent => agent.contactId) ?? [] }),
+      ...(thread.agentDirect && !agentPair(thread, store) && { agentDirect: undefined }),
       ...(accountAttachment && { accountAttachment, accountAttachmentIds: mobileCompanion.localAttachmentIds(thread, accountAttachment) }),
       creation: cards, timelineOrder: store.conversationOrder.project(thread, cards) };
   };

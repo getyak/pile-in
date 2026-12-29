@@ -3,6 +3,25 @@
   gap: 16px;
   padding: 3px 0 16px;
 }
+.im-work-reviewed {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-top: 1px solid var(--im-line);
+  background: transparent;
+  color: var(--im-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.im-work-reviewed:hover { background: var(--im-hover); color: var(--im-ink); }
+.im-work-reviewed[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.im-work-reviewed span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.work-recovery strong { display: block; color: var(--im-ink); margin-bottom: 4px; overflow-wrap: anywhere; }
 .im-agent-work h3, .work-detail h3 {
   display: flex;
   justify-content: space-between;

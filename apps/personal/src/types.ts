@@ -150,6 +150,7 @@ export type Run = {
   imPolicy?: { allowSilence: boolean; allowReactions: boolean };
   contextDispatch?: { mode: "bootstrap" | "delta" | "rebuild"; messageCount: number; retainedMessageCount: number; bytes: number; receiptState: "prepared" | "sending" | "result_received" | "completed" | "unknown" | "not_sent" | "cancelled" | "closed_without_reply"; reason?: string };
   inputReceipt?: { state: "supplied" | "acknowledged"; messageIds: string[]; suppliedAt: string; acknowledgedAt?: string };
+  recheckingReply?: boolean; // Renderer only, never persisted with the run.
   progress?: { bubbles?: string[]; phase: "preparing" | "waiting" | "thinking" | "writing"; text: string; updatedAt: string };
   executionSnapshot?: ExecutionSnapshot;
 };
@@ -247,6 +248,8 @@ export type Thread = ThreadSummary & {
   decisions: Decision[];
   events: { id: string; type: string; text: string; createdAt: string }[];
   responsePolicies?: Record<string, ResponsePolicy>;
+  groupScope?: { version: number; shareId: string | null; scopeVersion: number | null };
+  publishedGroupAgentIds?: string[];
   allowSilence?: boolean | null;
 };
 export type Connection = {

@@ -46,7 +46,7 @@ async function fixture(t, verified = true) {
     }
     const code = state.profile.code;
     return {
-      code, call, act,
+      code, call, act, dataDir,
       read: fields => act('read-position', { actorCode: code, ...fields }),
       revision: async () => (await act()).revision,
       mediaCount: () => {
@@ -1021,4 +1021,59 @@ test('two Macs share the desktop directory, pins and read cursor without grantin
   await first.act('mobile-source-remove', { sourceId });
   assert.deepEqual((await second.act()).desktopDirectory, []);
   assert.equal((await first.call(action, write)).status, 403);
+});
+
+test('drafts bind the quote and Agent to the original conversation and preserve context across clients', async t => {
+  const login = await fixture(t);
+  const phone = await login('author'), web = await login('author', true), host = await login('host');
+  await befriend(host, phone);
+  assert.equal((await web.act()).conversationDraftContext, true);
+  const { room } = await host.act('group-create', { title: 'Planning', people: [phone.code], clientId: randomUUID() });
+  const groupId = room.id, targetAgentId = randomUUID();
+  const { message: hidden } = await host.act('group-send', { groupId, text: 'Earlier', clientId: randomUUID() });
+  await phone.act('group-answer', { groupId, decision: 'join' });
+  await host.act('group-agent-add', { groupId, agentId: targetAgentId, name: 'Helper' });
+  const { message } = await host.act('group-send', { groupId, text: 'Quote', clientId: randomUUID() });
+  const { message: direct } = await host.act('send', { code: phone.code, text: 'Direct', clientId: randomUUID() });
+  const key = 'group/' + groupId;
+  const owner = { actorCode: phone.code, key };
+  const scoped = { ...owner, contextVersion: 1 };
+  const write = (version, fields = {}) => phone.call('conversation-draft-set', { ...scoped, version, text: 'Answer', ...fields });
+  const quoted = { replyTo: message.id, targetAgentId };
+  for (const invalid of [{ replyTo: hidden.id }, { replyTo: direct.id }, { targetAgentId: randomUUID() },
+    { ...quoted, contextVersion: 2 }, { ...quoted, text: '' }, { key: 'direct/' + host.code, targetAgentId }]) {
+    assert.equal((await write(0, invalid)).status, 400);
+  }
+  const privateDraft = await write(0, { key: 'direct/' + host.code, replyTo: direct.id });
+  assert.equal(privateDraft.body.draft.replyTo, direct.id);
+  const first = { ...quoted, key, version: 1, text: 'Answer' };
+  assert.deepEqual((await write(0, quoted)).body.draft, first);
+  assert.deepEqual((await web.act('conversation-draft', scoped)).draft, first);
+  assert.equal((await web.call('conversation-draft', owner)).status, 400);
+  assert.equal((await web.call('conversation-draft-set', { ...owner, version: 1, text: 'Changed' })).status, 400);
+  assert.equal((await web.call('conversation-draft-clear', { ...owner, version: 1 })).status, 400);
+  assert.equal((await write(0, { replyTo: message.id })).status, 409);
+  assert.equal((await write(1, { targetAgentId })).body.draft.version, 2);
+  assert.equal((await web.call('conversation-draft-clear', { ...scoped, version: 1 })).status, 409);
+  await host.act('group-agent-remove', { groupId, agentId: targetAgentId });
+  assert.equal((await web.act('conversation-draft', scoped)).draft.targetAgentId, targetAgentId);
+  assert.equal((await write(2, { targetAgentId, text: 'Unsent' })).body.draft.targetAgentId, targetAgentId);
+  assert.deepEqual((await web.act('conversation-draft-clear', { ...scoped, version: 3 })).draft, { key, text: '', version: 4 });
+  assert.equal((await web.act('conversation-draft', owner)).draft.text, '');
+
+  // Reproduce the exact UPSERT of a text-only server after a downgrade.
+  const legacy = new DatabaseSync(join(phone.dataDir, 'friends.sqlite'));
+  try {
+    const overwrite = legacy.prepare(`INSERT INTO friend_conversation_drafts(owner,key,version,text,edit_id) VALUES (?,?,?,?,?)
+      ON CONFLICT(owner,key) DO UPDATE SET version=excluded.version,text=excluded.text,edit_id=excluded.edit_id`);
+    const replacement = randomUUID();
+    await host.act('group-agent-add', { groupId, agentId: replacement, name: 'Helper' });
+    for (const [version, text] of [[4, 'New group draft'], [6, '']]) {
+      assert.equal((await write(version, { ...quoted, targetAgentId: replacement })).status, 200);
+      overwrite.run(phone.code, key, version + 2, text, null);
+      const expected = { key, text, version: version + 2 };
+      assert.deepEqual((await web.act('conversation-draft', scoped)).draft, expected);
+      assert.deepEqual((await web.act('conversation-draft', owner)).draft, expected);
+    }
+  } finally { legacy.close(); }
 });

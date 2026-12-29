@@ -84,7 +84,13 @@ it("keeps a finished task only while a delivery is unseen, and drops it once the
   const unseen = agentWorkRows([{ team: finished, origin: { threadId: "origin" } }], contacts, []);
   expect(unseen).toHaveLength(1);
   expect(unseen[0]).toMatchObject({ group: "new-delivery", action: { kind: "read", artifactId: "art1" } });
-  expect(agentWorkRows([{ team: finished, origin: { threadId: "origin" } }], contacts, ["art1"])).toEqual([]);
+  const tasks = [{ team: finished, origin: { threadId: "origin" } }];
+  expect(agentWorkRows(tasks, contacts, ["art1"])).toEqual([]);
+  const past = agentWorkRows(tasks, contacts, ["art1"], true);
+  expect(past).toMatchObject([{ group: "reviewed", unseen: [] }]);
+  expect(agentWorkCounts(past)).toEqual({ needsYou: 0, running: 0, newDelivery: 0 });
+  expect(filterAgentWorkRows(past, finished.artifacts[0].title)).toEqual(past);
+  expect(lookupAgentWorkDelivery(lookupAgentWorkRow({ tasks, seen: ["art1"] }, contacts, "team"), "art1")?.runId).toBe("run1");
 });
 
 it("shows a proposal that still waits for the owner as a task needing an answer", () => {

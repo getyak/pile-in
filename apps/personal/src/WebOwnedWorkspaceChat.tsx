@@ -1,4 +1,5 @@
 import { GroupPeople } from "./GroupPeople";
+import { GroupAudience } from "./GroupAudience";
 import { useGroupMentions } from "./GroupMentions";
 import { MessageTools } from "./MessageTools";
 import { ChatHistory } from "./ChatHistory";
@@ -706,6 +707,12 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
       {thread && <ForwardDraft destination={`workspace/${sourceId}/${thread.id}`} draft={draft} change={setDraft}
         limit={10000} locked={draftBlocked || !!pending} />}
       {replyTarget && <ReplyPreview editor={composerInput} {...replyTarget} cancel={() => setReplyTarget(undefined)} />}
+      {localGroup?.thread && threadId === localGroup.thread.id && !files.retry && !files.changed && <GroupAudience
+        thread={localGroup.thread} contacts={localGroup.contacts} privateChat={localGroup.privateChat}
+        disabled={files.disabled || draftSync.changedOnAnotherDevice || !!pending}
+        draft={{ text: draft, accountText: withReply(draft), hasFiles: files.hasFiles, hasMedia: files.hasMedia,
+          replyTo: files.hasFiles && localGroup.thread.messages.some(row => row.id === replyTarget?.id) ? replyTarget?.id : undefined }}
+        change={text => { setDraft(text); composerInput.current?.focus(); }} />}
       {mentions.picker}
       {files.preview}
       {needsCaption && <small role="status" data-testid="im-file-reply-hint">{t("composer.replyCaption")}</small>}

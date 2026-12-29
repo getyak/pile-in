@@ -84,8 +84,8 @@ function receiptSummary(receipt: unknown): ReceiptSummary | null {
     readback: readback === true ? t("runs.receipt.readbackMatch") : readback === false ? t("runs.receipt.readbackMismatch") : undefined,
   };
 }
-export function ConversationDetails({ thread, initialRunId, directoryFailureIds, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
-  initialRunId?: string; directoryFailureIds?: string[]; thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
+export function ConversationDetails({ thread, initialRunId, initialDecisionId, directoryFailureIds, contacts, connections, busy, onClose, onRead, onRun, onDecide }: {
+  initialDecisionId?: string; initialRunId?: string; directoryFailureIds?: string[]; thread: Thread; contacts: Contact[]; connections: Connection[]; busy: string; onClose: () => void;
   onRead: (artifact: Artifact) => void; onRun: (run: Run, action: string) => void;
   onDecide: (decision: Decision, choice: string) => void;
 }) {
@@ -97,7 +97,7 @@ export function ConversationDetails({ thread, initialRunId, directoryFailureIds,
     if (!record) return;
     record.scrollIntoView({ block: "center" });
     record.focus({ preventScroll: true });
-  }, [initialRunId]);
+  }, [initialRunId, initialDecisionId]);
   const tools = thread.creation?.toolActivity ?? [];
   const workspaceMessages = new Set(thread.messages.filter(message => message.role === "user" && message.contactId === "self" &&
     message.ownedWorkspaceExecution).map(message => message.id));
@@ -141,7 +141,11 @@ export function ConversationDetails({ thread, initialRunId, directoryFailureIds,
           </p>)}
         </details>
       </section>}
-      {thread.decisions.length > 0 && <section><h3>{t("runs.details.decisions")}</h3>{thread.decisions.map(decision => <DecisionView key={decision.id} decision={decision} busy={busy === decision.id} onDecide={choice => onDecide(decision, choice)} />)}</section>}
+      {thread.decisions.length > 0 && <section><h3>{t("runs.details.decisions")}</h3>{thread.decisions.map(decision => {
+        const target = initialDecisionId === decision.id;
+        const view = <DecisionView key={decision.id} decision={decision} busy={busy === decision.id} onDecide={choice => onDecide(decision, choice)} />;
+        return target ? <div key={decision.id} ref={initialRecord} tabIndex={-1} data-reply-focus="" data-testid="im-approval-record">{view}</div> : view;
+      })}</section>}
       {thread.events.length > 0 && <section><h3>{t("runs.details.events")}</h3><ol className="event-list">{thread.events.map(event => <li key={event.id}><time>{dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(event.createdAt))}</time><span>{event.text}</span></li>)}</ol></section>}
     </div>
   </Modal>;

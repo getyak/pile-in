@@ -111,9 +111,9 @@ struct RoomChatView: View {
     @State private var olderHistoryError: OlderHistoryRequest?
     @State private var attemptedLoad = false
     @State private var historyRetry = 0
-    @State private var groupTarget: String?
     @State private var showsGroupRoster = false
-    @State private var replyTarget: RoomMessage?
+    @State private var agentReply: RoomMessage?
+    @State private var comparingDrafts = false
     @State private var photoSelection: RoomChatPhotoSelection?
     @State private var photoSelectionScope: RoomFriendImageScope?
     @State private var photoDraft: RoomFriendPhoto?
@@ -284,7 +284,7 @@ struct RoomChatView: View {
     private var canObserveTimeline: Bool {
         allowReadObservation && scenePhase == .active && !showingGroupDetails && viewingPhoto == nil && composerSheet == nil
             && excerptReview == nil && !showsTextFileImporter && !confirmsDiscardingAttachmentRetry && uncertainTextRemoval == nil
-            && groupPinContext == nil
+            && groupPinContext == nil && !comparingDrafts
     }
 
     private var visibleRead: VisibleRead? {
@@ -370,8 +370,10 @@ struct RoomChatView: View {
                 sharedReadOnlyBanner(notice)
             } else {
                 VStack(spacing: 0) {
-                    if draftActions.hasConflict {
-                        draftConflict
+                    if let comparison = draftActions.comparison {
+                        RoomDraftComparison(draft: comparison, detail: groupDetail, messages: messages,
+                                            showing: $comparingDrafts, choose: draftActions.choose)
+                            .onDisappear { comparingDrafts = false }
                     }
                     composer
                 }
@@ -597,9 +599,25 @@ struct RoomChatView: View {
         return canOfferAgentExcerpt && store.isCurrentAgentExcerptOrigin(excerptReview.origin)
     }
 
-    private var replyTargetIsVisible: Bool {
-        guard let replyTarget else { return false }
-        return messages.contains { $0.id == replyTarget.id }
+    private var groupTarget: String? {
+        get { draftActions.context().targetAgentId }
+        nonmutating set { draftActions.editContext { $0.targetAgentId = newValue } }
+    }
+
+    private var replyID: String? {
+        chat.kind == .agent ? agentReply?.id : draftActions.context().replyTo
+    }
+
+    private var replyTarget: RoomMessage? {
+        get {
+            if chat.kind == .agent { return agentReply }
+            guard let replyID else { return nil }
+            return messages.first { $0.id == replyID }
+        }
+        nonmutating set {
+            if chat.kind == .agent { agentReply = newValue; return }
+            draftActions.editContext { $0.replyTo = newValue?.id }
+        }
     }
 
     private var pending: [RoomApproval] {
@@ -928,12 +946,12 @@ struct RoomChatView: View {
         }
         .onChange(of: store.messages[chat.id] == nil) { _, unavailable in
             if unavailable {
-                replyTarget = nil
+                agentReply = nil
                 clearPhotoAccess()
             }
         }
-        .onChange(of: replyTargetIsVisible) { _, visible in
-            if !visible { replyTarget = nil }
+        .onChange(of: agentReply.map { reply in messages.contains { $0.id == reply.id } }) { _, visible in
+            if visible == false { agentReply = nil }
         }
         .task(id: timelineLoad) {
             guard isActiveChat, scenePhase == .active else { return }
@@ -1285,8 +1303,7 @@ struct RoomChatView: View {
                 Button("Restore to draft") {
                     guard draft.isEmpty, let item = store.removePendingFriendsText(in: chat, id: pending.id) else { return }
                     draft = item.text
-                    groupTarget = item.targetAgentID
-                    replyTarget = item.replyTo.flatMap { id in messages.first { $0.id == id } }
+                    draftActions.editContext { $0 = .init(replyTo: item.replyTo, targetAgentId: item.targetAgentID) }
                     composerFocused = true
                 }
                 .disabled(!draft.isEmpty)
@@ -1674,21 +1691,14 @@ struct RoomChatView: View {
                 .padding(.horizontal, 19)
                 .accessibilityIdentifier("room-agent-excerpt-draft")
             }
-            if let groupDetail {
-                RoomGroupAgentPicker(detail: groupDetail, store: store, target: $groupTarget)
+            if chat.kind == .group {
+                RoomGroupAgentPicker(detail: groupDetail, store: store,
+                                     target: Binding(get: { groupTarget }, set: { groupTarget = $0 }))
                     .disabled(sending)
             }
-            if let replyTarget {
+            if let replyID {
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        RoomReplyExcerpt(sender: replyTarget.sender, text: replyTarget.text)
-                            .accessibilityHint("Replying")
-                        if chat.kind != .agent && !store.supportsFriendReplies {
-                            Text("Replies are unavailable on this server. Remove the quote to send.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    draftQuote(replyID)
                     Spacer(minLength: 0)
                     Button {
                         self.replyTarget = nil
@@ -1808,26 +1818,35 @@ struct RoomChatView: View {
         .accessibilityIdentifier("room-friend-photo-draft")
     }
 
-    private var draftConflict: some View {
+    @ViewBuilder
+    private func draftQuote(_ id: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("The draft changed on another device.").font(.footnote).foregroundStyle(.secondary)
-            ViewThatFits(in: .horizontal) {
-                HStack { draftConflictActions }
-                VStack(alignment: .leading, spacing: 0) { draftConflictActions }
+            if let replyTarget {
+                RoomReplyExcerpt(sender: replyTarget.sender, text: replyTarget.chatPreview)
+                    .accessibilityHint("Replying")
+            } else if let historyContext, store.supportsFriendReplies {
+                Button {
+                    requestOlderHistory(historyContext, replyID: id)
+                } label: {
+                    if activeHistoryRequest?.replyID == id {
+                        ProgressView().accessibilityLabel("Loading earlier messages")
+                    } else if olderHistoryError?.context == historyContext && olderHistoryError?.replyID == id {
+                        Label("Retry loading quoted message", systemImage: "arrow.clockwise")
+                    } else {
+                        Label("Find quoted message", systemImage: "arrow.up")
+                    }
+                }
+                .frame(minHeight: 44)
+                .disabled(activeHistoryRequest != nil)
+                .accessibilityIdentifier("room-draft-find-quote")
+            } else {
+                Text("This quote is unavailable. Your draft is still here.")
+            }
+            if chat.kind != .agent && !store.supportsFriendReplies {
+                Text("Replies are unavailable on this server. Remove the quote to send.")
             }
         }
-        .padding(.horizontal, 18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.bar)
-        .accessibilityIdentifier("room-account-draft-conflict")
-    }
-
-    @ViewBuilder
-    private var draftConflictActions: some View {
-        Button(action: draftActions.keepLocal) { Text("Keep this draft").frame(minHeight: 44) }
-            .accessibilityIdentifier("room-account-draft-keep-local")
-        Button(action: draftActions.useRemote) { Text("Use the other draft").frame(minHeight: 44) }
-            .accessibilityIdentifier("room-account-draft-use-remote")
+        .font(.footnote)
     }
 
     private func jumpControl(_ scroll: ScrollViewProxy) -> some View {
@@ -2037,10 +2056,10 @@ struct RoomChatView: View {
     }
 
     private var canSend: Bool {
-        let targetAvailable = groupTarget.map { store.canTargetGroupAgent($0, in: chat.id) } ?? true
-        guard !sending, !isDictating, directFileURL == nil, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
+        let targetAvailable = groupTarget == nil || groupDetail?.callableAgent(groupTarget) != nil
+        guard !draftActions.hasConflict, !sending, !isDictating, directFileURL == nil, photoSelection == nil, textFilePickerID == nil, textFileImport == nil,
               targetAvailable, store.messages[chat.id] != nil,
-              replyTarget == nil || chat.kind == .agent || store.supportsFriendReplies else { return false }
+              replyID == nil || chat.kind == .agent || (store.supportsFriendReplies && replyTarget != nil) else { return false }
         if chat.id == RoomChat.cloudBotID && (store.cloudBusy || store.cloudAvailability?.state != "ready" ||
             store.cloudTurns.contains(where: { $0.needsReview == true }) || outgoingText.utf16.count > 4000) { return false }
         if chat.id == RoomChat.feedbackID && (store.feedbackBusy || outgoingText.utf16.count > 4000) { return false }
@@ -2083,8 +2102,7 @@ struct RoomChatView: View {
             fileError = nil
             directFile = nil
             draft = ""
-            replyTarget = nil
-            groupTarget = nil
+            draftActions.editContext { $0 = .init() }
             followSentMedia()
             return
         }
@@ -2122,8 +2140,7 @@ struct RoomChatView: View {
             if store.queueFriendsText(outgoing, in: chat, targetAgentID: groupTarget, replyTo: replyTarget?.id) {
                 sendFeedback += 1
                 draft = ""
-                groupTarget = nil
-                replyTarget = nil
+                draftActions.editContext { $0 = .init() }
             }
             return
         }
@@ -2308,7 +2325,6 @@ struct RoomChatView: View {
     }
 
     private func clearPhotoAccess() {
-        if photoDraft != nil { replyTarget = nil }
         photoSelection = nil
         photoSelectionScope = nil
         photoViewer = RoomChatPhotoViewer()
@@ -2320,6 +2336,108 @@ struct RoomChatView: View {
         photoDraftScope = nil
         photoCaption = ""
         photoError = nil
+    }
+}
+
+private struct RoomDraftComparison: View {
+    let draft: RoomAccountDraft
+    let detail: FriendGroupDetail?
+    let messages: [RoomMessage]
+    @Binding var showing: Bool
+    let choose: (RoomDraftActions.Choice) -> Void
+    @State private var copied: RoomAccountDraftValue?
+
+    var body: some View {
+        HStack {
+            if let other = draft.conflict {
+                Text("The draft changed on another device.").font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Button { showing = true } label: {
+                    Text("Compare drafts").frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("room-account-draft-compare")
+                .sheet(isPresented: $showing) {
+                    NavigationStack {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                version(draft.current, local: true)
+                                Divider()
+                                version(other, local: false)
+                            }
+                            .padding()
+                        }
+                        .navigationTitle("Compare drafts")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close") { showing = false }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text("Draft selected").font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                Button { choose(.undo) } label: {
+                    Text("Undo selection").frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("room-account-draft-undo")
+            }
+        }
+        .padding(.horizontal, 18)
+        .background(.bar)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("room-account-draft-conflict")
+    }
+
+    private func version(_ value: RoomAccountDraftValue, local: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(local ? "This iPhone" : "Other device")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if !value.text.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = value.text
+                        copied = value
+                    } label: {
+                        Label(copied == value ? "Copied" : "Copy", systemImage: copied == value ? "checkmark" : "doc.on.doc")
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityIdentifier(local ? "room-account-draft-copy-local" : "room-account-draft-copy-remote")
+                }
+            }
+            if let id = value.context.targetAgentId {
+                if let detail, let agent = detail.callableAgent(id) {
+                    Label(detail.agentLabel(agent), systemImage: "sparkle").font(.subheadline)
+                } else {
+                    Label("Agent unavailable", systemImage: "exclamationmark.circle").font(.subheadline)
+                }
+            } else if detail != nil {
+                Label("Everyone", systemImage: "person.2").font(.subheadline)
+            }
+            if let id = value.context.replyTo {
+                if let quote = messages.first(where: { $0.id == id }) {
+                    RoomReplyExcerpt(sender: quote.sender, text: quote.chatPreview)
+                } else {
+                    Text("This quote is unavailable. Your draft is still here.").font(.footnote)
+                }
+            }
+            if value.text.isEmpty {
+                Text("Empty draft").foregroundStyle(.secondary)
+            } else {
+                Text(verbatim: value.text).textSelection(.enabled)
+            }
+            Button {
+                showing = false
+                choose(local ? .keepLocal : .useRemote)
+            } label: {
+                Text(local ? "Keep this draft" : "Use the other draft").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier(local ? "room-account-draft-keep-local" : "room-account-draft-use-remote")
+        }
     }
 }
 

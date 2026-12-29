@@ -1,0 +1,44 @@
+.draft-compare-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.draft-compare-actions button { min-height: var(--pile-control-size, 44px); }
+.draft-compare-actions .friends-text {
+  border: 0;
+  padding: 0 3px;
+  background: transparent;
+  color: var(--im-blue, var(--web-accent, var(--pile-blue)));
+  cursor: pointer;
+}
+.draft-compare {
+  margin: auto;
+  width: min(92vw, 510px);
+  max-height: 86dvh;
+  overflow: auto;
+  padding: 14px 20px;
+  box-sizing: border-box;
+  border: 1px solid var(--pile-line);
+  border-radius: 16px;
+  color: var(--im-ink, var(--web-ink, var(--pile-ink)));
+  background: var(--im-paper, var(--web-panel, var(--pile-paper)));
+  text-align: start;
+  -webkit-app-region: no-drag;
+}
+.draft-compare::backdrop { background: rgb(14 18 40 / 25%); }
+.draft-compare header { display: flex; align-items: center; justify-content: space-between; font-size: 16px; }
+.draft-compare section { display: grid; gap: 7px; padding: 12px 0; border-top: 1px solid var(--pile-line); }
+.draft-compare section small:empty { display: none; }
+.draft-compare section textarea {
+  width: 100%; min-width: 0; height: clamp(80px, 16dvh, 144px); padding: 10px; resize: vertical;
+  box-sizing: border-box; border: 1px solid var(--pile-line); border-radius: 8px;
+  font: inherit; line-height: 1.5; color: inherit; background: var(--pile-canvas);
+}
+.draft-compare section .friends-button {
+  border: 1px solid var(--pile-line); border-radius: 10px; padding: 6px 10px;
+  font: inherit; color: inherit; background: transparent; cursor: pointer;
+}
+.draft-compare section .friends-button:last-child { color: white; background: var(--pile-fill); }

@@ -116,9 +116,9 @@ export const actionFields = {
   'conversation-read': ['actorCode', 'key', 'operation', 'version', 'messageId', 'sequence'],
   'conversation-pins-swap': ['actorCode', 'key', 'version', 'other', 'otherVersion', 'requestId'],
   'conversation-preferences-set': ['actorCode', 'key', 'version', 'field', 'value'],
-  'conversation-draft': ['actorCode', 'key'],
-  'conversation-draft-set': ['actorCode', 'key', 'version', 'text', 'editId'],
-  'conversation-draft-clear': ['actorCode', 'key', 'version', 'editId'],
+  'conversation-draft': ['actorCode', 'key', 'contextVersion'],
+  'conversation-draft-set': ['actorCode', 'key', 'version', 'text', 'editId', 'contextVersion', 'replyTo', 'targetAgentId'],
+  'conversation-draft-clear': ['actorCode', 'key', 'version', 'editId', 'contextVersion'],
   'message-history': ['actorCode', 'code', 'groupId', 'beforeMessageId', 'includeOutgoingReceipts'],
   'mobile-history-tail': ['actorCode', 'code', 'groupId', 'afterMessageId'],
   watch: ['revision'],
@@ -409,7 +409,7 @@ class FriendDirectory {
       );
       CREATE TABLE IF NOT EXISTS friend_conversation_drafts (
         owner TEXT NOT NULL REFERENCES people(code) ON DELETE CASCADE,
-        key TEXT NOT NULL, version INTEGER NOT NULL, text TEXT NOT NULL, edit_id TEXT,
+        key TEXT NOT NULL, version INTEGER NOT NULL, text TEXT NOT NULL, edit_id TEXT, reply_to TEXT, target_agent_id TEXT,
         PRIMARY KEY(owner,key)
       );
       CREATE TABLE IF NOT EXISTS friend_message_reactions (
@@ -445,6 +445,16 @@ class FriendDirectory {
     `);
     if (!this.db.prepare('PRAGMA table_info(friend_conversation_drafts)').all().some(column => column.name === 'edit_id')) {
       this.db.exec('ALTER TABLE friend_conversation_drafts ADD COLUMN edit_id TEXT');
+    }
+    // A previous release writes only the body and version. Never attach
+    // retained context columns to text written during a rollback.
+    if (!this.db.prepare('PRAGMA table_info(friend_conversation_drafts)').all().some(column => column.name === 'context_version')) {
+      this.db.exec('ALTER TABLE friend_conversation_drafts ADD COLUMN context_version INTEGER');
+    }
+    for (const field of ['reply_to', 'target_agent_id']) {
+      if (!this.db.prepare('PRAGMA table_info(friend_conversation_drafts)').all().some(column => column.name === field)) {
+        this.db.exec(`ALTER TABLE friend_conversation_drafts ADD COLUMN ${field} TEXT`);
+      }
     }
     const contactPreferenceColumns = this.db.prepare('PRAGMA table_info(friend_contact_preferences)').all();
     if (!contactPreferenceColumns.some(column => column.name === 'labels_set')) {
@@ -2380,7 +2390,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
           friendInbox: directory.friendInbox(person.code),
           conversationReads: directory.conversationReads(person.code),
           conversationReadHeads: directory.conversationReadHeads(person.code),
-          conversationMute: true, conversationDrafts: true,
+          conversationMute: true, conversationDrafts: true, conversationDraftContext: true,
           conversationDraftPreviews: directory.drafts.previews(person.code),
           conversationPreferenceSources: directory.conversationPreferenceSources(person.code),
           ...(accountIdentity.browser && { boundSessionRevocation: true, receivedAgentResume: true, receivedAgentExcerpt: true }),
@@ -2613,7 +2623,7 @@ export async function openFriendsService({ dataDir, safetyNotify, feedbackOption
         case 'contact-preferences-set': result = directory.setContactPreferences(code, input); break;
         case 'conversation-preferences-set': result = directory.setConversationPreference(code, input, digest(accountIdentity.token)); break;
         case 'conversation-pins-swap': result = directory.swapConversationPins(code, input, digest(accountIdentity.token)); break;
-        case 'conversation-draft': result = { draft: directory.drafts.read(code, input.key) }; break;
+        case 'conversation-draft': result = { draft: directory.drafts.read(code, input.key, input.contextVersion) }; break;
         case 'conversation-draft-set': result = directory.drafts.set(code, input); break;
         case 'conversation-draft-clear': result = directory.drafts.clearDelivered(code, input); break;
         case 'watch': {

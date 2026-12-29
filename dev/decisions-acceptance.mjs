@@ -73,6 +73,10 @@ try {
   await expect(previewToggle).toBeFocused();
   assert.equal(calls.length, 0);
   await page.getByTestId('im-approval-open-chat').click();
+  await expect(page.getByTestId('im-inline-decision')).toBeFocused();
+  await page.getByTestId('im-return-approvals').click();
+  await expect(page.getByTestId(`im-approval-${firstId}`)).toBeFocused();
+  await page.getByTestId('im-approval-open-chat').click();
   check('chat and inbox expose the same durable request before any dispatch');
   await expect(page.getByTestId('personal-decision-tool')).toContainText('write_note');
   const readback = await api('/threads', { text: '合成验收：保存并读回这一份明确内容。', mode: 'connection', connectionId: 'synthetic_tools', clientId: randomUUID(),

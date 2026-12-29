@@ -264,6 +264,25 @@ try {
     await expect(byId('im-nav-' + (leave === 'agents' ? 'agents' : 'chats'))).toHaveAttribute('aria-current', 'page');
     await expect(byId('im-conversation-details')).toHaveCount(0);
   }
+  // Read deliveries stay searchable without contributing to the action badge.
+  await byId('im-nav-work').click();
+  await byId('im-search').fill('春季发布计划');
+  const delivered = byId('im-agent-work-delivery');
+  await expect(delivered).toHaveCount(1);
+  await delivered.click();
+  await expect(byId('personal-reader')).toContainText('确认下载入口');
+  await byId('personal-modal-close').click();
+  const reviewed = byId('im-agent-work-group-reviewed');
+  await expect(reviewed).toContainText('春季发布计划');
+  await byId('im-search').fill('');
+  await expect(byId('im-agent-work-reviewed')).toHaveAttribute('aria-expanded', 'false');
+  await expect(reviewed.getByTestId('im-agent-work-row')).toHaveCount(0);
+  await byId('im-agent-work-reviewed').click();
+  await reviewed.getByTestId('im-agent-work-select').filter({ hasText: '春季发布计划' }).click();
+  await delivered.click();
+  await expect(byId('personal-reader')).toContainText('确认下载入口');
+  await shot('11-reviewed');
+  await byId('personal-modal-close').click();
   expect(errors).toEqual([]);
   console.log('PASS Work queue, keyboard, search, compact navigation, exact delivery, withdrawal, finish, original receipt, four steps, records, recovery and navigation during pending reads');
 } finally {

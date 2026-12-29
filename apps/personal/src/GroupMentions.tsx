@@ -2,6 +2,7 @@ import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type Ref
 import { AtSign } from "lucide-react";
 import { AgentMentionPicker } from "./AgentMentionPicker";
 import { applyMention, filterMentions, mentionDetail, mentionQuery } from "./mention-search";
+import { groupAgents } from "./group-audience";
 import { compareDirectoryContacts } from "./contact-directory.mjs";
 import type { Contact, Thread } from "./types";
 import { useI18n } from "./use-i18n";
@@ -17,7 +18,7 @@ export function useGroupMentions(thread: Thread | null | undefined, contacts: Co
   const [mentionCaretAtEnd, setMentionCaretAtEnd] = useState(true);
   const mentionText = mentionQuery(composerText);
   const mentionKey = `${selected}:${composerText}`;
-  const mentionable = thread?.kind === "group" ? contacts.filter(c => c.kind === "agent" && thread.memberIds?.includes(c.id)) : [];
+  const mentionable = thread?.kind === "group" ? groupAgents(thread, contacts) : [];
   // Two Agents can share a card name, so a row that would otherwise read the same says where it comes from.
   const mentionSameName = new Map<string, Contact[]>();
   for (const c of mentionable) mentionSameName.set(c.name, [...(mentionSameName.get(c.name) ?? []), c]);
