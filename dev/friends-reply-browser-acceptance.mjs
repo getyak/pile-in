@@ -316,7 +316,9 @@ try {
   const result = await worker('group-finish', answer);
   assert.deepEqual(await worker('group-finish', answer), result);
   const card = page.getByTestId('friends-group-message').and(page.locator(`[data-agent-id="${agentId}"]`)).getByTestId('im-web-link-card');
-  await expect(card).toHaveAttribute('href', target);
+  // The stale-account exercise aborts reads, including a possible long poll.
+  // Allow the 5s watch retry plus the following snapshot and group refresh.
+  await expect(card).toHaveAttribute('href', target, { timeout: 12000 });
   const [opened] = await Promise.all([page.waitForEvent('popup'), card.click()]);
   await opened.waitForURL(target);
   await opened.close();

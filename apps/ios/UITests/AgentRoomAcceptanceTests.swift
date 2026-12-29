@@ -2188,7 +2188,9 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         }
         try await signIn(fixture, at: endpoint, in: app)
         pairWorkspace(fixture, in: app)
-        tap(prefix("room-agent-", ending: "/agent_pi", in: app))
+        let pairedAgent = prefix("room-agent-", ending: "/agent_pi", in: app)
+        XCTAssertTrue(pairedAgent.wait(for: \.isHittable, toEqual: true, timeout: 25))
+        pairedAgent.tap()
         tap(app.buttons["room-open-agent-chat"])
         wait(identified("room-chat-detail", in: app))
 
@@ -2211,11 +2213,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let advanced: Status = try await read("live-activity-release-blocker", at: endpoint)
         XCTAssertTrue(advanced.ok)
 
-        XCUIDevice.shared.press(.home)
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let exposed = springboard.staticTexts["Agent run"].firstMatch.waitForExistence(timeout: 2)
-        XCTContext.runActivity(named: exposed ? "SpringBoard exposed the Agent run label" :
-            "SpringBoard did not expose a Live Activity label on this simulator") { _ in }
+        captureRunOnSpringBoard("Exact run on SpringBoard")
         app.activate()
 
         tap(stop)
@@ -2231,6 +2229,46 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let released: Status = try await read("live-activity-release-target", at: endpoint)
         XCTAssertTrue(released.ok)
         wait(message(activity.result, in: app))
+    }
+
+    @MainActor
+    func testScheduledRunLiveActivity() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        guard let activity = fixture.liveActivity else {
+            throw XCTSkip("Start the fixture with AGENTROOM_IOS_TEST_LIVE_ACTIVITY=1.")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = UUID().uuidString
+        app.launch()
+        let stop = app.buttons["room-stop-tracking-run"]
+        defer {
+            if app.state == .runningForeground, stop.exists, stop.isHittable { stop.tap() }
+            app.terminate()
+        }
+        try await signIn(fixture, at: endpoint, in: app)
+        pairWorkspace(fixture, in: app)
+        struct Scheduled: Decodable { let runId: String }
+        let run: Scheduled = try await read("live-activity-schedule", at: endpoint)
+        let pairedAgent = prefix("room-agent-", ending: "/agent_pi", in: app)
+        XCTAssertTrue(pairedAgent.wait(for: \.isHittable, toEqual: true, timeout: 25))
+        pairedAgent.tap()
+        tap(app.buttons["room-open-agent-chat"])
+        wait(identified("room-chat-detail", in: app))
+        let track = app.buttons["room-track-scheduled-run-" + run.runId]
+        tap(track)
+        wait(stop)
+        XCTAssertFalse(track.exists)
+
+        captureRunOnSpringBoard("Scheduled run on SpringBoard")
+        app.activate()
+        let completed: Status = try await read("live-activity-finish-schedule", at: endpoint)
+        XCTAssertTrue(completed.ok)
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 10))
+        wait(message(activity.result, in: app))
+        XCTAssertFalse(track.exists)
     }
 
     @MainActor
@@ -3059,6 +3097,22 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     @MainActor private func back(in app: XCUIApplication) {
         let compact = app.buttons["room-chat-compact-back"]
         tap(compact.exists ? compact : app.navigationBars.buttons.firstMatch)
+    }
+
+    @MainActor private func captureRunOnSpringBoard(_ name: String) {
+        XCUIDevice.shared.press(.home)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // A cold widget can appear several seconds after Activity.request succeeds.
+        // Some OS versions omit its label. Always retain the screen for visual review.
+        let running = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@ AND value == %@", "Agent run", "Running")).firstMatch
+        let exposed = running.waitForExistence(timeout: 12)
+        let island = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        island.name = name
+        island.lifetime = .keepAlways
+        add(island)
+        XCTContext.runActivity(named: exposed ? "SpringBoard exposed the running Agent" :
+            "SpringBoard did not expose the running label") { _ in }
     }
 
     @MainActor private func captureChatScreen(_ name: String, in app: XCUIApplication) {

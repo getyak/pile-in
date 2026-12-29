@@ -857,3 +857,42 @@ test('paired owner reactions use the desktop store, respect the grant and never 
   assert.deepEqual((await f.api(path)).value.thread.messages[0].reactions, [{ from: 'self', emoji: '❤️' }]);
   assert.deepEqual((await react({ ...changed, active: false, clientId: randomUUID() })).value.reactions, []);
 });
+
+test('scheduled activity: exact owner timer receipt exposes phase only and never the system prompt', async t => {
+  const f = await fixture(t);
+  const run = ownerRun(f.store, f.visible.id, 'agent_a');
+  const slot = '2026-12-31T00:00:00.000Z';
+  const schedule = { planId: 'plan_eval', contactId: 'agent_a', version: 2, slot, trigger: 'timer' };
+  f.store.updateThread(f.visible.id, thread => {
+    Object.assign(thread.runs[0], { status: 'running', agentSchedule: schedule });
+    Object.assign(thread.messages[0], { role: 'system', contactId: null, trigger: 'agent_schedule' });
+  });
+  const path = runPath(f.visible, run);
+  await f.pair();
+  assert.equal((await f.api(path)).status, 404);
+  const receipt = { id: digest('agent_a:plan_eval:2:' + slot), runId: run.id, threadId: f.visible.id };
+  f.store.put('schedule_slot', receipt);
+  const status = await f.api(path);
+  assert.equal(status.status, 200);
+  const detail = (await f.api('/threads/' + f.visible.id)).value.thread;
+  assert.deepEqual(detail.scheduledRun, { runId: run.id, phase: 'running', createdAt: run.createdAt });
+  assert.deepEqual(detail.messages, []);
+  assert.doesNotMatch(JSON.stringify([status, detail]), /Private prompt|plan_eval|agent_schedule/);
+  for (const [flags, phase] of [
+    [{ cancelPending: true }, 'stopping'],
+    [{ cancelPending: false, requiresReconciliation: true }, 'unknown'],
+  ]) {
+    f.store.updateThread(f.visible.id, thread => Object.assign(thread.runs[0], { status: 'cancelled', ...flags }));
+    const current = (await f.api(path)).value;
+    assert.equal(current.phase, phase);
+    assert.deepEqual((await f.api('/threads/' + f.visible.id)).value.thread.scheduledRun, current);
+  }
+  f.store.updateThread(f.visible.id, thread => Object.assign(thread.runs[0], { status: 'completed', requiresReconciliation: false }));
+  assert.equal((await f.api(path)).value.phase, 'completed');
+  assert.equal((await f.api('/threads/' + f.visible.id)).value.thread.scheduledRun, undefined);
+  f.store.put('schedule_slot', { ...receipt, threadId: f.hidden.id });
+  assert.equal((await f.api(path)).status, 404);
+  f.store.put('schedule_slot', receipt);
+  f.store.updateThread(f.visible.id, thread => { thread.runs[0].agentSchedule.trigger = 'preview'; });
+  assert.equal((await f.api(path)).status, 404);
+});

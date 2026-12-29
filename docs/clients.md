@@ -125,7 +125,7 @@ Friends and Agents have a filter menu in the navigation bar. Friends can show fa
 
 New chat can create a Friends group and invite accepted friends. The invite appears in Inbox. Joining opens the existing server conversation and shows messages within its membership history. The group roster identifies the owner and available Agents. The composer starts with Everyone selected. A user can select an authorized Agent for one send, and a confirmed send returns the composer to Everyone.
 
-Eligible owner messages in direct paired Agent chats expose `room-track-run-<runId>` when iOS allows Live Activities. The chat toolbar uses `room-stop-tracking-run` for the selected run. A system activity tap rechecks the exact run before opening the chat. The activity shows a generic label and a distinct phase symbol. Settings can send a generic local test notification using the current iOS authorization.
+Eligible owner messages in direct paired Agent chats expose `room-track-run-<runId>` when iOS allows Live Activities. While an eligible timer runs, the toolbar offers `room-track-scheduled-run-<runId>` without creating a chat bubble for the private goal. A new slot requires a new tracking action. The chat toolbar uses `room-stop-tracking-run` for the selected run. A system activity tap rechecks the exact run before opening the chat. The activity shows a generic label and a distinct phase symbol. Settings can send a generic local test notification using the current iOS authorization.
 
 Paired Mac workspaces that enable MCP management offer `room-workspace-mcp`. The iPhone catalog exposes `room-mcp-catalog`, a row `room-mcp-preset-<id>` and its connection action `room-mcp-connect-<id>`. OAuth progress and cancellation use `room-mcp-authorization` and `room-mcp-cancel`. The access-token input uses `room-mcp-token`. A connection is stored on the selected Mac and can be scoped to chats and Agents there.
 
@@ -1188,6 +1188,7 @@ Open `im-agent-runs-open` in the Agent profile or `im-plan-review` in the origin
 ### Plan review and navigation
 
 - Private owner messages use `im-plan-card`, `im-plan-chat-enable`, `im-plan-chat-decline` and `im-plan-review`. A result has `im-plan-source` to reopen the plan by contact and plan ID.
+- On a local plan, `im-plan-document` opts into revising one Markdown task document. `im-plan-document-open` opens its displayed revision in `personal-reader`. The reader remains pinned while another run finishes.
 - The profile uses `im-plan-title`, `im-plan-advanced` and `im-plan-preview`. The original `im-agent-run-now` remains a real scheduled action. Save appears for edits.
 - `im-nav-more` opens `im-rail-options`. Chats stays fixed. Contacts, Agents, Approvals and Library start pinned. Discover, Integrations and Plans start unpinned. `im-more-<page>` opens a page directly and `im-pin-nav-<page>` persists its visibility locally. Hidden approval counts move to More.
 - `im-approval-plan-<planId>` shows a draft under pending operations. Its card uses the same versioned actions as the owner chat. The chat follows card growth only while reading at the bottom.

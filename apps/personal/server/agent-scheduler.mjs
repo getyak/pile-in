@@ -7,7 +7,7 @@ import { isBuiltInAgentId } from './local-agent-ids.mjs';
 
 const MINUTE = 60_000;
 const fail = (message, code = 'bad_request', status = 400) => { throw new APIError(status, code, message); };
-const defaults = () => ({ enabled: false, mode: 'interval', intervalMinutes: 60, time: '09:00', timeZone: 'Asia/Shanghai', maxRunsPerDay: 4, allowTools: false });
+const defaults = () => ({ enabled: false, mode: 'interval', intervalMinutes: 60, time: '09:00', timeZone: 'Asia/Shanghai', maxRunsPerDay: 4, allowTools: false, maintainDocument: false });
 const formatters = new Map();
 function localParts(date, zone) {
   if (!formatters.has(zone)) formatters.set(zone, new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
@@ -27,11 +27,24 @@ function calendarTime(after, time, zone, days) {
   return next;
 }
 const calendar = mode => ['daily', 'weekdays'].includes(mode);
+const validPlanId = value => typeof value === 'string' && /^plan_[a-zA-Z0-9_-]{1,80}$/.test(value);
 const planKey = (contactId, planId = 'default') => {
   if (planId === 'default') return contactId;
-  if (typeof planId !== 'string' || !/^plan_[a-zA-Z0-9_-]{1,80}$/.test(planId)) fail('Invalid plan ID');
+  if (!validPlanId(planId)) fail('Invalid plan ID');
   return contactId + ':' + planId;
 };
+const slotId = (key, version, slot) => digest(`${key}:${version}:${slot}`);
+
+export function hasTimerReceipt(store, thread, run) {
+  const schedule = run.agentSchedule;
+  if (schedule?.trigger !== 'timer' || schedule.contactId !== run.contactId || !privateOwnerChat(thread, run) ||
+      thread.friendAgentGrant || !Number.isFinite(Date.parse(schedule.slot))) return false;
+  if (schedule.planId !== undefined && schedule.planId !== 'default' && !validPlanId(schedule.planId)) return false;
+  const key = planKey(run.contactId, schedule.planId);
+  const receipt = store.get('schedule_slot', slotId(key, schedule.version, schedule.slot));
+  return receipt?.threadId === thread.id && receipt.runId === run.id;
+}
+
 const matches = (run, record) => run.agentSchedule &&
   (run.agentSchedule.planId ?? 'default') === (record.planId ?? 'default');
 function nextDay(after, timeZone) {
@@ -87,6 +100,44 @@ function privateOwnerChat(thread, run) {
     thread.memberIds.includes(run.contactId) && !thread.sharedAgent && !thread.purpose && !thread.taskTeam &&
     !thread.federatedAgentScope && !run.sharedGroup && !run.collaboration && !run.workspaceTrigger &&
     !run.groupTask && run.mode === 'codex';
+}
+
+// The plan owns a stable document ID. Its head references an immutable, verified
+// reply in the original chat. Never persist a second copy in schedule receipts.
+function verifiedDocumentBody(store, thread, run, metadata) {
+  if (!metadata?.verifiedAt || metadata.threadId !== thread.id || metadata.runId !== run.id ||
+      run.verificationState !== 'verified' || run.verification?.artifactId !== metadata.id ||
+      run.verification.sha256 !== metadata.sha256) return null;
+  const artifact = store.get('artifact', metadata.id);
+  if (!artifact?.verifiedAt || artifact.threadId !== thread.id || artifact.runId !== run.id ||
+      artifact.id !== metadata.id || artifact.sha256 !== metadata.sha256 ||
+      typeof artifact.body !== 'string' || !artifact.body.trim() || digest(artifact.body) !== metadata.sha256) return null;
+  return artifact.body;
+}
+
+function nextDocument(store, thread, run, record) {
+  const verification = run.verification;
+  const artifact = thread.artifacts?.find(item => item.id === verification?.artifactId);
+  if (!privateOwnerChat(thread, run) || (record.document?.revision ?? 0) !== run.agentSchedule.documentRevision ||
+      !verifiedDocumentBody(store, thread, run, artifact)) return null;
+  return { id: record.id, revision: run.agentSchedule.documentRevision + 1, artifact };
+}
+
+export function taskDocumentContext(store, thread, run, readable) {
+  const { documentRevision: revision, documentArtifactId } = run.agentSchedule;
+  const unavailable = () => fail(t('serverrun.scheduler.documentUnavailable'), 'plan_document_unavailable', 409);
+  if (!privateOwnerChat(thread, run)) unavailable();
+  if (!revision) return { revision: 0, markdown: '' };
+  const artifact = thread.artifacts?.find(item => item.id === documentArtifactId);
+  const previous = thread.runs.find(item => item.id === artifact?.runId);
+  // Use the normal conversation visibility and dependency checks. A pointer
+  // alone cannot grant access to a withdrawn message or to another plan.
+  if (previous?.contactId !== run.contactId || !matches(previous, run.agentSchedule) ||
+      previous.agentSchedule.documentRevision !== revision - 1 ||
+      !readable.some(message => message.role === 'assistant' && message.runId === previous.id && message.artifactId === documentArtifactId)) unavailable();
+  const markdown = verifiedDocumentBody(store, thread, previous, artifact);
+  if (!markdown) unavailable();
+  return { revision, markdown };
 }
 
 /** Versioned plans per contact, with old records retained as the default plan; all actual work stays in the existing single worker. */
@@ -215,7 +266,7 @@ export class AgentScheduler {
     const { supported, autonomousSupported, unsupportedReason } = capability, record = this.record(contactId, planId);
     const recent = runs.filter(run => matches(run, record)).sort((a, b) => b.agentSchedule.acceptedAt.localeCompare(a.agentSchedule.acceptedAt));
     const pending = recent.find(run => isActiveRunStatus(run.status) && run.agentSchedule.version === record.version);
-    return { contactId, planId, draft: Boolean(record.draft), version: record.version, goal: record.goal, scheduler: record.scheduler, supported, autonomousSupported, unsupportedReason,
+    return { contactId, planId, ...(record.document && { document: record.document }), draft: Boolean(record.draft), version: record.version, goal: record.goal, scheduler: record.scheduler, supported, autonomousSupported, unsupportedReason,
       state: pending ? pending.status === 'queued' ? 'queued' : 'running' : record.state, nextRunAt: record.nextRunAt,
       ...(record.draft ? { firstRunAt: nextTime(this.clock(), record.scheduler) } : {}),
       ...(record.lastRunAt ? { lastRunAt: record.lastRunAt } : {}), ...(record.lastReason ? { lastReason: record.lastReason } : {}),
@@ -237,6 +288,8 @@ export class AgentScheduler {
         typeof scheduler.timeZone !== 'string' || scheduler.timeZone.length > 100 || !Number.isInteger(scheduler.maxRunsPerDay) || scheduler.maxRunsPerDay < 1 || scheduler.maxRunsPerDay > 24) fail(t('serveractions.scheduleRange'));
     try { localParts(this.clock(), scheduler.timeZone); } catch { fail(t('serveractions.timeZone')); }
     if (scheduler.allowTools !== undefined && typeof scheduler.allowTools !== 'boolean') fail(t('serveractions.scheduleRange'));
+    if (scheduler.maintainDocument !== undefined && typeof scheduler.maintainDocument !== 'boolean') fail(t('serveractions.scheduleRange'));
+    if (scheduler.maintainDocument && !capability.autonomousSupported && (scheduler.enabled || goal.status === 'active')) fail(t('serveractions.scheduleMode'));
     if (scheduler.allowTools && !capability.autonomousSupported && (scheduler.enabled || goal.status === 'active')) fail(t('serveractions.scheduleMode'));
     if (scheduler.mode === 'once' && (typeof scheduler.at !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(scheduler.at) || !Number.isFinite(Date.parse(scheduler.at)) ||
         ((scheduler.enabled || draft) && Date.parse(scheduler.at) <= +this.clock()))) fail(t('agentprofile.schedule.future'));
@@ -246,7 +299,10 @@ export class AgentScheduler {
     if (scheduler.enabled && this.runs(contactId).some(run => this.store.unresolved(run) || run.requiresReconciliation)) fail(t('serveractions.verifyTask'), 'unknown_execution', 409);
     if (scheduler.enabled && capability.contact.availability !== 'ready') fail(t('serveractions.scheduleLogin'), 'agent_unavailable', 409);
     const normalized = Object.fromEntries(Object.keys(defaults()).map(key => [key, scheduler[key] ?? defaults()[key]]));
-    if (!capability.autonomousSupported) normalized.allowTools = false;
+    if (!capability.autonomousSupported) {
+      normalized.allowTools = false;
+      normalized.maintainDocument = false;
+    }
     if (scheduler.mode === 'once') normalized.at = new Date(scheduler.at).toISOString();
     const nextGoal = { ...(goal.title?.trim() ? { title: goal.title.trim() } : {}), text: goal.text.trim(), status: goal.status };
     // Renaming must never reschedule, unblock, or authorize a changed execution identity.
@@ -297,7 +353,7 @@ export class AgentScheduler {
     if (this.countToday(contactId, record.scheduler, undefined, preview) >= record.scheduler.maxRunsPerDay) fail(t('serveractions.dailyLimit'), 'daily_limit', 409);
     const acceptedAt = this.clock().toISOString();
     const slot = trigger === 'timer' ? record.nextRunAt : `${trigger}:${acceptedAt}`;
-    const receiptId = digest(`${record.id}:${record.version}:${slot}`);
+    const receiptId = slotId(record.id, record.version, slot);
     const previous = this.store.get('schedule_slot', receiptId);
     if (previous) return { ...previous, control: this.get(contactId, planId) };
     const thread = this.messenger.createChat({ kind: 'direct', memberIds: [contactId] });
@@ -306,9 +362,13 @@ export class AgentScheduler {
     const result = this.messenger.appendMessage(thread, { text: `按自己的目标继续本次工作：\n${goalText}`, attachments: [], memoryIds: [] }, this.options.validateInput, 'self', { goalSchedule: true });
     const run = result.runs.at(-1), message = result.messages.find(item => item.id === run.messageId);
     run.agentSchedule = { contactId, planId, allowTools: !preview && record.scheduler.allowTools === true, version: record.version, trigger, slot, acceptedAt, goal: structuredClone(record.goal), mode: preview ? 'once' : record.scheduler.mode, timeZone: record.scheduler.timeZone, maxRunsPerDay: record.scheduler.maxRunsPerDay };
+    if (record.scheduler.maintainDocument) {
+      run.agentSchedule.documentRevision = record.document?.revision ?? 0;
+      if (record.document) run.agentSchedule.documentArtifactId = record.document.artifact.id;
+    }
     Object.assign(message, { role: 'system', contactId: null, trigger: 'agent_schedule', text: `${preview ? '试运行' : trigger === 'timer' ? '调度器' : '手动运行目标'} · ${contact.name}\n${goalText}` });
     this.store.put('thread', result);
-    if (!preview) this.store.put('agent_control', { ...record, state: 'queued', lastRunAt: acceptedAt, nextRunAt: null, lastReason: '' });
+    if (!preview) this.store.put('agent_control', { ...record, state: 'queued', lastAcceptedRunId: run.id, lastRunAt: acceptedAt, nextRunAt: null, lastReason: '' });
     const receipt = { id: receiptId, threadId: thread.id, runId: run.id };
     this.store.put('schedule_slot', receipt);
     return { threadId: thread.id, runId: run.id, control: this.get(contactId, planId) };
@@ -346,12 +406,19 @@ export class AgentScheduler {
     this.afterRun(thread.id, run.id); this.options.notify?.({ threadId: thread.id }); return false;
   }
   afterRun(threadId, runId) {
-    const run = this.store.require('thread', threadId).runs.find(item => item.id === runId);
+    const thread = this.store.require('thread', threadId);
+    const run = thread.runs.find(item => item.id === runId);
     if (!run?.agentSchedule || run.agentSchedule.trigger === 'preview' || isActiveRunStatus(run.status)) return;
     const record = this.record(run.contactId, run.agentSchedule.planId);
-    if (record.version !== run.agentSchedule.version || record.lastProcessedRunId === runId) return;
+    if (record.version !== run.agentSchedule.version || record.lastProcessedRunId === runId ||
+        (record.lastAcceptedRunId && record.lastAcceptedRunId !== runId)) return;
     const updated = { ...record, lastProcessedRunId: runId, state: 'idle', nextRunAt: null, lastReason: '' };
-    if (run.status !== 'completed') { updated.state = 'blocked'; updated.lastReason = run.error || '上次运行未完成，已停止自动调度'; }
+    const writing = run.agentSchedule.documentRevision !== undefined && run.status === 'completed' &&
+      (run.agentSchedule.mode !== 'autonomous' || ['completed', 'continue'].includes(run.goalDecision?.goalStatus));
+    const document = writing && nextDocument(this.store, thread, run, record);
+    if (document) updated.document = document;
+    if (writing && !document) { updated.state = 'blocked'; updated.lastReason = t('serverrun.scheduler.documentUnavailable'); }
+    else if (run.status !== 'completed') { updated.state = 'blocked'; updated.lastReason = run.error || '上次运行未完成，已停止自动调度'; }
     else if (run.agentSchedule.mode === 'once') {
       updated.goal = { ...record.goal, status: 'completed' };
       updated.scheduler = { ...record.scheduler, enabled: false };
@@ -363,11 +430,11 @@ export class AgentScheduler {
       else if (decision.goalStatus === 'completed') { updated.goal = { ...record.goal, status: 'completed' }; updated.scheduler = { ...record.scheduler, enabled: false }; updated.version += 1; updated.state = 'completed'; updated.lastReason = decision.reason; }
       else if (record.scheduler.enabled) { updated.nextRunAt = new Date(+this.clock() + decision.nextRunMinutes * MINUTE).toISOString(); updated.state = 'scheduled'; updated.lastReason = decision.reason; }
     } else if (record.scheduler.enabled) {
-      const acceptedDay = localParts(new Date(run.agentSchedule.acceptedAt), record.scheduler.timeZone).day;
+      const executionDay = localParts(new Date(run.agentSchedule.reservedAt || run.agentSchedule.acceptedAt), record.scheduler.timeZone).day;
       const after = this.clock();
       updated.nextRunAt = nextTime(after, record.scheduler);
-      // Completion during a repeated DST hour cannot create a second daily slot.
-      if (calendar(record.scheduler.mode) && localParts(new Date(updated.nextRunAt), record.scheduler.timeZone).day <= acceptedDay) {
+      // Overnight queueing and repeated DST hours cannot create a second slot on the execution day.
+      if (calendar(record.scheduler.mode) && localParts(new Date(updated.nextRunAt), record.scheduler.timeZone).day <= executionDay) {
         updated.nextRunAt = nextTime(new Date(+new Date(nextDay(after, record.scheduler.timeZone)) - MINUTE), record.scheduler);
       }
       updated.state = 'scheduled';
@@ -380,7 +447,7 @@ export class AgentScheduler {
   }
   recover() {
     for (const record of this.store.list('agent_control')) {
-      const latest = this.runs(record.contactId ?? record.id).filter(run => matches(run, record) && run.agentSchedule.trigger !== 'preview' && run.agentSchedule.version === record.version).sort((a, b) => b.agentSchedule.acceptedAt.localeCompare(a.agentSchedule.acceptedAt))[0];
+      const latest = this.runs(record.contactId ?? record.id).filter(run => matches(run, record) && run.agentSchedule.trigger !== 'preview' && (!record.lastAcceptedRunId || run.id === record.lastAcceptedRunId) && run.agentSchedule.version === record.version).sort((a, b) => b.agentSchedule.acceptedAt.localeCompare(a.agentSchedule.acceptedAt))[0];
       if (latest) this.afterRun(latest.threadId, latest.id);
     }
   }

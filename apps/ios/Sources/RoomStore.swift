@@ -135,6 +135,7 @@ final class RoomStore {
     private(set) var receivedChatCursor: RoomReceivedAgentPage.Cursor?
     private(set) var loadingMoreReceivedChats = false
     private var startingAgentRunActivity: UUID?
+    private(set) var scheduledRuns: [String: RoomAgentRunStatus] = [:]
 
     var isStartingAgentRunActivity: Bool { startingAgentRunActivity != nil }
     var agentRunActivityRouteID: UUID? { agentRunActivities.route?.id }
@@ -2349,6 +2350,10 @@ final class RoomStore {
     }
 
     private func stopAgentRunActivity(routeID: UUID? = nil, phase: AgentRunPhase? = nil) {
+        if phase?.isTerminal == true, let route = agentRunActivities.route, route.id == routeID {
+            let chatID = "workspace/\(route.sourceID)/\(route.threadID)"
+            if scheduledRuns[chatID]?.runId == route.runID { scheduledRuns.removeValue(forKey: chatID) }
+        }
         agentRunActivities.stop(routeID: routeID, phase: phase)
         if let account { scheduleAgentRunPushStops(account) }
     }
@@ -2651,6 +2656,7 @@ final class RoomStore {
                   isCurrentSource(transport), sourceHistoryEpochs[route.sourceID] == epoch,
                   confirmedHistory[chat.id] == version, historyVersions[chat.id] == version,
                   let existing = messages[chat.id] else { return }
+            scheduledRuns[chat.id] = thread.scheduledRun
             let live = Dictionary(workspaceMessages(thread, outgoingClientID: nil).map { ($0.id, $0) },
                                   uniquingKeysWith: { _, latest in latest })
             let enriched = existing.map { row -> RoomMessage in
@@ -6397,6 +6403,7 @@ final class RoomStore {
         groupLoads = [:]
         sourceCredentials = []
         sourceStates = [:]
+        scheduledRuns = [:]
         sourceStateReads = .init()
         registeredPushToken = nil
         noticeFocus = nil
@@ -6473,6 +6480,7 @@ final class RoomStore {
     private func discardSourceMessages(_ sourceId: String) {
         sourceHistoryEpochs[sourceId] = UUID()
         let prefix = "workspace/" + sourceId + "/"
+        scheduledRuns = scheduledRuns.filter { !$0.key.hasPrefix(prefix) }
         let affected = Set(messages.keys).union(friendsMessageHistory.keys).union(agentDetailLoads.keys)
             .union(lastCachedTimelines.keys).filter { $0.hasPrefix(prefix) }
         for key in affected {
@@ -6525,6 +6533,7 @@ final class RoomStore {
         sourceHistoryEpochs[sourceID] = UUID()
         removedPairedThreads.insert(chatID)
         threadRoutes.removeValue(forKey: chatID)
+        scheduledRuns.removeValue(forKey: chatID)
         accountWorkspaceIndex.removeValue(forKey: chatID)
         accountWorkspaceRecent.removeValue(forKey: chatID)
         handleWorkspaceHistoryDenial(404, chatID: chatID)
@@ -6951,6 +6960,7 @@ final class RoomStore {
     private func retain(_ thread: SourceState.Thread, sourceId: String, outgoingClientID: String? = nil) -> RoomChat {
         let chat = roomChat(thread, sourceId: sourceId)
         threadRoutes[chat.id] = SourceRoute(sourceId: sourceId, value: thread.id)
+        if thread.trackedRuns != nil { scheduledRuns[chat.id] = thread.scheduledRun }
         retainWorkspaceTimeline(thread, chat: chat, outgoingClientID: outgoingClientID)
         return chat
     }

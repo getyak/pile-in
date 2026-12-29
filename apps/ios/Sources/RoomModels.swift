@@ -1956,6 +1956,7 @@ struct SourceState: Decodable, Sendable {
         let messages: [Message]?
         var supportsReactions: Bool? = nil
         let trackedRuns: [RoomAgentRunStatus]?
+        var scheduledRun: RoomAgentRunStatus? = nil
         let readSequence: Int?
         let readBaseline: Int?
         let sentMessageId: String?
