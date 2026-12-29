@@ -202,6 +202,80 @@ test('history paginates across new turns with stable runner-owned cursors', t =>
   rejected(404, () => web('chat', { runnerId: pair().runner.id, before: latest.nextBefore }));
 });
 
+test('another signed-in client can locate a buried receipt without paging, redispatching or crossing scopes', t => {
+  const { pair, web, cli, restart } = setup(t);
+  const { runner, token } = pair();
+  const runnerId = runner.id;
+  const receipt = { actorCode: owner.code, runnerId, clientId: clientId() };
+  cli('poll', {}, token);
+  const jobs = [];
+  for (let i = 0; i < 36; i++) {
+    const { jobId } = web('send', { ...receipt, clientId: i ? clientId() : receipt.clientId, text: 'Task ' + i });
+    const lease = { jobId, claim: claimKey() };
+    cli('claim', lease, token);
+    cli('finish', { ...lease, text: 'Reply ' + i }, token);
+    jobs.push(jobId);
+  }
+  restart();
+  const latest = () => web('chat', { runnerId, limit: 30 });
+  const page = latest();
+  assert.equal(page.turns.length, 30);
+  assert.equal(page.nextBefore, jobs[6]);
+  assert.equal('locatedTurn' in page, false);
+  const original = { actorCode: owner.code, runnerId, jobId: jobs[0] };
+  for (const key of [receipt, original, { ...receipt, ...original }]) {
+    const { locatedTurn, ...result } = web('chat', { ...key, limit: 30 });
+    assert.deepEqual(result, page);
+    assert.equal(locatedTurn.id, jobs[0]);
+    assert.equal(locatedTurn.reply, 'Reply 0');
+    assert.equal(locatedTurn.outgoingClientId, receipt.clientId);
+    assert.deepEqual(locatedTurn, web('chat', { runnerId, before: page.nextBefore }).turns[0]);
+  }
+  assert.equal(cli('poll', {}, token).job, null);
+  assert.equal(web('chat', { ...receipt, jobId: jobs[1] }).locatedTurn, null);
+  assert.equal(web('chat', { ...receipt, runnerId: pair().runner.id }).locatedTurn, null);
+  rejected(400, () => web('chat', { ...receipt, before: page.nextBefore }));
+  rejected(400, () => web('chat', { ...original, jobId: 'invalid' }));
+  rejected(400, () => web('chat', { runnerId, jobId: jobs[0] }));
+  rejected(409, () => web('chat', original, other));
+  rejected(404, () => web('chat', { ...original, actorCode: other.code }, other));
+  rejected(403, () => cli('chat', original, token));
+  web('revoke', { runnerId });
+  assert.equal(web('chat', original).locatedTurn.id, jobs[0]);
+  rejected(401, () => cli('poll', {}, token));
+  rejected(409, () => web('send', { runnerId, clientId: clientId(), text: 'Denied' }));
+});
+
+test('runner catalog reports one current job without text, distinguishes stops and expires stale leases', t => {
+  const { pair, web, cli, advance } = setup(t);
+  const { runner, token } = pair();
+  const runnerId = runner.id;
+  const state = () => web('state').runners[0];
+  assert.equal(state().lastTurn, null);
+  cli('poll', {}, token);
+  const send = text => web('send', { runnerId, clientId: clientId(), text }).jobId;
+  const id = send('Task');
+  const turn = () => web('chat', { runnerId }).turns[0];
+  assert.deepEqual(state().lastTurn, { id, status: 'queued', at: turn().createdAt });
+  advance(2000);
+  cli('claim', { jobId: id, claim: claimKey() }, token);
+  assert.deepEqual(state().lastTurn, { id, status: 'running', at: turn().startedAt });
+  send('/stop');
+  assert.equal(state().lastTurn.id, id);
+  assert.equal(state().lastTurn.status, 'cancelling');
+  advance(121_000);
+  const expired = state();
+  assert.equal(expired.status, 'stop_unconfirmed');
+  assert.deepEqual(expired.lastTurn, { id, status: 'failed', at: turn().finishedAt });
+  cli('poll', {}, token);
+  const second = send('Next');
+  web('revoke', { runnerId });
+  assert.equal(state().lastTurn.id, second);
+  assert.equal(state().lastTurn.status, 'failed');
+  assert.equal(state().revoked, true);
+  assert.deepEqual(web('state', {}, other).runners, []);
+});
+
 test('runner reactions are private to the owner and address a real question or reply', t => {
   const { pair, web, cli, restart } = setup(t);
   const { runner, token } = pair();
@@ -288,6 +362,45 @@ test('portable worker retries transport receipts while executing each job once',
   assert.equal(web('chat', { runnerId: runner.id }).turns[0].reply, 'Result');
 });
 
+test('model failure stops polling and downgrades only the receipt for an explicit legacy validation error', async t => {
+  for (const mode of ['current', 'legacy', 'revoked']) {
+    const { pair, web, cli, restart } = setup(t);
+    const { runner, token } = pair();
+    cli('poll', {}, token);
+    const input = { runnerId: runner.id, clientId: clientId(), text: 'Task' };
+    const { jobId } = web('send', input);
+    const finishes = [];
+    let executions = 0;
+    const client = { async act(action, fields = {}) {
+      if (action === 'finish') {
+        finishes.push(fields);
+        if (mode === 'legacy' && fields.reason === 'model_unavailable') {
+          throw Object.assign(new Error('Unsupported reason'), { status: 400, code: 'runner_invalid' });
+        }
+        if (mode === 'revoked') web('revoke', { runnerId: runner.id });
+      }
+      return cli(action, fields, token);
+    } };
+    await assert.rejects(runPairedRunner({ client, signal: AbortSignal.timeout(2000), pollMs: 1, execute: async () => {
+      executions++;
+      throw Object.assign(new Error('private provider data'), { code: 'model_unavailable' });
+    } }), { code: 'model_unavailable' });
+    assert.equal(executions, 1);
+    assert.equal(finishes.length, mode === 'legacy' ? 2 : 1);
+    assert.deepEqual(finishes[0], { jobId, claim: finishes[0].claim, failed: true, reason: 'model_unavailable' });
+    if (mode === 'legacy') assert.deepEqual(finishes[1], { ...finishes[0], reason: 'runner_stopped' });
+    restart();
+    const chat = web('chat', { runnerId: runner.id });
+    assert.equal(chat.runner.status, mode === 'revoked' ? 'revoked' : 'stopped');
+    assert.equal(chat.turns[0].reason, mode === 'revoked' ? 'runner_revoked' : finishes.at(-1).reason);
+    assert.equal(chat.turns[0].reply, null);
+    assert.equal(chat.turns[0].status, 'failed');
+    assert.equal(web('send', input).jobId, jobId);
+    rejected(409, () => web('send', { ...input, clientId: clientId() }));
+    if (mode !== 'revoked') assert.equal(cli('poll', {}, token).job, null);
+  }
+});
+
 test('revoking a runner stops an active local execution and prevents publication', async t => {
   const { pair, web, cli } = setup(t);
   const { runner, token } = pair();
@@ -372,6 +485,7 @@ else if (args[0] === 'exec') {
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => text += chunk);
   process.stdin.on('end', () => {
+    if (text.includes('Synthetic unavailable')) { console.error('model_not_found'); process.exit(1); }
     if (!text.includes('Synthetic runner hello')) process.exit(5);
     console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Synthetic runner reply' } }));
     console.log(JSON.stringify({ type: 'turn.completed' }));
@@ -540,9 +654,26 @@ test('extracted download discovers the local CLI and pairs, chats, and revokes a
     if (['completed', 'failed'].includes(turn?.status)) return turn;
   });
   assert.equal(turn.reply, 'Synthetic runner reply', output);
+  const stopped = once(running, 'close');
+  const failed = await post(api, 'send', { runnerId: config.id, clientId: randomUUID(), text: 'Synthetic unavailable' }, browser);
+  assert.equal(failed.status, 200);
+  assert.deepEqual(await stopped, [1, null]);
+  assert.match(output, /模型不可用.*doctor/);
+  assert.doesNotMatch(output, /配置已变化/);
+  const history = await post(api, 'chat', { runnerId: config.id }, browser);
+  assert.equal(history.body.runner.status, 'stopped');
+  assert.equal(history.body.turns.at(-1).id, failed.body.jobId);
+  assert.equal(history.body.turns.at(-1).reason, 'model_unavailable');
+
+  const resumed = cli('run');
+  let restartedOutput = '';
+  resumed.stdout.on('data', chunk => restartedOutput += chunk);
+  resumed.stderr.on('data', chunk => restartedOutput += chunk);
+  await until(() => restartedOutput.includes('已连接') || resumed.exitCode !== null);
+  assert.equal(resumed.exitCode, null, restartedOutput);
   assert.equal((await post(api, 'revoke', { runnerId: config.id }, browser)).status, 200);
-  assert.deepEqual(await once(running, 'close'), [1, null], output);
-  assert.match(output, /访问权已经失效/);
+  assert.deepEqual(await once(resumed, 'close'), [1, null], restartedOutput);
+  assert.match(restartedOutput, /访问权已经失效/);
   const store = new PersonalStore(privateDir);
   try { assert.equal(store.get(executionKind, 'current'), null); }
   finally { store.close(); }

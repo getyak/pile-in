@@ -146,17 +146,19 @@ export class CredentialVault {
   }
 
   redactString(value, extraToken) {
-    let result = value;
-    const tokens = extraToken ? [...this.secrets, extraToken] : [...this.secrets];
-    for (const token of tokens.sort((a, b) => b.length - a.length)) result = result.replaceAll(token, '[REDACTED]');
-    return result;
+    return redactText(value, this.redactionTokens(extraToken));
+  }
+
+  redactionTokens(extraToken) {
+    const tokens = [...this.secrets];
+    if (extraToken) tokens.push(extraToken);
+    return tokens.sort((a, b) => b.length - a.length);
   }
 
   redact(value, extraToken) {
-    if (typeof value === 'string') return this.redactString(value, extraToken);
-    if (Array.isArray(value)) return value.map((entry) => this.redact(entry, extraToken));
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [this.redactString(key, extraToken), this.redact(entry, extraToken)]));
-    return value;
+    // The same response can contain thousands of field names. Take a new
+    // snapshot on every call, not on every key and string in that response.
+    return redactCopy(value, this.redactionTokens(extraToken));
   }
 
   remove(ref) {
@@ -172,4 +174,26 @@ export class CredentialVault {
   }
 
   close() { this.secrets.clear(); }
+}
+
+function redactText(value, tokens) {
+  for (const token of tokens) {
+    if (value.includes(token)) value = value.replaceAll(token, '[REDACTED]');
+  }
+  return value;
+}
+
+function redactCopy(value, tokens) {
+  if (typeof value === 'string') return redactText(value, tokens);
+  if (Array.isArray(value)) return value.map(entry => redactCopy(entry, tokens));
+  if (!value || typeof value !== 'object') return value;
+  const copy = {};
+  for (const key of Object.keys(value)) {
+    const name = redactText(key, tokens);
+    const item = redactCopy(value[key], tokens);
+    // Keep the own-property semantics of Object.fromEntries for arbitrary JSON.
+    if (name === '__proto__') Object.defineProperty(copy, name, { value: item, enumerable: true, writable: true, configurable: true });
+    else copy[name] = item;
+  }
+  return copy;
 }

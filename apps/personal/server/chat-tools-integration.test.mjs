@@ -10,7 +10,7 @@ import { createPersonalServer } from './index.mjs';
 let sequence = 0;
 const key = () => `chat-tools-integration-${++sequence}`;
 const inventory = ['codex', 'claude', 'pi'].map(id => ({ id, name: id, installed: true, auth: { status: 'configured' }, execution: { supported: true } }));
-async function fixture(t, { agent = 'codex', execute, remoteHandler, localUI, remoteNode = true } = {}) {
+async function fixture(t, { agent = 'codex', profile, execute, codexArgs, remoteHandler, localUI, remoteNode = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'agentroom-chat-integration-')), changes = new EventEmitter();
   let remote, app;
   if (remoteHandler) {
@@ -23,7 +23,7 @@ async function fixture(t, { agent = 'codex', execute, remoteHandler, localUI, re
     await new Promise(resolve => remote.listen(0, '127.0.0.1', resolve));
   }
   const start = async () => {
-    app = await createPersonalServer({ dataDir: dir, port: 0, codexCommand: process.execPath, discoverLocalAgents: async () => ({ agents: inventory }),
+    app = await createPersonalServer({ dataDir: dir, port: 0, codexCommand: process.execPath, codexArgs, discoverLocalAgents: async () => ({ agents: profile ? inventory.map(row => row.id === agent ? { ...row, profile } : row) : inventory }),
       executeLocalAgent: execute, localUI, onChange: () => changes.emit('change'), remotePollMs: 1 });
     await app.listen();
   };
@@ -321,10 +321,11 @@ test('a temporary team hands an A2A result to a local Agent and closes back to i
 });
 
 test('an Agent proposes a task team that starts only after approval', async t => {
-  let actorId, peerId, decisionId;
+  let actorId, peerId, decisionId, executions = 0;
   const f = await fixture(t, { execute: async request => {
     if (!request.prompt.includes('创建一项临时任务')) {
-      return { markdown: '已交付本步结果。', identity: { agent: 'codex' } };
+      return { markdown: '已交付本步结果。', identity: { agent: 'codex' },
+        usage: { scope: 'run', source: 'codex', inputTokens: 20 * ++executions, outputTokens: 5, extra: 'private' } };
     }
     const response = await fetch(request.toolSession.endpoint, { method: 'POST',
       headers: { authorization: `Bearer ${request.toolSession.token}`, 'content-type': 'application/json' },
@@ -355,6 +356,12 @@ test('an Agent proposes a task team that starts only after approval', async t =>
   assert.equal(teams[0].messages[0].text, '主人修改后的摘要');
   assert.equal(teams[0].runs[0].groupTask.instruction, '按新的范围整理');
   await f.wait(teams[0].id, thread => thread.runs.length === 2 && thread.runs.every(run => run.status === 'completed'));
+  await f.restart();
+  const persisted = f.app.store.require('thread', teams[0].id);
+  assert.deepEqual(persisted.runs.map(run => run.usage), [20, 40].map(inputTokens =>
+    ({ source: 'codex', scope: 'run', inputTokens, outputTokens: 5 })));
+  assert.equal(f.app.store.require('thread', f.chat.id).runs.at(-1).usage, undefined);
+  assert.equal(executions, 2);
 });
 
 test('a later A2A step receives only the approved preceding result and selected text material', async t => {
@@ -804,3 +811,56 @@ test('smart Mac verification failures do not report a completed edit or retry it
   assert.equal(done.runs[1].actionState, 'failed');
   assert.equal(calls, 1);
 });
+
+test('legacy Codex exec records only terminal token counts and ignores unrelated or duplicate frames', async t => {
+  const frames = [
+    { type: 'item.completed', item: { type: 'agent_message', text: 'Synthetic reply' } },
+    { type: 'turn.completed', usage: { input_tokens: 29, cached_input_tokens: 12, output_tokens: 6, raw: 'ignored' } },
+    { type: 'turn.completed', usage: { input_tokens: 600, output_tokens: 999 } },
+  ];
+  const f = await fixture(t, { codexArgs: ['-e', 'process.stdin.resume();console.log(' +
+    JSON.stringify(frames.map(frame => JSON.stringify(frame)).join('\n')) + ')'] });
+  const response = await f.api('/threads', { mode: 'codex', localAgentId: 'codex', text: 'One reply', clientId: key() });
+  const settled = await f.wait(response.body.id, thread => thread.runs[0]?.status === 'completed');
+  assert.deepEqual(settled.runs[0].usage, { source: 'codex', scope: 'run', inputTokens: 29, cachedInputTokens: 12, outputTokens: 6 });
+});
+
+test('the runtime rejects misattributed agent and session usage without dropping the answer', async t => {
+  const base = { source: 'codex', scope: 'run', inputTokens: 9, outputTokens: 10 };
+  const results = [
+    { usage: { ...base, source: 'claude' } },
+    { usage: { ...base, scope: 'session' } },
+    { usage: base, identity: { id: 'pi' } },
+  ];
+  const f = await fixture(t, { execute: async () => ({ markdown: 'Success', identity: { id: 'codex' }, ...results.shift() }) });
+  for (let index = 0; index < 3; index++) {
+    await f.api(`/threads/${f.chat.id}/messages`, { text: 'Step ' + index, clientId: key() });
+    const thread = await f.wait(f.chat.id, item => item.runs[index]?.status === 'completed');
+    assert.equal(thread.runs[index].usage, undefined);
+  }
+  assert.equal(results.length, 0);
+});
+
+for (const runtime of [undefined, { protocol: 'cli', agentId: 'claude', command: process.execPath, version: '2.1.273', args: [] }]) {
+  test(`Claude ${runtime ? 'with a registered CLI' : 'without a manager'} honors a one-turn tool opt-out`, async t => {
+    const requests = [];
+    const profile = runtime && { agentId: 'claude', version: 'test', runtime,
+      defaults: { provider: null, model: null, thinking: null }, models: [], providers: [], thinkingLevels: [] };
+    const f = await fixture(t, { agent: 'claude', profile, execute: async request => {
+      requests.push({ textOnly: !!request.textOnly, tools: Boolean(request.toolSession), runtime: request.executionSnapshot?.runtime });
+      return { markdown: 'OK', identity: { id: 'claude' } };
+    } });
+    for (const [text, textOnly] of [
+      ['请算一下总数。不要调用工具、访问文件。', true],
+      ['帮我查询网页', false],
+      ['“不要调用工具”是什么意思？', false],
+      ['Explain this. Do not use any tools.', true],
+      ['Summarize the last exchange.', false],
+    ]) {
+      const count = requests.length + 1;
+      await f.api(`/threads/${f.chat.id}/messages`, { text, clientId: key() });
+      await f.wait(f.chat.id, thread => thread.runs.length === count && thread.runs.at(-1).status === 'completed');
+      assert.deepEqual(requests.at(-1), { textOnly, tools: !textOnly, runtime });
+    }
+  });
+}

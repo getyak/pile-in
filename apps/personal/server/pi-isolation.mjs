@@ -3,7 +3,10 @@ import { mkdtemp, open, rm, writeFile, lstat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, scrypt } from 'node:crypto';
+import { promisify } from 'node:util';
+
+const deriveBinding = promisify(scrypt);
 import { isLoopbackHost } from './loopback.mjs';
 
 const providerId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$/;
@@ -98,6 +101,43 @@ async function pinnedCatalogKey(home, directory, provider, definition, credentia
   finally { db?.close(); }
 }
 
+// The owner's offline Pi catalog can contain a default model absent from
+// the guest's bundled catalog. Never import the cache, a transport or an
+// arbitrary model. Pin the exact model on the already supported public route.
+async function cachedDefaultModel(directory, provider, definition) {
+  if (provider !== 'deepseek') return;
+  const id = 'deepseek-flash';
+  if (definition?.models?.some(model => model.id === id)) return;
+  const settings = await readConfig(directory, 'settings.json');
+  if (settings.defaultProvider !== provider || settings.defaultModel !== id) return;
+  const pinned = catalogRoutes.get(provider);
+  const configured = route(provider, definition);
+  if (configured?.api !== pinned.api || configured.baseUrl !== new URL(pinned.baseUrl).href ||
+      definition?.modelOverrides?.[id]) throw unsupported();
+  const cache = await readConfig(directory, 'models-store.json', true);
+  const models = cache.deepseek?.models;
+  if (!Array.isArray(models) || models.length > 1000) throw unsupported();
+  const matches = models.filter(model => model?.id === id);
+  if (matches.length !== 1) throw unsupported();
+  const model = matches[0];
+  const schema = {
+    id: value => value === id, provider: value => value === provider, type: value => value === 'chat',
+    api: value => value === pinned.api, baseUrl: value => endpoint(value) && new URL(value).href === configured.baseUrl,
+    name: modelFields.name, input: modelFields.input, reasoning: boolean, thinkingLevelMap: modelFields.thinkingLevelMap,
+    contextWindow: positive, maxTokens: positive, cost: modelFields.cost,
+    compat: value => fields(value, { supportsStore: boolean, supportsDeveloperRole: boolean, supportsStrictMode: boolean,
+      requiresReasoningContentOnAssistantMessages: boolean, maxTokensField: field => field === 'max_tokens',
+      thinkingFormat: format => format === 'deepseek' }),
+    inputLimits: value => fields(value, { images: images => fields(images, { resize: resize => fields(resize,
+      { maxWidth: positive, maxHeight: positive, maxBytes: positive, jpegQuality: positive }) }) }),
+  };
+  if (!fields(model, schema) || !schema.provider(model.provider) || !schema.api(model.api) ||
+      !schema.baseUrl(model.baseUrl) || !schema.type(model.type) || !model.input?.includes('text') ||
+      !boolean(model.reasoning) || !positive(model.contextWindow) || !positive(model.maxTokens)) throw unsupported();
+  const { input, reasoning, thinkingLevelMap, contextWindow, maxTokens, cost, compat } = model;
+  return { id, ...pinned, input, reasoning, thinkingLevelMap, contextWindow, maxTokens, cost, compat };
+}
+
 async function guestConfigs(deps) {
   const env = deps.env || process.env;
   const directory = env.PI_CODING_AGENT_DIR || join(deps.home || homedir(), '.pi/agent');
@@ -118,6 +158,19 @@ async function guestConfigs(deps) {
     // Pin the same credential precedence as Pi, with file-backed API keys.
     if (credential !== undefined && (!record(credential) || credential.type !== 'api_key' || Object.keys(credential).some(key => !['type', 'key'].includes(key)) || !literal(credential.key))) continue;
     if (!credential && !literal(definition?.apiKey)) continue;
+    let cached;
+    try { cached = await cachedDefaultModel(directory, provider, definition); } catch { continue; }
+    if (cached) {
+      // The new catalog binding must be reproducible by a separate runner
+      // process. Scope the derivation to the public, validated model metadata.
+      const key = await deriveBinding(JSON.stringify({ provider, credential, definition }),
+        'pile-in/pi/catalog/v1/' + JSON.stringify(cached), 32);
+      configs.set(provider, { credential, definition, cached, fingerprint: key.toString('hex') });
+      key.fill(0);
+      continue;
+    }
+    // Keep the existing identity format for configurations that do not
+    // import a catalog entry, including previously paired devices.
     const fingerprint = createHash('sha256').update(JSON.stringify({ provider, credential, definition })).digest('hex');
     configs.set(provider, { credential, definition, fingerprint });
   }
@@ -132,16 +185,18 @@ export async function guestPiSession(workspace, deps, execution, expectedFingerp
   const provider = execution?.provider;
   const config = (await guestConfigs(deps)).get(provider);
   if (!config || config.fingerprint !== expectedFingerprint || typeof execution?.model !== 'string') throw unsupported();
-  const selectedModel = config.definition?.models?.find(model => model.id === execution.model);
+  const definition = config.cached?.id === execution.model
+    ? { ...config.definition, models: [...(config.definition?.models || []), config.cached] } : config.definition;
+  const selectedModel = definition?.models?.find(model => model.id === execution.model);
   if (!selectedModel && !catalogRoutes.has(provider)) throw unsupported();
-  const selectedRoute = route(provider, config.definition, selectedModel);
+  const selectedRoute = route(provider, definition, selectedModel);
   if (!selectedRoute) throw unsupported();
   const home = await mkdtemp(join(workspace, 'guest-home-'));
   const close = () => rm(home, { recursive: true, force: true });
   try {
     const settings = { defaultProvider: provider, defaultModel: execution.model, defaultThinkingLevel: execution.thinking };
     const auth = config.credential ? { [provider]: config.credential } : {};
-    const models = config.definition ? { providers: { [provider]: config.definition } } : {};
+    const models = definition ? { providers: { [provider]: definition } } : {};
     for (const [name, value] of [['settings.json', settings], ['auth.json', auth], ['models.json', models]]) {
       await writeFile(join(home, name), JSON.stringify(value), { mode: 0o600, flag: 'wx' });
     }

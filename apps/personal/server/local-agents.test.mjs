@@ -78,7 +78,8 @@ else if ((args[0] === 'login' || args[0] === 'auth') && args[1] === 'status') la
   }
 });
 else if (args[0] === '--help') {
-  setTimeout(() => write(mode === 'old-cli' ? '--print --output-format' : '--safe-mode --print --input-format --output-format --tools --strict-mcp-config --mcp-config --allowedTools --disallowedTools --permission-mode --disable-slash-commands --no-session-persistence --settings --setting-sources'), fixture.helpDelayMs || 0);
+  if (fixture.stream) write('--include-partial-messages --verbose ');
+  setTimeout(() => write(mode === 'old-cli' ? '--print --output-format' : '--safe-mode --system-prompt --print --input-format --output-format --tools --strict-mcp-config --mcp-config --allowedTools --disallowedTools --permission-mode --disable-slash-commands --no-session-persistence --settings --setting-sources'), fixture.helpDelayMs || 0);
 } else {
   let input = '';
   process.stdin.setEncoding('utf8'); process.stdin.on('data', chunk => input += chunk);
@@ -111,11 +112,13 @@ else if (args[0] === '--help') {
         write(JSON.stringify({ type: 'turn.completed' }) + '\n');
         return;
       }
-      if (id === 'claude') write({ type: 'result', subtype: 'success', is_error: mode === 'failed-event', result: '# 合成文档\n\nActual fixture result.' });
+      for (const event of fixture.progress || []) write(JSON.stringify(event) + '\n');
+      if (id === 'pi') return write({ type: 'agent_settled' });
+      if (id === 'claude') write({ type: 'result', subtype: 'success', ...fixture.measurements, is_error: mode === 'failed-event', result: '# 合成文档\n\nActual fixture result.' });
       else {
         if (mode === 'recovered-stream-error') write(JSON.stringify({ type: 'error', message: 'Reconnecting... 1/5 ' + secret }) + '\n');
         write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '# 合成文档\n\nActual fixture result.' } }) + '\n');
-        if (mode !== 'incomplete') write(JSON.stringify({ type: mode === 'failed-event' ? 'turn.failed' : 'turn.completed' }) + '\n');
+        if (mode !== 'incomplete') write(JSON.stringify({ type: mode === 'failed-event' ? 'turn.failed' : 'turn.completed', ...fixture.measurements }) + '\n');
         if (mode === 'terminal-stream-error') write(JSON.stringify({ type: 'error', message: secret }) + '\n');
       }
     };
@@ -400,6 +403,7 @@ test('Codex execution sends stdin without shell, awaits real completion, and par
   assert.ok(Date.now() - start >= 100); assert.equal(result.markdown, '# 合成文档\n\nActual fixture result.');
   assert.deepEqual(result.identity, { id: 'codex', name: 'Codex', version: '2.1.123', model: null, provider: 'openai', thinking: 'low', authentication: 'configured' });
   assert.equal(result.verification.externalEffectsVerified, false);
+  assert.equal(result.usage, undefined);
   const trace = JSON.parse(await readFile(f.trace));
   assert.equal(trace.input, 'Only this synthetic prompt; $(not a shell command)'); assert.equal(trace.cwd, await realpath(f.workspace));
   assert.deepEqual(trace.args, ['exec', '--json', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '-C', f.workspace, '-', '-c', 'model_provider="openai"', '-c', 'model_reasoning_effort="low"']);
@@ -419,6 +423,18 @@ test('Claude uses fixed no-tool/no-MCP noninteractive options without a model/pr
   assert.equal(args[args.indexOf('--output-format') + 1], 'json');
   assert.ok(!args.some(x => /bypass|dangerously|fallback|--model|--provider/.test(x)));
   assert.ok(input.includes('synthetic prompt'));
+});
+
+test('Claude text replies stay in safe mode with empty tool sets and a chat-only system prompt', async t => {
+  const f = await fixture(t);
+  await f.execute('claude', { textOnly: true });
+  const { args } = JSON.parse(await readFile(f.trace));
+  assert.ok(args.includes('--safe-mode'));
+  assert.match(args[args.indexOf('--system-prompt') + 1], /text-only Pile In/);
+  assert.equal(args[args.indexOf('--tools') + 1], '');
+  assert.equal(args[args.indexOf('--mcp-config') + 1], '{"mcpServers":{}}');
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'plan');
+  assert.ok(!args.includes('--allowedTools'));
 });
 
 test('old Claude without required safety flags fails before any model invocation', async t => {
@@ -905,4 +921,76 @@ test('a newer visible Codex catalog supplements the CLI without overriding it', 
   assert.equal(agent.profile.models[0].cached, true);
   assert.equal(JSON.stringify(agent.profile).includes(SECRET), false);
   assert.equal(resolveExecution(agent.profile, { modelMode: 'fixed', model: 'extra-model', provider: 'openai' }).thinking, 'medium');
+});
+
+test('Codex counts the completed turn once and includes cache hits within its input', async t => {
+  const f = await fixture(t, {
+    progress: [{ type: 'item.completed', item: { type: 'command_execution' }, usage: { input_tokens: 999 } }],
+    measurements: { total_cost_usd: 21, usage: { model: SECRET, input_tokens: 150, cached_input_tokens: 80,
+      cache_write_input_tokens: 10, output_tokens: 42, reasoning_output_tokens: 5, credential: SECRET } },
+  });
+  const result = await f.execute('codex');
+  assert.deepEqual(result.usage, { source: 'codex', scope: 'run', inputTokens: 150, cachedInputTokens: 80, outputTokens: 42 });
+});
+
+test('Claude uses the terminal stream result and includes uncached, read and written tokens once', async t => {
+  const f = await fixture(t, { stream: true,
+    progress: [{ type: 'assistant', usage: { input_tokens: 999 }, total_cost_usd: 100 }],
+    measurements: { total_cost_usd: 0.00175, usage: { input_tokens: 7, cache_read_input_tokens: 23,
+      cache_creation_input_tokens: 5, output_tokens: 3, raw: SECRET }, modelUsage: { 'claude-sonnet-4-6[1m]': { inputTokens: 7, outputTokens: 3, credential: SECRET } } },
+  });
+  const result = await f.execute('claude');
+  const { args } = JSON.parse(await readFile(f.trace));
+  assert.equal(args[args.indexOf('--output-format') + 1], 'stream-json');
+  assert.deepEqual(result.usage, { source: 'claude', scope: 'run', inputTokens: 35, cachedInputTokens: 23,
+    outputTokens: 3, costUsd: 0.00175, model: 'claude-sonnet-4-6' });
+});
+
+test('Pi accumulates only assistant message ends and drops missing prices and repeated summaries', async t => {
+  const message = { role: 'assistant', provider: 'synthetic', model: 'model-a',
+    content: [{ type: 'text', text: 'Answer' }], stopReason: 'stop' };
+  const usage = { input: 7, cacheRead: 2, cacheWrite: 1, output: 4, cost: { total: 0.25, private: SECRET } };
+  const first = { ...message, stopReason: 'toolUse', usage };
+  const second = { ...message, usage: { ...usage, input: 8, cost: { total: 0 } } };
+  const f = await fixture(t, { progress: [
+    { type: 'message_end', message: { ...first, model: 'other' } },
+    { type: 'message_end', message: first }, { type: 'message_end', message: { role: 'toolResult', usage } },
+    { type: 'message_end', message: second }, { type: 'agent_end', messages: [first, second] },
+  ] });
+  const result = await f.execute('pi', { executionSnapshot: { model: 'model-a', provider: 'synthetic' } });
+  assert.deepEqual(result.usage, { source: 'pi', scope: 'run', model: 'model-a', inputTokens: 21,
+    cachedInputTokens: 4, outputTokens: 8, costUsd: 0.25, partial: true });
+});
+
+test('Claude retains partial measurements without attributing mixed or untrusted model keys', async t => {
+  const counter = { inputTokens: 20 };
+  for (const modelUsage of [
+    { 'claude-opus-4-6': counter, 'claude-sonnet-4-6': counter },
+    { [SECRET]: counter },
+    { 'deepseek/unknown[1m]': counter },
+    { 'deepseek/deepseek-flash[private]': counter },
+    { 'claude-opus-4-6': { token: SECRET } },
+  ]) {
+    const f = await fixture(t, { measurements: { usage: { output_tokens: 4 }, modelUsage } });
+    const result = await f.execute('claude');
+    assert.deepEqual(result.usage, { source: 'claude', scope: 'run', outputTokens: 4, partial: true });
+  }
+});
+
+test('Pi zero-initialized usage is absent instead of a free execution', async t => {
+  const selection = { model: 'model-a', provider: 'synthetic' };
+  const f = await fixture(t, { progress: [{ type: 'message_end', message: {
+    ...selection, role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'Answer' }],
+    usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, cost: { total: 0 } },
+  } }] });
+  assert.equal((await f.execute('pi', { executionSnapshot: selection })).usage, undefined);
+});
+
+test('Claude keeps the verified provider prefix for a single DeepSeek model with a context suffix', async t => {
+  const measurements = { usage: { input_tokens: 7, output_tokens: 12, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    modelUsage: { 'deepseek/deepseek-flash[1m]': { inputTokens: 7, outputTokens: 12 } } };
+  const f = await fixture(t, { measurements });
+  const result = await f.execute('claude', { executionSnapshot: { model: null } });
+  assert.deepEqual(result.usage, { source: 'claude', scope: 'run', model: 'deepseek/deepseek-flash',
+    inputTokens: 7, cachedInputTokens: 0, outputTokens: 12 });
 });

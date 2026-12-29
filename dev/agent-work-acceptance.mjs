@@ -29,6 +29,11 @@ function seed(id, title, states, results, finished = false, owners = [1, 2, 3]) 
     team.taskTeam.runIds.push(runId);
     team.runs.push({ id: runId, status, participantMemberships: team.members, contactId, contactSnapshot, groupTask, createdAt: stamp, updatedAt: stamp,
       ...(status === 'running' ? { progress: { text: '正在核对采访记录', phase: 'thinking', updatedAt: stamp } } : {}) });
+    if (id === 'thr_review' && index < 3) {
+      const source = index === 1 ? 'codex' : 'claude';
+      Object.assign(team.runs.at(-1), { mode: 'codex', localAgentId: source, usage: { scope: 'run', source,
+        inputTokens: 800, cachedInputTokens: 300, outputTokens: 200, ...(source === 'claude' && { costUsd: 0.025 }) } });
+    }
     if (!results[index]) return;
     const [name, text] = results[index];
     const artifact = server.store.saveArtifact(id, runId, name, text, 'codex');
@@ -148,6 +153,19 @@ try {
   await expect(byId('im-agent-work-delivery')).toHaveCount(4);
   expect(server.store.list('agent_work_seen').map(item => item.id)).toEqual([guide.artifacts[1].id]);
   await shot('07-four-steps');
+  const usage = byId('im-agent-work-usage');
+  await expect(usage).toContainText('3,000');
+  await expect(usage).toContainText('2 / 4 步有费用记录');
+  await expect(usage).toContainText('用量不完整');
+  await byId('im-agent-work-usage-toggle').press('Enter');
+  const groups = byId('im-agent-work-usage-group');
+  await expect(groups).toHaveCount(2);
+  await expect(groups.first()).toContainText('0.05');
+  await expect(groups.first()).toContainText('66.7%');
+  await expect(groups.last()).toContainText('未报告费用');
+  await shot('07-usage');
+  await byId('im-agent-work-usage-toggle').press('Space');
+  await expect(groups.first()).toBeHidden();
 
   await byId('im-search').fill('产品页文案');
   await expect(detail).toHaveAttribute('data-phase', 'blocked');

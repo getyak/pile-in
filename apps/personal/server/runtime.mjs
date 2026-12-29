@@ -18,7 +18,7 @@ import { acceptsOwnerMedia, prepareAgentMedia } from './agent-media.mjs';
 import { localAttachmentContext, runChatAttachments, stageRunChatAttachments } from './chat-attachments.mjs';
 import { a2aSendTarget, callStandardA2A, hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
 import { Decisions, canonical, connectionBinding } from './decisions.mjs';
-import { executeLocalAgent, conversationCodexCapability, conversationPiCapability } from './local-agents.mjs';
+import { executeLocalAgent, codexTurnUsage, conversationCodexCapability, conversationPiCapability } from './local-agents.mjs';
 import { agentBindingIdentity } from './agent-binding-identity.mjs';
 import { guestCodexSession } from './play-executor.mjs';
 import { MCP_AGENT_TOOLS } from './mcp-access.mjs';
@@ -31,7 +31,7 @@ import { chatStyle, chatBubbles, conversational } from './chat-reply.mjs';
 import { agentWorkspaceContext } from './agent-workspaces.mjs';
 import { hasIMPolicy, strictParticipation, participationDecision, audienceForRun, acknowledgeInput, addReaction, REACTIONS } from './im-participation.mjs';
 import { t } from './i18n.mjs';
-import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { isActiveRunStatus, isProcessingRunStatus, runUsage } from './run-phase.mjs';
 import { CLI_AGENT_NAMES, isCliAgentId } from './local-agent-ids.mjs';
 
 const chatMessageEligible = (thread, run) => (!thread.purpose || thread.sharedAgent) && run.contactSnapshot && !run.collaboration && !run.agentSchedule && run.mode === 'connection';
@@ -187,6 +187,25 @@ const autonomousParticipation = strictParticipation;
 import { scoutSkill } from './support-skills.mjs';
 import { executeDsh } from './dsh.mjs';
 
+// In a private, one-shot Claude turn an explicit request for a text-only
+// answer can remove the entire tool catalog. Never infer permission from
+// wording, quoted material, other speakers, an earlier turn or a tool result.
+function requestsNoTools(thread, run) {
+  if (run.localAgentId !== 'claude' || thread.kind !== 'direct' || thread.purpose || thread.sharedAgent ||
+      run.sharedGroup || run.workingProject || run.projectSnapshot || run.collaboration || run.artifactHandoff ||
+      run.groupTask || run.agentSchedule || run.workspaceTrigger || run.remoteToolResults?.length) return false;
+  const runtime = run.executionSnapshot?.runtime;
+  if (runtime && (runtime.protocol !== 'cli' || runtime.agentId !== 'claude')) return false;
+  const message = thread.messages.find(item => item.id === run.messageId);
+  if (message?.role !== 'user' || message.contactId !== 'self' || message.replyTo || message.attachments?.length) return false;
+  // Only a final sentence beginning with an explicit prohibition. A list
+  // of further exclusions can follow. Do not pattern-match quoted examples.
+  const sentence = (message.text || '').trim().replace(/[.!。！]+$/u, '').split(/[.!?。！？\n]/u).at(-1).trim();
+  return /^(?:请|請)?(?:不要|勿|禁止|不)(?:使用|调用|調用)(?:任何)?工具(?:$|、)/u.test(sentence)
+    || /^(?:please )?(?:no tools|(?:do not|don't) (?:use|call) (?:any )?tools)(?:$|,)/i.test(sentence)
+    || /^(?:ツールを使用しないでください|ツールは使わないでください)$/u.test(sentence);
+}
+
 export function conversationPrompt(store, thread, run, nativeTools = false, creation, suppliedContext) {
   const context = suppliedContext || threadContext(store, thread, run, creation);
   const documentInstructions = context.taskDocument
@@ -258,7 +277,17 @@ function terminate(child) {
   child.once('close', () => clearTimeout(timer));
 }
 
-async function executeCodex(store, thread, run, options, signal, customPrompt, onProgress, toolSession, conversationSession) {
+// A local planner can also run on behalf of a connection. Its measurements
+// do not describe the remote executor. Never accumulate a replayed receipt.
+function recordLocalUsage(run, measurement, identity) {
+  if (run?.mode !== 'codex' || measurement?.scope !== 'run' || !isProcessingRunStatus(run.status)) return;
+  const source = run.localAgentId || 'codex';
+  if (source !== measurement.source || (identity?.id && identity.id !== source)) return;
+  const usage = runUsage(source, measurement);
+  if (usage) run.usage = usage;
+}
+
+async function executeCodex(store, thread, run, options, signal, customPrompt, onProgress, toolSession, conversationSession, textOnly = false) {
   const assertDeviceAccess = thread.purpose === 'device_request' ? () => options.assertDeviceRun(thread, run) : undefined;
   const access = assertDeviceAccess?.();
   // A connection planner can propose an exact tool call. It never gains host shell access.
@@ -285,7 +314,7 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
     const commitDirectory = checkDirectory ? () => options.executionProjects.dispatch(thread, run, workspace) : undefined;
     if (options.executeLocalAgent) commitDirectory?.();
     return await (options.executeLocalAgent || executeLocalAgent)({ id: run.localAgentId, commitDirectory: options.executeLocalAgent ? undefined : commitDirectory,
-      prompt, mediaFiles: staged.files,
+      prompt, mediaFiles: staged.files, ...(textOnly && { textOnly: true }),
       workspace, signal, executionSnapshot: run.executionSnapshot, toolSession, conversationSession, deviceAccess, assertDeviceAccess, beforeDispatch, workingProject: Boolean(checkDirectory), onProcess: conversationSession?.onProcess || (checkDirectory ? ({ pid }) => {
         store.updateThread(thread.id, item => {
           const selected = item.runs.find(entry => entry.id === run.id);
@@ -306,6 +335,7 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
         const selected = item.runs.find(entry => entry.id === run.id);
         if (selected) {
           selected.localAgentIdentity = result.identity;
+          recordLocalUsage(selected, result.usage, result.identity);
           if (result.verification?.scope === 'acp_text_output') selected.acpPermissionsDenied = result.verification.permissionsDenied;
         }
       });
@@ -345,23 +375,31 @@ async function executeCodex(store, thread, run, options, signal, customPrompt, o
       clearTimeout(timer); signal.removeEventListener('abort', onAbort);
       if (signal.aborted) return reject(signal.reason || new Error('Cancelled'));
       if (exceeded) return reject(new APIError(503, 'codex_interrupted', t('serverrun.codex.limitReached')));
-      let finalText = '', reportedFailure = false, completedTurn = false;
+      let finalText = '', reportedFailure = false, completedTurn = false, usage;
       for (const line of output.split('\n')) {
         try {
           const event = JSON.parse(line);
-          if (event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') finalText = event.item.text;
+          if (!completedTurn && event.type === 'item.completed' && event.item?.type === 'agent_message' && typeof event.item.text === 'string') finalText = event.item.text;
           if (event.type === 'turn.failed' || event.type === 'error') reportedFailure = true;
-          if (event.type === 'turn.completed') completedTurn = true;
+          if (event.type === 'turn.completed' && !completedTurn) {
+            completedTurn = true;
+            usage = codexTurnUsage(event.usage);
+          }
         } catch { /* only structured assistant events are deliverables */ }
       }
       if (code !== 0 || reportedFailure || !completedTurn || !finalText.trim()) {
         const quota = /quota|usage.limit|insufficient|billing|credits|rate.limit|429/i.test(stderr + output);
         return reject(new APIError(503, quota ? 'provider_limit' : 'codex_failed', quota ? t('serverrun.codex.providerLimit') : t('serverrun.codex.noStructuredResult')));
       }
-      resolve(finalText);
+      resolve({ markdown: finalText, usage });
     });
     child.stdin.end(prompt + localAttachmentContext(staged.files));
     if (signal.aborted) onAbort();
+  }).then(({ markdown, usage }) => {
+    if (usage && !signal.aborted && run.mode === 'codex') store.updateThread(thread.id, item => {
+      recordLocalUsage(item.runs.find(entry => entry.id === run.id), usage);
+    });
+    return markdown;
   }).finally(staged.close);
 }
 
@@ -847,6 +885,9 @@ export class PersonalWorker {
   }
 
   next() {
+    // Most changes just wake an idle worker. Any candidate still needs all
+    // threads to check unresolved transports, directory locks and ordering.
+    if (!this.store.mayHaveQueuedRuns()) return;
     const threads = this.store.list('thread').reverse();
     const candidates = threads.flatMap(thread => {
       // An MCP child is a continuation of a running DSH turn. Only the exact
@@ -1266,8 +1307,9 @@ export class PersonalWorker {
     const localChat = run.contactSnapshot && !run.agentSchedule && !run.workspaceTrigger && run.mode === 'codex' && (dsh || !this.options.codexArgs) && run.executionSnapshot?.runtime?.protocol !== 'acp';
     const useTools = !thread.taskTeam && sourceTools && creation && localChat && (dsh || isSharedAgentHarness(run.localAgentId));
     const acpTools = acpChat(thread, run) && run.contactSnapshot && run.mode === 'codex' && !this.options.codexArgs && this.options.chatTools;
-    const useChatTools = acpTools || (!thread.purpose || thread.sharedAgent) && this.options.chatTools && localChat && isCliAgentId(run.localAgentId);
-    const useMCPTools = sourceTools && this.options.mcpAccess && (acpTools || localChat && isCliAgentId(run.localAgentId));
+    const textOnly = localChat && requestsNoTools(thread, run);
+    const useChatTools = acpTools || !textOnly && (!thread.purpose || thread.sharedAgent) && this.options.chatTools && localChat && isCliAgentId(run.localAgentId);
+    const useMCPTools = !textOnly && sourceTools && this.options.mcpAccess && (acpTools || localChat && isCliAgentId(run.localAgentId));
     const progress = event => {
       if (thread.kind === 'group') return this.progress(threadId, runId, { ...event, groupDraft: true });
       if (run.agentSchedule?.mode === 'autonomous') return this.progress(threadId, runId, { ...event, text: '' });
@@ -1321,7 +1363,7 @@ export class PersonalWorker {
         else {
           const prompt = conversation?.prompt || conversationPrompt(this.store, thread, run, Boolean(session), creation) + mediaContext;
           body = dsh ? await executeDsh(this, thread, run, prompt, session, signal, progress, current)
-            : await executeCodex(this.store, thread, run, this.options, signal, prompt, progress, session, conversation);
+            : await executeCodex(this.store, thread, run, this.options, signal, prompt, progress, session, conversation, textOnly);
         }
       } catch (error) {
         // A tool-capability failure must stay visible. Retrying without the
@@ -1332,7 +1374,7 @@ export class PersonalWorker {
         throw error;
       }
       if (signal.aborted) return;
-      if ((useTools || useMCPTools) && creation && !creation.canPublishConversation(threadId, runId)) throw new APIError(409, 'audience_changed', t('serverrun.run.audienceChangedReplyKept'));
+      if ((useTools || useMCPTools || textOnly) && creation && !creation.canPublishConversation(threadId, runId)) throw new APIError(409, 'audience_changed', t('serverrun.run.audienceChangedReplyKept'));
     } finally {
       conversation?.onSteering?.(null);
       if (this.active.get(runId)?.steering) this.store.updateThread(threadId, item => {

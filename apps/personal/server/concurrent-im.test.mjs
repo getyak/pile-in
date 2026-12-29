@@ -150,3 +150,44 @@ test('a paused stream keeps its last chunk, while item resets and stops fence qu
   progress({ text: 'after stop', boundary: true });
   assert.notEqual(current()?.text, 'after stop');
 });
+
+test('idle wakes skip completed transcripts and queued events, then observe the next committed run', t => {
+  const { store, worker, chat, enqueue } = fixture(t);
+  const thread = chat();
+  const prior = enqueue(thread, 'a');
+  store.updateThread(thread.id, item => { item.runs[0].status = 'completed'; });
+  assert.ok(store.require('thread', thread.id).events.some(event => event.type === 'queued' && event.runId === prior.id));
+  const list = store.list.bind(store);
+  let scans = 0;
+  store.list = kind => { if (kind === 'thread') scans++; return list(kind); };
+  assert.equal(worker.next(), undefined);
+  assert.equal(scans, 0);
+  // A pasted path or code sample can include a literal backslash-u forever.
+  store.updateThread(thread.id, item => { item.title = String.raw`C:\users\example \u1234`; });
+  assert.equal(worker.next(), undefined);
+  assert.equal(scans, 0);
+  assert.throws(() => store.transaction(() => {
+    const queued = enqueue(thread, 'b');
+    assert.equal(worker.next().run.id, queued.id);
+    throw new Error('undo enqueue');
+  }), /undo enqueue/);
+  assert.equal(store.mayHaveQueuedRuns(), false);
+  const queued = enqueue(thread, 'b');
+  assert.equal(worker.next().run.id, queued.id);
+  assert.ok(scans > 0);
+  store.delete('thread', thread.id);
+  assert.equal(store.mayHaveQueuedRuns(), false);
+});
+
+test('idle queue probe tolerates pretty-printed imports and escaped status strings', t => {
+  const { store, worker, chat, enqueue } = fixture(t);
+  const thread = chat('direct');
+  const queued = enqueue(thread, 'a');
+  const data = store.require('thread', thread.id);
+  data.status = 'running';
+  const pretty = JSON.stringify(data, null, 2);
+  for (const body of [pretty, pretty.replaceAll('"queued"', '"q\\u0075eued"').replace('"runs"', '"r\\u0075ns"').replaceAll('"status"', '"stat\\u0075s"')]) {
+    store.db.prepare("UPDATE documents SET body=? WHERE kind='thread' AND id=?").run(body, thread.id);
+    assert.equal(worker.next()?.run.id, queued.id);
+  }
+});

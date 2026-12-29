@@ -8,7 +8,7 @@ import { CopyMessageButton } from "./ChatMessage";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { activeLocale, intlTag, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { AppWindow, Download, Laptop, Terminal } from "lucide-react";
+import { AppWindow, Download, Laptop, Link2, Terminal } from "lucide-react";
 import { ShareField } from "./FriendShare";
 import { RichText } from "./Markdown";
 import { ChatComposer } from "./ChatComposer";
@@ -16,7 +16,7 @@ import { ChatSendButton } from "./ChatMessage";
 import { submitComposerOnEnter } from "./ComposerEmojiButton";
 import { RequestError } from "./api";
 import { webSessionChanged } from "./web-agent-api";
-import { pairedRunnerAction, pairedRunnerSummary, readPairedRunnerCatalog, type PairedRunner } from "./paired-runner-api";
+import { pairedRunnerAction, pairedRunnerSummary, readPairedRunnerCatalog, runnerIdPattern, runnerTaskHref, type PairedRunner, type RunnerTurnStatus } from "./paired-runner-api";
 
 type Turn = TurnReactions & {
   id: string;
@@ -25,15 +25,16 @@ type Turn = TurnReactions & {
   reply: string | null;
   createdAt: string;
   finishedAt: string | null;
-  status: "queued" | "running" | "cancelling" | "completed" | "failed" | "cancelled";
+  status: RunnerTurnStatus;
   reason: string | null;
 };
-type Chat = { runner: PairedRunner; turns: Turn[]; nextBefore: string | null; historyLoaded?: boolean };
+type Chat = { runner: PairedRunner; turns: Turn[]; nextBefore: string | null; historyLoaded?: boolean; locatedTurn?: Turn | null };
 type Pair = { code: string; expiresAt: string };
 type PendingSend = { clientId: string; text: string; jobId?: string; detached?: true; abandoned?: true };
 type Draft = { text: string; pending: PendingSend | null };
 
 const failureIds: Record<string, MessageId> = {
+  model_unavailable: "runner.failure.modelUnavailable",
   execution_timeout: "runner.failure.executionTimeout", runner_stopped: "runner.failure.runnerStopped",
   queue_timeout: "runner.failure.queueTimeout", lease_expired: "runner.failure.leaseExpired",
   stop_unconfirmed: "runner.failure.stopUnconfirmed", runner_revoked: "runner.failure.runnerRevoked",
@@ -59,8 +60,24 @@ const platforms = [
 ] as const;
 const message = (error: unknown) => error instanceof RequestError ? error.message : t("runner.error.connect");
 const shellArgument = (value: string) => "'" + value.replace(/'/g, "'\\''") + "'";
-const readChat = (actorCode: string | undefined, runnerId: string, signal?: AbortSignal, before?: string) =>
-  pairedRunnerAction<Chat>(actorCode, "chat", { runnerId, limit: 30, ...(before ? { before } : {}) }, signal);
+function readChat(actorCode: string | undefined, runnerId: string, signal?: AbortSignal,
+  { before, task, pending }: { before?: string; task?: string; pending?: PendingSend | null } = {}) {
+  const lookup = task ? { jobId: task, limit: 1 } : actorCode && pending ? { clientId: pending.clientId, jobId: pending.jobId } : {};
+  return pairedRunnerAction<Chat>(actorCode, "chat", { runnerId, limit: 30, before, ...lookup }, signal);
+}
+
+// Only the normal latest page belongs in the conversation cache. A receipt may
+// have been requested by another tab or point outside the loaded history.
+const cachePage = ({ runner, turns, nextBefore }: Chat): Chat => ({ runner, turns, nextBefore });
+const matchesReceipt = (turn: Turn, pending: PendingSend) => turn.text === pending.text.trim()
+  && (!pending.jobId || turn.id === pending.jobId)
+  && (turn.outgoingClientId ? turn.outgoingClientId === pending.clientId : turn.id === pending.jobId);
+
+function TurnStatus({ turn }: { turn: Turn }) {
+  if (turn.status === "failed") return <small>{t(failureIds[turn.reason || ""] ?? "runner.failure.fallback")}</small>;
+  return turn.status === "completed" ? null : <small>{t(turnStatusIds[turn.status])}</small>;
+}
+
 const draftKey = (account: string, runnerId: string) => `agentroom.runner-draft.${account}.${runnerId}`;
 const defaultDraft: Draft = { text: "", pending: null };
 
@@ -70,12 +87,12 @@ function storedDraft(account: string | undefined, runnerId: string): Draft {
     const value = JSON.parse(sessionStorage.getItem(draftKey(account, runnerId)) || "null");
     if (typeof value?.text !== "string" || value.text.length > 4000) return defaultDraft;
     const pending = value.pending;
-    if (!pending || typeof pending.clientId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(pending.clientId) ||
+    if (!pending || typeof pending.clientId !== "string" || !runnerIdPattern.test(pending.clientId) ||
         typeof pending.text !== "string" || !pending.text.trim() || pending.text.length > 4000) {
       return { text: value.text, pending: null };
     }
     return { text: pending.detached !== true && value.text.trim() === pending.text ? "" : value.text,
-      pending: { clientId: pending.clientId, text: pending.text, jobId: typeof pending.jobId === "string" ? pending.jobId : undefined, detached: true,
+      pending: { clientId: pending.clientId, text: pending.text, jobId: typeof pending.jobId === "string" && runnerIdPattern.test(pending.jobId) ? pending.jobId : undefined, detached: true,
         ...(pending.abandoned === true ? { abandoned: true as const } : {}) } };
 
   } catch { return defaultDraft; }
@@ -84,6 +101,10 @@ function storedDraft(account: string | undefined, runnerId: string): Draft {
 function latestChat(previous: Chat | undefined, next: Chat | undefined) {
   if (!previous?.historyLoaded || previous.runner.id !== next?.runner.id) return next;
   const turns = new Map(previous.turns.map(turn => [turn.id, turn]));
+  // Another device can advance past an entire page. Joining disjoint windows
+  // would lose the only cursor that can retrieve the intervening turns.
+  if (next.nextBefore && !next.turns.some(turn => turns.has(turn.id))) return next;
+  if (next.locatedTurn && turns.has(next.locatedTurn.id)) turns.set(next.locatedTurn.id, next.locatedTurn);
   for (const turn of next.turns) turns.set(turn.id, turn);
   return { ...next, turns: [...turns.values()], nextBefore: previous.nextBefore, historyLoaded: true };
 }
@@ -93,15 +114,16 @@ type PairedRunnerPanelProps = {
   initiallySetupOpen?: boolean;
   accountScope?: string;
   conversationId?: string;
+  jobId?: string;
   onOpenConversation?: (runnerId: string) => void;
   onSessionChanged?: () => void;
 };
 
 export function PairedRunnerPanel(props: PairedRunnerPanelProps) {
-  return <RunnerPanel key={JSON.stringify([props.accountScope, props.conversationId])} {...props} />;
+  return <RunnerPanel key={JSON.stringify([props.accountScope, props.conversationId, props.jobId])} {...props} />;
 }
 
-function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, conversationId, onOpenConversation, onSessionChanged }: PairedRunnerPanelProps) {
+function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, conversationId, jobId: task, onOpenConversation, onSessionChanged }: PairedRunnerPanelProps) {
   useI18n();
   const [expanded, setExpanded] = useState(false);
   const unfolded = Boolean(conversationId || deviceSetup) || expanded;
@@ -109,7 +131,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   const [catalogRead, setCatalogRead] = useState(false);
   const [selected, setSelected] = useState(conversationId || "");
   const pages = useConversationPages(accountScope);
-  const [chat, setChat] = useState<Chat | undefined>(() => conversationId ? pages?.peek<Chat>("runner/" + conversationId) : undefined);
+  const [chat, setChat] = useState<Chat | undefined>(() => conversationId && !task ? pages?.peek<Chat>("runner/" + conversationId) : undefined);
   const [verified, setVerified] = useState(false);
   const [setupOpen, setSetupOpen] = useState(initiallySetupOpen);
   const [macHelp, setMacHelp] = useState<"open" | "download">();
@@ -119,7 +141,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   const [platform, setPlatform] = useState<PairedRunner["platform"] | "">("");
   const [pair, setPair] = useState<Pair>();
   const [harness, setHarness] = useState<PairedRunner["harness"]>("codex");
-  const [initialDraft] = useState(() => conversationId ? storedDraft(accountScope, conversationId) : defaultDraft);
+  const [initialDraft] = useState(() => conversationId && !task ? storedDraft(accountScope, conversationId) : defaultDraft);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [reply, setReply] = useState<ReplyTarget>();
   const quotes = resolveQuotes(chat?.turns ?? []);
@@ -141,6 +163,9 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   }
   const [draft, setDraft] = useState(initialDraft.text);
   const [pendingSend, setPendingSend] = useState(initialDraft.pending);
+  const [recoveredJob, setRecoveredJob] = useState<string>();
+  const [taskCopied, setTaskCopied] = useState(false);
+  const [taskUnavailable, setTaskUnavailable] = useState(false);
   const [sessionInvalid, setSessionInvalid] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -152,21 +177,22 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
   const applying = useRef(false);
   const latest = useRef(0);
   const messages = useRef<HTMLDivElement>(null);
-  const loadingScroll = useRef<{ height: number; top: number } | null>(null);
+  const loadingScroll = useRef<{ head: string; height: number; top: number } | null>(null);
   const headId = chat?.turns[0]?.id;
   const tailId = chat?.turns.at(-1)?.id;
   const tailStatus = chat?.turns.at(-1)?.status;
-  const committed = pendingSend && chat?.turns.some(turn =>
-    turn.id === pendingSend.jobId || turn.outgoingClientId === pendingSend.clientId);
+  const locatedReceipt = verified && pendingSend && chat?.locatedTurn && matchesReceipt(chat.locatedTurn, pendingSend)
+    ? chat.locatedTurn : undefined;
+  const committed = verified && pendingSend && (locatedReceipt || chat?.turns.some(turn => matchesReceipt(turn, pendingSend)));
   const outgoing = committed || pendingSend?.abandoned ? null : pendingSend;
   const pendingRetry = pendingSend && !pendingSend.abandoned ? pendingSend : null;
   const pairExpired = pair !== undefined && Date.parse(pair.expiresAt) <= Date.now();
 
   useLayoutEffect(() => {
-    if (messages.current && loadingScroll.current) {
-      const { height, top } = loadingScroll.current;
-      messages.current.scrollTop = top + messages.current.scrollHeight - height;
-      loadingScroll.current = null;
+    const scroll = loadingScroll.current;
+    loadingScroll.current = null;
+    if (messages.current && scroll && scroll.head === headId) {
+      messages.current.scrollTop = scroll.top + messages.current.scrollHeight - scroll.height;
       return;
     }
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
@@ -176,14 +202,15 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
     if (!webSessionChanged(error)) return;
     latest.current++;
     setSessionInvalid(true);
+    if (selected) pages?.forget("runner/" + selected);
     setChat(undefined);
     setRunners([]);
     setPair(undefined);
     onSessionChanged?.();
-  }, [onSessionChanged]);
+  }, [onSessionChanged, pages, selected]);
 
   useEffect(() => {
-    if (!unfolded || sessionInvalid) return;
+    if (!unfolded || sessionInvalid || taskUnavailable) return;
     const controller = new AbortController();
     let timeout: number;
     // One chain only: a wake-up while a read is in flight must not start a second chain that keeps polling on its own.
@@ -196,12 +223,12 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
         if (document.visibilityState === "hidden") return;
         const [state, current] = await Promise.all([
           conversationId ? undefined : readPairedRunnerCatalog(accountScope, controller.signal),
-          selected ? readChat(accountScope, selected, controller.signal) : undefined,
+          selected ? readChat(accountScope, selected, controller.signal, { task, pending: awaiting.current }) : undefined,
         ]);
         if (controller.signal.aborted || request !== latest.current) return;
         if (state) { setRunners(state); setCatalogRead(true); }
         setVerified(!!current);
-        if (current) pages?.put("runner/" + current.runner.id, current);
+        if (current && !task) pages?.put("runner/" + current.runner.id, cachePage(current));
         setChat(previous => latestChat(previous, current));
         setConnectionError("");
       } catch (error) {
@@ -209,7 +236,8 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
           setVerified(false);
           setChat(undefined);
           if (selected) pages?.forget("runner/" + selected);
-          setConnectionError(message(error));
+          if (task && error instanceof RequestError && error.code === "runner_not_found") setTaskUnavailable(true);
+          else setConnectionError(message(error));
           sessionFailed(error);
         }
       } finally {
@@ -220,9 +248,16 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
     };
     const wake = () => { if (document.visibilityState !== "hidden") { window.clearTimeout(timeout); void poll(); } };
     document.addEventListener("visibilitychange", wake);
+    window.addEventListener("online", wake);
     void poll();
-    return () => { controller.abort(); window.clearTimeout(timeout); document.removeEventListener("visibilitychange", wake); };
-  }, [accountScope, conversationId, selected, sessionFailed, sessionInvalid, unfolded]);
+    return () => {
+      controller.abort();
+      latest.current++;
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("online", wake);
+    };
+  }, [accountScope, conversationId, pages, selected, sessionFailed, sessionInvalid, task, taskUnavailable, unfolded]);
 
   async function apply(task: () => Promise<void>) {
     if (applying.current || sessionInvalid) return;
@@ -258,6 +293,7 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
 
   useEffect(() => {
     if (!busy && committed && chat && awaiting.current?.clientId === pendingSend?.clientId) {
+      if (locatedReceipt && !chat.turns.some(turn => turn.id === locatedReceipt.id)) setRecoveredJob(locatedReceipt.id);
       saveDraft(chat.runner.id, draft, null);
       selectPending(null);
     }
@@ -272,6 +308,8 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
     latest.current++;
     const saved = drafts.current.get(runnerId) || storedDraft(accountScope, runnerId);
     selectPending(saved.pending);
+    setRecoveredJob(undefined);
+    setTaskCopied(false);
     loadingScroll.current = null;
     setReply(undefined);
     setVerified(false);
@@ -284,11 +322,11 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
 
   async function refresh(runnerId: string) {
     const request = ++latest.current;
-    const next = await readChat(accountScope, runnerId);
+    const next = await readChat(accountScope, runnerId, undefined, { pending: awaiting.current });
     if (request !== latest.current) return;
     setRunners(previous => previous.map(runner => runner.id === next.runner.id ? next.runner : runner));
     setVerified(true);
-    pages?.put("runner/" + runnerId, next);
+    pages?.put("runner/" + runnerId, cachePage(next));
     setChat(previous => latestChat(previous, next));
   }
 
@@ -297,10 +335,11 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
     const { runner, nextBefore } = chat;
     void apply(async () => {
       setChat(previous => previous && { ...previous, historyLoaded: true });
-      const page = await readChat(accountScope, runner.id, undefined, nextBefore);
+      const page = await readChat(accountScope, runner.id, undefined, { before: nextBefore });
       const box = messages.current;
-      if (box && page.turns.length) loadingScroll.current = { height: box.scrollHeight, top: box.scrollTop };
-      setChat(previous => previous?.runner.id === runner.id ? {
+      if (box && page.turns[0]) loadingScroll.current = { head: page.turns[0].id, height: box.scrollHeight, top: box.scrollTop };
+      // A concurrent refresh can reset the window while this older page is in flight.
+      setChat(previous => previous?.runner.id === runner.id && previous.nextBefore === nextBefore ? {
         ...previous, turns: [...page.turns, ...previous.turns], nextBefore: page.nextBefore,
       } : previous);
     });
@@ -354,6 +393,8 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
     });
   }
 
+  const note = chat && !(chat.runner.status === "stopped" && chat.turns.at(-1)?.reason === "model_unavailable")
+    ? statusNote(chat.runner) : undefined;
   const waiting = chat?.turns.some(turn => ["queued", "running", "cancelling"].includes(turn.status));
   const downloads = <>
     <a className="friends-text" href={archivePath} download data-testid="runner-download">{t("runner.download")}</a>
@@ -373,6 +414,46 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
       return false;
     }
   };
+
+  function copyTask(turn: Turn, part: "question" | "reply") {
+    return <button type="button" className="im-icon" aria-label={t("runner.task.copy")} title={t("runner.task.copy")}
+      data-testid={`runner-copy-task-${turn.id}-${part}`} onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(location.origin + runnerTaskHref(selected, turn.id));
+          setTaskCopied(true);
+        } catch { setError(t("message.copy.failed")); }
+      }}><Link2 size={15} aria-hidden="true" /></button>;
+  }
+
+  useEffect(() => {
+    if (!taskCopied) return;
+    const timer = window.setTimeout(() => setTaskCopied(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [taskCopied]);
+
+  // A task link is read-only and never loads local drafts, offers a resend, or
+  // implies that an old turn will be the runner's current execution context.
+  if (task) {
+    if (taskUnavailable) return <p role="status" data-testid="web-conversation-unavailable">{t("webworkspace.detail.unavailable")}</p>;
+    const turn = chat?.locatedTurn?.id === task ? chat.locatedTurn : null;
+    return <div className="runner-panel" data-testid="runner-panel">
+      <section className="friends-chat runner-conversation" data-testid="runner-task">
+        {connectionError && <p role="alert" className="friends-error">{connectionError}</p>}
+        {chat && <div className="friends-row">
+          <strong>{chat.runner.name}</strong>
+          {turn && <time dateTime={turn.createdAt}>{new Date(turn.createdAt).toLocaleString(intlTag(activeLocale()))}</time>}
+        </div>}
+        {chat && !turn && <p role="status" data-testid="runner-task-missing">{t("runner.task.missing")}</p>}
+        {turn && <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages">
+          <div className="friends-message mine"><span>{turn.text}</span></div>
+          {turn.reply && <div className="friends-message" data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} /></div>}
+          <TurnStatus turn={turn} />
+        </div>}
+        {chat && onOpenConversation && <button type="button" className="friends-button" data-testid="runner-task-latest"
+          onClick={() => open(chat.runner.id)}>{t("webchat.jump.latest")}</button>}
+      </section>
+    </div>;
+  }
 
   const management = !sessionInvalid && !conversationId && <>
       {deviceSetup && <div className="runner-management-bar">
@@ -504,24 +585,28 @@ function RunnerPanel({ deviceSetup, initiallySetupOpen = false, accountScope, co
             <button type="button" className="friends-text" disabled={busy} onClick={() => setConfirm(false)}>{t("common.cancel")}</button>
           </div>}
         </div>
-        {statusNote(chat.runner) && <p className="runner-status-note" role="status" data-testid="runner-status-note" data-status={chat.runner.status}>{statusNote(chat.runner)}</p>}
+        {note && <p className="runner-status-note" role="status" data-testid="runner-status-note" data-status={chat.runner.status}>{note}</p>}
+        {taskCopied && <small role="status" data-testid="runner-task-copied">{t("runner.task.copied")}</small>}
+        {recoveredJob && !chat.turns.some(turn => turn.id === recoveredJob) &&
+          <a className="friends-text" href={runnerTaskHref(chat.runner.id, recoveredJob)} data-testid="runner-recovered-task">{t("runner.task.confirmed")}</a>}
         {chat.nextBefore && <button type="button" className="friends-text" disabled={busy} data-testid="runner-load-older" onClick={loadOlder}>{t("runner.loadOlder")}</button>}
         <div className="friends-messages runner-timeline" aria-live="polite" data-testid="runner-messages" ref={messages}>
           {chat.turns.map(turn => <div key={turn.id} className="friends-chat runner-turn">
             <div className="friends-message mine" data-message-id={turn.id + "/question"} tabIndex={-1}>{question(turn)}
               <TurnTools turn={turn} part="question" save={accountScope && !chat.runner.revoked ? saveReaction : undefined}
                 reply={replyAction(turn.id + "/question", quotes.get(turn.id + "/question")?.body ?? turn.text)}>
+                {copyTask(turn, "question")}
                 <CopyMessageButton messageId={turn.id + "/question"} text={turn.text} onError={setError} />
               </TurnTools>
             </div>
             {turn.reply && <div className="friends-message" data-message-id={turn.id + "/reply"} tabIndex={-1} data-testid={`runner-reply-${turn.id}`}><RichText text={turn.reply} />
               <TurnTools turn={turn} part="reply" save={accountScope && !chat.runner.revoked ? saveReaction : undefined}
                 reply={replyAction(turn.id + "/reply", turn.reply)}>
+                {copyTask(turn, "reply")}
                 <CopyMessageButton messageId={turn.id + "/reply"} text={turn.reply} onError={setError} />
               </TurnTools>
             </div>}
-            {turn.status === "failed" && <small>{t(failureIds[turn.reason || ""] ?? "runner.failure.fallback")}</small>}
-            {turn.status !== "failed" && turn.status !== "completed" && <small>{t(turnStatusIds[turn.status])}</small>}
+            <TurnStatus turn={turn} />
           </div>)}
           {outgoing && !chat.runner.revoked && <div className="friends-message mine" data-testid="runner-pending-message">
             <span>{outgoing.text}</span>

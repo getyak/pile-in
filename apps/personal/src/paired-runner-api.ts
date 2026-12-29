@@ -1,6 +1,10 @@
 import { activeLocale, t, type MessageId } from "@agentstudio/i18n";
 import { RequestError } from "./api";
 
+export type RunnerTurnStatus = "queued" | "running" | "cancelling" | "completed" | "failed" | "cancelled";
+export const runnerIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const runnerTaskHref = (runner: string, job: string) => "/app?" + new URLSearchParams({ runner, job });
+
 export type PairedRunner = {
   id: string;
   name: string;
@@ -10,6 +14,7 @@ export type PairedRunner = {
   status: "waiting" | "ready" | "offline" | "stopped" | "configuration_changed" | "stop_unconfirmed" | "revoked";
   lastSeenAt: string | null;
   revoked: boolean;
+  lastTurn?: { id: string; status: RunnerTurnStatus; at: string } | null;
 };
 
 export async function pairedRunnerAction<T>(actorCode: string | undefined, action: string,

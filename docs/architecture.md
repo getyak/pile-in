@@ -92,6 +92,8 @@ flowchart LR
   Team -->|重试或结束| Messenger[原会话命令和回执]
 ```
 
+每个工作区最多在进程内保留一份工作列表投影，编码后超过 2 MiB 不保留，15 秒或关闭工作区即释放。每次请求检查 SQLite 的 `total_changes()` 和 `data_version`，本连接写入或其他连接提交都会触发重建。事务内和无法确认事务状态时直接读取。只有生成和读取时凭据集合都为空，才复用已编码的内容。否则按当前凭据重新脱敏。HTTP 响应禁止缓存。交付打开与已读写入仍独立核验权限。前端只在完整内容相同时复用展示状态，点击时仍会重新请求，并只为指定任务的所有来源构造卡片。
+
 索引和列表均可从工作区重建。列表仅保存每份交付的首次已读时间。任务步骤、授权和结束回执由原会话持有。客户端在前台定期刷新，重新进入工作页、回到前台或收到本地结束回执时刷新。后台读取合并，点击时若已有请求在途，等待其结束后再读一次。已确认的阅读回执会并入同时在途的旧快照，下一次完整读取以工作区返回的可见范围为准。详见[接口](api.md#agent-工作列表)和[交互](personal/approval-center.md#agent-工作)。
 
 ## 数据所有权
@@ -179,6 +181,8 @@ Scout's contact row, default-pinned chat and inline setup share one persistent c
 ## Assistant discovery and ACP (GET-552)
 
 The personal utility owns an AssistantManager alongside native discovery. It reads fixed upstream metadata, caches validated directories, owns versioned install jobs/manifests and resolves launch coordinates. Assistant inventory enriches existing native profiles and adds installed ACP adapters without adopting contacts. Accepted execution snapshots retain server-owned coordinates. The retained ACP client owns one process and session per run. Managed private ACP chats use the same worker and existing session ledger, with an exact provider resume path and verified groups for owned subprocesses. The renderer requests only fixed catalog/install actions over existing personal IPC. [Lifecycle, compatibility and acceptance boundaries](personal/assistant-management.md).
+
+工作进程在唤醒时先检查 SQLite 局部索引 `documents_possible_queue`。首次建立时扫描会话，后续由 SQLite 随事务维护。只有确定没有排队候选时才跳过全量会话读取。历史排队事件本身不算候选。包含 Unicode 转义的候选由 SQLite 解码检查，避免粘贴的路径让每次唤醒都重读全部历史。只要有候选，仍按所有会话核对排队顺序、未确认的远端执行和工作目录占用。启动恢复及子进程核查独立执行。
 
 The personal worker owns a private contact-session ledger (`conversation-sessions.mjs`). Its first verified adapter (`conversation-pi.mjs`, Pi 0.85.1) resumes an exact profile-owned JSONL file in a stable per-session working directory, using explicit provider/model and a trusted receipt extension. No CLI stays resident between turns. Incremental transport removes already acknowledged message/material bodies from Pile In's next prompt; it does not promise lower provider-side history tokens. Sessions are isolated by chat, contact, membership epochs, persona/model and a private credential/configuration/environment fingerprint. Dynamic credential commands cannot establish a stable fingerprint and retain stateless compatibility. Session files are private application data and are never imported from global CLI history. Acknowledgement/publication share one SQLite transaction (nested store operations use savepoints); possible backend dispatch is tracked separately and reconciled against original receipts before any later turn. Other adapters and project/shared/goal/coauthor/legacy paths retain existing execution.
 

@@ -36,7 +36,7 @@ import { receivedAgentResumeHref } from "./received-agent-resume";
 import { rememberSharedConversationOpen } from "./shared-conversation-read";
 import { useOwnedWorkspaceThreads } from "./use-owned-workspace-threads";
 import { readFriendShareUrl } from "./friend-share-links";
-import { pairedRunnerSummary, readPairedRunnerCatalog, type PairedRunner } from "./paired-runner-api";
+import { pairedRunnerSummary, readPairedRunnerCatalog, runnerIdPattern, type PairedRunner } from "./paired-runner-api";
 import { key } from "./api";
 import { inboxTimeLabel } from "./peer-message-time";
 import { t, type MessageId } from "@agentstudio/i18n";
@@ -65,7 +65,7 @@ const navigation = [
 type View = (typeof navigation)[number]["id"];
 const destinationKinds = ["agent", "runner", "group", "person", "workspace", "community", "guide", "feedback"] as const;
 type Destination = (typeof destinationKinds)[number];
-type Route = { view: View; thread?: string; fromInbox?: boolean; setup?: "computer" | "runner" } & Partial<Record<Destination, string>>;
+type Route = { view: View; thread?: string; job?: string; fromInbox?: boolean; setup?: "computer" | "runner" } & Partial<Record<Destination, string>>;
 type Catalog = { agents: WebAgent[] };
 const newChats: Route = { view: "chats" };
 const feedbackRoute: Route = { view: "chats", feedback: "pip" };
@@ -85,6 +85,13 @@ function readRoute(): Route {
   if (view === "requests" || view === "contacts" || view === "settings") return { view };
   for (const kind of destinationKinds) {
     const id = params.get(kind);
+    if (kind === "runner" && id && params.has("job")) {
+      const job = params.get("job") ?? "";
+      if (!runnerIdPattern.test(id) || !runnerIdPattern.test(job) || params.getAll(kind).length !== 1 || params.getAll("job").length !== 1) {
+        return { view: "chats", runner: "invalid" };
+      }
+      return { view: "chats", runner: id, job };
+    }
     if (id && (kind !== "community" || id === "official") && (kind !== "guide" || id === "scout" || id === "usage")) return { view: "chats", [kind]: id,
       ...(kind === "workspace" && params.has("thread") && { thread: params.get("thread") ?? "", fromInbox: params.get("from") === "inbox" }) };
   }
@@ -99,6 +106,7 @@ function routeHref(route: Route) {
   } else {
     const kind = destinationKinds.find(kind => route[kind]);
     if (kind) params.set(kind, route[kind]!);
+    if (kind === "runner" && route.job) params.set("job", route.job);
     if (kind === "workspace" && route.thread !== undefined) {
       params.set("thread", route.thread);
       if (route.fromInbox) params.set("from", "inbox");
@@ -231,7 +239,7 @@ export function WebSignedWorkspace({ state, profile, onSessionChanged }: {
         if (!controller.signal.aborted) { setRunners(result); setRunnerError(""); }
       } catch (error) {
         if (controller.signal.aborted) return;
-        if (webSessionChanged(error)) { onSessionChanged(); return; }
+        if (webSessionChanged(error)) { setRunners([]); onSessionChanged(); return; }
         setRunnerError(t("webworkspace.error.localAgents"));
       } finally {
         inFlight = false;
@@ -576,10 +584,12 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     (!route.thread || item.id === route.thread));
   const workspaceThread = route.thread ?? workspaceEntry?.id;
   const hasSelection = destinationKinds.some(kind => route[kind]);
-  // A deep link can outlive the conversation it names, so a group or runner is only opened while the account still
-  // lists it. While the runner catalog is loading or failed, the panel keeps its own state instead of a guess.
   const groupOpen = Boolean(route.group) && rooms.some(room => room.id === route.group);
-  const runnerOpen = Boolean(route.runner) && (loadingRunners || Boolean(runnerError) || runners.some(runner => runner.id === route.runner));
+  // The inbox only lists 100 runners. For a read-only task link, the account-
+  // scoped chat lookup decides whether older history is still accessible.
+  const runnerListed = runners.some(runner => runner.id === route.runner);
+  const runnerOpen = runnerIdPattern.test(route.runner ?? "") && (route.job
+    ? runnerIdPattern.test(route.job) : loadingRunners || Boolean(runnerError) || runnerListed);
   const back = () => { pendingReadOpen.current = undefined; go(newChats); };
   const selection = hasSelection ? routeHref(route) : "";
   const settledSelection = useRef("");
@@ -633,7 +643,8 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
         preview: agent.lastTurn && { kind: "text" as const, text: agent.lastTurn.text, mine: agent.lastTurn.mine },
         turnStatus: agent.lastTurn?.status })) },
     { kind: "runner", title: "runner.title", rows: runners.map(runner => ({ id: runner.id, name: runner.name, description: pairedRunnerSummary(runner),
-      status: runner.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
+      status: runner.status, lastAt: runner.lastTurn ? Date.parse(runner.lastTurn.at) : undefined,
+      turnStatus: runner.lastTurn?.status, symbol: <Laptop size={19} aria-hidden="true" /> })) },
     { kind: "workspace", title: "profile.home.workspaceName", rows: owned.threads.map(item => ({
       id: item.id, name: item.accountKind === "scout" ? deviceBotTitle(item.title) : item.title, lastAt: item.updatedAt, sourceId: item.accountKind === "scout" ? undefined : item.sourceId, preview: ownedPreview(item.preview),
       category: item.accountKind === "human" || item.accountKind === "group" ? item.accountKind : "agent",
@@ -796,9 +807,11 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
     const label = inboxTitle(row);
     const name = compact && row.online !== undefined
       ? [label, t(row.online ? "contacts.presence.online" : "contacts.presence.offline")].join(t("common.separator")) : label;
-    const messageAt = indexed ? row.preview?.at : row.preview ? row.lastAt : undefined;
+    const messageAt = indexed ? row.preview?.at : row.preview || kind === "runner" ? row.lastAt : undefined;
     const timeLabel = messageAt ? inboxTimeLabel(messageAt) : "";
-    const stateId = row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
+    const stateId = kind === "runner" && row.turnStatus === "completed" ? "timeline.run.completed"
+      : kind === "runner" && row.turnStatus === "cancelling" ? "runner.turn.cancelling"
+      : row.turnStatus ? turnStateLabel[row.turnStatus] : undefined;
     const stateLabel = stateId ? t(stateId) : undefined;
     const separator = t("common.separator");
     const unreadBadge = row.unreadCount
@@ -999,7 +1012,8 @@ function ConversationWorkspace({ feedback, feedbackAt, feedbackPreview, route, p
           onConversationReady={conversationReady} webWorkspace={{ groupId: route.group, onOpenGroup: openGroup, onCloseChat: back }} /></section> :
         route.runner && runnerOpen ? <section className="web-conversation-pane web-runner-chat" aria-label={t("webworkspace.detail.runner")} data-testid="web-runner-chat">
           <button type="button" className="web-button" aria-label={t("webchat.chat.back")} data-testid="web-chat-back" onClick={back}><ArrowLeft size={16} aria-hidden="true" />{t("webworkspace.nav.chats")}</button>
-          <div className="friends-panel"><PairedRunnerPanel key={route.runner} accountScope={profile.code} conversationId={route.runner} onSessionChanged={onSessionChanged} /></div>
+          <div className="friends-panel"><PairedRunnerPanel key={route.runner} accountScope={profile.code} conversationId={route.runner} jobId={route.job}
+            onOpenConversation={runnerListed ? runner => go({ view: "chats", runner }) : undefined} onSessionChanged={onSessionChanged} /></div>
         </section> :
         officialSelection && (loadingAgents || Boolean(error)) ? <div className="web-empty" data-testid="web-conversation-unavailable">
           {!loadingAgents && <p role="alert">{error}</p>}

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPersonalServer } from './index.mjs';
@@ -429,6 +430,57 @@ test('agent work keeps a proposal apart from a team that is not the same task', 
     'proposal:dec_twin_b', 'thr_neg_approved', 'thr_neg_name', 'thr_neg_step', 'thr_neg_twin']);
   assert.equal(listed.body.tasks.find(task => task.team?.id === 'thr_neg_twin').origin.supersededProposalId, 'dec_twin_a');
   assert.equal(listed.body.tasks.filter(task => task.origin.supersededProposalId).length, 1);
+});
+
+test('unchanged polls reuse a projection but honor late secrets, transactions and external revocations', async t => {
+  const f = await fixture(t);
+  const store = f.app.store;
+  const work = new AgentWork(store);
+  const team = thread('thr_poll', 'private-example', { kind: 'group', taskTeam: { sourceThreadId: 'source', runIds: [] } });
+  store.put('thread', team);
+  t.after(() => work.clearProjection());
+  let projections = 0;
+  const list = work.list.bind(work);
+  work.list = () => { projections++; return list(); };
+  const first = work.responseJSON();
+  assert.equal(work.responseJSON(), first);
+  if (store.db.isTransaction === false) assert.equal(projections, 1);
+  const poll = async () => (await f.request('agent-work')).body.tasks;
+  assert.equal((await poll())[0].team.title, 'private-example');
+  store.vault.secrets.add('private-example');
+  assert.equal((await poll())[0].team.title, '[REDACTED]');
+
+  assert.throws(() => store.transaction(() => {
+    store.put('thread', { ...team, title: 'uncommitted' });
+    assert.equal(JSON.parse(work.responseJSON()).tasks[0].team.title, 'uncommitted');
+    throw new Error('rollback');
+  }), /rollback/);
+  assert.equal(JSON.parse(work.responseJSON()).tasks[0].team.title, '[REDACTED]');
+  store.put('thread', { ...team, title: 'new' });
+  assert.equal((await poll())[0].team.title, 'new');
+  const other = new DatabaseSync(store.databasePath);
+  try {
+    other.prepare("UPDATE documents SET body=json_set(body,'$.memberIds',json('[]')) WHERE kind='thread' AND id=?").run(team.id);
+  } finally { other.close(); }
+  assert.deepEqual(await poll(), []);
+});
+
+test('agent work publishes only matching local run measurements and strips untrusted fields', async t => {
+  const f = await fixture(t);
+  const team = thread('thr_cost_team', 'Review', { kind: 'group', version: 1 });
+  team.taskTeam = { sourceThreadId: 'thr_cost_source', runIds: ['run_cost'] };
+  const usage = { source: 'claude', scope: 'run', inputTokens: 14, outputTokens: 2, costUsd: 0.025 };
+  const run = { id: 'run_cost', mode: 'codex', localAgentId: 'claude', status: 'completed',
+    groupTask: { step: 1, total: 1 }, usage: { ...usage, model: 'private text', transcript: 'secret', cachedInputTokens: 20 } };
+  const read = async overrides => {
+    team.runs = [{ ...run, ...overrides }];
+    f.app.store.put('thread', team);
+    return (await f.request('agent-work')).body.tasks[0].team.runs[0].usage;
+  };
+  assert.deepEqual(await read({}), usage);
+  assert.equal(await read({ mode: 'connection' }), undefined);
+  assert.equal(await read({ localAgentId: 'pi' }), undefined);
+  assert.equal(await read({ usage: { ...usage, scope: 'session' } }), undefined);
 });
 
 test('agent work exposes follow-up blockers without turning extra turns into steps or revealing their content', async t => {
