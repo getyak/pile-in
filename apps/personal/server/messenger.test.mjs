@@ -7,7 +7,36 @@ import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import { syntheticLocalProbe } from '../../../dev/fixtures/local-reply.mjs';
 import { syncNativeServices } from './native-services.mjs';
+import { Messenger } from './messenger.mjs';
 import { createPersonalServer } from './index.mjs';
+
+test('a contact refresh reads one fresh activity snapshot and isolates each agent', () => {
+  const people = ['first', 'second', 'third'].map(id => ({
+    id, kind: 'agent', name: id, version: 1, binding: { type: 'connection', connectionId: 'service' },
+  }));
+  const threads = [
+    { memberIds: ['first'], runs: [{ id: 'a', contactId: 'first', status: 'running' }], decisions: [] },
+    { memberIds: ['second'], runs: [], decisions: [{ providerConnectionId: 'service', state: 'pending' }] },
+    { purpose: 'matrix_dm_agent', runs: [{ id: 'b', contactId: 'third', status: 'running' }], decisions: [] },
+  ];
+  let reads = 0;
+  const messenger = new Messenger({
+    get: (kind, id) => kind === 'contact' && id === 'self' ? { id } : null,
+    list(kind) {
+      if (kind === 'contact') return people;
+      if (kind === 'thread') { reads++; return structuredClone(threads); }
+      return [];
+    },
+  });
+  const states = () => messenger.contacts().map(c => c.avatarActivity.state);
+  assert.deepEqual(states(), ['working', 'waiting', 'idle']);
+  assert.equal(reads, 1);
+  threads[0].decisions.push({ runId: 'a', state: 'pending' });
+  threads[1].decisions = [];
+  assert.deepEqual(states(), ['waiting', 'idle', 'idle']);
+  assert.equal(reads, 2);
+  assert.deepEqual(messenger.contacts(), people.map(c => messenger.publicContact(c)));
+});
 
 let sequence = 0;
 const key = () => `messenger-test-${++sequence}`;

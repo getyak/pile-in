@@ -86,7 +86,11 @@ export class Messenger {
 
   putDiscovered(value) { const previous = this.store.get('contact', value.id); if (JSON.stringify(previous) !== JSON.stringify(value)) this.store.put('contact', value); }
 
-  publicContact(contact) {
+  activityThreads() {
+    return this.store.list('thread').filter(thread => thread.purpose !== 'matrix_dm_agent');
+  }
+
+  publicContact(contact, activityThreads) {
     if (['roomie', 'guide'].includes(contact.systemRole) && !contact.binding) return { ...contact, availability: 'configuration_required', providerName: t('serverchat.provider.setupGuide'), profile: null, execution: null, configurationError: '' };
     const binding = contact.binding;
     const connection = binding?.type === 'connection' ? this.store.get('connection', binding.connectionId) : null;
@@ -112,7 +116,7 @@ export class Messenger {
     const agentInfo = chatBinding?.type === 'local'
       ? localAgentInfo(profile, displayConfiguration, localQuota, base?.profileCheckedAt || contact.profileCheckedAt)
       : publicAgentInfo(node ? observed?.agentInfo : connection?.agentInfo, { source: node ? t('serverchat.agentSource.nodeAssistant', { name: node.name }) : t('serverchat.agentSource.connectedService'), checkedAt: node?.lastSeenAt || connection?.checkedAt });
-    const threads = this.store.list('thread').filter(thread => thread.purpose !== 'matrix_dm_agent');
+    const threads = activityThreads ?? this.activityThreads();
     const runs = threads.flatMap(thread => thread.runs).filter(run => run.contactId === contact.id);
     let presence = contact.kind !== 'agent' ? null : node ? { ...nodePresence(node), ...(observed?.activity || {}), deviceAccess: observed?.deviceAccess }
       : chatBinding?.type === 'local' ? { state: !configurationError && (base?.availability || contact.availability) === 'ready' ? 'online' : 'attention', deviceName: currentDevice,
@@ -187,7 +191,16 @@ export class Messenger {
       : chatBinding?.type === 'local' ? { availability: base?.availability || 'not_installed', providerName: connection?.name || base?.providerName || chatBinding.localAgentId }
         : { availability: remoteAvailability || (native && native.status !== 'ready' ? native.status === 'needs_login' ? 'login_required' : 'disconnected' : connection ? 'ready' : 'disconnected'), providerName: connection?.name || t('serverchat.provider.connectionRemoved') }) };
   }
-  contacts() { return this.store.list('contact').map(c => this.publicContact(c)).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')); }
+  projectContacts(contacts) {
+    // Keep this synchronous snapshot local to the request. A new refresh must see new approvals.
+    if (!contacts.length) return [];
+    const threads = this.activityThreads();
+    return contacts.map(contact => this.publicContact(contact, threads));
+  }
+
+  contacts() {
+    return this.projectContacts(this.store.list('contact')).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+  }
 
   localAgentIds(body) {
     if (!Array.isArray(body.agentIds) || !body.agentIds.length || body.agentIds.length > 5
