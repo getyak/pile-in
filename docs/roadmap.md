@@ -6,6 +6,7 @@
 
 请在 [getyak/pile-in 的发布页](https://github.com/getyak/pile-in/releases)选择版本，核对对应的安装包、SHA-256 和 `release.json`。本机构建和正式分发使用不同的[签名与更新流程](../apps/desktop/README.md#macos-updates)。
 
+- [Mac alpha.40](releases/0.2.0-alpha.40.md) 让点击和键盘发送后能继续输入。好友私信与群聊在确认前保持气泡位置，重连后按服务端指定的时间重试。
 - [Mac alpha.39](releases/0.2.0-alpha.39.md) 在本机私聊和私有群聊中向视觉 API 模型传入实际图片，支持多图相册、PDF 前三页、视频抽帧和本机短语音转写。
 - [Mac alpha.38](releases/0.2.0-alpha.38.md) 在来源 Mac 的账号会话中直接添加图片、文件和语音。粘贴或拖入后可预览，确认发送前可逐个移除。
 - [Mac alpha.37](releases/0.2.0-alpha.37.md) 包含上一版的名片和会话改进。Mac 退出账号时即使先显示加载状态，也会在登录入口出现后恢复键盘焦点。
