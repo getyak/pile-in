@@ -17,7 +17,8 @@ import { contactIcons, peerAvatarId } from './peer-avatars.mjs';
 import { hasTormieNoteActions, isTormieNoteCommand, parseTormieNoteCommand, tormieOwnerChat } from './a2a-transport.mjs';
 import { directGroupRecipient, explicitGroupPlan, followupGroupReply, mentionedHandles } from './group-routing.mjs';
 import { activeServerLocale, t } from './i18n.mjs';
-import { isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
+import { taskPlanRunIds } from './task-identity.mjs';
+import { blocksTaskTeamFinish, isActiveRunStatus, isProcessingRunStatus } from './run-phase.mjs';
 import { KNOWN_CLI_AGENT_NAMES, isCliAgentId } from './local-agent-ids.mjs';
 
 const SELF = 'self';
@@ -470,7 +471,7 @@ export class Messenger {
 
   retryTaskTeamStep(thread, run) {
     const error = t('serverchat.team.retryUnavailable');
-    if (!thread.taskTeam.runIds.includes(run.id) || run.mode !== 'connection' ||
+    if (!thread.taskTeam.runIds?.includes(run.id) || run.mode !== 'connection' ||
         !run.groupTask || !this.isUnsentTeamStep(thread, run) || run.taskTeamBlock ||
         (run.taskTeamRetries ?? 0) >= 2 || this.store.groupTaskState(thread, run) !== 'ready') {
       fail(error, 409, 'task_team_retry_unavailable');
@@ -523,14 +524,14 @@ export class Messenger {
     const thread = this.store.require('thread', threadId);
     if (!thread.taskTeam) fail(t('serverchat.team.notATeam'), 409, 'task_team_required');
     if (thread.taskTeam.finishedAt) return thread;
-    if (thread.runs.some(run => isActiveRunStatus(run.status)
-      || this.store.unresolved(run) || run.requiresReconciliation) || thread.decisions.some(decision => decision.state === 'pending')) {
+    if (thread.runs.some(blocksTaskTeamFinish) || thread.decisions.some(decision => decision.state === 'pending')) {
       fail(t('serverchat.team.pendingSteps'), 409, 'task_team_pending');
     }
     const source = this.store.require('thread', thread.taskTeam.sourceThreadId);
-    const completed = thread.taskTeam.runIds.every(id => thread.runs.some(run => run.id === id && run.status === 'completed')
+    const plan = taskPlanRunIds(thread);
+    const completed = plan.length > 0 && plan.every(id => thread.runs.some(run => run.id === id && run.status === 'completed')
       && thread.messages.some(message => message.runId === id && message.artifactId && message.text.trim()));
-    const result = thread.messages.findLast(message => message.artifactId && thread.taskTeam.runIds.includes(message.runId) && thread.runs.some(run => run.id === message.runId && run.status === 'completed'));
+    const result = thread.messages.findLast(message => message.artifactId && plan.includes(message.runId) && thread.runs.some(run => run.id === message.runId && run.status === 'completed'));
     const finishedAt = now();
     Object.assign(thread.taskTeam, { finishedAt, outcome: completed ? 'completed' : 'partial' });
     thread.updatedAt = finishedAt;

@@ -318,7 +318,7 @@ export class PersonalStore {
       if (state !== 'membership_changed' && state !== 'missing_result') continue;
       run.status = 'blocked';
       run.finishedAt = now();
-      if (thread.taskTeam?.runIds.includes(run.id)) run.taskTeamBlock = state;
+      if (thread.taskTeam?.runIds?.includes(run.id)) run.taskTeamBlock = state;
       run.error = state === 'membership_changed' ? '伙伴已离开群聊、重新加入或暂停回应，这一步没有执行。' : groupTaskMissingResult;
       thread.summary = run.error;
       this.event(thread, 'blocked', run.error, { runId: run.id });

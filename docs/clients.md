@@ -350,7 +350,9 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Relationship approval rows / detail | `im-approval-relationship-people`, `im-approval-relationship-groups`, `im-approval-relationship-agents`, `im-approval-relationship-detail` |
 | Relationship actions / failure | `im-approval-accept`, `im-approval-decline`, `im-approval-withdraw`, `im-approval-error`, `im-approval-agent-identity`, `im-approval-agent-outgoing` |
 | Approval modes and count | `im-approval-modes`, `im-approval-pending`, `im-filter-outgoing`, `im-filter-history`, `im-approval-count` |
-| Agent work view | `im-approval-work` (its count holds only entries needing the owner), `im-agent-work`, `im-agent-work-group-<needs-you|running|new-delivery>`, `im-agent-work-row` (`data-group`), `im-agent-work-open`, `im-agent-work-unseen`, `im-agent-work-<answer|open|read>`, `im-agent-work-empty`, `im-agent-work-error` |
+| Agent work navigation | `im-nav-work`, `im-pin-nav-work`, `im-more-work`, `im-work-count`, `im-approval-work` (both counts include only tasks needing the owner) |
+| Agent work list | `im-agent-work`, `im-agent-work-group-<needs-you\|running\|new-delivery>` when nonempty, `im-agent-work-row` with `data-group`, `data-phase` and `data-selected`, `im-agent-work-select`, `im-agent-work-unseen`, `im-agent-work-<answer\|open\|read>`, `im-agent-work-empty`, `im-agent-work-error`, `im-agent-work-retry` |
+| Agent work detail | `im-agent-work-detail`, `im-agent-work-step`, `im-agent-work-delivery`, `im-agent-work-action`, `im-agent-work-team` for a separate team destination, `im-back` on compact screens |
 | Approval category and empty state | `im-filter-people`, `im-filter-groups`, `im-filter-agents`, `im-filter-operations`, `im-approval-empty` |
 | Resolved incoming Matrix Agent call | `matrix-agent-approval-history`, `matrix-agent-approval-execution` |
 | Approval source / contact / original chat | `im-approval-source`, `im-approval-contact`, `im-approval-source-chat` |
@@ -1094,6 +1096,8 @@ Pile In AI 复用远程会话的输入、回执和历史。服务端状态和处
 `web-agent-heading` 在窄屏保留会话名称和状态。草稿中的每个附件有独立的 `web-agent-remove-file`，可访问名称包含完整文件名。移除后先聚焦下一份，移除末项则回到上一份，全部移除后焦点回到输入框。非法选择由 `web-agent-error` 说明，之前已选的附件和正文保留。只有新附件或引用但缺少正文时，`web-agent-needs-text` 提示输入消息。此时按 Enter 不会重试上一条未确认消息。
 
 ### 临时组队
+
+构建 personal 后运行 `node dev/agent-work-acceptance.mjs`。隔离工作区中预置待验收、受阻、运行中和已结束的任务，检查键盘选择、窄屏返回、打开指定版本、撤回与完成回执。工作详情、任务群进度和聊天卡片共用 `data-phase`，取值为 `proposal`、`pending`、`needs-input`、`needs-check`、`running`、`blocked`、`ready` 或 `finished`。
 
 | 页面元素 | `data-testid` |
 |---|---|

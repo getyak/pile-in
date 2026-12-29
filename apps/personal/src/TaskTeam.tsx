@@ -4,7 +4,7 @@ import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import type { Connection, Contact, Decision, TaskTeamStep, Thread } from "./types";
-import { isOpenRunStatus } from "../server/run-phase.mjs";
+import { taskLifecycle } from "./task-lifecycle";
 
 const emptyStep = (contact?: Contact): TaskTeamStep => ({ contactId: contact?.id ?? "", instruction: "", expectedIdentity: contact?.taskTeamIdentity });
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : t("task.dialog.error.saveFailed");
@@ -113,22 +113,20 @@ export function TaskTeamProgress({ thread, onUpdated }: { thread: Thread; onUpda
   const request = useRef<{ action: string; clientId: string }>(null);
   const [confirmStop, setConfirmStop] = useState("");
   const locked = useRef(false);
-  const runs = thread.runs.filter(run => team.runIds.includes(run.id));
-  const completed = runs.filter(run => run.status === "completed").length;
-  const waiting = thread.runs.some(run => isOpenRunStatus(run.status)
-    || run.requiresReconciliation || run.cancelPending) || thread.decisions.some(decision => decision.state === "pending");
+  const { plan: runs, completed, total, canFinish, phase, label } = taskLifecycle(thread);
   const unconfirmedStop = thread.runs.find(run => run.mode === "connection" && (!run.externalTaskId || run.phase === "reconcile") &&
     (run.status === "unknown" || run.requiresReconciliation));
-  const resumable = runs.find(run => run.mode === "connection" && run.status === "blocked" && run.phase === "prepare" &&
+  // Old teams can display inferred steps, but retry requires explicit plan membership.
+  const resumable = runs.find(run => team.runIds?.includes(run.id) && run.mode === "connection" && run.status === "blocked" && run.phase === "prepare" &&
     run.deliveryState === "not_sent" && run.actionState === "not_started" && !run.taskTeamBlock &&
     !run.externalTaskId && !run.stopUnconfirmed && !run.cancelPending && !run.requiresReconciliation &&
     (run.taskTeamRetries ?? 0) < 2 && !thread.decisions.some(decision => decision.runId === run.id) &&
     run.groupTask?.prerequisiteRunIds.every(id => runs.some(prior => prior.id === id && prior.status === "completed")));
-  const stepCount = t("task.progress.steps", { completed, total: runs.length });
+  const stepCount = t("task.progress.steps", { completed, total });
   const progress = team.finishedAt
     ? team.outcome === "completed" ? t("task.progress.completed") : `${t("task.status.ended")} · ${stepCount}`
-    : resumable ? t("task.progress.stepUnsent", { steps: stepCount, step: String(resumable.groupTask?.step) })
-      : !waiting && completed === runs.length ? t("task.status.ready") : stepCount;
+    : phase === "blocked" && resumable ? t("task.progress.stepUnsent", { steps: stepCount, step: String(resumable.groupTask?.step) })
+    : label ? `${stepCount} · ${t(label)}` : stepCount;
   const update = async (action: "retry" | "acknowledge-task-team-stop" | "finish-task-team", runId?: string) => {
     if (locked.current) return;
     locked.current = true;
@@ -149,14 +147,14 @@ export function TaskTeamProgress({ thread, onUpdated }: { thread: Thread; onUpda
       setBusy(false);
     }
   };
-  return <div className="im-task-team-progress" data-testid="im-task-team-progress">
+  return <div className="im-task-team-progress" data-testid="im-task-team-progress" data-phase={phase}>
     <span>{progress}</span>
     {resumable && !team.finishedAt && <button type="button" className="im-text-button" disabled={busy}
       data-testid="im-task-team-retry" onClick={() => void update("retry", resumable.id)}>
       {t("task.progress.action.resume", { step: String(resumable.groupTask?.step) })}
     </button>}
-    {!team.finishedAt && <button type="button" className="im-text-button" disabled={waiting || busy} data-testid="im-task-team-finish" onClick={() => void update("finish-task-team")}>
-      {completed === runs.length ? t("task.progress.action.complete") : t("task.progress.action.end")}</button>}
+    {!team.finishedAt && <button type="button" className="im-text-button" disabled={!canFinish || busy} data-testid="im-task-team-finish" onClick={() => void update("finish-task-team")}>
+      {total > 0 && completed === total ? t("task.progress.action.complete") : t("task.progress.action.end")}</button>}
     {unconfirmedStop && !team.finishedAt && <button type="button" className="im-text-button" disabled={busy}
       data-testid="im-task-team-check-stop" onClick={() => setConfirmStop(unconfirmedStop.id)}>{t("task.progress.action.checkStop")}</button>}
     {confirmStop && <Modal title={t("task.progress.modal.title")} className="im-dialog" onClose={() => { if (!busy) setConfirmStop(""); }}>

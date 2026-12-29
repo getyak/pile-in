@@ -1,4 +1,5 @@
 import { extname } from 'node:path';
+import { taskPlanRunIds } from './task-identity.mjs';
 
 const textExtensions = new Set(['.md', '.markdown', '.txt', '.csv', '.tsv', '.json', '.jsonl', '.yaml', '.yml', '.xml', '.log']);
 const documentExtensions = new Set([...textExtensions, '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.rtf', '.odt', '.ods', '.epub']);
@@ -42,9 +43,10 @@ export function taskTeamDeliveryIds(thread) {
 
 export function selectedTaskReport(thread) {
   if (!thread.taskTeam?.finishedAt) return undefined;
+  const plan = taskPlanRunIds(thread);
   const completed = new Set((thread.runs || []).filter(run => run.status === 'completed').map(run => run.id));
   return (thread.messages || []).findLast(message => message.artifactId &&
-    thread.taskTeam.runIds.includes(message.runId) && completed.has(message.runId))?.artifactId;
+    plan.includes(message.runId) && completed.has(message.runId))?.artifactId;
 }
 
 // Project only stable identifiers and metadata from committed thread records. The

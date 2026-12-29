@@ -12,3 +12,4 @@ export declare function isProcessingRunStatus(value: unknown): boolean;
 export declare function isActiveRunStatus(value: unknown): boolean;
 export declare function isLiveRunStatus(value: unknown): boolean;
 export declare function isOpenRunStatus(value: unknown): boolean;
+export declare function blocksTaskTeamFinish(run: { status: string; cancelPending?: boolean; requiresReconciliation?: boolean }): boolean;

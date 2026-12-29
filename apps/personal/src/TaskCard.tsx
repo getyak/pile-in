@@ -74,7 +74,8 @@ export function TaskCard({ decision, receipt, contacts, refreshToken, onOpenTask
     </header>
     {error && <p className="im-message-notice" role="status" data-testid="im-task-card-error">{error}</p>}
     {!finished && state.steps.length > 0 && <ol className="im-task-card-steps">
-      {state.steps.map(step => <li key={step.runId} data-testid="im-task-card-step" data-state={step.state}>
+      {state.steps.map(step => <li key={step.runId} data-testid="im-task-card-step" data-state={step.state}
+        aria-current={state.currentRunId === step.runId ? "step" : undefined}>
         <span dir="auto">{step.name}</span><span dir="auto">{step.text}</span>
       </li>)}
     </ol>}
