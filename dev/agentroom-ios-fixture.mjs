@@ -1124,8 +1124,19 @@ control = createServer(async (request, response) => {
         scheduler: { ...plan.scheduler, enabled: true, mode: 'interval', intervalMinutes: 15, maintainDocument: true } });
       schedulerTime = Date.parse(saved.nextRunAt);
       await workspace.scheduler.tick();
-      const runId = await scheduledStarted.promise;
-      return responseJSON(response, { runId });
+      const state = workspace.scheduler.get(agentId).state;
+      if (state !== 'queued' && state !== 'running') {
+        return responseJSON(response, { error: 'Timer was not dispatched', state }, 409);
+      }
+      let timeout;
+      try {
+        const runId = await Promise.race([scheduledStarted.promise,
+          new Promise(resolve => { timeout = setTimeout(() => resolve(null), 16_000); })]);
+        if (!runId) return responseJSON(response, { error: 'Timer worker did not start' }, 504);
+        return responseJSON(response, { runId });
+      } finally {
+        clearTimeout(timeout);
+      }
     }
     if (liveActivity && command === 'live-activity-finish-schedule') {
       const runId = await scheduledStarted.promise;
