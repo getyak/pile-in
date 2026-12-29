@@ -7,6 +7,9 @@ import { subscribeBrowserFriendsAuth } from "./friends-browser-auth";
 type Account = ReturnType<typeof createFriendsAccountState>;
 type WatchResult = number | "expired" | "unsupported" | "retry" | { retryAt: number };
 const fallbackInterval = 5000;
+// A browser session has 36 watches per minute. The first change in a quiet
+// conversation is immediate. Only a sustained stream needs pacing.
+const watchSpacing = Math.ceil(60_000 / 34);
 const browserAuthDeadline = 18_000;
 const isRevision = (revision: unknown): revision is number =>
   typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0;
@@ -119,7 +122,7 @@ async function follow(account: Account, code: string, signal: AbortSignal, coold
         (!isRevision(result) || !isRevision(state?.revision) || state.revision < result)) {
       await waitForRetry(signal);
     } else if (isRevision(result) && result !== revision) {
-      nextSnapshot = Date.now() + 900;
+      nextSnapshot = Date.now() + watchSpacing;
     }
   }
 }

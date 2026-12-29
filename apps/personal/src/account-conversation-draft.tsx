@@ -211,7 +211,9 @@ export function useAccountConversationDraft(actorCode: string | undefined, key: 
     observed.current = current;
     if (!scope || scope !== last.scope || session !== last.session || revision === last.revision) return;
     current.since = last.since || Date.now();
-    const delay = preview !== last.preview ? 100 : Math.min(1200, current.since + 3000 - Date.now());
+    const idle = !preview && !model.current.text && !model.current.dirty;
+    const delay = preview !== last.preview ? 100
+      : Math.min(idle ? 2500 : 1200, current.since + (idle ? 6000 : 3000) - Date.now());
     const timer = window.setTimeout(() => {
       current.since = 0;
       worker.current?.schedule(true);
