@@ -201,7 +201,8 @@ try {
   await expect(groupA.getByTestId('friends-group-send')).toBeEnabled();
   console.log('PASS only the targeted group message starts work, revocation preserves text and requires explicit reselection');
   console.log('PASS a joined group restores its account draft without mixing the direct or another member’s composer');
-  await Promise.all([a.close(), b.close(), c.close(), groupA.close(), groupB.close()]);
+  // Release the browser's open network connections before waiting for server.close().
+  await Promise.all([first, second, peer].map(identity => identity.context.close()));
   // Give the independent pagination fixture its own database and service. The earlier multi-tab test
   // and 100+ history writes would otherwise compete for the same per-origin browser request budget.
   await service.close();
