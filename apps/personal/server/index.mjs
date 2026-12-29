@@ -409,14 +409,14 @@ export async function createPersonalServer(options = {}) {
           friends.session?.credentialRef !== session.credentialRef) return;
       const detected = await localAgents();
       if (discoveryStop.signal.aborted || friends.session?.credentialRef !== session.credentialRef || switchPrepared) return;
-      messenger.sync(detected);
+      messenger.sync(detected, { project: false });
       const source = previous ?? { id: key, owner: actorCode, sourceId: 'mac-' + randomUUID() };
       if (!previous) store.put('setting', source);
       const sourceName = hostname().replace(/\.local$/i, '').slice(0, 80) || 'Mac';
       if (state.accountWorkspaceAccess === true) startAccountWorkspace(actorCode, sourceName, state.accountIMProtocol === 1, state.executionFailureProtocol === 1);
-      const agents = store.list('contact').filter(contact => canPublishFriendCard(contact) && contact.binding &&
-        (contact.added !== false || contact.binding.type === 'local' && contact.availability === 'ready'))
-        .map(contact => messenger.publicContact(contact))
+      const publishable = store.list('contact').filter(contact => canPublishFriendCard(contact) && contact.binding &&
+        (contact.added !== false || contact.binding.type === 'local' && contact.availability === 'ready'));
+      const agents = messenger.projectContacts(publishable)
         .filter(contact => /^[A-Za-z0-9_-]{1,128}$/.test(contact.id) && contact.name?.trim())
         .slice(0, 100)
         .map(contact => ({ id: contact.id, name: directoryContactName(store, contact) || 'Agent', description: '',
@@ -447,7 +447,7 @@ export async function createPersonalServer(options = {}) {
     if (!periodic && (!settings.proactive || settings.proactiveAttemptAt && Date.now() - settings.proactiveAttemptAt < 300000
       || store.list('roomie_job').some(job => ['queued', 'probing', 'analyzing'].includes(job.status)))) return;
     roomieMonitoring = true;
-    roomieTask = localAgents(periodic).then(detected => { messenger.sync(detected); roomie.observe(detected); return roomie.recommend(detected); })
+    roomieTask = localAgents(periodic).then(detected => { messenger.sync(detected, { project: false }); roomie.observe(detected); return roomie.recommend(detected); })
       .catch(error => { if (!shuttingDown && store.get('setting', 'roomie')?.proactive) roomie.save({ proactiveError: store.vault.redactString(error.message) }); })
       .finally(() => { roomieMonitoring = false; });
   };
@@ -460,7 +460,7 @@ export async function createPersonalServer(options = {}) {
   roomieTimer.unref();
   const sharing = new DesktopSharing(store, messenger, { refresh: async () => {
     const detected = await localAgents();
-    if (!shuttingDown && !switchPrepared) messenger.sync(detected);
+    if (!shuttingDown && !switchPrepared) messenger.sync(detected, { project: false });
   }, validateInput: input => validateInput(store, input), kick: () => worker.kick(), notify, addresses: options.sharingAddresses, port: options.sharingPort });
   Object.assign(friendsAgentHost, { worker, validateInput: input => validateInput(store, input) });
   worker.options.friendsAgentCanDispatch = thread => friendsAgentHost.canDispatch(thread);
@@ -796,7 +796,7 @@ export async function createPersonalServer(options = {}) {
       verifyOwner: config && ((proof, owner, sourceId) => verifyCompanionOwner(friends, proof, owner, config.publicOrigin, sourceId)),
       onPairingPrompt: config ? options.onMobilePairingPrompt : undefined,
       appendMessage: appendChatMessage, executionProjects,
-      refreshAgents: async () => { const detected = await localAgents(); if (!switchPrepared && !shuttingDown) messenger.sync(detected); },
+      refreshAgents: async () => { const detected = await localAgents(); if (!switchPrepared && !shuttingDown) messenger.sync(detected, { project: false }); },
       onThreadChanged: (threadId, send) => { notify({ threadId }); if (send) worker.kick(); },
       afterDecision: () => { void providerApprovals.tick(); },
       guardRequest: () => {
@@ -1149,7 +1149,7 @@ export async function createPersonalServer(options = {}) {
       if (method === 'POST' && path === '/api/playrooms') {
         const body = await readJSON(request), replay = store.replay('play:create', body.clientId, body);
         if (replay.found) return json(response, 201, playrooms.owner(replay.value.id));
-        const detected = await localAgents(); messenger.sync(detected);
+        const detected = await localAgents(); messenger.sync(detected, { project: false });
         const contact = store.require('contact', body.contactId), agent = detected.agents.find(a => a.id === contact.binding?.localAgentId);
         if (!options.playExecute && !agent?.installed) throw new APIError(409, 'agent_unavailable', t('servercore.group.localAgentRequired'));
         let executionSnapshot;
@@ -1205,7 +1205,7 @@ export async function createPersonalServer(options = {}) {
         const result = store.idempotent(`message-pin:${match[1]}`, body.clientId, body, () => messenger.pinMessage(match[1], body));
         notify({ threadId: match[1] }); return json(response, 200, result);
       }
-      if (method === 'GET' && path === '/api/sharing') { messenger.sync(await localAgents()); return json(response, 200, sharing.status()); }
+      if (method === 'GET' && path === '/api/sharing') { messenger.sync(await localAgents(), { project: false }); return json(response, 200, sharing.status()); }
       if (method === 'POST' && path === '/api/sharing') return json(response, 200, await sharing.save(await readJSON(request)));
       if (method === 'POST' && path === '/api/sharing/invite') {
         const body = await readJSON(request);
@@ -1290,7 +1290,7 @@ export async function createPersonalServer(options = {}) {
           if (replay.found) return json(response, status, replay.value);
           let identity;
           if ((action === 'bootstrap' && !store.get('agent_workspace_bootstrap', contactId)) || (action === 'heartbeat' && body.enabled === true)) {
-            messenger.sync(await localAgents());
+            messenger.sync(await localAgents(), { project: false });
             identity = await messenger.workspaces.lifecycleIdentity(contactId);
           }
           const result = store.idempotent(route, body.clientId, body, () => {
@@ -1384,7 +1384,7 @@ export async function createPersonalServer(options = {}) {
       }
       if (method === 'POST' && ['/api/roomie/messages', '/api/roomie/actions'].includes(path)) {
         const body = await readJSON(request), detected = await localAgents();
-        messenger.sync(detected);
+        messenger.sync(detected, { project: false });
         roomie.ensure();
         const selectedAgentId = body.agentId || store.get('contact', roomie.contactId)?.binding?.localAgentId;
         const targetJob = body.jobId ? store.get('roomie_job', body.jobId) : store.get('setting', 'roomie')?.currentJobId ? store.get('roomie_job', store.get('setting', 'roomie').currentJobId) : null;
@@ -1422,7 +1422,7 @@ export async function createPersonalServer(options = {}) {
       }
       if ((match = path.match(/^\/api\/contacts\/([A-Za-z0-9_-]+)\/(control|run)$/))) {
         const contactId = match[1], action = match[2];
-        messenger.sync(await localAgents());
+        messenger.sync(await localAgents(), { project: false });
         if (method === 'GET' && action === 'control') return json(response, 200, scheduler.catalog(contactId));
         if (method === 'POST') {
           const body = await readJSON(request);
@@ -1445,7 +1445,7 @@ export async function createPersonalServer(options = {}) {
       if (method === 'GET' && path === '/api/agent-onboarding') return json(response, 200, { jobs: store.list('agent_onboarding').slice(0, 20).map(j => onboarding.get(j.id)) });
       if (method === 'POST' && path === '/api/agent-onboarding') {
         const body = await readJSON(request), detected = await localAgents();
-        messenger.sync(detected);
+        messenger.sync(detected, { project: false });
         const result = store.idempotent('agent-onboarding:create', body.clientId, body, () => onboarding.start(body, detected));
         notify({ onboardingId: result.id }); worker.kick(); return json(response, 202, onboarding.get(result.id));
       }
@@ -1515,7 +1515,7 @@ export async function createPersonalServer(options = {}) {
         const start = action === 'task-team', acknowledge = action === 'acknowledge-task-team-stop';
         const fields = start ? ['clientId', 'title', 'text', 'steps', 'sourceMessageId', 'attachmentIds'] : acknowledge ? ['clientId', 'runId'] : ['clientId'];
         if (Object.keys(body).some(field => !fields.includes(field)) || (acknowledge && typeof body.runId !== 'string')) invalid(t('servercore.workspace.taskTeamOptions'));
-        if (start) messenger.sync(await localAgents());
+        if (start) messenger.sync(await localAgents(), { project: false });
         const result = store.idempotent(`chats:${threadId}:${action}`, body.clientId, body, () => {
           if (start) return messenger.createTaskTeam(store.require('thread', threadId), body);
           if (acknowledge) return messenger.acknowledgeTaskTeamStop(threadId, body.runId);
@@ -1568,7 +1568,7 @@ export async function createPersonalServer(options = {}) {
       if (method === 'POST' && path === '/api/nodes/preview') return json(response, 200, await remoteNodes.preview(await readJSON(request, 20_000)));
       if (method === 'POST' && path === '/api/nodes/connect') {
         const result = await remoteNodes.connect(await readJSON(request));
-        messenger.sync(await localAgents()); notify(); return json(response, 201, result);
+        messenger.sync(await localAgents(), { project: false }); notify(); return json(response, 201, result);
       }
       if (method === 'POST' && (match = path.match(/^\/api\/nodes\/([A-Za-z0-9_-]+)\/check$/))) {
         await readJSON(request);
@@ -1669,7 +1669,7 @@ export async function createPersonalServer(options = {}) {
         if (registry && url.search === '?discover=0') {
           if (!guide.state()) guide.sync({ agents: [] });
           if (!registry.started) registry.refresh();
-        } else if (url.search !== '?discover=0' || !onboardingCompleted) messenger.sync(await localAgents());
+        } else if (url.search !== '?discover=0' || !onboardingCompleted) messenger.sync(await localAgents(), { project: false });
         else if (!guide.state()) guide.sync({ agents: [] });
         const guideState = guide.state();
         const localCodex = registry?.current('codex');
