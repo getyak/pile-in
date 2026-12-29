@@ -193,8 +193,9 @@ import { executeDsh } from './dsh.mjs';
 function requestsNoTools(thread, run) {
   if (run.localAgentId !== 'claude' || thread.kind !== 'direct' || thread.purpose || thread.sharedAgent ||
       run.sharedGroup || run.workingProject || run.projectSnapshot || run.collaboration || run.artifactHandoff ||
-      run.groupTask || run.agentSchedule || run.workspaceTrigger || run.remoteToolResults?.length ||
-      run.executionSnapshot?.runtime) return false;
+      run.groupTask || run.agentSchedule || run.workspaceTrigger || run.remoteToolResults?.length) return false;
+  const runtime = run.executionSnapshot?.runtime;
+  if (runtime && (runtime.protocol !== 'cli' || runtime.agentId !== 'claude')) return false;
   const message = thread.messages.find(item => item.id === run.messageId);
   if (message?.role !== 'user' || message.contactId !== 'self' || message.replyTo || message.attachments?.length) return false;
   // Only a final sentence beginning with an explicit prohibition. A list

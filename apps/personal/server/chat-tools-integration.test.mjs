@@ -10,7 +10,7 @@ import { createPersonalServer } from './index.mjs';
 let sequence = 0;
 const key = () => `chat-tools-integration-${++sequence}`;
 const inventory = ['codex', 'claude', 'pi'].map(id => ({ id, name: id, installed: true, auth: { status: 'configured' }, execution: { supported: true } }));
-async function fixture(t, { agent = 'codex', execute, codexArgs, remoteHandler, localUI, remoteNode = true } = {}) {
+async function fixture(t, { agent = 'codex', profile, execute, codexArgs, remoteHandler, localUI, remoteNode = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'agentroom-chat-integration-')), changes = new EventEmitter();
   let remote, app;
   if (remoteHandler) {
@@ -23,7 +23,7 @@ async function fixture(t, { agent = 'codex', execute, codexArgs, remoteHandler, 
     await new Promise(resolve => remote.listen(0, '127.0.0.1', resolve));
   }
   const start = async () => {
-    app = await createPersonalServer({ dataDir: dir, port: 0, codexCommand: process.execPath, codexArgs, discoverLocalAgents: async () => ({ agents: inventory }),
+    app = await createPersonalServer({ dataDir: dir, port: 0, codexCommand: process.execPath, codexArgs, discoverLocalAgents: async () => ({ agents: profile ? inventory.map(row => row.id === agent ? { ...row, profile } : row) : inventory }),
       executeLocalAgent: execute, localUI, onChange: () => changes.emit('change'), remotePollMs: 1 });
     await app.listen();
   };
@@ -841,22 +841,26 @@ test('the runtime rejects misattributed agent and session usage without dropping
   assert.equal(results.length, 0);
 });
 
-test('owner can opt out of Claude tools for a single private text turn without changing the next catalog', async t => {
-  const requests = [];
-  const f = await fixture(t, { agent: 'claude', execute: async request => {
-    requests.push({ textOnly: !!request.textOnly, tools: Boolean(request.toolSession) });
-    return { markdown: 'OK', identity: { id: 'claude' } };
-  } });
-  for (const [text, textOnly] of [
-    ['请算一下总数。不要调用工具、访问文件。', true],
-    ['帮我查询网页', false],
-    ['“不要调用工具”是什么意思？', false],
-    ['Explain this. Do not use any tools.', true],
-    ['Summarize the last exchange.', false],
-  ]) {
-    const count = requests.length + 1;
-    await f.api(`/threads/${f.chat.id}/messages`, { text, clientId: key() });
-    await f.wait(f.chat.id, thread => thread.runs.length === count && thread.runs.at(-1).status === 'completed');
-    assert.deepEqual(requests.at(-1), { textOnly, tools: !textOnly });
-  }
-});
+for (const runtime of [undefined, { protocol: 'cli', agentId: 'claude', command: process.execPath, version: '2.1.273', args: [] }]) {
+  test(`Claude ${runtime ? 'with a registered CLI' : 'without a manager'} honors a one-turn tool opt-out`, async t => {
+    const requests = [];
+    const profile = runtime && { agentId: 'claude', version: 'test', runtime,
+      defaults: { provider: null, model: null, thinking: null }, models: [], providers: [], thinkingLevels: [] };
+    const f = await fixture(t, { agent: 'claude', profile, execute: async request => {
+      requests.push({ textOnly: !!request.textOnly, tools: Boolean(request.toolSession), runtime: request.executionSnapshot?.runtime });
+      return { markdown: 'OK', identity: { id: 'claude' } };
+    } });
+    for (const [text, textOnly] of [
+      ['请算一下总数。不要调用工具、访问文件。', true],
+      ['帮我查询网页', false],
+      ['“不要调用工具”是什么意思？', false],
+      ['Explain this. Do not use any tools.', true],
+      ['Summarize the last exchange.', false],
+    ]) {
+      const count = requests.length + 1;
+      await f.api(`/threads/${f.chat.id}/messages`, { text, clientId: key() });
+      await f.wait(f.chat.id, thread => thread.runs.length === count && thread.runs.at(-1).status === 'completed');
+      assert.deepEqual(requests.at(-1), { textOnly, tools: !textOnly, runtime });
+    }
+  });
+}
