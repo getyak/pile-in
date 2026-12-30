@@ -2141,6 +2141,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         // One local turn makes the history taller than the keyboard-reduced viewport.
         // Reopen from the Agent profile without dragging the timeline first.
         let chat = prefix("room-chat-workspace/", ending: "/" + fixture.agentThreadID, in: app)
+        wait(chat)
         tapListItem(chat, in: app)
         send(String(repeating: "West Wing ", count: 80) + "Meet here.", in: app)
         let latest = message("Confirmed on the source Agent.", in: app)

@@ -10,16 +10,20 @@ struct RoomBubbleRunTest {
         let bottom = viewport(762, 0)
         let resizing = [bottom, viewport(706, 56, editing: true), viewport(610, 152, editing: true),
                         viewport(445, 317, editing: true), viewport(445, 12.33, editing: true)]
-        for (previous, current) in zip(resizing, resizing.dropFirst()) {
-            precondition(!current.shouldCorrectTail(after: previous))
+        for current in resizing {
+            precondition(current.correction(for: "last", lastCorrected: nil) == nil)
         }
         let lateRows = viewport(762, 211)
-        precondition(lateRows.shouldCorrectTail(after: bottom))
-        precondition(!viewport(762, 150).shouldCorrectTail(after: lateRows))
-        precondition(!viewport(762, 12.33).shouldCorrectTail(after: bottom))
-        precondition(!viewport(762, 211, following: false).shouldCorrectTail(after: bottom))
-        precondition(!viewport(0, 211).shouldCorrectTail(after: bottom))
-        precondition(lateRows.shouldCorrectTail(after: viewport(0, 211)))
+        var corrections: [String] = []
+        for current in [bottom, lateRows, viewport(762, 150), bottom, lateRows, bottom, lateRows] {
+            if let id = current.correction(for: "last", lastCorrected: corrections.last) { corrections.append(id) }
+        }
+        precondition(corrections == ["last"])
+        precondition(lateRows.correction(for: "new", lastCorrected: corrections.last) == "new")
+        precondition(lateRows.correction(for: nil, lastCorrected: nil) == nil)
+        precondition(viewport(762, 12.33).correction(for: "last", lastCorrected: nil) == nil)
+        precondition(viewport(762, 211, following: false).correction(for: "last", lastCorrected: nil) == nil)
+        precondition(viewport(0, 211).correction(for: "last", lastCorrected: nil) == nil)
 
         var position = RoomChatReadingPosition()
         position.updateVisible(["first"])

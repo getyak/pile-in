@@ -107,6 +107,7 @@ struct RoomChatView: View {
     @State private var topVisibleMessageID: String?
     @State private var readingPosition = RoomChatReadingPosition()
     @State private var followingInitialTail = false
+    @State private var correctedTailID: String?
     @State private var olderHistoryRequest: OlderHistoryRequest?
     @State private var olderHistoryError: OlderHistoryRequest?
     @State private var attemptedLoad = false
@@ -459,6 +460,7 @@ struct RoomChatView: View {
             }
         }
         .onChange(of: isActiveChat, initial: true) { _, active in
+            correctedTailID = nil
             if active, chat.kind == .agent {
                 followingInitialTail = true
                 topVisibleMessageID = nil
@@ -481,13 +483,18 @@ struct RoomChatView: View {
             guard isActiveChat, current.height > 0 else { return }
             if nearBottom != current.atEnd { nearBottom = current.atEnd }
             if followingInitialTail {
-                // A late lazy-row measurement can move the end after navigation.
-                if !rows.isEmpty, current.shouldCorrectTail(after: previous) {
-                    scroll.scrollTo("timeline-bottom", anchor: .bottom)
+                // A lazy stack can oscillate between two estimates for the same
+                // row. Record the correction before scrolling, once per tail.
+                if let id = current.correction(for: rows.last?.id, lastCorrected: correctedTailID) {
+                    correctedTailID = id
                 }
             } else if previous.atEnd, current.height < previous.height, !current.atEnd {
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
             }
+        }
+        .onChange(of: correctedTailID) { _, id in
+            guard let id, id == rows.last?.id, isActiveChat, followingInitialTail, !composerFocused else { return }
+            scroll.scrollTo("timeline-bottom", anchor: .bottom)
         }
         .onChange(of: sendFeedback) {
             withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }

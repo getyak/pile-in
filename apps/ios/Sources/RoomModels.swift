@@ -837,8 +837,9 @@ struct RoomTimelineViewport: Equatable {
 
     static func isNearBottom(_ gap: CGFloat) -> Bool { gap <= 40 }
 
-    func shouldCorrectTail(after previous: Self) -> Bool {
-        height > 0 && needsCorrection && (!previous.needsCorrection || previous.height <= 0)
+    func correction(for tail: String?, lastCorrected: String?) -> String? {
+        guard height > 0, needsCorrection, tail != lastCorrected else { return nil }
+        return tail
     }
 }
 
