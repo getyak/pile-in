@@ -1,3 +1,4 @@
+import Combine
 import PhotosUI
 import QuickLook
 import SwiftUI
@@ -498,6 +499,12 @@ struct RoomChatView: View {
         }
         .onChange(of: sendFeedback) {
             withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            // A lazy timeline can finish resizing with the tail behind the keyboard.
+            // Correct that once on presentation, never from the changing offset.
+            guard isActiveChat, composerFocused, followingInitialTail, !nearBottom, !rows.isEmpty else { return }
+            scroll.scrollTo("timeline-bottom", anchor: .bottom)
         }
         .onChange(of: rows.last?.id, initial: chat.kind == .agent) { _, latest in
             if latest != nil, followingInitialTail, chat.kind == .agent {

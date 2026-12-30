@@ -2162,6 +2162,7 @@ final class AgentRoomAcceptanceTests: XCTestCase {
                 return keyboard.exists && keyboard.frame.intersects(app.frame) &&
                     composer.isHittable && composer.frame.maxY <= keyboard.frame.minY + 1 &&
                     bubble.isHittable && bubble.frame.maxY <= composer.frame.minY &&
+                    !app.buttons["room-chat-latest"].exists &&
                     composer.value as? String == draft && sendButton.isHittable && sendButton.isEnabled &&
                     sendButton.frame.maxY <= keyboard.frame.minY + 1
             }, object: latest)
