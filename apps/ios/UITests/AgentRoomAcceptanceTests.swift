@@ -2124,6 +2124,72 @@ final class AgentRoomAcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testAgentKeyboardAndDraftOnReentry() async throws {
+        continueAfterFailure = false
+        let endpoint = try fixtureEndpoint()
+        let fixture: Contract = try await read("contract", at: endpoint)
+        guard fixture.accountWorkspace == true, fixture.inference == nil else {
+            throw XCTSkip("Use a fresh AGENTROOM_IOS_ACCOUNT_WORKSPACE=1 fixture without a real model.")
+        }
+        let app = XCUIApplication()
+        app.launchArguments = ["-friends-origin", fixture.friendsOrigin, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["AGENTROOM_UI_TEST_SCOPE"] = fixture.run
+        app.launch()
+        defer { app.terminate() }
+        try await signIn(fixture, at: endpoint, in: app)
+
+        // One local turn makes the history taller than the keyboard-reduced viewport.
+        // Reopen from the Agent profile without dragging the timeline first.
+        let chat = prefix("room-chat-workspace/", ending: "/" + fixture.agentThreadID, in: app)
+        wait(chat)
+        tapListItem(chat, in: app)
+        let composer = app.textViews["room-message-composer"]
+        let keyboard = app.keyboards.firstMatch
+        let sendButton = app.buttons["room-message-send"]
+        tap(composer)
+        wait(keyboard, timeout: 6)
+        composer.typeText(String(repeating: "West Wing ", count: 80) + "Meet here.")
+        tap(sendButton)
+        let latest = message("Confirmed on the source Agent.", in: app)
+        wait(latest)
+        back(in: app)
+        tap(tab("Agents", in: app))
+        tap(prefix("room-agent-", ending: "/agent_pi", in: app))
+        let openChat = app.buttons["room-open-agent-chat"]
+        func checkEditing(_ draft: String) {
+            let usable = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
+                guard let bubble = element as? XCUIElement else { return false }
+                return keyboard.exists && keyboard.frame.intersects(app.frame) &&
+                    composer.isHittable && composer.frame.maxY <= keyboard.frame.minY + 1 &&
+                    bubble.isHittable && bubble.frame.maxY <= composer.frame.minY &&
+                    !app.buttons["room-chat-latest"].exists &&
+                    composer.value as? String == draft && sendButton.isHittable && sendButton.isEnabled &&
+                    sendButton.frame.maxY <= keyboard.frame.minY + 1
+            }, object: latest)
+            XCTAssertEqual(XCTWaiter.wait(for: [usable], timeout: 6), .completed,
+                           "The latest Agent reply, editable draft and Send must remain above the keyboard.")
+        }
+
+        tap(openChat)
+        wait(latest)
+        tap(composer)
+        wait(keyboard, timeout: 6)
+        composer.typeText("Draft")
+        checkEditing("Draft")
+        back(in: app)
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        // Opening from a profile switches to Chats. Agents keeps its navigation stack.
+        tap(tab("Agents", in: app))
+        tap(openChat)
+        wait(latest)
+        XCTAssertEqual(composer.value as? String, "Draft")
+        composer.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5)).tap()
+        wait(keyboard, timeout: 6)
+        composer.typeText(" continued")
+        checkEditing("Draft continued")
+    }
+
+    @MainActor
     func testAccountWorkspaceOpensWithoutPairing() async throws {
         continueAfterFailure = false
         let endpoint = try fixtureEndpoint()

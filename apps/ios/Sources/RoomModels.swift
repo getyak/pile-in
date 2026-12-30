@@ -821,6 +821,28 @@ extension RoomMessage {
     var separatesDirectRun: Bool { standaloneEmoji || friendImage != nil || friendMedia != nil }
 }
 
+/// Reduce fractional offset changes to transitions before feeding a correction
+/// back to SwiftUI. The bottom anchor already follows the software keyboard.
+struct RoomTimelineViewport: Equatable {
+    let height: CGFloat
+    let atEnd: Bool
+    private let needsCorrection: Bool
+
+    init(height: CGFloat, gap: CGFloat, followingTail: Bool, editing: Bool) {
+        self.height = height
+        atEnd = Self.isNearBottom(gap)
+        // The scroll target sits above 12 points of padding. Allow for rounding.
+        needsCorrection = followingTail && !editing && gap > 13
+    }
+
+    static func isNearBottom(_ gap: CGFloat) -> Bool { gap <= 40 }
+
+    func correction(for tail: String?, lastCorrected: String?) -> String? {
+        guard height > 0, needsCorrection, tail != lastCorrected else { return nil }
+        return tail
+    }
+}
+
 /// A rotation can finish after another drag has already changed the reading
 /// position. Only a settled viewport can offer an anchor for that transition.
 struct RoomChatReadingPosition {

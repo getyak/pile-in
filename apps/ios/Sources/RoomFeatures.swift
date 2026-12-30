@@ -1,3 +1,4 @@
+import Combine
 import PhotosUI
 import QuickLook
 import SwiftUI
@@ -107,6 +108,7 @@ struct RoomChatView: View {
     @State private var topVisibleMessageID: String?
     @State private var readingPosition = RoomChatReadingPosition()
     @State private var followingInitialTail = false
+    @State private var correctedTailID: String?
     @State private var olderHistoryRequest: OlderHistoryRequest?
     @State private var olderHistoryError: OlderHistoryRequest?
     @State private var attemptedLoad = false
@@ -401,16 +403,6 @@ struct RoomChatView: View {
         }
     }
 
-    private struct TimelineViewport: Equatable {
-        let height: CGFloat
-        let atEnd: Bool
-        let missingBottom: CGFloat
-
-        static func isNearBottom(_ geometry: ScrollGeometry) -> Bool {
-            geometry.contentSize.height - geometry.visibleRect.maxY <= 40
-        }
-    }
-
     /// The scrolling timeline with its anchors, dialogs and the jump-to-latest control.
     private func timelineScroll(scroll: ScrollViewProxy, rows: [TimelineRow], tailID: String?, loadingOlder: Bool) -> some View {
         // The initial bottom anchor already handles a short page. A fixed
@@ -433,7 +425,8 @@ struct RoomChatView: View {
             // The lazy stack can revise its height during deceleration. Reconcile
             // the end state against the final geometry of the reader's gesture.
             if phase == .idle, previous == .decelerating || previous == .interacting {
-                nearBottom = TimelineViewport.isNearBottom(context.geometry)
+                let geometry = context.geometry
+                nearBottom = RoomTimelineViewport.isNearBottom(geometry.contentSize.height - geometry.visibleRect.maxY)
             }
         }
         .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.99) { ids in
@@ -468,6 +461,7 @@ struct RoomChatView: View {
             }
         }
         .onChange(of: isActiveChat, initial: true) { _, active in
+            correctedTailID = nil
             if active, chat.kind == .agent {
                 followingInitialTail = true
                 topVisibleMessageID = nil
@@ -480,26 +474,37 @@ struct RoomChatView: View {
         .defaultScrollAnchor(followingInitialTail || nearBottom ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .sensoryFeedback(.impact(weight: .light), trigger: incomingFeedback)
-        // Use the position before the viewport shrinks. By the time a keyboard animation
-        // finishes, the old last row may be well outside the visible region.
-        .onScrollGeometryChange(for: TimelineViewport.self) { geometry in
-            TimelineViewport(height: geometry.containerSize.height,
-                             atEnd: TimelineViewport.isNearBottom(geometry),
-                             missingBottom: followingInitialTail ? max(0, geometry.contentSize.height - geometry.visibleRect.maxY) : 0)
+        // Let the size-change anchor follow the keyboard. Repeated scrollTo calls
+        // during the transition would start new layout passes as the offset changes.
+        .onScrollGeometryChange(for: RoomTimelineViewport.self) { geometry in
+            RoomTimelineViewport(height: geometry.containerSize.height,
+                                 gap: geometry.contentSize.height - geometry.visibleRect.maxY,
+                                 followingTail: followingInitialTail, editing: composerFocused)
         } action: { previous, current in
-            // A fast swipe can evict the bottom row of the lazy stack before its
-            // visibility callback fires. Use the same measured end for the jump control.
-            if current.height > 0, nearBottom != current.atEnd { nearBottom = current.atEnd }
-            // Lazy row estimates can change after the navigation transition. Follow the
-            // measured end until the reader takes control, including on a warm re-entry.
-            if followingInitialTail, isActiveChat, !rows.isEmpty, current.height > 0, current.missingBottom > 12, previous.missingBottom != current.missingBottom {
-                scroll.scrollTo("timeline-bottom", anchor: .bottom)
+            guard isActiveChat, current.height > 0 else { return }
+            if nearBottom != current.atEnd { nearBottom = current.atEnd }
+            if followingInitialTail {
+                // A lazy stack can oscillate between two estimates for the same
+                // row. Record the correction before scrolling, once per tail.
+                if let id = current.correction(for: rows.last?.id, lastCorrected: correctedTailID) {
+                    correctedTailID = id
+                }
             } else if previous.atEnd, current.height < previous.height, !current.atEnd {
                 withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
             }
         }
+        .onChange(of: correctedTailID) { _, id in
+            guard let id, id == rows.last?.id, isActiveChat, followingInitialTail, !composerFocused else { return }
+            scroll.scrollTo("timeline-bottom", anchor: .bottom)
+        }
         .onChange(of: sendFeedback) {
             withAnimation(reduceMotion ? nil : .snappy) { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            // A lazy timeline can finish resizing with the tail behind the keyboard.
+            // Correct that once on presentation, never from the changing offset.
+            guard isActiveChat, composerFocused, followingInitialTail, !nearBottom, !rows.isEmpty else { return }
+            scroll.scrollTo("timeline-bottom", anchor: .bottom)
         }
         .onChange(of: rows.last?.id, initial: chat.kind == .agent) { _, latest in
             if latest != nil, followingInitialTail, chat.kind == .agent {
@@ -524,7 +529,6 @@ struct RoomChatView: View {
         }
         .onChange(of: nearBottom) { _, isNear in
             if isNear { unseenCount = 0 }
-            else if followingInitialTail, isActiveChat { scroll.scrollTo("timeline-bottom", anchor: .bottom) }
         }
         .confirmationDialog("Remove this pending message?", isPresented: Binding(
             get: { uncertainTextRemoval != nil },

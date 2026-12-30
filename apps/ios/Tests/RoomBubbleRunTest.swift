@@ -3,6 +3,28 @@ import Foundation
 @main
 struct RoomBubbleRunTest {
     static func main() {
+        func viewport(_ height: CGFloat, _ gap: CGFloat, editing: Bool = false,
+                      following: Bool = true) -> RoomTimelineViewport {
+            .init(height: height, gap: gap, followingTail: following, editing: editing)
+        }
+        let bottom = viewport(762, 0)
+        let resizing = [bottom, viewport(706, 56, editing: true), viewport(610, 152, editing: true),
+                        viewport(445, 317, editing: true), viewport(445, 12.33, editing: true)]
+        for current in resizing {
+            precondition(current.correction(for: "last", lastCorrected: nil) == nil)
+        }
+        let lateRows = viewport(762, 211)
+        var corrections: [String] = []
+        for current in [bottom, lateRows, viewport(762, 150), bottom, lateRows, bottom, lateRows] {
+            if let id = current.correction(for: "last", lastCorrected: corrections.last) { corrections.append(id) }
+        }
+        precondition(corrections == ["last"])
+        precondition(lateRows.correction(for: "new", lastCorrected: corrections.last) == "new")
+        precondition(lateRows.correction(for: nil, lastCorrected: nil) == nil)
+        precondition(viewport(762, 12.33).correction(for: "last", lastCorrected: nil) == nil)
+        precondition(viewport(762, 211, following: false).correction(for: "last", lastCorrected: nil) == nil)
+        precondition(viewport(0, 211).correction(for: "last", lastCorrected: nil) == nil)
+
         var position = RoomChatReadingPosition()
         position.updateVisible(["first"])
         let beforeDrag = position.anchor!
