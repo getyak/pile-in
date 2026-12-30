@@ -2143,16 +2143,19 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         let chat = prefix("room-chat-workspace/", ending: "/" + fixture.agentThreadID, in: app)
         wait(chat)
         tapListItem(chat, in: app)
-        send(String(repeating: "West Wing ", count: 80) + "Meet here.", in: app)
+        let composer = app.textViews["room-message-composer"]
+        let keyboard = app.keyboards.firstMatch
+        let sendButton = app.buttons["room-message-send"]
+        tap(composer)
+        wait(keyboard, timeout: 6)
+        composer.typeText(String(repeating: "West Wing ", count: 80) + "Meet here.")
+        tap(sendButton)
         let latest = message("Confirmed on the source Agent.", in: app)
         wait(latest)
         back(in: app)
         tap(tab("Agents", in: app))
         tap(prefix("room-agent-", ending: "/agent_pi", in: app))
         let openChat = app.buttons["room-open-agent-chat"]
-        let composer = app.textViews["room-message-composer"]
-        let keyboard = app.keyboards.firstMatch
-        let sendButton = app.buttons["room-message-send"]
         func checkEditing(_ draft: String) {
             let usable = XCTNSPredicateExpectation(predicate: NSPredicate { element, _ in
                 guard let bubble = element as? XCUIElement else { return false }
@@ -2174,6 +2177,8 @@ final class AgentRoomAcceptanceTests: XCTestCase {
         checkEditing("Draft")
         back(in: app)
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        // Opening from a profile switches to Chats. Agents keeps its navigation stack.
+        tap(tab("Agents", in: app))
         tap(openChat)
         wait(latest)
         XCTAssertEqual(composer.value as? String, "Draft")
