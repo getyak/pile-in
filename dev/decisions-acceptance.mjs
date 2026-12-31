@@ -398,6 +398,9 @@ try {
   await expect(permission).not.toContainText('notes/route.md');
   await expect(permission.getByTestId('artifact-permission-approve')).toHaveCount(0);
   await permission.getByTestId('artifact-permission-review').click();
+  const ownerScope = permission.getByTestId('artifact-owner-permission');
+  await expect(ownerScope).toHaveAttribute('data-state', 'pending');
+  await expect(ownerScope).toHaveCSS('box-shadow', 'none');
   await expect(permission.getByTestId('permission-target')).toContainText('travel-plan · revision-3');
   await expect(permission.getByTestId('permission-actor')).toContainText('Codex');
   await expect(permission.getByTestId('artifact-permission-audience')).toContainText('Codex');
@@ -406,6 +409,7 @@ try {
   await permission.screenshot({ path: join(output, 'owner-file-approval.png') });
   await permission.getByTestId('artifact-permission-reject').click();
   await expect.poll(() => app.store.require('capability_request', 'owner_scope').state).toBe('rejected');
+  await expect(ownerScope).toHaveAttribute('data-state', 'rejected');
   await expect(permission.getByTestId('artifact-permission-approve')).toHaveCount(0);
   await permission.getByTestId('artifact-permission-close').click();
   await expect(permission).not.toContainText('notes/route.md');
