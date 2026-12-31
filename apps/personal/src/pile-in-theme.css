@@ -8,7 +8,7 @@
   --pile-sidebar: #f7f5eb;
   --pile-ink: #24243a;
   --pile-muted: #5d6076;
-  --pile-line: #e7e1d8;
+  --pile-line: #d5dce3;
   --pile-blue: #3b44ec;
   --pile-fill: #383fcb;
   --pile-lilac: #ede8fc;
@@ -17,6 +17,8 @@
   --pile-incoming: #f1eee8;
   --pile-danger: #a13c33;
 }
+
+.friends-page { --pile-line: #e7e1d8; }
 
 @media (prefers-color-scheme: dark) {
   .im-app,
@@ -28,11 +30,12 @@
     --pile-sidebar: #232332;
     --pile-ink: #f0eff8;
     --pile-muted: #b0afc6;
-    --pile-line: #3e3d53;
+    --pile-line: #46525e;
     --pile-blue: #c0bcff;
     --pile-fill: #4548ad;
     --pile-lilac: #393453;
     --pile-incoming: #303045;
     --pile-danger: #ffaba0;
   }
+  .friends-page { --pile-line: #3e3d53; }
 }

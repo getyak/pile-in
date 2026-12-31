@@ -198,7 +198,7 @@ try {
   const other = await outsider.context.newPage();
   await other.goto(friends.origin + '/app?view=requests');
   const otherInbox = other.getByTestId('web-owned-approval-preview');
-  await check(otherInbox).toContainText('当前账号没有发布的工作区');
+  await check(otherInbox).toContainText('这个账号还没有可查看的工作区');
   await check(otherInbox.getByTestId('web-owned-approval-review-open')).toHaveCount(0);
   await check(otherInbox).not.toContainText(acceptedTitle);
   assert.equal((await outsider.post('owned-workspace-result', { actorCode: outsider.code, sourceId, requestId: recordedId })).status(), 404);

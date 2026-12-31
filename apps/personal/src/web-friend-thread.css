@@ -1,6 +1,6 @@
 /* The Mac app renders the peer thread through .web-peer-chat without .web-peer-pane, so the thread's width
    and gutter tokens are declared on both. Without them the header and the stream lose their padding. */
-:is(.web-peer-pane, .web-peer-chat) { --web-peer-width: 760px; --web-peer-gutter: clamp(14px, 3vw, 30px); }
+:is(.web-peer-pane, .web-peer-chat) { --web-peer-width: 760px; --web-peer-gutter: var(--web-gutter, 16px); }
 .web-peer-pane {
   height: 100%;
   min-height: 0;
@@ -34,14 +34,19 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 63px;
+  gap: 12px;
+  min-height: 61px;
   padding: 8px var(--web-peer-gutter);
   border-bottom: 1px solid var(--web-line);
   background: var(--web-panel);
 }
 /* The back control stays on a wide window too: it closes the conversation and returns focus to its row. */
 .web-peer-header > .web-icon-button { margin-inline-start: -6px; }
+.web-peer-header > .chat-find.im-icon {
+  margin-inline-start: auto;
+  width: var(--pile-control-size);
+  height: var(--pile-control-size);
+}
 .web-peer-identity {
   display: flex;
   align-items: center;
@@ -61,7 +66,7 @@ button.web-peer-identity:hover { background: var(--web-hover); }
 .web-peer-identity > span:last-child { min-width: 0; }
 .web-peer-identity strong, .web-peer-identity small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .web-peer-identity strong { font-size: 15px; font-weight: 670; line-height: 1.35; }
-.web-peer-identity small { font-size: 12px; color: var(--web-muted); }
+.web-peer-identity small { font-size: 12px; color: var(--web-muted); opacity: 1; }
 
 .web-peer-reading { position: relative; flex: 1; min-height: 0; background: var(--web-bg); }
 .web-peer-timeline {
@@ -80,7 +85,7 @@ button.web-peer-identity:hover { background: var(--web-hover); }
   display: flex;
   flex-direction: column;
   margin-inline: auto;
-  padding: 14px var(--web-peer-gutter) 17px;
+  padding: 16px var(--web-peer-gutter);
 }
 .web-peer-stream::before { content: ""; flex: 1 0 auto; }
 .web-peer-stream > * { flex: none; }
@@ -238,7 +243,7 @@ button.web-peer-pending:hover { color: var(--web-accent, var(--im-blue)); }
   align-self: center;
   display: grid;
   gap: 5px;
-  padding: 9px var(--web-peer-gutter) 12px;
+  padding: 8px var(--web-peer-gutter) 12px;
 }
 .web-peer-feedback {
   display: grid;

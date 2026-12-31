@@ -11,7 +11,6 @@
   --web-bg: var(--im-bg);
   --web-panel: var(--im-paper);
   --web-sidebar: var(--im-sidebar);
-  --web-chrome: color-mix(in srgb, var(--im-sidebar) 86%, var(--im-line));
   --web-line: var(--im-line);
   --web-well: var(--im-well);
   --web-incoming: var(--im-incoming);
