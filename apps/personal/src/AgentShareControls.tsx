@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { activeLocale, intlTag, t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { ArrowUpRight, Cable, Link2, RotateCw, ShieldCheck } from "lucide-react";
+import { PermissionHeader } from "./PermissionHeader";
+import { ArrowUpRight, Cable, Link2, RotateCw } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { AgentShareGuideEditor, shareGuideSnapshot, type AgentShareGuide, type AgentShareGuideDraft } from "./AgentShareOnboarding";
 import { AgentCardIdentity, ownedAgentCardPortrait } from "./SharedAgentProfile";
@@ -31,7 +32,7 @@ const connectionIds = { checking: "sharing.connection.checking", connected: "sha
 const friendsSetup = "https://github.com/getyak/pile-in/blob/main/docs/personal/friends.md#启动服务";
 const choiceIds = { once: "sharing.visitor.choice.once", "1d": "sharing.visitor.choice.1d", "7d": "sharing.visitor.choice.7d",
   "30d": "sharing.visitor.choice.30d", deny: "sharing.visitor.choice.deny" } as const;
-const choices: Decision[] = ["once", "1d", "7d", "30d", "deny"];
+const extended: Decision[] = ["1d", "7d", "30d"];
 const durationIds = { "1d": "sharing.duration.1d", "7d": "sharing.duration.7d", "30d": "sharing.duration.30d" } as const;
 
 export function canOpenAgentSharing(contact: Contact | undefined): contact is Contact {
@@ -65,7 +66,6 @@ export function AgentShareControls({ contact, openConfiguration }: { contact: Co
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [createdId, setCreatedId] = useState<string>();
-  const [confirmation, setConfirmation] = useState<string>();
   const [renewal, setRenewal] = useState<RenewalDraft>();
   const createdLink = useRef<HTMLDivElement>(null);
   const pending = useRef<{ fingerprint: string; clientId: string }>(null);
@@ -87,7 +87,6 @@ export function AgentShareControls({ contact, openConfiguration }: { contact: Co
     setConnectionError("");
     setError("");
     setNotice("");
-    setConfirmation(undefined);
     setRenewal(undefined);
     setCreatedId(undefined);
     setAccount(undefined);
@@ -273,7 +272,7 @@ export function AgentShareControls({ contact, openConfiguration }: { contact: Co
       {nameTooLong && <p className="friends-muted">{t("sharing.name.tooLong")}</p>}
       <button type="submit" className="im-primary" disabled={busy || linksPending || !name || nameTooLong || repeatedStarters || description.length > 400 || audience === "friend" && !friend || audience === "email" && !email.trim()} data-testid="im-agent-sharing-create"><Link2 size={15} aria-hidden="true" />{t("sharing.create")}</button>
     </form>}
-    {cards.length > 0 && <section className="im-agent-sharing-links">
+    {(cards.length > 0 || notice) && <section className="im-agent-sharing-links">
       <div className="im-agent-sharing-links-heading"><h3>{t("sharing.links.title")}</h3>{notice && <p role="status">{notice}</p>}
         {account?.cardOwnedShares && <button type="button" className="friends-text" disabled={busy} data-testid="im-agent-sharing-refresh"
           onClick={() => void run(async live => {
@@ -281,50 +280,54 @@ export function AgentShareControls({ contact, openConfiguration }: { contact: Co
             if (live()) setCards(saved);
           })}>{t("sharing.links.refresh")}</button>}
       </div>
-      {cards.map(card => <div key={card.id} className="friends-card" ref={card.id === createdId ? createdLink : undefined} data-recent={card.id === createdId}
-        data-testid="im-agent-share-card" data-share-id={card.id}>
-        {card.expired ? <strong>{card.name} · {t(audienceIds[card.audience])}</strong>
-          : <ShareField label={`${card.name} · ${t(audienceIds[card.audience])}`} value={card.url} testId={`im-agent-sharing-link-${card.id}`} onCopied={setNotice} />}
-        {card.expiresAt && <p className="friends-muted" data-testid="im-agent-share-expiration">
-          {card.expired ? t("sharing.links.expired") : t("sharing.links.expiresAt")} · {new Date(card.expiresAt).toLocaleString(intlTag(activeLocale()), { dateStyle: "medium", timeStyle: "short" })}
-        </p>}
-        {card.requiresApproval && <p className="friends-muted" data-testid="im-agent-share-approval-policy">{t("sharing.links.requiresApproval")}</p>}
-        {card.management && <div data-testid="im-agent-sharing-management">
-          {(card.management.recipientName || card.management.recipientHint) &&
-            <small>{card.management.recipientName || card.management.recipientHint}</small>}
-          <AgentShareStatusDetails management={card.management} />
-        </div>}
-        {confirmation === card.id ? <div className="friends-actions"><p>{t("sharing.revoke.confirmText")}</p>
-          <button type="button" className="friends-button" disabled={busy} onClick={() => void run(async live => {
-            await action("card-revoke", { cardId: card.id, ...(account?.cardOwnedShares && account.profile?.code &&
-              { expectedProfileCode: account.profile.code }) });
-            if (!live()) return;
-            setCards(current => current.filter(item => item.id !== card.id));
-            setConfirmation(undefined);
-          })} data-testid="im-agent-sharing-revoke-confirm">{t("sharing.revoke.confirm")}</button>
-          <button type="button" className="friends-text" onClick={() => setConfirmation(undefined)}>{t("common.cancel")}</button>
-        </div> : renewal?.cardId === card.id ? <div className="friends-card">
-          <label className="friends-field">{t("sharing.renew.legend")}
-            <select value={renewal.shareDuration} disabled={busy} data-testid="im-agent-share-renew-duration"
-              onChange={event => setRenewal({ ...renewal, shareDuration: event.target.value as RenewalDraft["shareDuration"], clientId: key() })}>
-              <option value="1d">{t(durationIds["1d"])}</option><option value="7d">{t(durationIds["7d"])}</option><option value="30d">{t(durationIds["30d"])}</option>
-            </select>
-          </label>
-          <p className="friends-muted">{t("sharing.renew.hint", { date: agentShareDate(renewal.expectedExpiresAt + renewalDays[renewal.shareDuration] * 86_400_000) })}</p>
-          <div className="friends-actions">
-            <button type="button" className="friends-button" disabled={busy} onClick={() => confirmRenewal(renewal)}
-              data-testid="im-agent-share-renew-confirm">{t("sharing.renew.confirm")}</button>
-            <button type="button" className="friends-text" disabled={busy} onClick={() => setRenewal(undefined)}>{t("common.cancel")}</button>
-          </div>
-        </div> : <div className="friends-actions">
-          {account?.cardShareRenewal && card.renewable && card.expiresAt !== undefined && <button type="button" className="friends-text" disabled={busy}
-            onClick={() => {
-              if (card.expiresAt !== undefined) setRenewal({ cardId: card.id, expectedExpiresAt: card.expiresAt, shareDuration: "7d", clientId: key() });
-            }} data-testid="im-agent-share-renew">{t("sharing.renew.action")}</button>}
-          <button type="button" className="friends-text" disabled={busy} onClick={() => { setRenewal(undefined); setConfirmation(card.id); }}
-            data-testid="im-agent-sharing-revoke">{t("sharing.revoke.action")}</button>
-        </div>}
-      </div>)}
+      {cards.map(card => {
+        const recipient = card.management?.recipientName || card.management?.recipientHint ||
+          friends.find(({ person }) => person.code === card.recipient)?.person.name;
+        const actor = recipient || card.recipient || t(audienceIds[card.audience]);
+        return <div key={card.id} className="permission-sheet" ref={card.id === createdId ? createdLink : undefined}
+          data-testid="im-agent-share-card" data-share-id={card.id}>
+          <PermissionHeader actor={actor} access={card.requiresApproval || card.audience === "public" ? "requestChat" : "chat"}
+            target={<bdi>{card.name}</bdi>} />
+          {card.recipient && recipient && <small><bdi>{card.recipient}</bdi></small>}
+          {!card.expired && <ShareField label={t("approvals.sheet.link")} value={card.url} testId={`im-agent-sharing-link-${card.id}`} onCopied={setNotice} />}
+          {card.expiresAt && <p data-testid="im-agent-share-expiration">
+            {card.expired ? t("sharing.links.expired") : t("sharing.links.expiresAt")} · {new Date(card.expiresAt).toLocaleString(intlTag(activeLocale()), { dateStyle: "medium", timeStyle: "short" })}
+          </p>}
+          {card.requiresApproval && <p data-testid="im-agent-share-approval-policy">{t("sharing.links.requiresApproval")}</p>}
+          {card.management && <div data-testid="im-agent-sharing-management">
+            <AgentShareStatusDetails management={card.management} />
+          </div>}
+          {renewal?.cardId === card.id ? <div className="friends-card">
+            <label className="friends-field">{t("sharing.renew.legend")}
+              <select value={renewal.shareDuration} disabled={busy} data-testid="im-agent-share-renew-duration"
+                onChange={event => setRenewal({ ...renewal, shareDuration: event.target.value as RenewalDraft["shareDuration"], clientId: key() })}>
+                <option value="1d">{t(durationIds["1d"])}</option><option value="7d">{t(durationIds["7d"])}</option><option value="30d">{t(durationIds["30d"])}</option>
+              </select>
+            </label>
+            <p className="friends-muted">{t("sharing.renew.hint", { date: agentShareDate(renewal.expectedExpiresAt + renewalDays[renewal.shareDuration] * 86_400_000) })}</p>
+            <div className="friends-actions">
+              <button type="button" className="friends-button" disabled={busy} onClick={() => confirmRenewal(renewal)}
+                data-testid="im-agent-share-renew-confirm">{t("sharing.renew.confirm")}</button>
+              <button type="button" className="friends-text" disabled={busy} onClick={() => setRenewal(undefined)}>{t("common.cancel")}</button>
+            </div>
+          </div> : <div className="permission-footer">
+            <small>{t("sharing.revoke.confirmText")}</small>
+            <div className="permission-actions">
+              {account?.cardShareRenewal && card.renewable && card.expiresAt !== undefined && <button type="button" disabled={busy}
+                onClick={() => {
+                  if (card.expiresAt !== undefined) setRenewal({ cardId: card.id, expectedExpiresAt: card.expiresAt, shareDuration: "7d", clientId: key() });
+                }} data-testid="im-agent-share-renew">{t("sharing.renew.action")}</button>}
+              <button type="button" disabled={busy} onClick={() => void run(async live => {
+                await action("card-revoke", { cardId: card.id, ...(account?.cardOwnedShares && account.profile?.code &&
+                  { expectedProfileCode: account.profile.code }) });
+                if (!live()) return;
+                setCards(current => current.filter(item => item.id !== card.id));
+                setNotice(t("sharing.status.revoked"));
+              })} data-testid="im-agent-sharing-revoke">{t("sharing.revoke.action")}</button>
+            </div>
+          </div>}
+        </div>;
+      })}
     </section>}
   </div>;
 }
@@ -380,7 +383,8 @@ export function VisitorApproval({ request, refresh, onResolved }: { request: Vis
     setBusy(true);
     setError("");
     try {
-      await action("card-decide", { conversationId: request.id, requestId: request.requestId, decision });
+      await action("card-decide", { conversationId: request.id, requestId: request.requestId, decision,
+        ...(request.status === "pending" && { expectedStatus: "pending" }) });
       onResolved?.(decision !== "deny" ? t("sharing.visitor.allowed") : request.status === "allowed" ? t("sharing.visitor.revoked") : t("sharing.visitor.denied"));
       await refresh();
     } catch (error) {
@@ -388,21 +392,33 @@ export function VisitorApproval({ request, refresh, onResolved }: { request: Vis
       if (error instanceof RequestError && error.code === "card_request_changed") await refresh();
     } finally { setBusy(false); }
   };
-  return <section className="friends-panel friends-card im-visitor-approval" data-testid="im-agent-visitor-approval">
-    <h3><ShieldCheck size={18} />{t("sharing.visitor.title", { agent: request.agentName })}</h3>
-    <p className="friends-muted">{request.nickname}</p>
-    <blockquote>{request.text}</blockquote>
-    {request.requestedAt && <p className="friends-muted">{t("sharing.visitor.requestedAt")} · <time dateTime={new Date(request.requestedAt).toISOString()}>{new Date(request.requestedAt).toLocaleString(intlTag(activeLocale()))}</time></p>}
-    {request.status === "pending" && <><p className="friends-muted">{t("sharing.visitor.duration")}</p>
-      <div className="friends-actions">{choices.map(decision => <button type="button" key={decision} disabled={busy}
-        className={decision === "once" ? "im-primary" : "im-secondary"} onClick={() => void decide(decision)}
-        data-testid={`im-agent-visitor-${decision}`}>{t(choiceIds[decision])}</button>)}</div></>}
-    {request.status === "allowed" && <div className="friends-actions">
+  return <section className="permission-sheet im-visitor-approval" data-testid="im-agent-visitor-approval" aria-busy={busy}>
+    <PermissionHeader actor={request.nickname} status={busy && t("approvals.decision.recording")} access="chat" target={<bdi>{request.agentName}</bdi>} />
+    <blockquote className="permission-content" dir="auto">{request.text}</blockquote>
+    {request.requestedAt && <small>{t("sharing.visitor.requestedAt")} · <time dateTime={new Date(request.requestedAt).toISOString()}>{new Date(request.requestedAt).toLocaleString(intlTag(activeLocale()))}</time></small>}
+    {request.status === "pending" && <>
+      <p>{t("sharing.visitor.duration")}</p>
+      <div className="permission-footer">
+        <details className="permission-extended">
+          <summary data-testid="im-agent-visitor-duration">{t("approvals.sheet.duration")}</summary>
+          <div className="permission-actions">{extended.map(decision => <button type="button" key={decision}
+            disabled={busy} onClick={() => void decide(decision)} data-testid={`im-agent-visitor-${decision}`}>{t(choiceIds[decision])}</button>)}</div>
+        </details>
+        <div className="permission-actions">
+          <button type="button" disabled={busy} onClick={() => void decide("deny")} data-testid="im-agent-visitor-deny">{t("approvals.sheet.deny")}</button>
+          <button type="button" className="permission-primary" disabled={busy} onClick={() => void decide("once")}
+            data-testid="im-agent-visitor-once">{t("approvals.sheet.approve")}</button>
+        </div>
+      </div>
+    </>}
+    {request.status === "allowed" && <div className="permission-footer">
       <p role="status">{t("sharing.visitor.allowedNow")}{request.expiresAt ? t("sharing.visitor.until", { date: new Date(request.expiresAt).toLocaleString(intlTag(activeLocale())) }) : ""}</p>
-      <button type="button" className="im-secondary" disabled={busy} onClick={() => void decide("deny")} data-testid="im-agent-visitor-withdraw">{t("sharing.visitor.withdraw")}</button>
+      <div className="permission-actions">
+        <button type="button" disabled={busy} onClick={() => void decide("deny")} data-testid="im-agent-visitor-withdraw">{t("approvals.sheet.revoke")}</button>
+      </div>
     </div>}
     {request.status === "expired" && <p role="status">{t("sharing.visitor.expired")}{request.expiresAt ? t("sharing.visitor.expiredAt", { date: new Date(request.expiresAt).toLocaleString(intlTag(activeLocale())) }) : ""}</p>}
-    {request.decision && request.decision !== "deny" && <p className="friends-muted">{t("sharing.visitor.original")} · {t(choiceIds[request.decision])}</p>}
+    {request.decision && request.decision !== "deny" && <p>{t("sharing.visitor.original")} · {t(choiceIds[request.decision])}</p>}
     {request.status === "denied" && <p role="status">{t("sharing.visitor.notAllowed")}</p>}
     {error && <p className="friends-error" role="alert">{error}</p>}
   </section>;

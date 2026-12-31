@@ -296,7 +296,14 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
     const run = thread.runs.find(item => item.id === decision.runId);
     const approval = { ...decision, contact: (decision as Approval).contact || run?.contactSnapshot || null } as Approval;
     const person = approvalContact(approval, contacts), sender = approvalSender(approval, person);
-    const card = <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>{ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt} onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}<div className="im-inline-decision-source"><Avatar contact={person} size="small" /><span>{isUnknownSender(sender.name) ? decision.identity?.label || sender.name : sender.name}</span></div><DecisionView decision={decision} busy={busy === decision.id || !onDecide} onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat} onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} /></div>;
+    const card = <div className="im-inline-decision" key={decision.id} data-testid="im-inline-decision" data-decision-id={decision.id}>
+      {ownerControls && decision.taskTeamDraft && <TaskCard decision={decision} contacts={contacts} refreshToken={thread.updatedAt}
+        onOpenTask={onOpenGroup} onReadDelivery={onReadTaskDelivery} onHandOffDelivery={onHandOffTaskDelivery} />}
+      <DecisionView decision={decision} actor={isUnknownSender(sender.name) ? undefined : sender.name}
+        portrait={person && <Avatar contact={person} size="small" />} busy={busy === decision.id || !onDecide}
+        onDecide={choice => onDecide?.(decision, choice)} onOpenOriginal={originalAction?.(decision)} onOpenChat={onOpenChat}
+        onEditTaskTeam={onEditTaskTeam ? () => onEditTaskTeam(decision) : undefined} />
+    </div>;
     const result = decision.kind === "chat_action" && decision.result;
     if (!result || !result.messageId || !(result.directTo || directTitles?.has(result.threadId) || (pair && result.threadId === thread.id))) return card;
     return <details key={decision.id} className="im-agent-review" data-testid="im-agent-dm-review">

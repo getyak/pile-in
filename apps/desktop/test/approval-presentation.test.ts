@@ -104,3 +104,39 @@ describe("decision facts and contextual handling", () => {
     expect(renderDecision(value)).toContain("本机保存的结果已校验");
   });
 });
+
+describe("inline permission sheets", () => {
+  const render = (fields: Partial<Decision>) => renderToStaticMarkup(createElement(DecisionView, {
+    decision: { ...approval, ...fields }, actor: "Planner", busy: false, onDecide() {},
+  }));
+  it("distinguishes local inspection from editing without trusting a remote tool name", () => {
+    const ui = (steps: unknown[], localUI = true) => render({ operationType: "mcp", localUI,
+      preview: { params: { name: "read_document", arguments: { window: "Project | Budget", steps } } } });
+    expect(ui([])).toContain('data-access="read"');
+    expect(ui([{ action: "read", role: "AXTextArea" }])).toContain('data-access="read"');
+    expect(ui([{ action: "click", role: "AXButton" }])).toContain('data-access="mayWrite"');
+    const edit = ui([{ action: "fill", role: "AXTextArea", name: "Comment", text: "Reviewed" }]);
+    for (const part of ['data-access="write"', "Project | Budget", "Comment", "Reviewed", "Planner"]) expect(edit).toContain(part);
+    expect(ui([], false)).toContain('data-access="mayWrite"');
+    expect(render({ kind: "acp_permission", preview: { kind: "read", locations: [{ path: "notes.md" }] } }))
+      .toContain('data-access="declaredRead"');
+  });
+
+  it("shows all web targets and keeps longer grants separate from a single approval", () => {
+    const urls = ["https://one.test/a", "https://two.test/b"];
+    const html = render({ webPermission: { tool: "web_fetch_exa", canRemember: true }, preview: { params: { arguments: { urls } } } });
+    for (const url of urls) expect(html).toContain(`<bdi>${url}</bdi>`);
+    expect(html).toContain('data-testid="personal-decision-duration"');
+    expect(html.indexOf('data-testid="personal-decision-reject"')).toBeLessThan(html.indexOf('data-testid="personal-decision-approve"'));
+    const limited = render({ webPermission: { tool: "web_search", canRemember: false }, preview: { arguments: { query: "Weekend trains" } } });
+    expect(limited).toContain("<bdi>Weekend trains</bdi>");
+    expect(limited).not.toContain('data-testid="personal-decision-always"');
+  });
+
+  it("keeps the service's own answer labels and order", () => {
+    const html = render({ kind: "provider_approval", choices: [{ key: "approve", label: "Later" }, { key: "reject", label: "Today" }] });
+    expect(html).toContain('data-testid="personal-decision-approve">Later');
+    expect(html).toContain('data-testid="personal-decision-reject">Today');
+    expect(html.indexOf("Later")).toBeLessThan(html.indexOf("Today"));
+  });
+});

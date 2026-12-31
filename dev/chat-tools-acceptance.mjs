@@ -106,6 +106,9 @@ try {
   await page.getByTestId('im-message-input').fill('帮我创建旅行群，和路线研究员一起讨论年底尼泊尔旅行。');
   await page.getByTestId('im-send').click();
   const card = page.getByTestId('personal-decision');
+  await expect(card.getByTestId('permission-actor')).toHaveText('旅行规划师');
+  await expect(card.getByTestId('permission-access')).toHaveAttribute('data-access', 'write');
+  await expect(card.getByTestId('personal-decision-scope')).toContainText('年底尼泊尔旅行');
   await expect(card).toContainText('旅行规划师申请创建群聊');
   await expect(card).toContainText('路线研究员');
   await expect(card).toContainText('大家一起讨论日期、路线和预算。');

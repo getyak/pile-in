@@ -624,10 +624,18 @@ try {
   assert.equal(requests.length, 1);
   await creator.bringToFront();
   await creator.getByTestId(`im-agent-visitor-request-${requests[0].id}`).click();
+  const visitor = creator.getByTestId('im-agent-visitor-approval');
+  await expect(visitor.getByTestId('permission-actor')).toHaveText(requests[0].nickname);
+  await expect(visitor.getByTestId('permission-target')).toHaveText(requests[0].agentName);
+  await expect(visitor.getByTestId('permission-access')).toHaveAttribute('data-access', 'chat');
+  await expect(visitor.getByTestId('im-agent-visitor-once')).toBeVisible();
+  await expect(visitor.getByTestId('im-agent-visitor-deny')).toBeVisible();
+  await expect(visitor.getByTestId('im-agent-visitor-7d')).toBeHidden();
+  if (evidence) await visitor.screenshot({ path: join(evidence, 'owner-approval.png') });
+  await visitor.getByTestId('im-agent-visitor-duration').click();
   for (const choice of ['once', '1d', '7d', '30d', 'deny']) {
     await expect(creator.getByTestId(`im-agent-visitor-${choice}`)).toBeEnabled();
   }
-  if (evidence) await creator.getByTestId('im-agent-visitor-approval').screenshot({ path: join(evidence, 'owner-approval.png') });
   await creator.getByTestId('im-agent-visitor-7d').click();
   await freshGuest.bringToFront();
   await expect(freshGuest.getByTestId('agent-share-message-agent')).toContainText(
@@ -648,7 +656,10 @@ try {
   const { cards } = await workspaceRequest('/friends', { action: 'card-list' });
   const ownShare = cards.find(card => card.name === gatedName && card.audience === 'email');
   assert.equal(ownShare?.requiresApproval, true);
-  const sourceStatus = creator.getByTestId('im-agent-sharing-management').filter({ hasText: 'a•••@e•••.test' });
+  const renewalCard = creator.getByTestId('im-agent-share-card').and(creator.locator(`[data-share-id="${ownShare.id}"]`));
+  await expect(renewalCard.getByTestId('permission-actor')).toHaveText('a•••@e•••.test');
+  await expect(renewalCard.getByTestId('permission-target')).toHaveText(ownShare.name);
+  const sourceStatus = renewalCard.getByTestId('im-agent-sharing-management');
   await expect(sourceStatus.getByTestId('agent-share-management-status')).toHaveAttribute('data-status', 'awaiting_recipient');
   const { card: secondShare } = await workspaceRequest('/friends', {
     action: 'card-create', clientId: randomUUID(), localAgentId: ownShare.localAgentId, name: 'Independent trial access',
@@ -811,7 +822,6 @@ try {
   await creator.getByTestId(`im-contact-${workspaceAgent.id}`).click();
   await creator.getByTestId('im-agent-profile-open').click();
   await creator.getByTestId('im-agent-profile').getByTestId('im-agent-share').click();
-  const renewalCard = creator.getByTestId('im-agent-share-card').and(creator.locator(`[data-share-id="${ownShare.id}"]`));
   await renewalCard.getByTestId('im-agent-share-renew').click();
   await renewalCard.getByTestId('im-agent-share-renew-duration').selectOption('7d');
   if (evidence) await renewalCard.screenshot({ path: join(evidence, 'owner-share-renewal-confirmation.png') });
@@ -859,7 +869,13 @@ try {
   console.log('PASS signing out in a second browser tab removes the outgoing receipts before logout returns');
   console.log('PASS sent Agent requests retain withdrawn and approved records, and open the original conversation');
   console.log('PASS recipient withdraws the pending turn, reloads the receipt and gets an approved reply in the same conversation' + (realCodex ? ' from actual Codex' : ''));
-  await workspaceRequest('/friends', { action: 'card-revoke', cardId: ownShare.id });
+  await creator.bringToFront();
+  await creator.getByTestId('im-agent-profile-open').click();
+  await creator.getByTestId('im-agent-profile').getByTestId('im-agent-share').click();
+  await expect(renewalCard.getByTestId('permission-target')).toHaveText(ownShare.name);
+  await renewalCard.getByTestId('im-agent-sharing-revoke').click();
+  await expect(renewalCard).toHaveCount(0);
+  await creator.getByTestId('personal-modal-close').click();
   await ownerWeb.bringToFront();
   await expect(ownerStatus()).toHaveAttribute('data-status', 'revoked');
   console.log('PASS another device on the publisher account sees claim, approval and revocation without receiving the share link');

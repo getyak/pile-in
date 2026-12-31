@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { PermissionHeader, PermissionPreview } from "./PermissionHeader";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Globe } from "lucide-react";
 import { dateTimeFormat } from "@agentstudio/i18n";
@@ -101,52 +102,62 @@ export function WebPermissions({ threadId, binding }: { threadId: string; bindin
   </Popover.Root>;
 }
 
-export function WebApprovalCard({ decision, busy, onDecide, inHistory }: {
+export function WebApprovalCard({ decision, busy, onDecide, inHistory, actor, portrait }: {
+  actor: string; portrait?: ReactNode;
   inHistory?: boolean;
   decision: Decision; busy: boolean; onDecide: (choice: string) => void;
 }) {
   const { t } = useI18n();
   const { tool, canRemember, duration } = decision.webPermission!;
   const preview = typeof decision.preview === "string" ? decision.preview : JSON.stringify(decision.preview, null, 2);
-  let target: unknown;
+  let targets: string[] = [];
   let host: string | undefined;
   try {
     const details = JSON.parse(preview);
     const args = details.params?.arguments ?? details.arguments;
-    const url = args?.url ?? args?.urls?.[0];
-    target = url ?? args?.query;
-    if (inHistory && typeof url === "string") host = new URL(url).hostname;
-  } catch { /* Show the complete preview if the summary cannot be read. */ }
+    const values = args?.urls ?? [args?.url ?? args?.query];
+    if (Array.isArray(values) && values.every(value => typeof value === "string" && value.trim())) {
+      targets = values;
+      if (inHistory && targets[0] && !args?.query) host = new URL(targets[0]).hostname;
+    }
+  } catch { /* Fall back to the complete preview. */ }
   const pending = decision.state === "pending";
   const automatic = decision.decision?.basis?.startsWith("web_");
-  const status = decision.state === "cancelled" ? t("approvals.status.cancelled") :
+  const status = decision.state === "sending" ? t("approvals.status.sending") :
+    decision.state === "unknown" ? t("approvals.status.unknown") :
+    decision.state === "cancelled" ? t("approvals.status.cancelled") :
     decision.decision?.choice !== "approve" ? t("approvals.status.rejected") :
     automatic ? t("approvals.web.autoReceipt") : duration === "web_always" ? t("approvals.web.always") :
     duration === "web_hour" ? t("approvals.web.hour") : t("approvals.status.approved");
   const execution = decision.facts?.execution ?? decision.actionState;
-  return <section className="web-approval-card" data-testid="personal-decision" data-decision-id={decision.id}>
-    <div><Globe size={16} /><strong>{t(`approvals.web.${tool}`)}</strong>
-      {!pending && <small>{status}{execution === "failed" ? " · " + t("approvals.receipt.failed") :
-        execution === "completed" ? " · " + t("approvals.receipt.completed") : ""}</small>}</div>
+  return <section className="permission-sheet web-approval-card" data-testid="personal-decision"
+    data-decision-id={decision.id} aria-busy={busy}>
+    <PermissionHeader actor={actor} portrait={portrait} access="read" target={t(`approvals.web.${tool}`)}
+      status={pending ? busy && t("approvals.decision.recording") : <>{status}{execution === "failed" ? " · " + t("approvals.receipt.failed") :
+        execution === "completed" ? " · " + t("approvals.receipt.completed") : ""}</>} />
     {pending && <>
+      {targets.length > 0 && <div className="permission-content" data-testid="personal-decision-scope">
+        {targets.map((text, index) => <bdi key={index}>{text}</bdi>)}
+      </div>}
       <p>{tool === "web_search" ? t("approvals.web.charge") : tool === "web_fetch" ? t("approvals.web.anonymous") : t("approvals.web.exa")}</p>
-      {typeof target === "string" && <bdi data-testid="personal-decision-scope">{target}</bdi>}
     </>}
     {host && <bdi data-testid="im-chat-approval-host">{host}</bdi>}
-    <details open={(!inHistory && typeof target !== "string") || undefined}>
-      <summary data-testid="personal-decision-preview-open">{t("approvals.decision.previewFull")}</summary>
-      <pre data-testid="personal-decision-preview" tabIndex={0}>{preview}</pre>
-    </details>
-    {pending && <>
-      {canRemember && <small>{t("approvals.web.scope")}</small>}
-      <footer>
-        <button type="button" disabled={busy} data-testid="personal-decision-approve" onClick={() => onDecide("approve")}>{t("approvals.web.once")}</button>
-        {canRemember && <>
-          <button type="button" disabled={busy} data-testid="personal-decision-hour" onClick={() => onDecide("web_hour")}>{t("approvals.web.hour")}</button>
-          <button type="button" disabled={busy} data-testid="personal-decision-always" onClick={() => onDecide("web_always")}>{t("approvals.web.always")}</button>
-        </>}
-        <button type="button" disabled={busy} data-testid="personal-decision-reject" onClick={() => onDecide("reject")}>{t("approvals.web.reject")}</button>
-      </footer>
-    </>}
+    <div className="permission-footer">
+      <PermissionPreview preview={preview} expanded={!inHistory && !targets.length} />
+      {pending && <>
+        {canRemember && <details className="permission-extended">
+          <summary data-testid="personal-decision-duration">{t("approvals.sheet.duration")}</summary>
+          <p>{t("approvals.web.scope")}</p>
+          <div className="permission-actions">
+            <button type="button" disabled={busy} data-testid="personal-decision-hour" onClick={() => onDecide("web_hour")}>{t("approvals.web.hour")}</button>
+            <button type="button" disabled={busy} data-testid="personal-decision-always" onClick={() => onDecide("web_always")}>{t("approvals.web.always")}</button>
+          </div>
+        </details>}
+        <div className="permission-actions">
+          <button type="button" disabled={busy} data-testid="personal-decision-reject" onClick={() => onDecide("reject")}>{t("approvals.sheet.deny")}</button>
+          <button type="button" disabled={busy} className="permission-primary" data-testid="personal-decision-approve" onClick={() => onDecide("approve")}>{t("approvals.sheet.once")}</button>
+        </div>
+      </>}
+    </div>
   </section>;
 }

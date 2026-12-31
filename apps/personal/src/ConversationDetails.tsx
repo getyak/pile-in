@@ -143,7 +143,7 @@ export function ConversationDetails({ thread, initialRunId, initialDecisionId, d
       </section>}
       {thread.decisions.length > 0 && <section><h3>{t("runs.details.decisions")}</h3>{thread.decisions.map(decision => {
         const target = initialDecisionId === decision.id;
-        const view = <DecisionView key={decision.id} decision={decision} busy={busy === decision.id} onDecide={choice => onDecide(decision, choice)} />;
+        const view = <DecisionView key={decision.id} decision={decision} actor={thread.runs.find(run => run.id === decision.runId)?.contactSnapshot?.name} busy={busy === decision.id} onDecide={choice => onDecide(decision, choice)} />;
         return target ? <div key={decision.id} ref={initialRecord} tabIndex={-1} data-reply-focus="" data-testid="im-approval-record">{view}</div> : view;
       })}</section>}
       {thread.events.length > 0 && <section><h3>{t("runs.details.events")}</h3><ol className="event-list">{thread.events.map(event => <li key={event.id}><time>{dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(event.createdAt))}</time><span>{event.text}</span></li>)}</ol></section>}
