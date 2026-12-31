@@ -79,7 +79,6 @@
   .im-agent-profile-identity .im-agent-share-button { grid-column: 2; justify-self: start; }
 }
 .im-agent-sharing { display: grid; gap: 16px; padding: 3px 0 10px; }
-.im-visitor-approval .friends-actions button,
 .im-agent-sharing :is(button, select, summary, label:has(input[type="checkbox"])) {
   min-height: var(--pile-control-size, 44px);
   min-width: var(--pile-control-size, 44px);
@@ -88,17 +87,17 @@
 .im-agent-sharing-lede { display: flex; align-items: center; gap: 9px; }
 .im-agent-sharing-lede p, .im-agent-sharing .im-callout p { margin: 0; }
 .im-app .im-dialog.im-agent-share-dialog.modal {
-  --share-border: #e6e5df;
-  --share-quiet: #f6f5f2;
-  --share-ink: #292824;
-  --share-muted: #66635c;
+  --share-border: var(--im-line);
+  --share-quiet: var(--im-well);
+  --share-ink: var(--im-ink);
+  --share-muted: var(--im-muted);
   --share-inset: clamp(16px, 5vw, 24px);
   width: min(520px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
   padding: 0;
   border: 1px solid var(--share-border);
   border-radius: 14px;
-  background: #fdfdfb;
+  background: var(--im-paper);
   color: var(--share-ink);
   box-shadow: 0 15px 54px #29282424;
   overflow: hidden;
@@ -113,12 +112,12 @@
   flex: none;
   padding: 12px var(--share-inset);
   border-color: var(--share-border);
-  background: #fdfdfb;
+  background: var(--im-paper);
 }
 .im-app .im-dialog.im-agent-share-dialog .modal-header h2 { font-size: 15px; color: var(--share-ink); }
 .im-agent-share-dialog .im-agent-sharing {
   --friends-border: var(--share-border);
-  --friends-accent: #383730;
+  --friends-accent: var(--im-outgoing);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -173,21 +172,19 @@
   border-radius: 6px;
   font-size: 12px;
 }
-.im-agent-sharing-form .im-agent-sharing-audience label[data-selected="true"] { background: var(--share-quiet); border-color: #b6b3a9; }
-.im-agent-sharing-form input:is([type="radio"], [type="checkbox"]) { width: auto; margin: 0; accent-color: #55534a; }
+.im-agent-sharing-form .im-agent-sharing-audience label[data-selected="true"] { background: var(--share-quiet); border-color: var(--im-blue); }
+.im-agent-sharing-form input:is([type="radio"], [type="checkbox"]) { width: auto; margin: 0; accent-color: var(--im-blue); }
 .im-agent-sharing-form .friends-field { gap: 5px; }
-.im-agent-sharing-form .im-primary { display: inline-flex; align-items: center; gap: 6px; justify-self: start; background: #383730; color: #fff; }
-.im-agent-sharing-links { display: grid; gap: 8px; }
+.im-agent-sharing-form .im-primary { display: inline-flex; align-items: center; gap: 6px; justify-self: start; background: var(--im-outgoing); color: #fff; }
+.im-agent-sharing-links { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .im-agent-sharing-links-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; align-items: baseline; }
-.im-agent-sharing-links-heading p { color: #366747; font-size: 12px; }
-.im-agent-sharing-links h3, .im-visitor-approval h3 { margin: 0; }
+.im-agent-sharing-links-heading p { color: var(--share-muted); font-size: 12px; }
+.im-agent-sharing-links h3 { margin: 0; }
 .im-agent-sharing-links .friends-card { border-radius: 8px; }
-.im-agent-sharing-links .friends-card[data-recent="true"] { background: var(--share-quiet); }
+.im-agent-sharing-links .permission-sheet small { display: block; }
 .im-agent-sharing-links .friends-row > input { min-width: 0; }
 .im-agent-sharing-links .friends-text { justify-self: start; color: var(--share-muted); }
-.im-agent-sharing :is(a, button, input, textarea, select):focus-visible { outline: 2px solid #677d70; outline-offset: 2px; }
-.im-visitor-approval h3 { display: flex; align-items: center; gap: 8px; }
-.im-visitor-approval blockquote { margin: 12px 0; padding: 9px 14px; border-inline-start: 2px solid var(--im-line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.im-agent-sharing :is(a, button, input, textarea, select):focus-visible { outline: 2px solid var(--im-blue); outline-offset: 2px; }
 
 .im-agent-profile [hidden] { display: none; }
 .im-agent-profile-details > .im-agent-basic { margin-block: 8px; min-height: 56px; }

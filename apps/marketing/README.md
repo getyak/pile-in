@@ -61,8 +61,13 @@ The share image is a 1200 × 630 preview of the Mac and iPhone.
 The single English walkthrough is `public/pile-in-film.mp4`. Its WebVTT
 captions are in `public/tour`. See `film/README.md` for capture notes.
 
-Every header links to the localized homepage at `#download`. Keep the Mac
-Core release, iPhone TestFlight invitation (including the QR) and Web
-links separate from the optional Runner archive. Windows uses WSL 2 for
-Runner. Linux and macOS use a terminal. Check `docs/personal/paired-runner.md`
-when changing setup instructions. Preserve `#ios-testflight` and `#runner`.
+Every header links to the localized homepage at `#download`. Give each
+platform one action matching the hero. Mac downloads the Apple silicon Core
+ZIP via `https://app.pilein.im/downloads/pile-in-mac`, iPhone opens the
+TestFlight invitation (also available by QR), and Web opens the app.
+
+Keep compatibility-only connectors, migration precautions and optional Runner
+setup in the closed “Advanced / Self-hosted setup” disclosure on homepages
+and Agent pages. The full setup guide is separate. Preserve `#ios-testflight`
+and the direct `#runner` link into the disclosure. Check `docs/connectors.md`
+and `docs/personal/paired-runner.md` when changing these instructions.

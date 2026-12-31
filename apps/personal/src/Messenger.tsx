@@ -110,6 +110,7 @@ import { createMatrixMediaDrafts } from "./MatrixMedia";
 import { MatrixAgentChat, type MatrixAgentTarget } from "./MatrixAgents";
 import { OwnerAgentActivity } from "./OwnerAgentActivity";
 import { MyProfile } from "./MyProfile";
+import { approvalContact, approvalSender, isUnknownSender } from "./approval-identity";
 import { ApprovalSource } from "./ApprovalSource";
 import { SentAgentRequests } from "./SentAgentRequests";
 import { ApprovalInboxRow, approvalEmptyText, ApprovalModes } from "./ApprovalInbox";
@@ -2525,18 +2526,20 @@ function Messenger() {
   const waiting = chatDecisions.filter(item => item.state === "pending");
   const approvalHistory = chatDecisions.filter(item => item.state !== "pending");
   const chatApproval = (item: Approval) => {
+    const person = approvalContact(item, contacts);
+    const sender = approvalSender(item, person);
     const inHistory = item.state !== "pending";
     const time = inHistory && (item.decision?.decidedAt ?? item.createdAt);
     const date = time && new Date(time);
     return <div className="im-inline-decision" key={item.id}
       data-testid={inHistory ? "im-chat-approval-record" : "im-inline-decision"} data-decision-id={item.id}>
-      {(item.contact || date) && <div className="im-inline-decision-source">
-        {item.contact && <><Avatar contact={item.contact} size="small" />{item.contact.name}</>}
-        {date && Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>
+      {date && Number.isFinite(date.getTime()) && <div className="im-inline-decision-source">
+        <time dateTime={date.toISOString()}>
           {dateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" }).format(date)}
-        </time>}
+        </time>
       </div>}
-      <DecisionView decision={item} inHistory={inHistory} busy={busy === item.id} onDecide={choice => void decide(item, choice)}
+      <DecisionView decision={item} actor={isUnknownSender(sender.name) ? undefined : sender.name}
+        portrait={person && <Avatar contact={person} size="small" />} inHistory={inHistory} busy={busy === item.id} onDecide={choice => void decide(item, choice)}
         onOpenOriginal={originalAction(item)} onOpenChat={openThread} />
     </div>;
   };
@@ -2937,7 +2940,7 @@ function Messenger() {
           onReview={() => setProfile({ id: selectedInboxItem.item.contactId, initialSection: "runs", planId: selectedInboxItem.item.planId })} /></div>
       </> : screen === "approvals" && selectedApproval ? <>
         <header className="im-header"><IconButton label={translate("messenger.approvals.backToList")} testId="im-back" onClick={backToApprovalList}><ArrowLeft size={21} /></IconButton>{focusControl}<div className="im-header-copy"><strong>{selectedInboxItem?.actor}</strong><small>{selectedApproval.source?.label || translate("approvals.source.unverified")} · {selectedApproval.threadTitle}</small></div><button type="button" className="im-text-button" data-testid="im-approval-open-chat" onClick={() => openApprovalChat(selectedApproval)}>{translate("messenger.approvals.backToChat")}<ChevronRight size={16} /></button></header>
-        <div className="im-approval-content"><ApprovalSource approval={selectedApproval} contact={selectedApprovalContact} canOpenContact={contacts.some(contact => contact.id === selectedApprovalContact?.id)} onContact={() => { setContactId(selectedApprovalContact!.id); setScreen(selectedApprovalContact!.kind === "agent" ? "agents" : "contacts"); setSearch(""); setFilter("all"); setMobileDetail(true); }} onChat={() => openApprovalChat(selectedApproval)} /><DecisionView onOpenChat={openThread} decision={selectedApproval} onOpenOriginal={originalAction(selectedApproval)} busy={busy === selectedApproval.id} onDecide={choice => void decide(selectedApproval, choice, onApprovalResolved)} /><p className="im-approval-note">{selectedApproval.source?.matrix ? translate("approvals.decision.localOnlyNote") : translate("approvals.decision.syncNote")}</p></div>
+        <div className="im-approval-content"><ApprovalSource approval={selectedApproval} contact={selectedApprovalContact} canOpenContact={contacts.some(contact => contact.id === selectedApprovalContact?.id)} onContact={() => { setContactId(selectedApprovalContact!.id); setScreen(selectedApprovalContact!.kind === "agent" ? "agents" : "contacts"); setSearch(""); setFilter("all"); setMobileDetail(true); }} onChat={() => openApprovalChat(selectedApproval)} /><DecisionView onOpenChat={openThread} decision={selectedApproval} actor={selectedInboxItem?.actor} onOpenOriginal={originalAction(selectedApproval)} busy={busy === selectedApproval.id} onDecide={choice => void decide(selectedApproval, choice, onApprovalResolved)} /><p className="im-approval-note">{selectedApproval.source?.matrix ? translate("approvals.decision.localOnlyNote") : translate("approvals.decision.syncNote")}</p></div>
       </> : screen === "chats" && matrixAgent ? <MatrixAgentChat key={JSON.stringify([matrixAccount?.mxid, matrixAccount?.deviceId, matrixAgent.roomId, matrixAgent.targetKey, matrixAgent.groupRoomId])} target={matrixAgent}
         labelTarget={matrix.agentConversations.some(agent => agent.roomId === matrixAgent.roomId && agent.targetKey === matrixAgent.targetKey)
           ? matrixAgentLabelTarget(matrixAccount?.mxid, matrixAgent.roomId, matrixAgent.targetKey) : undefined}

@@ -5,14 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#ffffff">
     <title>Pile In | Your chats and AI agents. One inbox.</title>
-    <meta name="description" content="Chat with friends, run your own agents and share them with people you trust.">
+    <meta name="description" content="Chat with friends and ask your agents for help. Approve or decline requests when you’re ready.">
     <link rel="canonical" href="https://pilein.im/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Pile In">
     <meta property="og:locale" content="en_US">
     <meta property="og:url" content="https://pilein.im/">
     <meta property="og:title" content="Pile In | Your chats and AI agents. One inbox.">
-    <meta property="og:description" content="Chat with friends, run your own agents and share them with people you trust.">
+    <meta property="og:description" content="Chat with friends and ask your agents for help. Approve or decline requests when you’re ready.">
     <meta property="og:image" content="https://pilein.im/pile-in-share.jpg">
     <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
@@ -63,9 +63,9 @@
     <main id="main">
       <section class="intro shell">
         <h1>Your chats and AI agents.<br><em>One inbox.</em></h1>
-        <p>Chat with friends, run your own agents and share them with people you trust.</p>
+        <p>Chat with friends and ask your agents for help. Approve or decline requests when you’re ready.</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/getyak/pile-in/releases" data-testid="marketing-primary" data-ios="https://testflight.apple.com/join/tJZmGNks" data-web="https://app.pilein.im/app" data-web-label="Open Web">Download for Mac</a>
+          <a class="primary" href="https://app.pilein.im/downloads/pile-in-mac" data-testid="marketing-primary" data-ios="https://testflight.apple.com/join/tJZmGNks" data-web="https://app.pilein.im/app" data-web-label="Open Web">Download for Mac · Apple silicon</a>
           <a class="play" data-testid="marketing-try-demo" href="#demo"><span aria-hidden="true">▶</span> Watch the demo</a>
         </div>
         <div class="devices">
@@ -75,15 +75,9 @@
       </section>
       <section class="directory shell" id="agents">
         <h2>Bring the agents you already use.</h2>
-        <div class="roster">
-          <div><h3>On your Mac</h3><p>Codex · Claude Code · Pi<br>Gemini CLI · OpenCode · Google Antigravity</p></div>
-          <div><h3>Your gateway</h3><p>OpenClaw · Hermes Agent</p></div>
-          <div><h3>Connected accounts</h3><p>Grok Bot · Muse · ChatGPT Dots · Cue</p></div>
-        </div>
-        <p class="compat"><a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md">Gateway and account connectors require the compatibility build. ↗</a></p>
+        <p>Use Codex, Claude Code, Pi, Gemini CLI, OpenCode or Google Antigravity on your Mac.</p>
         <div class="gallery">
           <a data-testid="marketing-agents" href="./tour/agents.webp"><img loading="lazy" src="./tour/agents.webp" alt="">Agents on Mac ↗</a>
-          <a data-testid="marketing-gateways" href="./tour/gateways.webp"><img loading="lazy" src="./tour/gateways.webp" alt="">OpenClaw & Hermes ↗</a>
           <a data-testid="marketing-mcp" href="./tour/mcp.webp"><img loading="lazy" src="./tour/mcp.webp" alt="">Chat tools ↗</a>
         </div>
         <a data-testid="marketing-manage-agents" href="./agents/#manage">Connect an agent ↗</a>
@@ -115,36 +109,45 @@
           <article>
             <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="5" width="24" height="18" rx="3"/><path d="M2 27h28M13 9h6"/></svg>
             <h3>macOS</h3>
-            <p>Apple Silicon · Core. <a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md#distribution">Switching from the compatibility build?</a> Quit first, back up your profile and keep the old app. Unzip Core and move it to Applications.</p>
-            <a data-testid="marketing-mac-install" href="https://github.com/getyak/pile-in/releases">Mac releases ↗</a>
+            <p>For Macs with Apple silicon.</p>
+            <a data-testid="marketing-mac-install" href="https://app.pilein.im/downloads/pile-in-mac">Download for Mac ↓</a>
           </article>
           <article id="ios-testflight">
             <img src="./iphone-testflight-qr.png" width="88" height="88" loading="lazy" alt="">
             <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="2" width="18" height="28" rx="4"/><path d="M14 6h4m-5 20h6"/></svg>
             <h3>iPhone</h3>
-            <p>Scan with your iPhone or open the invitation on iOS 26 or later.</p>
+            <p>iOS 26 or later.</p>
             <a data-testid="marketing-iphone-install" href="https://testflight.apple.com/join/tJZmGNks">Join TestFlight ↗</a>
           </article>
           <article>
             <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><ellipse cx="16" cy="16" rx="6" ry="13"/><path d="M3 16h26"/></svg>
             <h3>Web</h3>
-            <p>Chat on Windows, Linux, Android or Mac in your browser. No installation needed.</p>
+            <p>Use your browser on Windows, Linux, Android or Mac.</p>
             <a data-testid="marketing-web" href="https://app.pilein.im/app">Open Web ↗</a>
           </article>
         </div>
-        <div id="runner" data-testid="marketing-runner">
-          <div>
-            <h3>Run a local agent</h3>
-            <p>Pair Codex or Pi with Pile In Web. Install Node.js 22.13+ and sign in to your agent on the computer that will run it.</p>
-            <a data-testid="marketing-runner-setup" href="https://app.pilein.im/app?view=agents&amp;setup=runner">Pair in Web ↗</a>
+        <details class="advanced">
+          <summary data-testid="marketing-advanced">Advanced / Self-hosted setup</summary>
+          <div class="setup">
+            <div>
+              <h3>Mac connectors</h3>
+              <p>The Mac download above is Core. OpenClaw and Hermes Agent gateways, as well as Grok Bot, Muse, ChatGPT Dots and Cue accounts, require the compatibility build.</p>
+              <p>Before switching to Core, quit Pile In, back up your profile and keep a copy of the old app. Then unzip Core and move it to Applications.</p>
+              <a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md#distribution">Switching builds ↗</a>
+              <a data-testid="marketing-gateways" href="./tour/gateways.webp">View gateway settings ↗</a>
+            </div>
+            <div id="runner" data-testid="marketing-runner">
+              <h3>Run a local agent</h3>
+              <p>Pair Codex or Pi with Pile In Web. Install Node.js 22.13+ and sign in to your agent on the computer that will run it.</p>
+              <details data-testid="marketing-windows"><summary>Windows · WSL 2</summary><p>In PowerShell, check for version 2 with <code>wsl --list --verbose</code>. Run Node.js, your agent and Runner in the same WSL distribution. Extract the archive, run <code>node runner.mjs doctor</code> inside <code>agentroom-runner</code>, then follow the pairing steps in Web.</p></details>
+              <details data-testid="marketing-linux"><summary>Linux · macOS</summary><p>Open Terminal and use the same account you use for Codex or Pi. Extract the archive, run <code>node runner.mjs doctor</code> inside <code>agentroom-runner</code>, then follow the pairing steps in Web.</p></details>
+              <a data-testid="marketing-runner-archive" href="https://app.pilein.im/downloads/pile-in-runner">Download Runner ↓</a>
+              <a data-testid="marketing-runner-checksum" href="https://app.pilein.im/downloads/pile-in-runner-checksum">SHA-256 ↓</a>
+              <a data-testid="marketing-runner-setup" href="https://app.pilein.im/app?view=agents&amp;setup=runner">Pair in Web ↗</a>
+              <a href="./guide/">Self-hosting guide ↗</a>
+            </div>
           </div>
-          <div>
-            <details data-testid="marketing-windows"><summary>Windows · WSL 2</summary><p>In PowerShell, check for version 2 with <code>wsl --list --verbose</code>. Run Node.js, your agent and Runner in the same WSL distribution. Extract the archive, run <code>node runner.mjs doctor</code> inside <code>agentroom-runner</code>, then follow the pairing steps in Web.</p></details>
-            <details data-testid="marketing-linux"><summary>Linux · macOS</summary><p>Open Terminal and use the same account you use for Codex or Pi. Extract the archive, run <code>node runner.mjs doctor</code> inside <code>agentroom-runner</code>, then follow the pairing steps in Web.</p></details>
-            <a data-testid="marketing-runner-archive" href="https://app.pilein.im/downloads/pile-in-runner">Download Runner ↓</a>
-            <a data-testid="marketing-runner-checksum" href="https://app.pilein.im/downloads/pile-in-runner-checksum">SHA-256 ↓</a>
-          </div>
-        </div>
+        </details>
       </section>
     </main>
     <footer class="shell"><strong>Pile In</strong><a href="./guide/">Guide</a><a href="./agents/">Agents</a><a href="https://github.com/getyak/pile-in">GitHub</a><a href="https://github.com/getyak/pile-in/blob/main/LICENSE">Apache 2.0</a></footer>

@@ -246,6 +246,10 @@ test('file approval pins a version throughout its grant and fences tools and his
   } finally { continueRead.resolve(); }
   const settle = async () => { await f.application.worker.promise; await f.application.federatedAgentHost.flush(); };
   await settle();
+  const active = (await view()).grants.find(grant => grant.id === approved.grantId);
+  assert.equal(active.requesterMxid, peerMxid);
+  assert.equal(active.agentId, 'agent_codex');
+  assert.deepEqual(active.workspaceFiles, [{ path: 'docs/brief.md', revision: 1 }]);
   const followUp = await call('workspace-call-002');
   assert.equal(followUp.grantId, approved.grantId);
   await settle();

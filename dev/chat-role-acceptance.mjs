@@ -80,6 +80,10 @@ try {
     await expect(summary).toContainText(/失败|Failed/);
     await expect(decision).toHaveAttribute('data-state', 'pending');
     await expect(decision).toHaveCSS('border-top-width', '1px');
+    await expect(decision).toHaveCSS('border-top-style', 'solid');
+    await expect(decision).toHaveCSS('box-shadow', 'none');
+    await expect(decision.getByTestId('permission-actor')).toHaveText('Codex');
+    await expect(decision).toContainText(/待你决定|Waiting for your decision/);
     await expect(decision.getByTestId('personal-decision-approve')).toBeVisible();
     await expect(decision.getByTestId('personal-decision-reject')).toBeVisible();
     await expect.poll(() => timeline.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);

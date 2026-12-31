@@ -2,7 +2,7 @@ import { noticeText } from "./workspace-feedback";
 import { Modal } from "./Modal";
 export { Modal } from "./Modal";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Download, FileText, History, Loader2, ShieldCheck, ShieldQuestion, Trash2 } from "lucide-react";
+import { Download, FileText, Loader2, ShieldCheck, Trash2 } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { RichText } from "./Markdown";
@@ -17,6 +17,7 @@ import { LanguageSettings } from "./LanguageSettings";
 import { useI18n } from "./use-i18n";
 import type { AgentPickerTarget } from "./LocalAgentPicker";
 import type { Artifact, Attachment, Bootstrap, Decision, Run } from "./types";
+import { PermissionHeader, PermissionPreview, type PermissionAccess } from "./PermissionHeader";
 import { WebApprovalCard } from "./WebPermissions";
 import { isLoopbackHost } from "./loopback.mjs";
 import "./preferences.css";
@@ -437,6 +438,8 @@ function LongDecisionValue({ text }: { text: string }) {
 
 export function DecisionView({
   decision,
+  actor,
+  portrait,
   inHistory,
   onDecide,
   busy,
@@ -445,6 +448,8 @@ export function DecisionView({
   onEditTaskTeam,
 }: {
   decision: Decision;
+  actor?: string;
+  portrait?: ReactNode;
   inHistory?: boolean;
   onDecide: (choice: string) => void;
   busy: boolean;
@@ -453,13 +458,14 @@ export function DecisionView({
   onEditTaskTeam?: () => void;
 }) {
   useI18n();
-  if (decision.webPermission) return <WebApprovalCard decision={decision} inHistory={inHistory} onDecide={onDecide} busy={busy} />;
+  const requester = actor || decision.identity?.label || translate("approvals.sender.unknown");
+  if (decision.webPermission) return <WebApprovalCard actor={requester} portrait={portrait} decision={decision} inHistory={inHistory} onDecide={onDecide} busy={busy} />;
   const pending = decision.state === "pending";
   const provider = decision.kind === "provider_approval";
   const localPermission = decision.kind === "acp_permission";
   const originalOnly = decision.authority === "original_app_only" || decision.capabilities?.response === "original_app";
   const responseState = decision.facts?.response || decision.deliveryState || "not_sent";
-  const heading = pending ? originalOnly ? translate("approvals.decision.heading.originalOnly") : provider ? translate("approvals.decision.heading.provider") : translate("approvals.decision.heading.authorize")
+  const heading = pending ? originalOnly && translate("approvals.decision.heading.originalOnly")
     : decision.state === "sending" ? translate("approvals.decision.heading.sending") : decision.state === "unknown" ? translate("approvals.decision.heading.unknown")
     : decision.state === "cancelled" ? translate("approvals.decision.heading.cancelled") : provider ? responseState === "delivered" ? translate("approvals.decision.heading.delivered") : translate("approvals.decision.heading.handled") : translate("approvals.decision.heading.recorded");
   const preview =
@@ -468,12 +474,13 @@ export function DecisionView({
       : JSON.stringify(decision.preview, null, 2);
   let readable: {
     endpoint?: string;
+    kind?: string;
     params?: { name?: string; arguments?: Record<string, unknown> };
     readback?: { toolName?: string; arguments?: Record<string, unknown>; expected?: { path?: string; equals?: unknown } };
     content?: { request?: string; sources?: { name: string }[] };
   } | null = null;
   try {
-    if (!localPermission) readable = JSON.parse(preview);
+    readable = JSON.parse(preview);
   } catch {
     /* Protocol-specific previews remain available below. */
   }
@@ -506,7 +513,24 @@ export function DecisionView({
     not_required: translate("approvals.receipt.notRequired"),
     stale: translate("approvals.receipt.stale"),
   };
-  const localUI = decision.localUI && Array.isArray(readable?.params?.arguments?.steps);
+  const args = readable?.params?.arguments;
+  const steps = args?.steps;
+  const chat = decision.kind === "chat_action" && args && typeof args.操作 === "string" &&
+    args.发起人 === requester && decision.title === `${requester}申请${args.操作}`;
+  const choices = provider ? decision.choices : decision.choices.toSorted((a, b) =>
+    Number(b.key === "reject") - Number(a.key === "reject"));
+  const localUI = decision.localUI && Array.isArray(steps);
+  // MCP tool names and readOnlyHint are not authority. A click can submit a
+  // form. Only known inspection steps count as reads on the local UI path.
+  let access: PermissionAccess = "review";
+  if (decision.kind === "chat_action" || decision.operationType === "a2a") access = "write";
+  else if (localPermission) {
+    access = readable?.kind === "read" ? "declaredRead"
+      : ["edit", "delete", "move"].includes(readable?.kind ?? "") ? "write" : "mayWrite";
+  } else if (decision.operationType === "mcp" || decision.localUI) {
+    access = localUI && steps.every(step => step?.action === "read") ? "read"
+      : localUI && steps.some(step => step?.action === "fill") ? "write" : "mayWrite";
+  }
   const stepLabels: Record<string, string> = {
     fill: translate("approvals.ui.fill"),
     click: translate("approvals.ui.click"),
@@ -520,21 +544,19 @@ export function DecisionView({
   })();
   return (
     <section
-      className={`decision${pending ? " decision-pending" : ""}`}
+      className="permission-sheet decision"
+      aria-busy={busy}
       data-testid="personal-decision"
       data-decision-id={decision.id}
       data-state={decision.state}
     >
-      <div className="decision-heading">
-        {pending ? <ShieldQuestion size={16} aria-hidden="true" /> : <History size={16} aria-hidden="true" />}
-        <strong>{heading}</strong>
-      </div>
-      <h3>{decision.title}</h3>
-      <p>{decision.decision?.basis === "ui_smart" ? translate("approvals.ui.automatic") : decision.summary}</p>
+      <PermissionHeader actor={requester} portrait={portrait} access={access} pending={pending} status={busy && pending ? translate("approvals.decision.recording") : heading}
+        action={chat ? decision.title.slice(requester.length) : undefined} target={chat ? undefined : decision.title} />
+      {decision.summary && <p>{decision.decision?.basis === "ui_smart" ? translate("approvals.ui.automatic") : decision.summary}</p>}
       {decision.verifyFill && <p>{translate("approvals.ui.verify")}</p>}
       {decision.kind === "chat_action" && decision.result && <p data-testid="personal-chat-action-result">{translate("approvals.decision.chatActionDone", { title: decision.result.title })}{onOpenChat && <button type="button" className="im-text-button" data-testid="personal-chat-action-open" onClick={() => onOpenChat(decision.result!.threadId)}>{translate("approvals.decision.openChat")}</button>}</p>}
       {decision.kind === "provider_approval" && decision.providerSource && (decision.providerSource !== "original" || decision.state === "decided") && <p>{decision.providerSource === "original" ? translate("approvals.decision.providerHandled") : translate("approvals.decision.providerFromPileIn")}</p>}
-      {readable && (
+      {!localPermission && readable && (readable.endpoint || readable.params || readable.content || decision.identity) && (
         <dl className="decision-scope" data-testid="personal-decision-scope">
           {decision.identity && !localUI && (
             <div>
@@ -559,10 +581,12 @@ export function DecisionView({
               <dd>{readable.params.name}</dd>
             </div>
           )}
-          {Object.entries(readable.params?.arguments ?? {}).map(([name, value]) => {
+          {Object.entries(args ?? {}).map(([name, value]) => {
+            if (chat && (name === "发起人" || name === "操作")) return null;
             if (localUI && name === "steps" && Array.isArray(value)) {
               if (!value.length) return <div key={name}><dt>{stepLabels.read}</dt><dd>{translate("approvals.ui.page")}</dd></div>;
               return value.map((step, index) => {
+                if (!step || !stepLabels[step.action]) return <div key={index}><dt>{index + 1}.</dt><DecisionValue value={step} /></div>;
                 const role = step.role === "AXTextArea" ? translate("approvals.ui.textArea") : step.role;
                 const target = step.name ? JSON.stringify(step.name) + " · " + role : role;
                 return (
@@ -616,62 +640,65 @@ export function DecisionView({
           )}
         </dl>
       )}
-      <details open={localPermission || undefined}>
-        <summary className="decision-preview-toggle" data-testid="personal-decision-preview-open">{localPermission ? translate("approvals.decision.previewLocal") : translate("approvals.decision.previewFull")}</summary>
-        <pre className="decision-preview" data-testid="personal-decision-preview" tabIndex={0}>
-          {preview}
-        </pre>
-      </details>
-      {pending && originalOnly ? <div className="decision-original" data-testid="personal-decision-original"><p>{translate("approvals.decision.originalHint")}</p>{onOpenOriginal && <button type="button" className="secondary-button" data-testid="personal-decision-open-original" onClick={onOpenOriginal}>{translate("approvals.decision.openOriginal")}</button>}</div> : pending ? (
-        <>
-        <div className="decision-actions">
-          {decision.choices.map((choice) => (
-            <button type="button"
-              key={choice.key}
-              className={
-                (choice.key === "approve" || localPermission && choice.key !== "reject") ? "primary-button" : "secondary-button"
-              }
-              disabled={busy}
-              data-testid={`personal-decision-${choice.key}`}
-              onClick={() => onDecide(choice.key)}
-            >
-              {busy ? translate("approvals.decision.recording") : choice.label}
-            </button>
-          ))}
-        </div>
-        {decision.taskTeamDraft && onEditTaskTeam && <button type="button" className="im-text-button" disabled={busy}
-          data-testid="im-task-team-edit" onClick={onEditTaskTeam}>{translate("approvals.decision.editTaskTeam")}</button>}
-        {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option"><summary data-testid="personal-decision-reuse-summary">{translate("approvals.decision.reuseTitle")}</summary><p>{translate("approvals.decision.reuseBody")}</p><button type="button" className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation" onClick={() => onDecide("approve_conversation")}>{translate("approvals.decision.reuseAction")}</button></details>}
-        </>
-      ) : (
-        <div className="decision-receipt">
-          <span>
-            {translate("approvals.receipt.choice")}
-            {provider ? decision.choiceLabel || translate("approvals.receipt.checkInOriginal") : localPermission && decision.decision?.choice ? decision.choices.find(option => option.key === decision.decision?.choice)?.label : decision.decision?.choice === "approve"
-              ? translate("approvals.receipt.agreed")
-              : decision.state === "cancelled"
-                ? translate("approvals.receipt.previewExpired")
-                : translate("approvals.receipt.notAgreed")}
-          </span>
-          {!localPermission && <span>
-            {translate("approvals.receipt.delivery")}
-            {receipt[responseState] ?? responseState}
-          </span>}
-          {!provider && !localPermission && <span>
-            {translate("approvals.receipt.execution")}
-            {receipt[decision.facts?.execution || decision.actionState || "not_started"] ??
-              decision.actionState}
-          </span>}
-          {!provider && !localPermission && <span>
-            {translate("approvals.receipt.verification")}
-            {(decision.facts?.verification || decision.verificationState) === "failed" ? decision.facts?.verificationScope === "mcp_explicit_readback" ? translate("approvals.receipt.readbackFailed") : translate("approvals.receipt.verificationFailed") : decision.facts?.verificationScope === "local_artifact_readback" ? translate("approvals.receipt.localArtifactVerified") : decision.facts?.verificationScope === "mcp_explicit_readback" && decision.verificationState === "verified" ? translate("approvals.receipt.readbackMatched") : receipt[decision.facts?.verification || decision.verificationState || "not_provided"] ??
-              decision.verificationState}
-          </span>}
-          {!provider && (decision.facts?.verificationScope !== "local_artifact_readback" && decision.facts?.localArtifactVerification === "verified" || decision.facts?.verificationScope === "local_artifact_readback" && decision.verificationState === "failed") && <span>{translate("approvals.receipt.localArtifactVerified")}</span>}
-          {provider && <span>{translate("approvals.receipt.providerFollowUp")}</span>}
-        </div>
-      )}
-      {!provider && decision.authorization && <div className="decision-grant" data-testid="personal-decision-grant"><p>{decision.authorization.state === "active" ? translate("approvals.grant.active", { remaining: decision.authorization.remaining, max: decision.authorization.maxUses, time: dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(decision.authorization.expiresAt)) }) : decision.authorization.state === "revoked" ? translate("approvals.grant.revoked") : decision.authorization.state === "exhausted" ? translate("approvals.grant.exhausted") : translate("approvals.grant.expired")}</p>{decision.authorization.state === "active" && <button type="button" className="im-text-button" disabled={busy} data-testid="personal-decision-revoke" onClick={() => onDecide("revoke")}>{translate("approvals.grant.revoke")}</button>}</div>}
+      <div className="permission-footer">
+        <PermissionPreview preview={preview} local={localPermission} expanded={localPermission || (!provider && !readable)} />
+        {pending && originalOnly ? <div className="decision-original" data-testid="personal-decision-original">
+          <p>{translate("approvals.decision.originalHint")}</p>
+          {onOpenOriginal && <button type="button" className="secondary-button" data-testid="personal-decision-open-original"
+            onClick={onOpenOriginal}>{translate("approvals.decision.openOriginal")}</button>}
+        </div> : pending ? <>
+          {!provider && decision.capabilities?.canRepeat && <details className="decision-grant-option">
+            <summary data-testid="personal-decision-reuse-summary">{translate("approvals.decision.reuseTitle")}</summary>
+            <p>{translate("approvals.decision.reuseBody")}</p>
+            <button type="button" className="secondary-button" disabled={busy} data-testid="personal-decision-approve-conversation"
+              onClick={() => onDecide("approve_conversation")}>{translate("approvals.decision.reuseAction")}</button>
+          </details>}
+          <div className="permission-actions">
+            {choices.map(choice => (
+              <button type="button" key={choice.key}
+                className={choice.key === "approve" || localPermission && choice.key !== "reject" ? "permission-primary" : undefined}
+                disabled={busy}
+                data-testid={`personal-decision-${choice.key}`}
+                onClick={() => onDecide(choice.key)}
+              >
+                {provider || localPermission || decision.taskTeamDraft ? choice.label :
+                  choice.key === "approve" ? translate("approvals.sheet.once") :
+                  choice.key === "reject" ? translate("approvals.sheet.deny") : choice.label}
+              </button>
+            ))}
+          </div>
+          {decision.taskTeamDraft && onEditTaskTeam && <button type="button" className="im-text-button" disabled={busy}
+            data-testid="im-task-team-edit" onClick={onEditTaskTeam}>{translate("approvals.decision.editTaskTeam")}</button>}
+        </> : (
+          <div className="decision-receipt" role="status">
+            <span>
+              {translate("approvals.receipt.choice")}
+              {provider ? decision.choiceLabel || translate("approvals.receipt.checkInOriginal") : localPermission && decision.decision?.choice ? decision.choices.find(option => option.key === decision.decision?.choice)?.label : decision.decision?.choice === "approve"
+                ? translate("approvals.receipt.agreed")
+                : decision.state === "cancelled"
+                  ? translate("approvals.receipt.previewExpired")
+                  : translate("approvals.receipt.notAgreed")}
+            </span>
+            {!localPermission && <span>
+              {translate("approvals.receipt.delivery")}
+              {receipt[responseState] ?? responseState}
+            </span>}
+            {!provider && !localPermission && <span>
+              {translate("approvals.receipt.execution")}
+              {receipt[decision.facts?.execution || decision.actionState || "not_started"] ??
+                decision.actionState}
+            </span>}
+            {!provider && !localPermission && <span>
+              {translate("approvals.receipt.verification")}
+              {(decision.facts?.verification || decision.verificationState) === "failed" ? decision.facts?.verificationScope === "mcp_explicit_readback" ? translate("approvals.receipt.readbackFailed") : translate("approvals.receipt.verificationFailed") : decision.facts?.verificationScope === "local_artifact_readback" ? translate("approvals.receipt.localArtifactVerified") : decision.facts?.verificationScope === "mcp_explicit_readback" && decision.verificationState === "verified" ? translate("approvals.receipt.readbackMatched") : receipt[decision.facts?.verification || decision.verificationState || "not_provided"] ??
+                decision.verificationState}
+            </span>}
+            {!provider && (decision.facts?.verificationScope !== "local_artifact_readback" && decision.facts?.localArtifactVerification === "verified" || decision.facts?.verificationScope === "local_artifact_readback" && decision.verificationState === "failed") && <span>{translate("approvals.receipt.localArtifactVerified")}</span>}
+            {provider && <span>{translate("approvals.receipt.providerFollowUp")}</span>}
+          </div>
+        )}
+      </div>
+      {!provider && decision.authorization && <div className="decision-grant permission-actions" data-testid="personal-decision-grant"><p>{decision.authorization.state === "active" ? translate("approvals.grant.active", { remaining: decision.authorization.remaining, max: decision.authorization.maxUses, time: dateTimeFormat(activeLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(decision.authorization.expiresAt)) }) : decision.authorization.state === "revoked" ? translate("approvals.grant.revoked") : decision.authorization.state === "exhausted" ? translate("approvals.grant.exhausted") : translate("approvals.grant.expired")}</p>{decision.authorization.state === "active" && <button type="button" disabled={busy} data-testid="personal-decision-revoke" onClick={() => onDecide("revoke")}>{translate("approvals.grant.revoke")}</button>}</div>}
     </section>
   );
 }

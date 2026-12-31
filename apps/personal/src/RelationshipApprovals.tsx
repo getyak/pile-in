@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { api } from "./api";
-import { OwnerPermissionReview } from "./ArtifactOwnerReview";
+import { InlinePermissionReview } from "./ArtifactOwnerReview";
 import { ProposalCard, proposalLabel } from "./CreationCard";
 import { MatrixApprovalCard, MatrixApprovalHistory, MatrixArtifactCard, MatrixWorkspaceEditCard } from "./MatrixAgents";
 import { MatrixInvitationCard, matrixRoomName, type MatrixAction } from "./MatrixConversations";
@@ -124,7 +124,6 @@ export function RelationshipApprovalDetail({ entry, contacts, matrix, refresh, o
 }) {
   useI18n();
   const [pending, setPending] = useState(false);
-  const [permissionOpen, setPermissionOpen] = useState(false);
   const [error, setError] = useState("");
   const act = (command: MatrixCommand) => matrix({ ...command, expectedAccount: entry.account });
   const { getSnapshot, setState, refresh: refreshFriends } = useFriendsAccount();
@@ -209,10 +208,9 @@ export function RelationshipApprovalDetail({ entry, contacts, matrix, refresh, o
       {entry.source === "proposal" && (entry.proposal.contentRestricted
         ? <p className="friends-muted">{entry.proposal.goal}</p>
         : <ProposalCard key={entry.proposal.version} proposal={entry.proposal} contacts={contacts} refresh={refresh} onError={setError} onResolved={onResolved} />)}
-      {entry.source === "permission" && <>
-        <button type="button" className="friends-button primary" data-testid="artifact-permission-review" onClick={() => setPermissionOpen(true)}>{entry.state === "history" ? t("approvals.relationship.viewPermissionHistory") : t("approvals.relationship.reviewPermission")}</button>
-        {permissionOpen && <OwnerPermissionReview requestId={entry.requestId} contacts={contacts} onClose={() => setPermissionOpen(false)} onChanged={refresh} onResolved={onResolved} />}
-      </>}
+      {entry.source === "permission" && <InlinePermissionReview key={entry.requestId} requestId={entry.requestId}
+        contacts={contacts} onChanged={refresh} onResolved={onResolved}
+        label={entry.state === "history" ? t("approvals.relationship.viewPermissionHistory") : t("approvals.relationship.reviewPermission")} />}
       {entry.source === "federated" && <FederatedReview entry={entry.request} pending={pending} act={act} respond={respond} />}
       {pending && entry.source === "friends" && entry.category === "people" &&
         <p className="friends-notice" role="status">{t("approvals.relationship.handlingFriendRequest")}</p>}

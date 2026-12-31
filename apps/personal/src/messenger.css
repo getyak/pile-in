@@ -285,7 +285,6 @@
 .im-app .reader-modal .modal-header h2 { flex: 1; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .im-app .reader-modal .modal-header > .icon-button { flex-shrink: 0; }
 .im-app .verification { background: var(--im-hover); border-color: var(--im-line); }
-.im-app .decision { background: var(--im-paper); border-color: var(--im-line); }
 .im-app .im-details-dialog { width: min(640px, calc(100vw - 28px)); }
 .im-conversation-details { padding: 24px; overflow: auto; }
 .im-conversation-details > section + section { border-top: 1px solid var(--im-line); padding-top: 24px; margin-top: 24px; }
@@ -331,8 +330,6 @@
 .im-approval-request.expanded { display: block; overflow: visible; -webkit-line-clamp: unset; }
 .im-approval-source dd .im-approval-request-toggle { display: block; margin-bottom: 6px; font-size: 12px; }
 .im-approval-content > .im-approval-note { margin: 18px 0 0; max-width: 660px; }
-.im-app .im-approval-content .decision { background: var(--im-paper); border: 1px solid var(--im-line); box-shadow: var(--im-row-shadow); border-radius: 16px; padding: 23px; max-width: 660px; }
-.im-app .decision h3 { font-family: inherit; font-size: 17px; }
 .im-app .decision-preview { max-height: 300px; }
 .im-error-banner { padding: 10px 20px; font-size: 12px; background: #fff0ee; color: #a44435; overflow-wrap: anywhere; }
 .im-error { overflow-wrap: anywhere; color: var(--danger, #aa493b); font-size: 12px; padding: 10px 0; line-height: 1.7; }
@@ -592,7 +589,6 @@
 .im-app .modal::backdrop { background: rgb(22 25 36 / 22%); backdrop-filter: blur(6px); }
 .im-app .modal, .im-app .im-dialog.modal { border-radius: 18px; }
 .im-app .reader-scroll .prose { font-size: 17px; line-height: 1.9; }
-.im-app .im-approval-content .decision-pending { border-color: color-mix(in srgb, var(--porch) 40%, var(--im-line)); }
 
 @media (min-width: 761px) {
   .im-app.im-focused { grid-template-columns: minmax(0, 1fr); }
@@ -694,29 +690,11 @@
 .im-owned-workspace-pane .web-conversation-option-actions .web-button:is(:hover, :focus-visible) { background: var(--im-hover); }
 .im-inline-decision { width: min(660px, 100%); margin: 16px 0; }
 .im-inline-decision-source { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--im-muted); font-size: 12px; }
-.im-inline-decision .decision {
-  margin-block: 0; padding: 16px; border: 1px solid var(--chat-line);
-  border-radius: 10px; background: var(--chat-agent); overflow-wrap: anywhere;
-}
-.im-inline-decision .decision-pending { border-color: color-mix(in srgb, var(--chat-muted) 40%, var(--chat-line)); }
-.im-inline-decision .decision-pending .decision-heading { color: var(--chat-ink); }
-.im-inline-decision .decision h3 { color: var(--chat-ink); font-size: 16px; margin-block: 8px 4px; }
-.im-inline-decision .decision > p { margin-block: 4px; color: var(--chat-muted); line-height: 1.6; }
-.im-inline-decision .decision-preview { background: var(--chat-peer); color: var(--chat-ink); }
-.im-inline-decision .decision details { margin-block: 3px; color: var(--chat-muted); }
-.im-inline-decision .decision-actions {
-  margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--chat-line);
-}
-.im-inline-decision .decision-actions .primary-button { background: var(--chat-own); color: #fff; }
-.im-inline-decision .decision-actions .secondary-button { border: 1px solid var(--chat-line); color: var(--chat-ink); background: transparent; }
-.im-inline-decision .decision-actions button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .im-message[data-author="tool"] .im-bubble {
   background: transparent; border: 1px dashed var(--chat-line); border-radius: 6px;
 }
-.decision-grant-option, .decision-grant, .decision-original { margin-top: 12px; font-size: 12px; line-height: 1.7; color: var(--im-muted); }
+.decision-grant-option, .decision-grant, .decision-original { font-size: 12px; line-height: 1.7; color: var(--im-muted); }
 .decision-grant-option p, .decision-grant p { margin: 8px 0; }
-.decision-grant-option button, .decision-grant button { margin-top: 6px; }
-@media (max-width: 560px) { .im-inline-decision .decision { padding: 14px; } }
 
 .im-relationship-controls.friends-panel {
   --friends-accent: var(--im-blue);
