@@ -52,6 +52,9 @@ function OwnerScope({ requestId, contacts, onChanged, onResolved, onCollapse }: 
     return () => { live = false; };
   }, [path]);
   const name = (id: string) => id === 'self' ? t('creation.scope.you') : contacts.find(item => item.id === id)?.name || id;
+  // Participant approval also adds the new executor to the material audience.
+  const audience = request?.capability === 'participant'
+    ? [...new Set([...request.audienceIds, request.contactId])] : request?.audienceIds;
   const decide = async (choice: 'approve' | 'reject' | 'revoke') => {
     if (!request || busy) return;
     setBusy(true);
@@ -75,7 +78,7 @@ function OwnerScope({ requestId, contacts, onChanged, onResolved, onCollapse }: 
       <dl className="decision-scope">
         <div><dt>{t('creation.owner.fileScope')}</dt><dd>{request.paths.map(path => <div key={path}><bdi>{path}</bdi></div>)}</dd></div>
         <div><dt>{t('creation.owner.executor')}</dt><dd>{name(request.contactId)}</dd></div>
-        <div><dt>{t('creation.owner.audience')}</dt><dd data-testid="artifact-permission-audience">{request.audienceIds.map(name).join(t('creation.listSeparator'))}</dd></div>
+        <div><dt>{t('creation.owner.audience')}</dt><dd data-testid="artifact-permission-audience">{audience?.map(name).join(t('creation.listSeparator'))}</dd></div>
       </dl>
       <p>{request.workId ? t('creation.owner.workOnlyNote') : t('creation.owner.readGrantNote')}</p>
     </>}

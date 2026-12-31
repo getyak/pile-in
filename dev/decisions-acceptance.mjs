@@ -411,6 +411,21 @@ try {
   await expect(permission).not.toContainText('notes/route.md');
   assert.deepEqual(errors, []);
   check('only the expanded owner review exposes private paths and permits a scoped decision in chat');
+
+  app.store.put('capability_request', {
+    id: 'new_writer', threadId: failed.id, requestedBy: 'agent_pi', contactId: 'agent_codex', workId: 'synthetic_work',
+    capability: 'participant', state: 'pending', version: 1, createdAt: new Date().toISOString(), artifactId: 'travel-plan',
+    revisionId: 'revision-3', paths: ['notes/hotel.md'], reason: '补充住宿安排', audienceIds: ['self', 'agent_pi'],
+  });
+  await page.goto(`${base}/?thread=${failed.id}`);
+  await permission.getByTestId('artifact-permission-review').click();
+  await expect(permission.getByTestId('permission-actor')).toContainText('Pi');
+  await expect(permission.getByTestId('permission-access')).toHaveAttribute('data-access', 'participant');
+  await expect(permission.getByTestId('artifact-permission-audience')).toContainText(/Pi.*Codex/);
+  await expect(permission).toContainText('notes/hotel.md');
+  await permission.screenshot({ path: join(output, 'owner-participant.png') });
+  assert.deepEqual(errors, []);
+  check('a new participant is named alongside the existing recipients before approving write access');
 } finally {
   await writeFile(join(output, 'receipt.json'), JSON.stringify({ synthetic: true, checks, errors, dispatchedOperations: calls.length }, null, 2));
   await browser?.close(); await app?.close(); remote.closeAllConnections(); await new Promise(resolveClose => remote.close(resolveClose));
