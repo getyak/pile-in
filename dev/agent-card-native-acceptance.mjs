@@ -276,7 +276,7 @@ try {
     await page.getByTestId('im-agent-sharing-refresh').click();
     await expect(page.getByTestId('im-agent-sharing-management')).toContainText('1 条访客申请待处理');
     await page.getByTestId('im-agent-sharing-revoke').click();
-    await page.getByTestId('im-agent-sharing-revoke-confirm').click();
+    await expect(renewalCard).toHaveCount(0);
     await expect(status).toHaveCount(0);
     console.log('PASS Electron publisher extends the same link, sees the actual visitor request count and revokes the source share');
   }

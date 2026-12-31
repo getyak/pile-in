@@ -251,6 +251,7 @@ try {
     let rooms = [contact, { id: '!group:fixture.test', title: '合成群聊', membership: 'invite', kind: 'group', encrypted: true, inviterMxid: '@friend:fixture.test', updatedAt: 101 }];
     let agentApprovals = [{ kind: 'call', agentName: '合成 Pi', channelRoomId: contact.id, requesterMxid: '@friend:fixture.test',
       request: { id: 'synthetic-agent-call', version: 3, agentId: 'agent_pi', requesterMxid: '@friend:fixture.test', purpose: '整理本次会议记录', state: 'pending',
+        workspaceChoices: [{ path: 'docs/brief.md', revision: 7, size: 48 }],
         receivedAt: new Date(Date.now() + 60_000).toISOString() } }];
     window.syntheticMatrixStatus = () => ({ state: 'ready', account, rooms, agentApprovals });
     window.syntheticAddLateInvite = () => {
@@ -318,13 +319,17 @@ try {
   assert.deepEqual(friendWrites, [{ action: 'respond', code: 'FRIEND-CODE', version: 3, decision: 'accept', expectedProfileCode: 'OWNER-CODE' }]);
   await page.getByTestId('im-approval-relationship-agents').click();
   await expect(page.getByTestId('matrix-agent-duration')).toHaveValue('once');
+  await page.getByTestId('matrix-agent-workspace-open').click();
+  await page.getByTestId('matrix-agent-workspace-file').check();
+  await page.getByTestId('matrix-agent-workspace-open').click();
+  await expect(page.getByTestId('matrix-agent-read-scope')).toContainText(/docs\/brief\.md.*7/);
   await page.screenshot({ path: join(output, 'unified-agent-approval.png') });
   await page.getByTestId('matrix-agent-duration').selectOption('week');
   await page.getByTestId('matrix-agent-allow').click();
   await expect(page.getByTestId('im-approval-relationship-agents')).toHaveCount(0);
   assert.deepEqual(await page.evaluate(() => window.syntheticMatrixCommands.find(item => item.action === 'agent-decide')), {
     action: 'agent-decide', expectedAccount: '@owner:fixture.test', roomId: '!private:fixture.test',
-    requestKey: 'synthetic-agent-call', version: 3, decision: 'week', workspaceFiles: []
+    requestKey: 'synthetic-agent-call', version: 3, decision: 'week', workspaceFiles: [{ path: 'docs/brief.md', revision: 7 }]
   });
   await page.getByTestId('im-approval-receipt-history').click();
   await expect(page.getByTestId('im-filter-history')).toHaveAttribute('aria-pressed', 'true');
@@ -381,6 +386,46 @@ try {
   await expect(page.getByTestId('im-nav-approvals')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('im-approval-modes')).toBeVisible();
   check('Matrix invitation identities stay searchable and late accept keeps the narrow approval list in view');
+
+  app.store.put('capability_request', {
+    id: 'owner_scope', threadId: handback.id, runId: 'synthetic_handback_run', requestedBy: 'agent_codex',
+    contactId: 'agent_codex', capability: 'artifact_read', state: 'pending', version: 2, createdAt: new Date().toISOString(),
+    artifactId: 'travel-plan', revisionId: 'revision-3', paths: ['notes/route.md'], reason: '核对行程安排', audienceIds: ['self', 'agent_codex'],
+  });
+  await page.goto(`${base}/?thread=${handback.id}`);
+  const permission = page.getByTestId('artifact-permission-card');
+  await expect(permission.getByTestId('permission-access')).toHaveAttribute('data-access', 'read');
+  await expect(permission).not.toContainText('notes/route.md');
+  await expect(permission.getByTestId('artifact-permission-approve')).toHaveCount(0);
+  await permission.getByTestId('artifact-permission-review').click();
+  await expect(permission.getByTestId('permission-target')).toContainText('travel-plan · revision-3');
+  await expect(permission.getByTestId('permission-actor')).toContainText('Codex');
+  await expect(permission.getByTestId('artifact-permission-audience')).toContainText('Codex');
+  await expect(permission).toContainText('notes/route.md');
+  await expect(page.getByTestId('personal-modal')).toHaveCount(0);
+  await permission.screenshot({ path: join(output, 'owner-file-approval.png') });
+  await permission.getByTestId('artifact-permission-reject').click();
+  await expect.poll(() => app.store.require('capability_request', 'owner_scope').state).toBe('rejected');
+  await expect(permission.getByTestId('artifact-permission-approve')).toHaveCount(0);
+  await permission.getByTestId('artifact-permission-close').click();
+  await expect(permission).not.toContainText('notes/route.md');
+  assert.deepEqual(errors, []);
+  check('only the expanded owner review exposes private paths and permits a scoped decision in chat');
+
+  app.store.put('capability_request', {
+    id: 'new_writer', threadId: failed.id, requestedBy: 'agent_pi', contactId: 'agent_codex', workId: 'synthetic_work',
+    capability: 'participant', state: 'pending', version: 1, createdAt: new Date().toISOString(), artifactId: 'travel-plan',
+    revisionId: 'revision-3', paths: ['notes/hotel.md'], reason: '补充住宿安排', audienceIds: ['self', 'agent_pi'],
+  });
+  await page.goto(`${base}/?thread=${failed.id}`);
+  await permission.getByTestId('artifact-permission-review').click();
+  await expect(permission.getByTestId('permission-actor')).toContainText('Pi');
+  await expect(permission.getByTestId('permission-access')).toHaveAttribute('data-access', 'participant');
+  await expect(permission.getByTestId('artifact-permission-audience')).toContainText(/Pi.*Codex/);
+  await expect(permission).toContainText('notes/hotel.md');
+  await permission.screenshot({ path: join(output, 'owner-participant.png') });
+  assert.deepEqual(errors, []);
+  check('a new participant is named alongside the existing recipients before approving write access');
 } finally {
   await writeFile(join(output, 'receipt.json'), JSON.stringify({ synthetic: true, checks, errors, dispatchedOperations: calls.length }, null, 2));
   await browser?.close(); await app?.close(); remote.closeAllConnections(); await new Promise(resolveClose => remote.close(resolveClose));

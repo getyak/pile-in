@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ArrowUpRight, Check, FileText, ShieldCheck, Square } from 'lucide-react';
+import { ArrowUpRight, Check, FileText, Square } from 'lucide-react';
 import { t } from '@agentstudio/i18n';
 import { api, key } from './api';
+import { InlinePermissionReview } from './ArtifactOwnerReview';
 import { useI18n } from './use-i18n';
 import type { CreationRow } from './conversation-rows';
 import type { CreationProposal, Contact } from './types';
@@ -69,11 +70,10 @@ export function ProposalCard({ proposal, contacts, refresh, onError, onResolved 
 export function CreationTimelineCard({ row, group, contacts, refresh, onOpen, onError, onReview }: {
   row: CreationRow; group: boolean; contacts: Contact[]; refresh: () => Promise<unknown>;
   onOpen: (id: string, revisionId: string) => void; onError: (text: string) => void;
-  onReview: (target: { kind: 'work' | 'permission'; id: string }) => void;
+  onReview: (target: { kind: 'work'; id: string }) => void;
 }) {
   useI18n();
   const [stopping, setStopping] = useState(false);
-  const name = (id: string) => contacts.find(contact => contact.id === id)?.name || id;
   const stop = async (id: string) => {
     setStopping(true);
     try {
@@ -88,14 +88,8 @@ export function CreationTimelineCard({ row, group, contacts, refresh, onOpen, on
         return <ProposalCard key={row.proposal.version} proposal={row.proposal} contacts={contacts} refresh={refresh} onError={onError} />;
       case 'permission': {
         const { request } = row;
-        return <article className="creation-card permission-card" data-testid="artifact-permission-card">
-          <header><ShieldCheck size={18} aria-hidden="true" /><div>
-            <small>{t('creation.permission.title', { state: request.state === 'pending' ? t('creation.permission.pending') : creationLabel(request.state) })}</small>
-            <h3>{name(request.contactId)}</h3>
-          </div></header>
-          <button type="button" className="im-secondary" data-testid="artifact-permission-review"
-            onClick={() => onReview({ kind: 'permission', id: request.id })}>{t('creation.permission.review')}</button>
-        </article>;
+        return <InlinePermissionReview key={request.id} requestId={request.id} summary={request} contacts={contacts}
+          label={t('creation.permission.review')} onChanged={refresh} />;
       }
       case 'work': {
         const { work } = row;
