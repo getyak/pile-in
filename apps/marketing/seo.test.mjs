@@ -149,7 +149,7 @@ test("the same native tour ships on all four homepages", async () => {
   }
 });
 
-test("download navigation stays localized and distinguishes clients from Runner", async () => {
+test("download navigation stays localized", async () => {
   for (const language of pages[0].locales) {
     const home = pageUrl(pages[0], language);
     for (const page of pages) {
@@ -157,17 +157,56 @@ test("download navigation stays localized and distinguishes clients from Runner"
       const href = html.match(/data-testid="marketing-download" href="([^"]+)"/)?.[1];
       assert.equal(new URL(href, pageUrl(page, language)).href, home + "#download");
     }
+  }
+});
+
+test("advanced setup stays collapsed on homepages and agent pages", async () => {
+  const technical = /compatibility build|兼容版|相容版|互換版|connectors\.md|OpenClaw|Grok Bot|WSL|Node\.js|runner\.mjs|marketing-runner/i;
+  for (const page of pages.filter((page) => page.path !== "guide/")) {
+    for (const language of page.locales) {
+      const path = pagePath(page, language);
+      const html = await readOutput(path + "index.html");
+      const setup = html.match(/<details class="advanced">\s*<summary data-testid="marketing-advanced">([^<]+)<\/summary>(.*?)<\/details>\s*<\/section>/s);
+      assert.ok(setup, path + " has a closed setup disclosure");
+      if (language === "en") assert.equal(setup[1], "Advanced / Self-hosted setup");
+      assert.doesNotMatch(html.replace(setup[0], ""), technical, path);
+      assert.match(setup[2], /OpenClaw/);
+      assert.match(setup[2], /WSL 2/);
+    }
+  }
+});
+
+test("each homepage offers one direct action per platform before advanced setup", async () => {
+  const urls = {
+    "mac-install": "https://app.pilein.im/downloads/pile-in-mac",
+    "iphone-install": "https://testflight.apple.com/join/tJZmGNks",
+    web: "https://app.pilein.im/app",
+  };
+  for (const language of pages[0].locales) {
     const html = await readOutput(pagePath(pages[0], language) + "index.html");
-    const section = html.split('id="download"')[1].split("</section>")[0];
-    assert.match(section, /id="ios-testflight"[\s\S]*iphone-testflight-qr.png/);
-    assert.match(section, /id="runner"[\s\S]*Windows · WSL 2[\s\S]*Linux · macOS/);
+    const [clients, setup] = html.split('id="download"')[1].split("</section>")[0].split('<details class="advanced">');
+    assert.match(clients, /id="ios-testflight"[\s\S]*iphone-testflight-qr.png/);
+    assert.match(clients, /Apple (silicon|芯片|晶片|シリコン)/i);
+    assert.match(clients, /iOS 26/);
+    const cards = [...clients.matchAll(/<article\b[^>]*>(.*?)<\/article>/gs)];
+    assert.equal(cards.length, 3);
+    for (const [, card] of cards) assert.equal(card.match(/<a /g)?.length, 1);
+    for (const [id, url] of Object.entries(urls)) {
+      assert.ok(clients.includes(`data-testid="marketing-${id}" href="${url}"`), id);
+    }
+    const primary = html.match(/<a [^>]*data-testid="marketing-primary"[^>]*>/)?.[0];
+    assert.ok(primary.includes(`href="${urls["mac-install"]}"`));
+    assert.ok(primary.includes(`data-ios="${urls["iphone-install"]}"`));
+    assert.ok(primary.includes(`data-web="${urls.web}"`));
+
+    assert.match(setup, /id="runner"[\s\S]*Windows · WSL 2[\s\S]*Linux · macOS/);
     for (const [id, url] of Object.entries({
-      "mac-install": "https://github.com/getyak/pile-in/releases",
-      "iphone-install": "https://testflight.apple.com/join/tJZmGNks",
-      web: "https://app.pilein.im/app",
       "runner-setup": "https://app.pilein.im/app?view=agents&amp;setup=runner",
       "runner-archive": "https://app.pilein.im/downloads/pile-in-runner",
       "runner-checksum": "https://app.pilein.im/downloads/pile-in-runner-checksum",
-    })) assert.ok(section.includes(`data-testid="marketing-${id}" href="${url}"`), id);
+    })) assert.ok(setup.includes(`data-testid="marketing-${id}" href="${url}"`), id);
+    for (const text of ["docs/connectors.md#distribution", "Grok Bot", "Node.js 22.13", "wsl --list --verbose", "node runner.mjs doctor"]) {
+      assert.ok(setup.includes(text), text);
+    }
   }
 });

@@ -1,8 +1,8 @@
 # Pile In
 
-> An open-source inbox for friends and AI agents. Connect Codex, Claude Code or Pi, use OpenClaw and Hermes through your own gateway, and share eligible agents with a friend.
+> An open-source inbox for friends and your AI agents. Chat with friends, share an agent you trust and review requests in the conversation when you’re ready.
 
-Pile In runs on Web, macOS and iPhone, and pairs a runner on macOS, Linux or Windows with WSL 2 to run an agent on your own machine. The project is Apache-2.0.
+Pile In runs on Web, macOS and iPhone. The project is Apache-2.0.
 
 ## Product
 
