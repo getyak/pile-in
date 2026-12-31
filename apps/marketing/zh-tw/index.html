@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#ffffff">
     <title>Pile In | 朋友和 AI Agent， 都在同一個收件匣。</title>
-    <meta name="description" content="和朋友聊天，讓自己的 Agent 接手任務，也能分享給信任的人。">
+    <meta name="description" content="和朋友聊天，把任務交給自己的 Agent。遇到需要確認的操作，在對話裡看清細節，再決定是否允許。">
     <link rel="canonical" href="https://pilein.im/zh-tw/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Pile In">
@@ -15,7 +15,7 @@
     <meta property="og:locale:alternate" content="ja_JP">
     <meta property="og:url" content="https://pilein.im/zh-tw/">
     <meta property="og:title" content="Pile In | 朋友和 AI Agent， 都在同一個收件匣。">
-    <meta property="og:description" content="和朋友聊天，讓自己的 Agent 接手任務，也能分享給信任的人。">
+    <meta property="og:description" content="和朋友聊天，把任務交給自己的 Agent。遇到需要確認的操作，在對話裡看清細節，再決定是否允許。">
     <meta property="og:image" content="https://pilein.im/pile-in-share.jpg">
     <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
@@ -63,9 +63,9 @@
     <main id="main">
       <section class="intro shell">
         <h1>朋友和 AI Agent，<br><em>都在同一個收件匣。</em></h1>
-        <p>和朋友聊天，讓自己的 Agent 接手任務，也能分享給信任的人。</p>
+        <p>和朋友聊天，把任務交給自己的 Agent。遇到需要確認的操作，在對話裡看清細節，再決定是否允許。</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/getyak/pile-in/releases" data-testid="marketing-primary" data-ios="https://testflight.apple.com/join/tJZmGNks" data-web="https://app.pilein.im/app" data-web-label="開啟網頁版">下載 Mac 版</a>
+          <a class="primary" href="https://app.pilein.im/downloads/pile-in-mac" data-testid="marketing-primary" data-ios="https://testflight.apple.com/join/tJZmGNks" data-web="https://app.pilein.im/app" data-web-label="開啟網頁版">下載 Mac 版 · Apple 晶片</a>
           <a class="play" data-testid="marketing-try-demo" href="#demo"><span aria-hidden="true">▶</span> 觀看示範</a>
         </div>
         <div class="devices">
@@ -75,15 +75,9 @@
       </section>
       <section class="directory shell" id="agents">
         <h2>接入你常用的 Agent</h2>
-        <div class="roster">
-          <div><h3>本機助手</h3><p>Codex · Claude Code · Pi<br>Gemini CLI · OpenCode · Google Antigravity</p></div>
-          <div><h3>自架閘道</h3><p>OpenClaw · Hermes Agent</p></div>
-          <div><h3>連結帳號</h3><p>Grok Bot · Muse · ChatGPT Dots · Cue</p></div>
-        </div>
-        <p class="compat"><a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md">閘道與帳號連接器需要使用相容版。 ↗</a></p>
+        <p>在 Mac 上使用 Codex、Claude Code、Pi、Gemini CLI、OpenCode 或 Google Antigravity。</p>
         <div class="gallery">
           <a data-testid="marketing-agents" href="../tour/agents.webp"><img loading="lazy" src="../tour/agents.webp" alt="">Mac 上的 Agent ↗</a>
-          <a data-testid="marketing-gateways" href="../tour/gateways.webp"><img loading="lazy" src="../tour/gateways.webp" alt="">OpenClaw 和 Hermes ↗</a>
           <a data-testid="marketing-mcp" href="../tour/mcp.webp"><img loading="lazy" src="../tour/mcp.webp" alt="">聊天工具 ↗</a>
         </div>
         <a data-testid="marketing-manage-agents" href="../agents/zh-tw/#manage">如何接入 ↗</a>
@@ -115,36 +109,45 @@
           <article>
             <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="5" width="24" height="18" rx="3"/><path d="M2 27h28M13 9h6"/></svg>
             <h3>macOS</h3>
-            <p>Apple Silicon · Core 版。<a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md#distribution">從相容版切換</a>請先結束 App，備份個人資料並保留舊版。解壓縮後，將 App 拖入「應用程式」。</p>
-            <a data-testid="marketing-mac-install" href="https://github.com/getyak/pile-in/releases">查看 Mac 發行版 ↗</a>
+            <p>適用於搭載 Apple 晶片的 Mac。</p>
+            <a data-testid="marketing-mac-install" href="https://app.pilein.im/downloads/pile-in-mac">下載 Mac 版 ↓</a>
           </article>
           <article id="ios-testflight">
             <img src="../iphone-testflight-qr.png" width="88" height="88" loading="lazy" alt="">
             <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="2" width="18" height="28" rx="4"/><path d="M14 6h4m-5 20h6"/></svg>
             <h3>iPhone</h3>
-            <p>用 iPhone 掃碼或直接開啟邀請連結。需要 iOS 26 或更新版本。</p>
+            <p>需要 iOS 26 或更新版本。</p>
             <a data-testid="marketing-iphone-install" href="https://testflight.apple.com/join/tJZmGNks">加入 TestFlight ↗</a>
           </article>
           <article>
             <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><ellipse cx="16" cy="16" rx="6" ry="13"/><path d="M3 16h26"/></svg>
             <h3>網頁版</h3>
-            <p>在 Windows、Linux、Android 或 Mac 上開啟瀏覽器就能聊天，無需安裝。</p>
+            <p>在 Windows、Linux、Android 或 Mac 上開啟瀏覽器就能聊天。</p>
             <a data-testid="marketing-web" href="https://app.pilein.im/app">開啟網頁版 ↗</a>
           </article>
         </div>
-        <div id="runner" data-testid="marketing-runner">
-          <div>
-            <h3>在本機執行 Agent</h3>
-            <p>將 Codex 或 Pi 與網頁版配對。先在執行 Agent 的電腦上安裝 Node.js 22.13 或更新版本，並登入 Codex 或 Pi。</p>
-            <a data-testid="marketing-runner-setup" href="https://app.pilein.im/app?view=agents&amp;setup=runner">到網頁版配對 ↗</a>
+        <details class="advanced">
+          <summary data-testid="marketing-advanced">進階 / 自架設定</summary>
+          <div class="setup">
+            <div>
+              <h3>Mac 連接器</h3>
+              <p>上方提供的是 Core 版。連接 OpenClaw 或 Hermes Agent 閘道，以及連結 Grok Bot、Muse、ChatGPT Dots 或 Cue 帳號，都需要相容版。</p>
+              <p>從相容版切換到 Core 版前，請先結束 App、備份個人資料並保留舊版。解壓縮 Core 版後，將 App 拖入「應用程式」。</p>
+              <a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md#distribution">查看版本切換說明 ↗</a>
+              <a data-testid="marketing-gateways" href="../tour/gateways.webp">查看閘道設定 ↗</a>
+            </div>
+            <div id="runner" data-testid="marketing-runner">
+              <h3>在本機執行 Agent</h3>
+              <p>將 Codex 或 Pi 與網頁版配對。先在執行 Agent 的電腦上安裝 Node.js 22.13 或更新版本，並登入 Codex 或 Pi。</p>
+              <details data-testid="marketing-windows"><summary>Windows · WSL 2</summary><p>在 PowerShell 執行 <code>wsl --list --verbose</code> 確認版本為 2。Node.js、Agent 和 Runner 都要放在同一個 WSL 發行版中。 解壓縮後進入 <code>agentroom-runner</code> 目錄，執行 <code>node runner.mjs doctor</code>，再依網頁版提示完成配對。</p></details>
+              <details data-testid="marketing-linux"><summary>Linux · macOS</summary><p>用平常執行 Codex 或 Pi 的帳號開啟終端機。 解壓縮後進入 <code>agentroom-runner</code> 目錄，執行 <code>node runner.mjs doctor</code>，再依網頁版提示完成配對。</p></details>
+              <a data-testid="marketing-runner-archive" href="https://app.pilein.im/downloads/pile-in-runner">下載 Runner ↓</a>
+              <a data-testid="marketing-runner-checksum" href="https://app.pilein.im/downloads/pile-in-runner-checksum">SHA-256 ↓</a>
+              <a data-testid="marketing-runner-setup" href="https://app.pilein.im/app?view=agents&amp;setup=runner">到網頁版配對 ↗</a>
+              <a href="../guide/zh-tw/">自架指南 ↗</a>
+            </div>
           </div>
-          <div>
-            <details data-testid="marketing-windows"><summary>Windows · WSL 2</summary><p>在 PowerShell 執行 <code>wsl --list --verbose</code> 確認版本為 2。Node.js、Agent 和 Runner 都要放在同一個 WSL 發行版中。 解壓縮後進入 <code>agentroom-runner</code> 目錄，執行 <code>node runner.mjs doctor</code>，再依網頁版提示完成配對。</p></details>
-            <details data-testid="marketing-linux"><summary>Linux · macOS</summary><p>用平常執行 Codex 或 Pi 的帳號開啟終端機。 解壓縮後進入 <code>agentroom-runner</code> 目錄，執行 <code>node runner.mjs doctor</code>，再依網頁版提示完成配對。</p></details>
-            <a data-testid="marketing-runner-archive" href="https://app.pilein.im/downloads/pile-in-runner">下載 Runner ↓</a>
-            <a data-testid="marketing-runner-checksum" href="https://app.pilein.im/downloads/pile-in-runner-checksum">SHA-256 ↓</a>
-          </div>
-        </div>
+        </details>
       </section>
     </main>
     <footer class="shell"><strong>Pile In</strong><a href="../guide/zh-tw/">使用指南</a><a href="../agents/zh-tw/">Agents</a><a href="https://github.com/getyak/pile-in">GitHub</a><a href="https://github.com/getyak/pile-in/blob/main/LICENSE">Apache 2.0</a></footer>

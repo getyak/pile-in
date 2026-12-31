@@ -1123,11 +1123,11 @@ Web 和 Mac 的共享输入框支持用 Tab 移到可用的发送按钮，按 En
 
 ## Marketing website
 
-All marketing pages expose `marketing-language` for switching languages. On the homepage, `marketing-primary` adapts to the platform. `marketing-open-web` opens Web. `marketing-try-demo` goes to the native walkthrough (`marketing-film`). The gallery links `marketing-agents`, `marketing-gateways` and `marketing-mcp` open full captures.
+All marketing pages expose `marketing-language` for switching languages. On the homepage, `marketing-primary` adapts to the platform. `marketing-open-web` opens Web. `marketing-try-demo` goes to the native walkthrough (`marketing-film`). The gallery links `marketing-agents` and `marketing-mcp` open full captures.
 
-`marketing-manage-agents`, `marketing-use-friends-agent` and `marketing-share-agent` open the matching localized guide sections. `marketing-mac-install`, `marketing-iphone-install` and `marketing-web` go to releases, TestFlight and Web.
+`marketing-manage-agents`, `marketing-use-friends-agent` and `marketing-share-agent` open the matching localized guide sections. `marketing-mac-install`, `marketing-iphone-install` and `marketing-web` open the Apple silicon Core download, TestFlight invitation and Web app respectively.
 
-Every sticky header has `marketing-download` pointing to the localized homepage’s `marketing-download-section` (#download). The optional `marketing-runner` (#runner) has native disclosure controls `marketing-windows` (WSL 2) and `marketing-linux` (Linux and macOS), with links `marketing-runner-archive`, `marketing-runner-checksum` and `marketing-runner-setup` for pairing in Web.
+Every sticky header has `marketing-download` pointing to the localized homepage’s `marketing-download-section` (#download). On homepages and Agent pages, `marketing-advanced` toggles optional setup, collapsed by default. On the homepage it reveals the `marketing-gateways` capture link, migration guidance and `marketing-runner` (#runner). Runner has native disclosure controls `marketing-windows` (WSL 2) and `marketing-linux` (Linux and macOS), with links `marketing-runner-archive`, `marketing-runner-checksum` and `marketing-runner-setup` for pairing in Web.
 
 ### Caller folder controls in verified Pi conversations
 

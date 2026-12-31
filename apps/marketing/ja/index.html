@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#ffffff">
     <title>Pile In | 友だちも AI エージェントも、 ひとつの受信箱に。</title>
-    <meta name="description" content="友だちと話す。自分のエージェントに仕事を頼む。信頼できる人と共有する。">
+    <meta name="description" content="友だちと話したり、自分のエージェントに仕事を頼んだり。承認が必要なときは、チャットで内容を確認してから決められます。">
     <link rel="canonical" href="https://pilein.im/ja/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Pile In">
@@ -15,7 +15,7 @@
     <meta property="og:locale:alternate" content="zh_TW">
     <meta property="og:url" content="https://pilein.im/ja/">
     <meta property="og:title" content="Pile In | 友だちも AI エージェントも、 ひとつの受信箱に。">
-    <meta property="og:description" content="友だちと話す。自分のエージェントに仕事を頼む。信頼できる人と共有する。">
+    <meta property="og:description" content="友だちと話したり、自分のエージェントに仕事を頼んだり。承認が必要なときは、チャットで内容を確認してから決められます。">
     <meta property="og:image" content="https://pilein.im/pile-in-share.jpg">
     <meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200">
@@ -63,9 +63,9 @@
     <main id="main">
       <section class="intro shell">
         <h1>友だちも AI エージェントも、<br><em>ひとつの受信箱に。</em></h1>
-        <p>友だちと話す。自分のエージェントに仕事を頼む。信頼できる人と共有する。</p>
+        <p>友だちと話したり、自分のエージェントに仕事を頼んだり。承認が必要なときは、チャットで内容を確認してから決められます。</p>
         <div class="actions">
-          <a class="primary" href="https://github.com/getyak/pile-in/releases" data-testid="marketing-primary" data-ios="https://testflight.apple.com/join/tJZmGNks" data-web="https://app.pilein.im/app" data-web-label="Web 版を開く">Mac 版を入手</a>
+          <a class="primary" href="https://app.pilein.im/downloads/pile-in-mac" data-testid="marketing-primary" data-ios="https://testflight.apple.com/join/tJZmGNks" data-web="https://app.pilein.im/app" data-web-label="Web 版を開く">Mac 版を入手 · Apple シリコン</a>
           <a class="play" data-testid="marketing-try-demo" href="#demo"><span aria-hidden="true">▶</span> デモを見る</a>
         </div>
         <div class="devices">
@@ -75,15 +75,9 @@
       </section>
       <section class="directory shell" id="agents">
         <h2>いつものエージェントをそのまま。</h2>
-        <div class="roster">
-          <div><h3>Mac 上のアシスタント</h3><p>Codex · Claude Code · Pi<br>Gemini CLI · OpenCode · Google Antigravity</p></div>
-          <div><h3>自分のゲートウェイ</h3><p>OpenClaw · Hermes Agent</p></div>
-          <div><h3>連携アカウント</h3><p>Grok Bot · Muse · ChatGPT Dots · Cue</p></div>
-        </div>
-        <p class="compat"><a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md">ゲートウェイとアカウントの接続には互換版が必要です。 ↗</a></p>
+        <p>Mac で Codex、Claude Code、Pi、Gemini CLI、OpenCode、Google Antigravity を使えます。</p>
         <div class="gallery">
           <a data-testid="marketing-agents" href="../tour/agents.webp"><img loading="lazy" src="../tour/agents.webp" alt="">Mac のエージェント ↗</a>
-          <a data-testid="marketing-gateways" href="../tour/gateways.webp"><img loading="lazy" src="../tour/gateways.webp" alt="">OpenClaw と Hermes ↗</a>
           <a data-testid="marketing-mcp" href="../tour/mcp.webp"><img loading="lazy" src="../tour/mcp.webp" alt="">チャットツール ↗</a>
         </div>
         <a data-testid="marketing-manage-agents" href="../agents/ja/#manage">接続方法 ↗</a>
@@ -115,36 +109,45 @@
           <article>
             <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="5" width="24" height="18" rx="3"/><path d="M2 27h28M13 9h6"/></svg>
             <h3>macOS</h3>
-            <p>Apple Silicon 対応の Core 版です。<a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md#distribution">互換版から移行する場合</a>は先に終了し、プロファイルをバックアップして旧版を残します。展開後、アプリを「アプリケーション」に移動します。</p>
-            <a data-testid="marketing-mac-install" href="https://github.com/getyak/pile-in/releases">Mac 版のリリース ↗</a>
+            <p>Apple シリコン搭載 Mac に対応。</p>
+            <a data-testid="marketing-mac-install" href="https://app.pilein.im/downloads/pile-in-mac">Mac 版をダウンロード ↓</a>
           </article>
           <article id="ios-testflight">
             <img src="../iphone-testflight-qr.png" width="88" height="88" loading="lazy" alt="">
             <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="2" width="18" height="28" rx="4"/><path d="M14 6h4m-5 20h6"/></svg>
             <h3>iPhone</h3>
-            <p>iPhone でコードを読み取るか、招待リンクを開きます。iOS 26 以降が必要です。</p>
+            <p>iOS 26 以降に対応。</p>
             <a data-testid="marketing-iphone-install" href="https://testflight.apple.com/join/tJZmGNks">TestFlight に参加 ↗</a>
           </article>
           <article>
             <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13"/><ellipse cx="16" cy="16" rx="6" ry="13"/><path d="M3 16h26"/></svg>
             <h3>ウェブ版</h3>
-            <p>Windows、Linux、Android、Mac のブラウザからインストール不要でチャットできます。</p>
+            <p>Windows、Linux、Android、Mac のブラウザで使えます。</p>
             <a data-testid="marketing-web" href="https://app.pilein.im/app">ウェブ版を開く ↗</a>
           </article>
         </div>
-        <div id="runner" data-testid="marketing-runner">
-          <div>
-            <h3>ローカルでエージェントを実行</h3>
-            <p>Codex または Pi をウェブ版とペアリングします。実行する端末に Node.js 22.13 以降をインストールし、Codex または Pi にログインしてください。</p>
-            <a data-testid="marketing-runner-setup" href="https://app.pilein.im/app?view=agents&amp;setup=runner">ウェブ版でペアリング ↗</a>
+        <details class="advanced">
+          <summary data-testid="marketing-advanced">詳細設定 / セルフホスティング</summary>
+          <div class="setup">
+            <div>
+              <h3>Mac のコネクタ</h3>
+              <p>上記の Mac 版は Core 版です。OpenClaw や Hermes Agent のゲートウェイ接続と、Grok Bot、Muse、ChatGPT Dots、Cue のアカウント連携には互換版が必要です。</p>
+              <p>Core 版に移行する前に、互換版を終了し、プロファイルをバックアップして旧版を残します。その後、Core 版を展開して「アプリケーション」に移動します。</p>
+              <a href="https://github.com/getyak/pile-in/blob/main/docs/connectors.md#distribution">移行手順を見る ↗</a>
+              <a data-testid="marketing-gateways" href="../tour/gateways.webp">ゲートウェイの設定を見る ↗</a>
+            </div>
+            <div id="runner" data-testid="marketing-runner">
+              <h3>ローカルでエージェントを実行</h3>
+              <p>Codex または Pi をウェブ版とペアリングします。実行する端末に Node.js 22.13 以降をインストールし、Codex または Pi にログインしてください。</p>
+              <details data-testid="marketing-windows"><summary>Windows · WSL 2</summary><p>PowerShell で <code>wsl --list --verbose</code> を実行し、バージョンが 2 であることを確認します。Node.js、エージェント、Runner は同じ WSL ディストリビューションで実行してください。 展開後、<code>agentroom-runner</code> 内で <code>node runner.mjs doctor</code> を実行し、ウェブ版の案内に従ってください。</p></details>
+              <details data-testid="marketing-linux"><summary>Linux · macOS</summary><p>普段 Codex または Pi を実行するユーザーでターミナルを開きます。 展開後、<code>agentroom-runner</code> 内で <code>node runner.mjs doctor</code> を実行し、ウェブ版の案内に従ってください。</p></details>
+              <a data-testid="marketing-runner-archive" href="https://app.pilein.im/downloads/pile-in-runner">Runner をダウンロード ↓</a>
+              <a data-testid="marketing-runner-checksum" href="https://app.pilein.im/downloads/pile-in-runner-checksum">SHA-256 ↓</a>
+              <a data-testid="marketing-runner-setup" href="https://app.pilein.im/app?view=agents&amp;setup=runner">ウェブ版でペアリング ↗</a>
+              <a href="../guide/ja/">セルフホスティングガイド ↗</a>
+            </div>
           </div>
-          <div>
-            <details data-testid="marketing-windows"><summary>Windows · WSL 2</summary><p>PowerShell で <code>wsl --list --verbose</code> を実行し、バージョンが 2 であることを確認します。Node.js、エージェント、Runner は同じ WSL ディストリビューションで実行してください。 展開後、<code>agentroom-runner</code> 内で <code>node runner.mjs doctor</code> を実行し、ウェブ版の案内に従ってください。</p></details>
-            <details data-testid="marketing-linux"><summary>Linux · macOS</summary><p>普段 Codex または Pi を実行するユーザーでターミナルを開きます。 展開後、<code>agentroom-runner</code> 内で <code>node runner.mjs doctor</code> を実行し、ウェブ版の案内に従ってください。</p></details>
-            <a data-testid="marketing-runner-archive" href="https://app.pilein.im/downloads/pile-in-runner">Runner をダウンロード ↓</a>
-            <a data-testid="marketing-runner-checksum" href="https://app.pilein.im/downloads/pile-in-runner-checksum">SHA-256 ↓</a>
-          </div>
-        </div>
+        </details>
       </section>
     </main>
     <footer class="shell"><strong>Pile In</strong><a href="../guide/ja/">ガイド</a><a href="../agents/ja/">Agents</a><a href="https://github.com/getyak/pile-in">GitHub</a><a href="https://github.com/getyak/pile-in/blob/main/LICENSE">Apache 2.0</a></footer>
