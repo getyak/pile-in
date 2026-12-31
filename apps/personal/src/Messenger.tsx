@@ -44,7 +44,7 @@ import { contactDescription, contactPresenceBadge, contactStatus } from "./conta
 import { agentDirectoryGroup, compareDirectoryContacts, contactDisplayName, directoryContacts, isPriorityAgent, savedContacts, canStartContactChat } from "./contact-directory.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { WebPermissions } from "./WebPermissions";
-import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, CloudOff, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, Sparkles, UserPlus, UserRound, Users, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bot, Check, ChevronRight, Cloud, CloudOff, Copy, Cpu, FileText, History, Info, Link2, ListChecks, Loader2, MessageCircle, PanelLeft, Plus, Puzzle, RefreshCw, Share2, ShieldCheck, UserPlus, UserRound, Users, X } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { NotificationSettings } from "./NotificationSettings";
@@ -3017,7 +3017,7 @@ function Messenger() {
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
-        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"} avatarMembers={ownedWorkspaceEntry?.avatarMembers} roster={ownedWorkspaceEntry?.groupMembers}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} accountKind={ownedWorkspaceEntry?.accountKind} avatarMembers={ownedWorkspaceEntry?.avatarMembers} roster={ownedWorkspaceEntry?.groupMembers}
         localControls={executionThread ? {
           files: execution && friendsState?.localOwnedWorkspaceId && localAccountIM ? {
             id: execution.id, sourceId: friendsState.localOwnedWorkspaceId, thread: executionDetail, preview: setSource,
@@ -3068,7 +3068,7 @@ function Messenger() {
                 ...!thread.sharedAgent && canOpenAgentSharing(directContact) ? [{ id: "im-chat-agent-share", label: translate("messenger.contact.shareAgent"),
                   icon: <Link2 size={19} />, open: () => openAgentSharing(directContact.id) }] : [],
                 ...!thread.sharedAgent && !thread.purpose && directContact?.kind === "agent" ? [{ id: "im-task-team-open", label: translate("task.title.fallback"),
-                  icon: <Sparkles size={19} />, open: () => setTaskTeamSource({ thread }) }] : [],
+                  icon: <Users size={19} />, open: () => setTaskTeamSource({ thread }) }] : [],
                 { id: "im-promote-group", label: translate("messenger.header.promoteGroup"), icon: <Users size={19} />, open: () => setGroupEditor("promote") },
                 { id: "im-results", label: translate("runs.details.title"), icon: <Info size={20} />, open: () => setDetails(true) },
               ]} /> : thread?.kind === "group" && !pair ? <WebConversationOptions inHeader title={chatTitle(thread)}

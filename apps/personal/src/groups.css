@@ -19,7 +19,11 @@
 .group-member { display: flex; align-items: center; gap: 12px; padding: 12px 0; }
 .group-member-details { flex: 1; display: grid; gap: 3px; min-width: 0; }
 .group-member strong { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.group-member strong small, .group-message-sender span { font-size: 10px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .6; font-weight: 400; }
+.group-message-sender > span:not(.im-typing-dots) {
+  color: var(--chat-muted); font-size: 11px; font-weight: 500;
+  border: 1px solid var(--chat-line); border-radius: 4px; padding: 0 4px;
+}
+.group-member strong small { font-size: 10px; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; opacity: .6; font-weight: 400; }
 .group-member-details > small { color: var(--secondary); font-size: 12px; }
 .group-hint, .group-empty { color: var(--secondary); font-size: 12px; line-height: 1.8; margin: 20px 0; }
 .group-collaboration label, .group-artifact-form label { display: grid; gap: 8px; font-size: 13px; margin: 18px 0; color: var(--ink); }

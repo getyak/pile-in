@@ -2,7 +2,7 @@ import { noticeText } from "./workspace-feedback";
 import { useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { ArrowRight, FlaskConical, MessageCircle, RotateCcw, Settings2, Sparkles, UserRound } from "lucide-react";
+import { ArrowRight, FlaskConical, MessageCircle, RotateCcw, Settings2, Bot, UserRound } from "lucide-react";
 import { api, key } from "./api";
 import { desktopBridge } from "./native";
 import { Avatar } from "./ContactAvatar";
@@ -56,7 +56,7 @@ export function WorkspaceWelcome({ data, contacts, friends, friendsOffline, onCo
       <button type="submit" className="im-text-button" data-testid="im-welcome-start" disabled={busy}>{busy ? t("mcp.saving") : <>{t("workdirs.welcome.enterWorkspace")}<ArrowRight size={17} /></>}</button>
     </form>
     <div className="workspace-welcome-options">
-      <button type="button" disabled={busy} data-testid="workspace-welcome-agents" onClick={() => void complete("agents")}><Sparkles size={17} />{t("workdirs.welcome.suggestRoles")}</button>
+      <button type="button" disabled={busy} data-testid="workspace-welcome-agents" onClick={() => void complete("agents")}><Bot size={17} />{t("workdirs.welcome.suggestRoles")}</button>
       <button type="button" disabled={busy} data-testid="workspace-welcome-connect" onClick={() => void complete("connect")}><Settings2 size={17} />{t("workdirs.welcome.connectFirst")}</button>
     </div>
     {quickContacts.length > 0 && <div className="workspace-quick"><span>{t("workdirs.welcome.quickPartners")}</span><div>{quickContacts.map(contact => <button type="button" disabled={busy} key={contact.id} data-testid={`im-quick-${contact.id}`} onClick={() => void complete("chat", contact)}><Avatar contact={contact} size="small" />{contactDisplayName(contact)}</button>)}</div></div>}

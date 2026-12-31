@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Download, Loader2, Send, Sparkles, Users } from 'lucide-react';
+import { Check, Download, Loader2, Send, Bot, Users } from 'lucide-react';
 import { activeLocale, dateTimeFormat, t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { RichText } from './Markdown';
@@ -62,7 +62,7 @@ export function PlayRoomView({ room, onAction, onRemove, offline = false }: { ro
     const link = document.createElement('a'); link.href = url; link.download = t('playrooms.room.export.filename'); link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   return <div className={`play-room play-${room.template}`} data-testid="play-room">
-    <header className="play-room-heading"><div className="play-room-mark" aria-hidden="true">{theme.mark}</div><div><h2>{room.title}</h2><p><Sparkles size={13} />{room.agentName} · AI {room.template === 'twin' ? t('playrooms.room.role.twin') : t('playrooms.room.role.partner')}</p></div><span className="play-room-life">{room.closed ? t('playrooms.room.life.closed') : t('playrooms.room.life.expires', { date: expiresFormat.format(new Date(room.expiresAt)) })}</span></header>
+    <header className="play-room-heading"><div className="play-room-mark" aria-hidden="true">{theme.mark}</div><div><h2>{room.title}</h2><p><Bot size={13} />{room.agentName} · AI {room.template === 'twin' ? t('playrooms.room.role.twin') : t('playrooms.room.role.partner')}</p></div><span className="play-room-life">{room.closed ? t('playrooms.room.life.closed') : t('playrooms.room.life.expires', { date: expiresFormat.format(new Date(room.expiresAt)) })}</span></header>
     <div className="play-people"><Users size={15} /><span>{t('playrooms.room.people.count', { count: room.participants.length })}</span><div>{room.participants.map((p, i) => <span className="play-person" key={p.id} title={`${p.name}${p.isOwner ? t('playrooms.room.person.ownerMark') : ''}`} style={{ '--person-color': ['#bee6d2', '#f8db65', '#ffb6a3', '#c6d5ff'][i % 4] } as React.CSSProperties}>{p.name.slice(0, 1)}<span>{p.name}{p.isOwner ? t('playrooms.room.person.ownerTag') : p.id === room.me?.id ? t('playrooms.room.person.youTag') : ''}</span>{onRemove && !p.isOwner && <ParticipantRemoveButton id={p.id} label={t('playrooms.room.person.remove', { name: p.name })} remove={() => { setError(''); return onRemove(p.id).catch(e => setError(playError(e, t))); }} />}</span>)}</div></div>
     {room.closed && <p className="play-notice">{t('playrooms.room.notice.closed')}</p>}
     <div className="play-mobile-tabs"><button type="button" data-testid="play-tab-chat" aria-pressed={tab === 'chat'} onClick={() => setTab('chat')}>{t('playrooms.room.tab.chat')}</button><button type="button" data-testid="play-tab-plan" aria-pressed={tab === 'plan'} onClick={() => setTab('plan')}>{room.template === 'travel' ? t('playrooms.room.tab.travel') : t('playrooms.room.tab.write')}</button></div>

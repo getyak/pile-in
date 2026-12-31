@@ -15,6 +15,28 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
+/* Keep the permission actions and the execution status distinct in a conversation. */
+.permission-sheet[data-state] {
+  --im-ink: var(--chat-ink);
+  --im-muted: var(--chat-muted);
+  --im-line: var(--chat-line);
+  --im-well: var(--chat-peer);
+  --im-paper: var(--chat-agent);
+  --im-outgoing: var(--chat-own);
+  border-radius: 10px;
+  box-shadow: none;
+}
+.permission-sheet[data-state="pending"] {
+  border-color: color-mix(in srgb, var(--chat-muted) 40%, var(--chat-line));
+}
+.permission-sheet[data-state] :is(.permission-access, .permission-symbol) { color: var(--chat-muted); }
+.permission-sheet[data-state="pending"] .permission-heading > small {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--chat-ink);
+  font-weight: 600;
+}
 .permission-sheet + .permission-sheet, .im-approval-content > .permission-sheet { margin-top: 12px; }
 .permission-sheet :is(small, summary), .permission-sheet > p, .permission-footer p {
   font-size: 12px;

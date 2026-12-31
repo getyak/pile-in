@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Sparkles } from "lucide-react";
+import { Bot } from "lucide-react";
 import { useI18n } from "./use-i18n";
 import { readOwnedAgentSources, type OwnedAgentSource } from "./web-agent-api";
 import "./desktop-owned-workspaces.css";
@@ -28,7 +28,7 @@ export function DeviceAgent({ actor, sources, draft, messageId }: { messageId?: 
   const title = t("devices.chats.agents");
   return <>
     <button type="button" className="im-icon" title={title} aria-label={title} data-testid={messageId ? `device-message-agents-${messageId}` : "device-agents"}
-      onClick={() => setVisible(true)}><Sparkles size={18} /></button>
+      onClick={() => setVisible(true)}><Bot size={18} /></button>
     {visible && createPortal(<dialog className="device-agent-sheet" ref={dialog} aria-label={title} onClose={close}>
       {selected ? <div className="im-owned-workspace-chat">
         <Suspense fallback={<p>{t("connections.services.opening")}</p>}>

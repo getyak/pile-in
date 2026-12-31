@@ -110,7 +110,7 @@ struct RoomGroupAgentPicker: View {
                             Button {
                                 target = agent.id
                             } label: {
-                                Label(detail.agentLabel(agent), systemImage: target == agent.id ? "checkmark" : "sparkle")
+                                Label(detail.agentLabel(agent), systemImage: target == agent.id ? "checkmark" : "terminal")
                             }
                             .accessibilityIdentifier("room-group-agent-\(agent.id)")
                         }
@@ -129,7 +129,7 @@ struct RoomGroupAgentPicker: View {
                         Image(systemName: "chevron.up.chevron.down").font(.caption).accessibilityHidden(true)
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(RoomTheme.accent)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 13)
                     .frame(minHeight: 44)
                     .background(RoomTheme.surface, in: .capsule)

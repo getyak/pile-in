@@ -548,8 +548,9 @@ export function DecisionView({
       aria-busy={busy}
       data-testid="personal-decision"
       data-decision-id={decision.id}
+      data-state={decision.state}
     >
-      <PermissionHeader actor={requester} portrait={portrait} access={access} status={busy && pending ? translate("approvals.decision.recording") : heading}
+      <PermissionHeader actor={requester} portrait={portrait} access={access} pending={pending} status={busy && pending ? translate("approvals.decision.recording") : heading}
         action={chat ? decision.title.slice(requester.length) : undefined} target={chat ? undefined : decision.title} />
       {decision.summary && <p>{decision.decision?.basis === "ui_smart" ? translate("approvals.ui.automatic") : decision.summary}</p>}
       {decision.verifyFill && <p>{translate("approvals.ui.verify")}</p>}

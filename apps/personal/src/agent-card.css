@@ -154,7 +154,7 @@
 .im-contact-identity-card[data-contact-kind="agent"] { container: identity / inline-size; border-radius: 20px; }
 .im-contact-identity-card[data-contact-kind="agent"] .im-contact-card-head {
   padding-block: 26px 20px;
-  background: linear-gradient(135deg, var(--profile-tint), var(--profile-paper) 78%);
+  background: var(--profile-paper);
   border-start-start-radius: 20px;
   border-start-end-radius: 20px;
 }

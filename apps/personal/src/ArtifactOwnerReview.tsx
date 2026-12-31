@@ -23,8 +23,8 @@ export function InlinePermissionReview({ summary, label, ...props }: OwnerScopeP
   const actor = props.contacts.find(person => person.id === summary?.requestedBy)?.name;
   return <div data-testid="artifact-permission-card">
     {open ? <OwnerScope {...props} onCollapse={() => setOpen(false)} /> :
-      <div className="permission-sheet">
-        {summary && <PermissionHeader actor={actor || summary.requestedBy} access={access(summary.capability)}
+      <div className="permission-sheet" data-state={summary?.state}>
+        {summary && <PermissionHeader actor={actor || summary.requestedBy} access={access(summary.capability)} pending={summary.state === 'pending'}
           target={t('creation.owner.permissionTitle')} status={stateLabel(summary.state)} />}
         <div className="permission-actions">
           <button type="button" data-testid="artifact-permission-review" onClick={() => setOpen(true)}>{label}</button>
@@ -68,9 +68,9 @@ function OwnerScope({ requestId, contacts, onChanged, onResolved, onCollapse }: 
       try { await onChanged(); } catch { setError(t('creation.owner.savedRefreshFailed')); }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  return <section className="permission-sheet" data-testid="artifact-owner-permission" aria-busy={busy}>
+  return <section className="permission-sheet" data-testid="artifact-owner-permission" data-state={request?.state} aria-busy={busy}>
     {request && <>
-      <PermissionHeader actor={name(request.requestedBy)} access={access(request.capability)}
+      <PermissionHeader actor={name(request.requestedBy)} access={access(request.capability)} pending={request.state === 'pending'}
         target={<bdi>{t('creation.owner.artifactValue', { artifact: request.artifactId || t('creation.owner.currentArtifact'), revision: request.revisionId || t('creation.owner.noRevision') })}</bdi>}
         status={busy ? t('approvals.decision.recording') : stateLabel(request.state)} />
       <p>{t('creation.owner.permissionIntro')}</p>

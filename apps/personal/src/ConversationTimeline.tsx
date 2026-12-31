@@ -332,6 +332,8 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
     const replyId = message.replyTo || sourceMessageId;
     const reply = replyId ? messagesById.get(replyId) : undefined;
     const incoming = message.contactId ? message.contactId !== viewerId : message.role !== "user", group = thread.kind === "group";
+    // Relayed human messages can also occupy a reply slot.
+    const author = incoming ? sender?.kind ?? (message.role === "assistant" ? "agent" : "human") : "user";
     const incomplete = preview && !isProcessingRunStatus(run?.status);
     const noDispatch = groupHasAgents && !incoming && message.role === "user" && !dispatchedMessageIds.has(message.id);
     const stage = group && run ? groupStageLabel(run, thread.runs) : undefined;
@@ -365,13 +367,13 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
       else onError(t("timeline.source.notFound"));
     }} />;
     return <><ChatBubble incoming={incoming} label={incoming ? t("timeline.bubble.replyOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourMessage")}
-      className={writing ? "im-writing" : ""}
+      author={automaticResult ? "tool" : author} className={writing ? "im-writing" : ""}
       testId={preview ? "im-streaming-message" : "im-message"} contactId={message.contactId} messageId={message.id} group={group} streaming={preview}
       byline={group && incoming && <div className="group-message-sender">
         {sender?.id ? <button type="button" className="group-message-sender-contact" data-testid="group-message-sender-contact"
           onClick={() => onContact(sender.id)}>{sender.name || t("timeline.sender.friend")}</button>
           : sender?.name || t("timeline.sender.friend")}
-        <span>{sender?.kind === "agent" || message.role === "assistant" ? "AI" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span>
+        <span>{author === "agent" ? "Agent" : message.contactId === "self" ? t("timeline.sender.owner") : t("timeline.sender.friend")}</span>
         {writing && <TypingDots />}</div>}
       avatar={group && (!incoming ? <span className="im-self-avatar" data-testid="im-self-avatar">
         <Avatar contact={contacts.find(person => person.id === viewerId) ?? sender ?? { id: viewerId, kind: "human", name: t("nav.me"), color: "teal" }} size="small" />
@@ -425,7 +427,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
         </p>}
     </ChatBubble>
       {fileCards.slice(fileOnly ? 1 : 0).map(file => <ChatBubble key={file.key} incoming={incoming} label={incoming ? t("timeline.bubble.fileOf", { name: sender?.name || t("timeline.run.assistant") }) : t("timeline.bubble.yourFile")}
-        testId="im-file-message" group={group} avatar={group && <span className="im-file-avatar-space" aria-hidden="true" />}>
+        testId="im-file-message" author={author} group={group} avatar={group && <span className="im-file-avatar-space" aria-hidden="true" />}>
         {file}
       </ChatBubble>)}
     </>;

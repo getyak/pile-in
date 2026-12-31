@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { memberServer, shortAccount, welcomeExamples } from "../../desktop/src/shared/group-directory";
-import { LockKeyhole, Sparkles } from "lucide-react";
+import { LockKeyhole, Bot } from "lucide-react";
 import { Avatar, friendPersonPortrait } from "./ContactAvatar";
 import { Modal } from "./ConversationPanels";
 import { GroupPeople } from "./GroupPeople";
@@ -60,7 +60,7 @@ export function MatrixGroupInfo({ room, official, own, roster, friends, invite, 
           <small><LockKeyhole size={12} aria-hidden="true" />{[t("chatlist.row.encrypted"),
             roster && t("friends.chat.memberCount", { count: roster.joined.length }),
             servers.size > 0 && t("timeline.directory.servers", { count: servers.size })].filter(Boolean).join(" · ")}</small></div>
-        <button type="button" className="im-text-button" onClick={agents} data-testid="matrix-group-info-agents"><Sparkles size={15} /> Agent</button>
+        <button type="button" className="im-text-button" onClick={agents} data-testid="matrix-group-info-agents"><Bot size={15} /> Agent</button>
       </div>
       {intro && <p className="group-intro" dir="auto" data-testid="matrix-group-intro">{intro}</p>}
       <nav>

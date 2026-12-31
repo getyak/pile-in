@@ -196,7 +196,7 @@ struct RoomAgentPortrait: View {
 
     private func icon(_ name: String?) -> String {
         switch name {
-        case "spark": "sparkles"
+        case "spark": "cpu"
         case "code": "chevron.left.forwardslash.chevron.right"
         case "research": "magnifyingglass"
         case "write": "pencil"

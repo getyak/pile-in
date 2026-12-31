@@ -558,7 +558,11 @@ struct RoomAgentWelcome: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RoomAgentMark()
+            Image(systemName: "bubble.left.and.bubble.right")
+                .font(.system(size: 42, weight: .regular))
+                .foregroundStyle(RoomTheme.secondaryText)
+                .frame(height: 72)
+                .accessibilityHidden(true)
             Text(browse == nil ? "Add your first Agent" : "Start with an Agent")
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
@@ -571,7 +575,7 @@ struct RoomAgentWelcome: View {
                 .padding(.top, 7)
             VStack(spacing: 0) {
                 if let browse {
-                    option("Choose an Agent", "See your available Agents", "sparkles", "agents", browse)
+                    option("Choose an Agent", "See your available Agents", "terminal", "agents", browse)
                     Divider().padding(.leading, 68)
                 }
                 option("Connect a computer", "macOS, Linux or Windows", "laptopcomputer", "computer", connect)

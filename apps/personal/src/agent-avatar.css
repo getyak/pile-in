@@ -2,27 +2,19 @@
 .im-avatar.im-avatar-robot { background: var(--avatar-soft); color: var(--avatar-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--avatar-accent) 12%, transparent); isolation: isolate; }
 .im-avatar.im-avatar-robot > img { width: 94%; height: 94%; position: relative; z-index: 1; object-fit: contain; border-radius: inherit; }
 .im-avatar-orbit { position: absolute; inset: 1px; z-index: 2; pointer-events: none; border-radius: inherit; opacity: 0; }
-.im-avatar-orbit::before, .im-avatar-orbit::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
-.im-avatar[data-activity="thinking"] .im-avatar-orbit { opacity: 1; animation: agent-avatar-breathe 2.8s ease-in-out infinite; }
-.im-avatar[data-activity="thinking"] .im-avatar-orbit::before { border: 1.5px solid var(--avatar-accent); box-shadow: 0 0 9px color-mix(in srgb, var(--avatar-accent) 22%, transparent); }
-.im-avatar[data-activity="working"] .im-avatar-orbit { opacity: 1; overflow: hidden; }
-.im-avatar[data-activity="working"] .im-avatar-orbit::before { inset: -22%; background: conic-gradient(from 0deg, transparent 25%, color-mix(in srgb, var(--avatar-accent) 35%, transparent) 65%, var(--avatar-accent) 85%, transparent 86%); animation: agent-avatar-orbit 2s linear infinite; border-radius: 50%; }
-.im-avatar[data-activity="working"] .im-avatar-orbit::after { inset: 2px; background: var(--avatar-soft); border-radius: inherit; }
-.im-avatar[data-activity="working"] > img { z-index: 3; }
-.im-avatar[data-activity="waiting"] .im-avatar-orbit { opacity: 1; border: 1.5px solid #bd842c; animation: agent-avatar-attention 2.4s ease-in-out infinite; }
-.im-avatar[data-activity="attention"] .im-avatar-orbit { opacity: .75; border: 1.5px dashed #bd842c; }
-.im-avatar[data-activity="queued"] .im-avatar-orbit { opacity: .4; border: 1.5px dotted var(--avatar-accent); }
-.im-avatar[data-activity="completed"] .im-avatar-orbit { border: 2px solid #26996e; animation: agent-avatar-complete 1.7s ease-out both; }
-.im-avatar-state-mark { position: absolute; right: -2px; bottom: -2px; z-index: 4; display: grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--im-surface, #fff); background: #b17a28; color: #fff; font-size: 10px; font-weight: 700; line-height: 1; }
-.im-avatar[data-activity="completed"] .im-avatar-state-mark { background: #26996e; animation: agent-avatar-complete 1.7s ease-out both; }
+.im-avatar[data-activity="thinking"] .im-avatar-orbit { opacity: 1; border: 1px dotted var(--chat-muted); }
+.im-avatar[data-activity="working"] .im-avatar-orbit { opacity: 1; border: 1px dashed var(--chat-muted); }
+.im-avatar[data-activity="waiting"] .im-avatar-orbit { opacity: 1; border: 1px solid var(--chat-muted); }
+.im-avatar[data-activity="attention"] .im-avatar-orbit { opacity: .75; border: 1px dashed var(--chat-muted); }
+.im-avatar[data-activity="queued"] .im-avatar-orbit { opacity: .4; border: 1px dotted var(--chat-muted); }
+.im-avatar[data-activity="completed"] .im-avatar-orbit { border: 1px solid var(--chat-muted); animation: agent-avatar-complete 1.7s ease-out both; }
+.im-avatar-state-mark { position: absolute; right: -2px; bottom: -2px; z-index: 4; display: grid; place-items: center; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--im-surface, #fff); background: var(--chat-own); color: #fff; font-size: 10px; font-weight: 700; line-height: 1; }
+.im-avatar[data-activity="completed"] .im-avatar-state-mark { background: var(--chat-own); animation: agent-avatar-complete 1.7s ease-out both; }
 .im-avatar[data-activity="queued"] .im-avatar-state-mark { background: #8a919a; }
-.im-avatar[data-motion="off"] .im-avatar-orbit, .im-avatar[data-motion="off"] .im-avatar-orbit::before, .im-avatar[data-motion="off"] .im-avatar-state-mark { animation: none; }
+.im-avatar[data-motion="off"] .im-avatar-orbit, .im-avatar[data-motion="off"] .im-avatar-state-mark { animation: none; }
 .im-avatar[data-motion="off"][data-activity="completed"] .im-avatar-orbit { opacity: 0; }
 .im-avatar[data-motion="off"][data-activity="completed"] .im-avatar-state-mark { display: none; }
 html[data-avatar-paused="true"] .im-avatar *, html[data-avatar-paused="true"] .im-avatar *::before { animation-play-state: paused !important; }
-@keyframes agent-avatar-breathe { 0%, 100% { opacity: .3; } 50% { opacity: .9; } }
-@keyframes agent-avatar-orbit { to { transform: rotate(360deg); } }
-@keyframes agent-avatar-attention { 0%, 100% { opacity: .4; box-shadow: 0 0 0 0 #bd842c00; } 50% { opacity: 1; box-shadow: 0 0 0 3px #bd842c15; } }
 @keyframes agent-avatar-complete { 0% { opacity: 0; transform: scale(.92); } 22%, 48% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: scale(1); } }
 .im-agent-appearance { display: grid; gap: 15px; margin-top: 4px; padding-top: 6px; }
 .im-avatar-studio { display: flex; gap: 22px; align-items: center; padding: 24px 20px; border-radius: 18px; background: var(--im-hover); }
@@ -33,7 +25,7 @@ html[data-avatar-paused="true"] .im-avatar *, html[data-avatar-paused="true"] .i
 .im-avatar-preview-status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--im-muted); }
 .im-avatar-preview-status i { width: 5px; height: 5px; border-radius: 50%; background: var(--im-blue); }
 .im-avatar-preview-status.waiting i { background: #bd842c; }
-.im-avatar-preview-status.completed i { background: #26996e; }
+.im-avatar-preview-status.completed i { background: var(--chat-own); }
 .im-avatar-candidate-heading { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--im-muted); }
 .im-avatar-candidates { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .im-avatar-candidates > button { position: relative; display: grid; place-items: center; min-height: 88px; border: 1.5px solid transparent; border-radius: 15px; background: var(--im-hover); }

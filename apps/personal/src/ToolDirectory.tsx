@@ -1,4 +1,4 @@
-import { BookOpen, Braces, FileText, Globe, Hash, Layers, Mountain, Search, Sparkles, Waves } from "lucide-react";
+import { BookOpen, Braces, FileText, Globe, Hash, Layers, Mountain, Search, Waves } from "lucide-react";
 import {
   siAirtable, siAtlassian, siClickup, siCloudflare, siCloudinary, siGithub, siGitlab, siGmail,
   siGooglecalendar, siGoogledocs, siGoogledrive, siGooglesheets, siGoogletasks, siHuggingface,
@@ -35,7 +35,7 @@ const brands: Record<string, { path: string; hex: string }> = {
   resend: siResend, postman: siPostman, stripe: siStripe, neon: siNeon, posthog: siPosthog, cloudinary: siCloudinary, wix: siWix,
 };
 const icons = {
-  deepwiki: BookOpen, exa: Globe, "openai-docs": Sparkles, "ms-learn": FileText,
+  deepwiki: BookOpen, exa: Globe, "openai-docs": BookOpen, "ms-learn": FileText,
   slack: Hash, tavily: Search, heroku: Mountain, context7: Layers, amplitude: Waves, monday: Layers,
 };
 export function ToolIcon({ id }: { id: string }) {

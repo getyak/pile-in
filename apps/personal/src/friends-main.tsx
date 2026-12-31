@@ -1,5 +1,5 @@
 import { StrictMode, useEffect, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { Bot } from "lucide-react";
 import { createRoot } from "react-dom/client";
 import { t } from "@agentstudio/i18n";
 import { AgentShareCard } from "./AgentShareCard";
@@ -33,7 +33,7 @@ function FriendsPage() {
   const label = target?.kind === "contact" && query.size === 1 ? query.get("agentProfile") : null;
   const introduction = label?.trim() && label.length <= 80 && !/\p{C}/u.test(label) ? label : null;
   return <>{introduction ? <header className="friends-agent-identity friends-agent-introduction" data-testid="friends-agent-introduction">
-    <span className="friends-share-mark"><Sparkles size={25} strokeWidth={1.6} aria-hidden="true" /></span>
+    <span className="friends-share-mark"><Bot size={25} strokeWidth={1.6} aria-hidden="true" /></span>
     <div className="friends-agent-identity-copy">
       <small>{t("friendsign.page.agentCard")}</small>
       <h1><bdi>{introduction}</bdi></h1>

@@ -328,7 +328,12 @@ struct RoomChatView: View {
                        content: store.avatar(for: chat), store: store)
             Group {
                 if phase == .running {
-                    RoomTypingIndicator()
+                    HStack(spacing: 8) {
+                        RoomTypingIndicator()
+                        Text(phase.title)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(phase.roomTint)
+                    }
                 } else {
                     HStack(spacing: 6) {
                         // The bubble already carries the phase as its accessibility label.
@@ -338,14 +343,12 @@ struct RoomChatView: View {
                         Text(phase.title)
                             .foregroundStyle(RoomTheme.secondaryText)
                     }
-                    .font(.footnote)
+                    .font(.footnote.weight(.medium))
                 }
             }
-            .padding(.horizontal, 15)
-            .padding(.vertical, 13)
-            .background {
-                RoomBubbleShape(isMine: false, grouping: .single).fill(RoomTheme.incomingBubble)
-            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .roomRunSurface()
             // The icon is hidden and the text is visible, so without this VoiceOver would read the
             // phase twice: once from the container label and once from the text itself.
             .accessibilityElement(children: .combine)
@@ -687,7 +690,7 @@ struct RoomChatView: View {
                             }
                         }
                     } label: {
-                        Label("Agents", systemImage: "sparkles")
+                        Label("Agents", systemImage: "terminal")
                     }
                     .accessibilityIdentifier("room-device-agents")
                 }
@@ -1910,7 +1913,7 @@ struct RoomChatView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 34, height: 34)
-                        .background(LinearGradient(colors: [Color.indigo, Color.blue], startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)
+                        .background(RoomTheme.secondaryText, in: .circle)
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
                 }
@@ -2414,7 +2417,7 @@ private struct RoomDraftComparison: View {
             }
             if let id = value.context.targetAgentId {
                 if let detail, let agent = detail.callableAgent(id) {
-                    Label(detail.agentLabel(agent), systemImage: "sparkle").font(.subheadline)
+                    Label(detail.agentLabel(agent), systemImage: "terminal").font(.subheadline)
                 } else {
                     Label("Agent unavailable", systemImage: "exclamationmark.circle").font(.subheadline)
                 }
@@ -2749,14 +2752,11 @@ private struct RoomMessageBubble: View {
                     HStack(spacing: 5) {
                         if senderKind == .agent {
                             Text(message.sender).accessibilityLabel("\(message.sender), Agent")
-                                .foregroundStyle(RoomTheme.accent)
+                                .foregroundStyle(.primary)
                             // The accessibility label already says "Agent"; the badge is the visible half.
                             Text("Agent")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(RoomTheme.accent)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1.5)
-                                .background(RoomTheme.accent.opacity(0.14), in: .capsule)
+                                .foregroundStyle(RoomTheme.secondaryText)
                                 .accessibilityHidden(true)
                         } else if colorsSenderName {
                             Text(message.sender).foregroundStyle(RoomTheme.sender(message.sender))
@@ -2802,7 +2802,7 @@ private struct RoomMessageBubble: View {
                     .roomMessageReplySwipe(isEnabled: onReply != nil) { onReply?() }
                     .contextMenu {
                         if !deviceAgents.isEmpty, let sendToDeviceAgent {
-                            Menu("Copy to Agent chat", systemImage: "sparkles") {
+                            Menu("Copy to Agent chat", systemImage: "terminal") {
                                 ForEach(deviceAgents) { agent in
                                     Button(agent.name) { sendToDeviceAgent(agent) }
                                 }
@@ -2903,7 +2903,7 @@ private struct RoomMessageBubble: View {
         } else if message.replyTo == nil && message.standaloneEmoji {
             Text(message.text).font(.system(size: 48)).padding(.horizontal, 4)
         } else {
-            bubbleContent(blocks: blocks).roomMessageBubble(isMine: message.isMine, grouping: grouping)
+            bubbleContent(blocks: blocks).roomMessageBubble(isMine: message.isMine, isAgent: senderKind == .agent, grouping: grouping)
         }
     }
 
@@ -2953,14 +2953,14 @@ private struct RoomMessageBubble: View {
                 .accessibilityValue(timestampAccessibilityValue, isEnabled: message.time != nil)
                 .accessibilityIdentifier("room-friend-photo-open-\(message.id)")
                 if message.text.hasPrefix("[图片]\n") {
-                    rendered(String(message.text.dropFirst("[图片]\n".count))).roomMessageBubble(isMine: message.isMine)
+                    rendered(String(message.text.dropFirst("[图片]\n".count))).roomMessageBubble(isMine: message.isMine, isAgent: senderKind == .agent)
                 }
             } else if let card = introduction {
                 Button {
                     Task { await store.handleIncomingURL(card.url) }
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "sparkles").font(.title2).frame(width: 42, height: 42)
+                        Image(systemName: "terminal").font(.title2).frame(width: 42, height: 42)
                             .background(RoomTheme.accent.opacity(0.1), in: .circle)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(card.name).font(.headline)
@@ -3004,7 +3004,7 @@ private struct RoomMessageBubble: View {
                     }
                 }
                 if inlineMedia && !message.text.isEmpty {
-                    rendered(message.text).roomMessageBubble(isMine: message.isMine)
+                    rendered(message.text).roomMessageBubble(isMine: message.isMine, isAgent: senderKind == .agent)
                 }
             }
             ForEach(Array(message.textAttachments.enumerated()), id: \.offset) { index, file in
@@ -3828,7 +3828,7 @@ struct RoomIntroductionView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    Image(systemName: "sparkles")
+                    Image(systemName: "terminal")
                         .font(.system(size: 32)).foregroundStyle(RoomTheme.accent)
                         .frame(width: 72, height: 72).background(RoomTheme.profileTint, in: .circle)
                     Text(card.name).font(.title.bold())
@@ -3917,7 +3917,7 @@ private struct RoomAgentSharePanel: View {
                             .accessibilityLabel("Show QR code")
                             .accessibilityIdentifier("room-share-qr")
                         }
-                        Label("Pile In · Agent", systemImage: "sparkles")
+                        Label("Pile In · Agent", systemImage: "terminal")
                             .font(.footnote.weight(.semibold)).foregroundStyle(RoomTheme.accent)
                     }
                     .padding(.vertical, 24)

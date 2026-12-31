@@ -4,7 +4,7 @@ import { t } from "@agentstudio/i18n";
 import { robotAvatarUrl, defaultAgentAvatar, avatarPalettes, activityLabels, observeAvatar } from "./agent-avatar";
 import "./contact-avatar.css";
 import "./agent-avatar.css";
-import { Brain, Code2, Compass, FileText, PenLine, Search, Sparkles, SquareTerminal, UserRound } from "lucide-react";
+import { Brain, Code2, Compass, FileText, PenLine, Search, Lightbulb, SquareTerminal, UserRound } from "lucide-react";
 import codexIcon from "@agentstudio/brand/assets/chatgpt.png";
 import claudeIcon from "@agentstudio/brand/assets/claude.png";
 import piIcon from "@agentstudio/brand/assets/pi.svg";
@@ -21,7 +21,7 @@ import { contactPresenceBadge, contactStatus, type ContactPresenceInput } from "
 import { GroupAvatar } from "./GroupAvatar";
 import type { AvatarActivity, Contact } from "./types";
 
-export const avatarIcons = { auto: SquareTerminal, spark: Sparkles, code: Code2, research: Search, write: PenLine, compass: Compass, brain: Brain, person: UserRound };
+export const avatarIcons = { auto: SquareTerminal, spark: Lightbulb, code: Code2, research: Search, write: PenLine, compass: Compass, brain: Brain, person: UserRound };
 /** The name of an avatar icon in the active language. */
 export const avatarLabel = (id: keyof typeof avatarIcons) => t(`contacts.avatar.${id}`);
 const agentImages: Record<string, string> = { agentroom: guidePortrait, codex: codexIcon, claude: claudeIcon, pi: piIcon, gemini: geminiIcon, opencode: opencodeIcon, "acp_antigravity-acp": antigravityIcon, grokbot: grokIcon, muse: museIcon, dots: codexIcon, cue: cueIcon, openclaw: openclawIcon, hermes: hermesIcon };

@@ -131,27 +131,29 @@ struct RoomReplyExcerpt: View {
 
 extension View {
     /// Chat bubble background. `grouping` describes the run of messages from one sender.
-    func roomMessageBubble(isMine: Bool, grouping: RoomBubbleGrouping = .single) -> some View {
+    func roomMessageBubble(isMine: Bool, isAgent: Bool = false, grouping: RoomBubbleGrouping = .single) -> some View {
         let tailInset = RoomBubbleMetrics.tailWidth
         return padding(.leading, RoomBubbleMetrics.textInset + (isMine ? 0 : tailInset))
             .padding(.trailing, RoomBubbleMetrics.textInset + (isMine ? tailInset : 0))
             .padding(.vertical, RoomBubbleMetrics.verticalInset)
             .background {
-                RoomBubbleShape(isMine: isMine, grouping: grouping)
-                    .fill(isMine ? RoomTheme.outgoing : RoomTheme.incomingBubble)
+                if isAgent {
+                    // Keep the text column aligned with the tailed human bubbles.
+                    let shape = RoundedRectangle(cornerRadius: 10)
+                    shape.fill(RoomTheme.agentBubble)
+                        .overlay { shape.strokeBorder(RoomTheme.chatLine, lineWidth: 1) }
+                        .padding(isMine ? .trailing : .leading, tailInset)
+                } else {
+                    RoomBubbleShape(isMine: isMine, grouping: grouping)
+                        .fill(isMine ? RoomTheme.outgoing : RoomTheme.incomingBubble)
+                }
             }
     }
 }
 
-/// Soft vertical wash behind a conversation, lighter than the page around it.
 struct RoomChatBackground: View {
     var body: some View {
-        LinearGradient(
-            colors: [RoomTheme.chatBackground, RoomTheme.page],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .ignoresSafeArea()
+        RoomTheme.chatBackground.ignoresSafeArea()
     }
 }
 
@@ -364,26 +366,31 @@ struct RoomRunPhaseChip: View {
                 .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && phase == .running)
             Text(presentation.title)
         }
-        .font(.caption.weight(.medium))
+        .font(.caption.weight(.semibold))
         .foregroundStyle(phase.roomTint)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(phase.roomTint.opacity(0.14), in: .capsule)
+        .roomRunSurface()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("room-run-phase-chip")
     }
 }
 
+extension View {
+    func roomRunSurface() -> some View {
+        background(RoomTheme.agentBubble, in: .rect(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(RoomTheme.chatLine, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .allowsHitTesting(false)
+            }
+    }
+}
+
 extension AgentRunPhase {
-    /// Chat-side tone for a run phase: same grouping as the Live Activity (blocked and failed
-    /// share one tone, waiting for input has its own). The Live Activity draws its own widget
-    /// palette, so the hues differ; only the meaning is shared.
     var roomTint: Color {
         switch self {
-        case .running, .verifying: RoomTheme.accent
-        case .waitingForInput: RoomTheme.attention
         case .blocked, .failed: RoomTheme.danger
-        case .completed: RoomTheme.online
         default: RoomTheme.secondaryText
         }
     }
@@ -401,7 +408,10 @@ struct RoomChatApprovalCard: View {
             : AnyLayout(HStackLayout(spacing: 10))
         VStack(alignment: .leading, spacing: 10) {
             header {
-                RoomAvatar(name: approval.source, kind: .inbox, size: 36)
+                Image(systemName: "shield")
+                    .font(.title3)
+                    .foregroundStyle(RoomTheme.secondaryText)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(approval.displayTitle)
                         .font(.subheadline.weight(.semibold))
@@ -417,12 +427,12 @@ struct RoomChatApprovalCard: View {
                 }
                 if !large { Spacer(minLength: 0) }
                 Text(approval.roomStateTitle)
-                    .font(.caption2.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(RoomTheme.attention)
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(RoomTheme.attention.opacity(0.14), in: .capsule)
+                    .background(RoomTheme.incomingBubble, in: .rect(cornerRadius: 5))
             }
             if !approval.summary.isEmpty {
                 Text(approval.summary)
@@ -431,15 +441,15 @@ struct RoomChatApprovalCard: View {
                     .lineLimit(large || approval.canDecideInChat ? nil : 3)
                     .multilineTextAlignment(.leading)
             }
+            Divider()
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.shield")
                 Text("Review request")
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(RoomTheme.accent)
+            .foregroundStyle(.primary)
             .frame(minHeight: 30)
         }
         .roomToolCard()
@@ -450,10 +460,10 @@ struct RoomChatApprovalCard: View {
 extension View {
     func roomToolCard() -> some View {
         self.padding(14)
-        .background(RoomTheme.surface, in: .rect(cornerRadius: 20))
+        .background(RoomTheme.agentBubble, in: .rect(cornerRadius: 10))
         .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(RoomTheme.attention.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(RoomTheme.secondaryText.opacity(0.6), lineWidth: 1)
                 .allowsHitTesting(false)
         }
     }

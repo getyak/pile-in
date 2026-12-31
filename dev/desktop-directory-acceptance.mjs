@@ -228,11 +228,15 @@ try {
   await a.api('friends', { action: 'local-history-sync', expectedProfileCode: a.account,
     origin: friends.origin, sourceId: a.source, enabled: true, accountIM: true });
   await expect(groupChat(a).getByTestId('im-message-avatar')).toHaveCount(2, { timeout: 20000 });
+  const assertAgentReply = async (row, index) => {
+    await expect(row).toHaveAttribute('data-speaker', 'agent');
+    await expect(row).toHaveText(members[index].name + ' Agent' + replies[index]);
+  };
   const assertGroup = async () => {
     await expect(groupChat(a).getByTestId('im-self-avatar')).toBeVisible();
     for (const [i, agent] of ['codex', 'claude'].entries()) {
       await expect(groupChat(a).getByTestId('im-message-avatar').nth(i).getByTestId('im-avatar')).toHaveAttribute('data-avatar-source', agent);
-      await expect(groupChat(a).getByTestId('web-owned-chat-message').nth(i + 1)).toHaveText(members[i].name + replies[i]);
+      await assertAgentReply(groupChat(a).getByTestId('web-owned-chat-message').nth(i + 1), i);
     }
   };
   await assertGroup();
@@ -311,7 +315,7 @@ try {
   await expect(groupChat(b).getByTestId('im-mention-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('group-sharing-open')).toHaveCount(0);
   await expect(groupChat(b).getByTestId('im-account-group-manage')).toHaveCount(0);
-  await expect(groupChat(b).getByTestId('web-owned-chat-message').last()).toHaveText(members[1].name + replies[1]);
+  await assertAgentReply(groupChat(b).getByTestId('web-owned-chat-message').last(), 1);
   await expect(groupChat(b).getByTestId('im-attach')).toHaveCount(0);
   await transferFiles(groupChat(b).getByTestId('web-owned-chat-input'), [upload]);
   await expect(groupChat(b).getByTestId('composer-files-unavailable')).toBeVisible();

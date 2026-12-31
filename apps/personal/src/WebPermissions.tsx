@@ -131,8 +131,8 @@ export function WebApprovalCard({ decision, busy, onDecide, inHistory, actor, po
     duration === "web_hour" ? t("approvals.web.hour") : t("approvals.status.approved");
   const execution = decision.facts?.execution ?? decision.actionState;
   return <section className="permission-sheet web-approval-card" data-testid="personal-decision"
-    data-decision-id={decision.id} aria-busy={busy}>
-    <PermissionHeader actor={actor} portrait={portrait} access="read" target={t(`approvals.web.${tool}`)}
+    data-decision-id={decision.id} data-state={decision.state} aria-busy={busy}>
+    <PermissionHeader actor={actor} portrait={portrait} access="read" pending={pending} target={t(`approvals.web.${tool}`)}
       status={pending ? busy && t("approvals.decision.recording") : <>{status}{execution === "failed" ? " · " + t("approvals.receipt.failed") :
         execution === "completed" ? " · " + t("approvals.receipt.completed") : ""}</>} />
     {pending && <>

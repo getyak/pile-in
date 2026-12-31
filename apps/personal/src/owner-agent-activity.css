@@ -265,12 +265,9 @@
   width: fit-content;
   max-width: min(100%, 64ch);
   padding: 9px 12px 10px;
-  border: 1px solid var(--im-line);
-  border-radius: 9px;
-  background: var(--im-paper);
-}
-.owner-activity-turn .im-message + .im-message .im-bubble {
-  background: color-mix(in srgb, var(--im-blue-soft) 38%, var(--im-paper));
+  border: var(--reply-line, 0);
+  border-radius: var(--reply-radius, 17px);
+  background: var(--reply-fill, var(--chat-peer));
 }
 .owner-activity-turn .im-bubble > strong { display: block; margin-bottom: 3px; color: var(--im-blue); font-size: 12px; }
 .owner-activity-call-state {

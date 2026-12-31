@@ -22,8 +22,11 @@
   min-width: 0;
   max-width: 100%;
   padding: 8px 14px;
-  background: var(--im-incoming);
-  border-radius: 17px 17px 17px 7px;
+  background: var(--reply-fill, var(--chat-peer));
+  border: var(--reply-line, 0);
+  font-weight: var(--reply-weight, 500);
+  border-radius: var(--reply-radius, 17px);
+  border-end-start-radius: 7px;
   color: var(--im-ink);
   font-size: 15px;
   line-height: 1.7;
@@ -33,7 +36,7 @@
 }
 .im-peer-message.mine .im-peer-bubble {
   border-radius: 17px 17px 7px 17px;
-  background: var(--im-outgoing);
+  background: var(--reply-fill, var(--chat-own));
   color: #fff;
 }
 
@@ -44,3 +47,4 @@
 .im-peer-message:focus-visible { outline: 2px solid var(--im-blue); outline-offset: 2px; }
 .im-peer-message[data-friend-jump]:focus:has(.im-peer-bubble) { outline: none; }
 .im-peer-message[data-friend-jump]:focus .im-peer-bubble { outline: 2px solid var(--im-blue); outline-offset: 2px; }
+.im-peer-message.mine[data-author=agent] .im-peer-bubble { color: var(--chat-ink); }

@@ -323,7 +323,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Automatic group portrait / member tiles | `im-group-avatar-editor`, `im-group-avatar-preview`, `im-group-avatar-collage`, `im-group-member-avatar` |
 | Group motif / color | `im-group-motif-<room\|spark\|code\|compass\|leaf\|coffee>`, `im-group-color-<teal\|blue\|violet\|orange\|rose>` |
 | Conversation / contact information / create group | `im-main`, `im-chat-info`, `im-promote-group`, `im-back` |
-| Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
+| Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`, timeline `data-author` of `user`, `human`, `agent` or `tool`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
 | Hand a saved MCP outcome back to the Agent that requested it | `im-continue-with-result` under the result message of a settled MCP run (completed, failed or blocked) in a direct chat with that local Agent; the label differs for a failure, and the message names the tool |
 | Group messages | `im-self-avatar` beside the outgoing bubble, with no sender or owner badge. Incoming speakers keep their names; in desktop and Web groups their name and avatar open the member card (local groups use `group-message-sender-contact` for the speaker name). |
 | Saved tool responses | Open `im-results`, then `im-execution-toggle` for `im-receipt-summary` and `im-receipt-raw-toggle`. No `im-open-receipt` link in chat. |
@@ -431,7 +431,8 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Exact tool or message preview | `personal-decision-preview-open`, `personal-decision-preview` |
 | Readable MCP tool name / readback plan | `personal-decision-tool`, `personal-decision-readback` |
 | Readable arguments. Each value longer than 240 characters has one toggle that keeps focus and its `aria-controls` target when expanding or collapsing | `personal-decision-scope`, `personal-decision-value-expand`, `personal-decision-value-collapse` |
-| Inline decision (same `data-decision-id` as inbox) | `im-inline-decision` |
+| Inline decision (same `data-decision-id` as inbox) | `im-inline-decision`, `personal-decision` (`data-state` records the decision separately from execution) |
+| Tool activity and disclosure | `dsh-trace`, `dsh-trace-summary`, `dsh-evidence` |
 | Repeat authorization disclosure | `personal-decision-reuse-summary` |
 | Exact conversation authorization / status / revoke | `personal-decision-approve-conversation`, `personal-decision-grant`, `personal-decision-revoke` |
 | Original application instruction / real native opener when available | `personal-decision-original`, `personal-decision-open-original` |
@@ -1012,7 +1013,7 @@ Agent 页的 `web-owned-agent-sources` 显示「我的设备」，桌面端仍�
 
 在窄屏使用 `web-chat-back` 从 Agent 会话返回列表。好友私信和好友群继续使用 `friends-chat-back` 和 `friends-group-back`。
 
-Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timeline` 单独滚动。十五分钟内的同一发送方消息通过 `data-connected` 分组，并把相邻的角压平。私聊的 `web-peer-time` 在 `web-peer-bubble` 的正文末尾显示。群聊按日分隔，悬停或打开聊天记录可查具体时间。翻阅时可通过 `web-peer-latest` 回到最新消息。群成员通过标题栏的 `friends-group-roster-toggle` 打开。详见[视觉和交互](personal/web-friends-visual-design.md)。
+Web 好友私聊与群聊固定 `web-peer-header` 和输入区，`web-peer-timeline` 单独滚动。十五分钟内的同一发送方消息通过 `data-connected` 分组，并把相邻的角压平。私聊的 `web-peer-time` 在 `web-peer-bubble` 的正文末尾显示。群聊按日分隔，悬停或打开聊天记录可查具体时间。翻阅历史时，输入区或窗口高度变化保留阅读位置。通过 `web-peer-latest` 返回末尾后，收起回复预览和输入多行草稿时末条消息仍可见。群成员通过标题栏的 `friends-group-roster-toggle` 打开。详见[视觉和交互](personal/web-friends-visual-design.md)。
 
 深链指向的会话已不在账号内（好友、Agent、群聊、运行器或工作区）时，阅读区显示 `web-conversation-unavailable`（「这个会话当前不可用。」）与「返回会话列表」，不再显示各面板自己的输入错误。运行器目录仍在读取或读取失败时保持面板原有状态。
 

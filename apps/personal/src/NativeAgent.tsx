@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, BookOpen, Check, Cpu, KeyRound, Layers, LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { ArrowRight, BookOpen, Check, Cpu, KeyRound, Layers, LoaderCircle, Plus, Trash2, Wrench } from "lucide-react";
 import { api, key } from "./api";
 import { Modal } from "./ConversationPanels";
 import { AgentToolAccess } from "./AgentToolAccess";
@@ -274,11 +274,15 @@ export function DshActivity({ run, decisions, onChatTools }: { run: Run; decisio
     return t(name === "skill" ? "catalog.dshLoaded" : "catalog.dshResult");
   };
   if (!entries.length) return null;
+  const states = [...new Set(entries.map(([name, item]) => label(name, item.last)))];
   return <>
     {onChatTools && run.toolReceipt?.calls?.pile_connect?.last === "returned" &&
       <button type="button" data-testid="dsh-connect" className="dsh-switch" onClick={onChatTools}><Layers size={14}/>{t("catalog.dshConnect")}</button>}
     <details className="dsh-trace" data-testid="dsh-trace">
-      <summary>{t("catalog.dshTrace")} · {entries.length}</summary>
+      <summary data-testid="dsh-trace-summary">
+        <Wrench size={13} aria-hidden="true" />{t("catalog.dshTrace")} ({entries.length})
+        <span className="dsh-states">{states.map(state => <span key={state}>{state}</span>)}</span>
+      </summary>
       {entries.map(([name, item]) => <div key={name}>
         <code>{name === "mcp_request" ? "pile_mcp_call" : name === "send_message" ? "pile_send_message" : name}</code>
         <span>{item.count > 1 && `×${item.count}　`}{label(name, item.last)}</span>
