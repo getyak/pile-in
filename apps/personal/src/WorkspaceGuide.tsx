@@ -104,7 +104,7 @@ export function WorkspaceGuide({ data, onTemplate, onDiscover, onLocal, onConnec
     </form> : <p className="kit-guide-saved" data-testid="workspace-guide-completed"><Check size={14} />{t("workdirs.guide.saved")}</p>}
     {error && <p className="im-error" role="alert">{error}</p>}
     <div className="kit-guide-actions">
-      <button type="button" onClick={onTemplate} data-testid="workspace-guide-template"><Bot size={19} /><span>{t("agentprofile.bot.explore")}<small>DSH · Skills · MCP</small></span><ArrowRight size={16} /></button>
+      <button type="button" onClick={onTemplate} data-testid="workspace-guide-template"><Bot size={19} /><span>{t("agentprofile.bot.explore")}<small>{t("agentprofile.bot.templateHint")}</small></span><ArrowRight size={16} /></button>
       <button type="button" onClick={onDiscover} data-testid="workspace-guide-discover"><Search size={19} /><span>{t("workdirs.guide.knowComputer")}<small>{t("workdirs.guide.knowComputerHint")}</small></span><ArrowRight size={16} /></button>
       <button type="button" onClick={onLocal} data-testid="workspace-guide-local"><UserPlus size={19} /><span>{t("workdirs.guide.addLocal")}<small>{t("workdirs.guide.addLocalHint")}</small></span><ArrowRight size={16} /></button>
       <button type="button" onClick={onConnect} data-testid="workspace-guide-connect"><Settings2 size={19} /><span>{t("workdirs.guide.connectPartner")}<small>{t("workdirs.guide.connectPartnerHint")}</small></span><ArrowRight size={16} /></button>

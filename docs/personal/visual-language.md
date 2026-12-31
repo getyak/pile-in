@@ -19,7 +19,7 @@ Tool activity uses compact dashed rows. The collapsed tool trace shows distinct 
 | Agent message | `#ffffff` | Outlined reply |
 | Message outline | `#d3d8dd` | Agent and tool borders |
 | Sidebar | `#f3f5f7` | Quiet navigation material |
-| Hairline | `#e3e8ec` | Pane divider and control border |
+| Hairline | `#d5dce3` | 1 px pane divider and control border |
 | Ink | `#24243a` | Main text and identity |
 | Secondary ink | `#5d6076` | Supporting text |
 | Action | `#3b44ec` | Links, selected ink, the caret and focus |
@@ -32,4 +32,4 @@ Matrix groups share the Matrix chat bubble and composer styles. Incoming group m
 
 Use the system SF/PingFang stack. Body text is 15 px with 1.65–1.7 line height in Agent bubbles; restrained headings and paragraph space support longer Markdown replies. Portrait shape scales with size. Avoid gradients, ornamental dividers and repeated labels. Empty states use one plain symbol and useful next actions.
 
-Dark mode uses blue-gray surfaces with light ink and `#353b42` human bubbles and outlined `#24282d` Agent replies, retaining the same reading hierarchy. Keyboard focus, narrow navigation, reduced motion, increased contrast and persistent test-mode identification remain part of the design.
+Dark mode uses blue-gray surfaces with light ink, `#46525e` pane dividers, `#353b42` human bubbles and outlined `#24282d` Agent replies, retaining the same reading hierarchy. Keyboard focus, narrow navigation, reduced motion, increased contrast and persistent test-mode identification remain part of the design.

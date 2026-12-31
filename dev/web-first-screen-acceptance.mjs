@@ -39,7 +39,7 @@ async function firstScreen({ label, matrixWeb }) {
   });
   const browser = await chromium.launch({ headless: true, ...(process.platform === 'darwin' ? { channel: 'chrome' } : {}) });
   try {
-    const page = await (await browser.newContext({ viewport: viewports[0] })).newPage();
+    const page = await (await browser.newContext({ viewport: viewports[0], colorScheme: 'light' })).newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
@@ -95,6 +95,7 @@ async function firstScreen({ label, matrixWeb }) {
     const connect = page.getByTestId('web-welcome-connect');
     await expect(connect).toBeVisible();
     assert.match(await connect.innerText(), /连接一台电脑/);
+    await expect(connect).not.toContainText('WSL');
     assert.match(await connect.getAttribute('href'), /view=agents/);
     assert.match(await connect.getAttribute('href'), /setup=computer/);
     await expectOfficialWelcomeLink(page.getByTestId('web-welcome-group-open'));
@@ -102,7 +103,16 @@ async function firstScreen({ label, matrixWeb }) {
 
     for (const viewport of viewports) {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      await page.waitForTimeout(150);
+      await page.evaluate(() => document.fonts.ready);
+      const group = page.getByTestId('web-welcome-group-open');
+      await expect(group).toHaveCSS('border-top-width', '1px');
+      await expect(group).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      const targets = ['web-nav-chats', 'web-bot-explore'];
+      if (viewport.width > 760) targets.push('web-chat-filter-unread', 'web-chat-more');
+      for (const id of targets) {
+        const box = await page.getByTestId(id).boundingBox();
+        assert.ok(box && Math.min(box.width, box.height) >= 44, `${id} keeps a 44px target at ${viewport.name}`);
+      }
       const metrics = await page.evaluate(() => {
         const box = testid => document.querySelector(`[data-testid="${testid}"]`)?.getBoundingClientRect().toJSON();
         return {
@@ -114,7 +124,7 @@ async function firstScreen({ label, matrixWeb }) {
         };
       });
       assert.ok(metrics.scrollWidth <= metrics.innerWidth, `${label} ${viewport.name} overflows horizontally: ${JSON.stringify(metrics)}`);
-      assert.ok(metrics.connect && metrics.connect.width > 0 && metrics.connect.height >= 38,
+      assert.ok(metrics.connect && metrics.connect.width > 0 && metrics.connect.height >= 44,
         `${label} ${viewport.name} keeps a usable connect target: ${JSON.stringify(metrics)}`);
       assert.ok(metrics.welcome && metrics.welcome.top >= 0 && metrics.welcome.top < viewport.height,
         `${label} ${viewport.name} keeps the guide above the fold: ${JSON.stringify(metrics)}`);
@@ -129,7 +139,13 @@ async function firstScreen({ label, matrixWeb }) {
     await page.getByTestId('web-nav-chats').press('Enter');
     await expect(page.getByTestId('web-welcome')).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('web-welcome-title');
+    const divider = page.getByTestId('web-welcome-group-open');
+    const lightLine = await divider.evaluate(link => getComputedStyle(link).borderTopColor);
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+    await expect(divider).toHaveCSS('border-top-width', '1px');
+    await expect(divider).not.toHaveCSS('border-top-color', lightLine);
+    await expect(page.getByTestId('web-workspace-nav')).toHaveCSS('border-top-color',
+      await divider.evaluate(link => getComputedStyle(link).borderTopColor));
     await page.screenshot({ path: join(evidence, `${label}-390-dark.png`) });
     await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' });
 
@@ -174,13 +190,14 @@ async function firstScreen({ label, matrixWeb }) {
     await download.click();
     await expect(page.getByTestId('web-mac-help')).toContainText('应用程序');
     const toggle = page.getByTestId('runner-setup-open');
-    assert.match(await toggle.innerText(), /其他电脑与命令行接入/);
+    assert.match(await toggle.innerText(), /更多连接方式/);
     await toggle.click();
     await expect(page.getByTestId('runner-setup')).toBeVisible();
+    await expect(page.getByTestId('runner-platform')).toContainText('WSL 2');
     assert.equal(await toggle.innerText(), '收起接入步骤');
     await toggle.click();
     await expect(page.getByTestId('runner-setup')).toHaveCount(0);
-    assert.match(await toggle.innerText(), /其他电脑与命令行接入/);
+    assert.match(await toggle.innerText(), /更多连接方式/);
     await page.screenshot({ path: join(evidence, `${label}-agents.png`) });
     await page.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 }));
     await page.setViewportSize(viewports[2]);

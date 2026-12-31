@@ -15,7 +15,7 @@ const en = {
   "filter.attentionCount": "Needs attention · {count}",
   "filter.contactsAll": "All contacts",
   "search.agentWork": "Search Agent work",
-  "search.chats": "Search conversations",
+  "search.chats": "Search chats",
   "search.contacts": "Search contacts",
   "search.library": "Search materials or describe what you are looking for",
   "search.approvals": "Search approvals",

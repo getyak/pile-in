@@ -38,7 +38,7 @@ export function BotTemplate({ onClose, onCopy, onModel, onFeedback }: {
   return <Modal title={t("agentprofile.bot.explore")} onClose={onClose} className="im-dialog bot-dialog">
     <article className="bot-template" data-testid="bot-template">
       <header><img src={portrait} width="52" height="52" alt="" /><div><strong>{GUIDE_NAME}</strong>
-        <small>DSH · {botSkills.length} Skills · MCP</small></div></header>
+        <small>{t("agentprofile.bot.templateHint")}</small></div></header>
       <h3>{t("agentprofile.bot.about")}</h3><p>{botIdentity}</p><p>{botRules}</p>
       <details><summary data-testid="bot-skills"><BookOpen />{t("agentprofile.bot.skills")}<small>{botSkills.length}</small></summary>
         {botSkills.map(skill => <details key={skill.name}><summary data-testid={"bot-skill-" + skill.name}>{skill.title}<small>{skill.name}</small></summary><p>{skill.body}</p></details>)}
