@@ -179,6 +179,18 @@ try {
   await expect(returnToLatest).toHaveCount(0);
   await dm.composer.fill('跨日聊天的多行草稿。\n这里还在继续写。\n等我整理完再发。\n最后一行。');
   await expect(row(outgoing)).toBeInViewport({ ratio: 1 });
+  // Reproduce a dismissed reply preview and a growing composer within one frame.
+  // The browser clamps scrollTop while the timeline is tall, then reports that
+  // scroll against its shorter height before ResizeObserver runs.
+  await scroll.evaluate(node => {
+    const height = node.clientHeight;
+    node.style.height = (height + 44) + 'px';
+    void node.scrollTop;
+    node.style.height = (height - 20) + 'px';
+    node.dispatchEvent(new Event('scroll'));
+  });
+  await expect.poll(() => scroll.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight)).toBeLessThanOrEqual(1);
+  await scroll.evaluate(node => node.style.removeProperty('height'));
   await page.setViewportSize({ width: 390, height: 420 });
   const attachments = Array.from({ length: 8 }, (_, index) => ({
     name: `咖啡路线笔记和测试附件交接草稿-${index}.txt`, mimeType: 'text/plain', buffer: Buffer.from('fixture'),
@@ -190,6 +202,10 @@ try {
   await scroll.focus();
   await page.keyboard.press('Home');
   await expect(returnToLatest).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(row(outgoing)).not.toBeInViewport();
+  await expect(returnToLatest).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
   await checkTargets(page, 'web-peer-latest');
   await returnToLatest.press('Enter');
   await expect(scroll).toBeFocused();

@@ -32,10 +32,12 @@ export function WebFriendTimeline({ label, list, follow, children, onLatest }: {
   useI18n();
   const [away, setAway] = useState(false);
   const stream = useRef<HTMLDivElement>(null);
+  const measuredHeight = useRef(0);
   useLayoutEffect(() => {
     const viewport = list.current, content = stream.current;
     if (!viewport || !content) return;
     const resize = new ResizeObserver(() => {
+      measuredHeight.current = viewport.clientHeight;
       if (follow.current) viewport.scrollTop = viewport.scrollHeight;
     });
     resize.observe(viewport);
@@ -46,7 +48,10 @@ export function WebFriendTimeline({ label, list, follow, children, onLatest }: {
     <div className="web-peer-timeline" role="log" aria-label={label} ref={list} tabIndex={0} data-testid="web-peer-timeline"
       onScroll={event => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-        follow.current = scrollHeight - scrollTop - clientHeight < 60;
+        // A composer resize can deliver a clamped scroll before ResizeObserver.
+        // While pinned, discount the space lost to the composer for that event.
+        const height = follow.current ? Math.max(clientHeight, measuredHeight.current) : clientHeight;
+        follow.current = scrollHeight - scrollTop - height < 60;
         setAway(!follow.current);
       }}>
       <div className="web-peer-stream" ref={stream}>{children}</div>
