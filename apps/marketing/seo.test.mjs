@@ -182,17 +182,24 @@ test("each homepage offers one direct action per platform before advanced setup"
     "iphone-install": "https://testflight.apple.com/join/tJZmGNks",
     web: "https://app.pilein.im/app",
   };
+  const headings = {
+    "mac-install": /<h3>macOS<\/h3>/,
+    "iphone-install": /<h3>iPhone<\/h3>/,
+    web: /<h3>(Web|网页版|網頁版|ウェブ版)<\/h3>/,
+  };
   for (const language of pages[0].locales) {
     const html = await readOutput(pagePath(pages[0], language) + "index.html");
     const [clients, setup] = html.split('id="download"')[1].split("</section>")[0].split('<details class="advanced">');
     assert.match(clients, /id="ios-testflight"[\s\S]*iphone-testflight-qr.png/);
     assert.match(clients, /Apple (silicon|芯片|晶片|シリコン)/i);
     assert.match(clients, /iOS 26/);
-    const cards = [...clients.matchAll(/<article\b[^>]*>(.*?)<\/article>/gs)];
+    const cards = clients.match(/<article\b.*?<\/article>/gs) ?? [];
     assert.equal(cards.length, 3);
-    for (const [, card] of cards) assert.equal(card.match(/<a /g)?.length, 1);
     for (const [id, url] of Object.entries(urls)) {
-      assert.ok(clients.includes(`data-testid="marketing-${id}" href="${url}"`), id);
+      const card = cards.find((html) => headings[id].test(html));
+      assert.ok(card, `${language} missing ${id} card`);
+      assert.equal(card.match(/<a /g)?.length, 1);
+      assert.ok(card.includes(`data-testid="marketing-${id}" href="${url}"`), id);
     }
     const primary = html.match(/<a [^>]*data-testid="marketing-primary"[^>]*>/)?.[0];
     assert.ok(primary.includes(`href="${urls["mac-install"]}"`));
