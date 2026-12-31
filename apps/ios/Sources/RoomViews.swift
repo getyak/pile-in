@@ -1596,40 +1596,11 @@ private struct RoomInboxView: View {
 private struct RoomClearInbox: View {
     var body: some View {
         VStack(spacing: 9) {
-            Canvas { context, _ in
-                let ink = Color(red: 0.33, green: 0.31, blue: 0.91)
-                let center = CGPoint(x: 120, y: 76)
-                context.fill(Path(ellipseIn: CGRect(x: 6, y: -32, width: 228, height: 216)),
-                             with: .radialGradient(Gradient(colors: [ink.opacity(0.17), .clear]),
-                                                   center: center, startRadius: 0, endRadius: 108))
-                var trail = Path()
-                trail.move(to: .init(x: 13, y: 107))
-                trail.addCurve(to: .init(x: 75, y: 94), control1: .init(x: 61, y: 150), control2: .init(x: 111, y: 92))
-                trail.addCurve(to: .init(x: 117, y: 76), control1: .init(x: 45, y: 98), control2: .init(x: 91, y: 142))
-                context.stroke(trail, with: .color(RoomTheme.accent.opacity(0.43)),
-                               style: .init(lineWidth: 1.6, lineCap: .round, dash: [3, 5]))
-                func fold(_ points: [CGPoint], _ colors: [Color]) {
-                    var path = Path()
-                    path.addLines(points)
-                    path.closeSubpath()
-                    context.fill(path, with: .linearGradient(Gradient(colors: colors),
-                        startPoint: .init(x: 90, y: 95), endPoint: .init(x: 168, y: 20)))
-                }
-                let tip = CGPoint(x: 173, y: 22)
-                let crease = CGPoint(x: 112, y: 78)
-                fold([.init(x: 74, y: 61), tip, crease], [.init(red: 0.57, green: 0.64, blue: 1), .cyan])
-                fold([crease, tip, .init(x: 111, y: 105)], [Color.indigo, ink])
-                fold([.init(x: 111, y: 105), .init(x: 123, y: 81), .init(x: 137, y: 87)], [.indigo, .white])
-                fold([.init(x: 120, y: 81), tip, .init(x: 156, y: 106)], [ink, .init(red: 0.54, green: 0.59, blue: 1)])
-                for (x, y, r) in [(64.0, 37.0, 5.0), (198, 72, 7), (182, 111, 3)] {
-                    var mark = context.resolve(Image(systemName: "sparkle"))
-                    mark.shading = .color(RoomTheme.accent.opacity(0.6))
-                    context.draw(mark,
-                                 in: CGRect(x: x-r, y: y-r, width: r*2, height: r*2))
-                }
-            }
-            .frame(width: 240, height: 150)
-            .accessibilityHidden(true)
+            Image(systemName: "checkmark.shield")
+                .font(.system(size: 42, weight: .regular))
+                .foregroundStyle(RoomTheme.secondaryText)
+                .frame(height: 72)
+                .accessibilityHidden(true)
             Text("You're all caught up").font(.title3.bold())
             Text("New requests and invitations will appear here.")
                 .font(.subheadline).foregroundStyle(RoomTheme.secondaryText)
