@@ -48,7 +48,7 @@
   max-width: 100%;
   aspect-ratio: 4/3;
   border-radius: 15px;
-  background: linear-gradient(125deg, #e6e7ef, #f5f5fa);
+  background: var(--chat-peer);
 }
 .chat-media audio { display: block; width: min(290px, 100%); }
 .chat-media:is([data-kind=audio], [data-kind=video]) > :is(audio,video) + .chat-media-open { margin-top: 5px; }
@@ -103,7 +103,7 @@
   background: var(--im-incoming, var(--web-incoming, #f2f3f6));
 }
 .mine :is(.friends-media-cards,.friends-image-message) ~ [data-friend-message-body] {
-  margin-inline-start: auto; background: var(--im-outgoing, var(--web-outgoing, #4945de)); color: white;
+  margin-inline-start: auto; background: var(--chat-own); color: white;
 }
 .web-peer-copy:has(.friends-media-cards,.chat-emoji,.friends-image-message) .web-peer-time { color: var(--web-muted); }
 .web-owned-outgoing > .web-user-message:has(> .chat-media, > .chat-album) {
@@ -124,7 +124,7 @@
   padding: 8px 13px;
   border-radius: 16px 16px 6px 16px;
   color: white;
-  background: var(--im-outgoing, var(--web-outgoing));
+  background: var(--chat-own);
 }
 .chat-media[data-compact] img, .chat-media[data-compact] .chat-media-loading { max-height: 58px; max-width: 84px; border-radius: 8px; }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { Check, ChevronDown, Globe } from "lucide-react";
+import { Check, ChevronDown, Globe, ShieldQuestion } from "lucide-react";
 import { dateTimeFormat } from "@agentstudio/i18n";
 import { api, key } from "./api";
 import { useI18n } from "./use-i18n";
@@ -119,14 +119,17 @@ export function WebApprovalCard({ decision, busy, onDecide, inHistory }: {
   } catch { /* Show the complete preview if the summary cannot be read. */ }
   const pending = decision.state === "pending";
   const automatic = decision.decision?.basis?.startsWith("web_");
-  const status = decision.state === "cancelled" ? t("approvals.status.cancelled") :
+  const status = decision.state === "sending" ? t("approvals.decision.heading.sending") :
+    decision.state === "unknown" ? t("approvals.decision.heading.unknown") :
+    decision.state === "cancelled" ? t("approvals.status.cancelled") :
     decision.decision?.choice !== "approve" ? t("approvals.status.rejected") :
     automatic ? t("approvals.web.autoReceipt") : duration === "web_always" ? t("approvals.web.always") :
     duration === "web_hour" ? t("approvals.web.hour") : t("approvals.status.approved");
   const execution = decision.facts?.execution ?? decision.actionState;
-  return <section className="web-approval-card" data-testid="personal-decision" data-decision-id={decision.id}>
-    <div><Globe size={16} /><strong>{t(`approvals.web.${tool}`)}</strong>
-      {!pending && <small>{status}{execution === "failed" ? " · " + t("approvals.receipt.failed") :
+  return <section className="web-approval-card" data-testid="personal-decision" data-decision-id={decision.id} data-state={decision.state}>
+    <div>{pending ? <ShieldQuestion size={16} aria-hidden="true" /> : <Globe size={16} aria-hidden="true" />}
+      <strong>{t(`approvals.web.${tool}`)}</strong>
+      {pending ? <small>{t("approvals.status.pending")}</small> : <small>{status}{execution === "failed" ? " · " + t("approvals.receipt.failed") :
         execution === "completed" ? " · " + t("approvals.receipt.completed") : ""}</small>}</div>
     {pending && <>
       <p>{tool === "web_search" ? t("approvals.web.charge") : tool === "web_fetch" ? t("approvals.web.anonymous") : t("approvals.web.exa")}</p>

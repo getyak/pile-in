@@ -148,9 +148,9 @@ header:is([data-group-header], :has(.im-direct-actions)):has(details[open]) { po
 [data-group-message] .matrix-avatar-spacer { flex-basis: var(--group-avatar); }
 [data-group-message] :is(.web-peer-bubble, .im-peer-bubble, .im-bubble, .web-user-message, .web-agent-reply > .prose):not(:has(.friends-media-cards, .chat-media, .chat-emoji, .friends-image-message)) {
   padding: 8px 14px;
-  border-radius: 17px;
+  border-radius: var(--reply-radius, 17px);
   border-end-start-radius: var(--group-start, 17px);
-  border-end-end-radius: var(--group-end, 17px);
+  border-end-end-radius: var(--group-end, var(--reply-radius, 17px));
   font-size: 15px;
   line-height: 1.7;
 }

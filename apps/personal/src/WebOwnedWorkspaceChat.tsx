@@ -545,9 +545,10 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   function replyContent(message: OwnedWorkspaceThread["messages"][number]) {
     const sender = authors.get(message.id);
     const profile = sender?.profile;
+    const kind = sender?.contact.kind ?? message.groupAuthor?.kind ?? (isGroup ? undefined : "agent");
     const bubble = <div key={message.id} data-testid="web-owned-chat-message" data-message-id={message.id} data-author={message.role}
-      className="web-message web-agent-reply" tabIndex={-1}>
-      {sender && <div className="group-message-sender" dir="auto">{sender.contact.name}</div>}
+      className="web-message web-agent-reply" data-speaker={kind} tabIndex={-1}>
+      {sender && <div className="group-message-sender" dir="auto">{sender.contact.name}{kind === "agent" && <> <span>Agent</span></>}</div>}
       {files.cards(message)}
       <RichText text={sender?.body ?? message.text} />
       {actions(message)}

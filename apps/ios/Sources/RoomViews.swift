@@ -207,7 +207,7 @@ struct RoomRootView: View {
                     }
                 }
             }
-            Tab("Agents", systemImage: "sparkles", value: RoomTab.agents) {
+            Tab("Agents", systemImage: "terminal", value: RoomTab.agents) {
                 NavigationStack(path: $agentPath) {
                     RoomAgentList(store: store, openChat: showChat, welcome: welcome)
                         .toolbar {
@@ -1279,7 +1279,7 @@ private struct RoomAgentList: View {
                         RoomDirectoryPlaceholder()
                             .listRowBackground(Color.clear)
                     } else if filter != RoomAgentDirectoryFilter() {
-                        RoomEmptyView(title: "No matching Agents", symbol: "sparkles",
+                        RoomEmptyView(title: "No matching Agents", symbol: "terminal",
                                       detail: "Try a different search or filter.")
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
@@ -1292,7 +1292,7 @@ private struct RoomAgentList: View {
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     } else {
-                        RoomEmptyView(title: "No matching Agents", symbol: "sparkles",
+                        RoomEmptyView(title: "No matching Agents", symbol: "terminal",
                                       detail: "Try a different search or filter.")
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
@@ -1513,7 +1513,7 @@ private struct RoomInboxView: View {
             if hasInvitations {
                 Button(action: showAgentInvitations) {
                     HStack(spacing: 13) {
-                        RoomRequestGlyph(symbol: "sparkles", tint: RoomTheme.accent)
+                        RoomRequestGlyph(symbol: "terminal", tint: RoomTheme.accent)
                         Text("Agent invitations").font(.headline)
                         Spacer()
                         if invitationCount > 0 { RoomChatUnreadIndicator(count: invitationCount) }
@@ -2704,11 +2704,12 @@ enum RoomTheme {
     static let primaryButtonTint = adaptive(light: 0x433BC4, dark: 0x5350B3)
     static let actionFill = adaptive(light: 0x433BC4, dark: 0xB8B4FF)
     static let onAccent = adaptive(light: 0xFFFFFF, dark: 0x1B1938)
-    static let outgoing = adaptive(light: 0xE2E4FF, dark: 0x32375D)
-    static let outgoingOutline = adaptive(light: 0xCFD2F0, dark: 0x4C527B)
+    static let outgoing = adaptive(light: 0xDFE3E7, dark: 0x40474E)
+    static let agentBubble = adaptive(light: 0xFFFFFF, dark: 0x24282D)
+    static let chatLine = adaptive(light: 0xCDD2D7, dark: 0x525A63)
     static let incomingOutline = adaptive(light: 0xE1E4EE, dark: 0x34384A)
-    static let incomingBubble = adaptive(light: 0xFFFFFF, dark: 0x24283A)
-    static let chatBackground = adaptive(light: 0xF4F5FB, dark: 0x0D0F18)
+    static let incomingBubble = adaptive(light: 0xEFF1F3, dark: 0x353B42)
+    static let chatBackground = adaptive(light: 0xFFFFFF, dark: 0x15181B)
     static let attention = adaptive(light: 0xA26000, dark: 0xF5C36B)
     /// De-emphasised text in the chat timeline. The system secondary colour lands near 3.3:1 on
     /// the light chat background; this pair clears 4.5:1 on the background, the bubble and the

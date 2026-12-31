@@ -131,11 +131,14 @@ button.web-peer-identity:hover { background: var(--web-hover); }
 /* Bubbles follow the Mac chat: a neutral gray for others, the owner's fill for me. */
 .web-peer-bubble {
   padding: 8px 12px;
-  border-radius: 18px 18px 18px 7px;
-  background: var(--web-incoming);
+  border-radius: var(--reply-radius, 17px);
+  border-end-start-radius: 7px;
+  background: var(--reply-fill, var(--chat-peer));
+  border: var(--reply-line, 0);
+  font-weight: var(--reply-weight, 500);
   overflow-wrap: anywhere;
 }
-.web-peer-message.mine .web-peer-bubble { border-radius: 18px 18px 7px 18px; background: var(--web-outgoing); color: #fff; }
+.web-peer-message.mine .web-peer-bubble { border-radius: 18px 18px 7px 18px; background: var(--chat-own); color: #fff; }
 /* A run reads as one block: every junction squares both of its corners, so only the run's outer corners stay
    round and the last bubble keeps its tail. */
 .web-peer-message[data-connected] .web-peer-bubble { border-start-start-radius: 8px; border-start-end-radius: 8px; }

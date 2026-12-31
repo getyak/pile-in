@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { activeLocale, intlTag, t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { ArrowUpRight, ChevronRight, Laptop, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Laptop, Loader2, RefreshCw, Users } from "lucide-react";
 import { api } from "./api";
 import { Avatar } from "./ContactAvatar";
 import type { DiscoveredContact, HostDiscoveryResult } from "./discovery-types";
@@ -76,7 +76,7 @@ export function HostDiscovery({ onOpenContact, onPrepareRoles, onConnect, refres
       {(suggestedConfigured.length > 0 || (expanded && remainingConfigured.length > 0)) && <div className="im-discovery-configured" data-testid="im-discovery-configured"><h4>{t("discovery.savedConnections")}</h4>{suggestedConfigured.map(contact => row(contact, t("discovery.status.savedConnection")))}{expanded && remainingConfigured.map(contact => row(contact, t("discovery.status.savedConnection")))}</div>}
       {!data.readyContacts.length && !configured.length && <p className="im-discovery-empty" data-testid="im-discovery-empty">{data.agents.length ? t("discovery.empty.installed") : t("discovery.empty.none")}</p>}
       {remainingCount > 0 && <button type="button" className="im-text-button im-discovery-more" data-testid="im-discovery-more" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t("approvals.value.collapse") : t("discovery.more", { count: remainingCount })}</button>}
-      {data.canPrepareRoles && <div className="im-discovery-prepare"><div><Sparkles size={16} /><div><strong>{t("discovery.prepare.title")}</strong><p>{t("discovery.prepare.detail")}</p></div></div><button type="button" className="im-secondary" data-testid="im-discovery-prepare" onClick={onPrepareRoles} disabled={disabled}>{t("discovery.prepare.start")}<ChevronRight size={14} /></button></div>}
+      {data.canPrepareRoles && <div className="im-discovery-prepare"><div><Users size={16} /><div><strong>{t("discovery.prepare.title")}</strong><p>{t("discovery.prepare.detail")}</p></div></div><button type="button" className="im-secondary" data-testid="im-discovery-prepare" onClick={onPrepareRoles} disabled={disabled}>{t("discovery.prepare.start")}<ChevronRight size={14} /></button></div>}
       <div className="im-discovery-footer"><span>{loading ? t("discovery.footer.checking") : error ? t("discovery.footer.lastCheck") : t("discovery.footer.checkedAt")} {sampledTime(data.sampledAt)}</span><button type="button" className="im-text-button" data-testid="im-discovery-connect" onClick={onConnect}>{t("discovery.manageConnections")}<ArrowUpRight size={12} /></button></div>
       <details className="im-discovery-details"><summary data-testid="im-discovery-details">{t("discovery.details")}</summary>
         {inventory.length > 0 && <ul>{inventory.map(agent => <li key={agent.id}><strong>{agent.name}</strong><span>{t(stateIds[agent.state])}{agent.version ? ` · ${agent.version}` : ""}</span></li>)}</ul>}

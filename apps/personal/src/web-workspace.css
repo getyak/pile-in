@@ -680,7 +680,8 @@
   max-width: 86%;
   padding: 10px 16px;
   border-radius: 18px 18px 7px 18px;
-  background: var(--web-outgoing);
+  background: var(--chat-own);
+  font-weight: 500;
   color: #fff;
 }
 .web-user-message p { display: flow-root; margin: 0; white-space: pre-wrap; }
@@ -777,10 +778,16 @@
 .web-reply-meta .web-icon-button { width: 29px; height: 29px; }
 .web-reply-name { display: block; color: var(--web-muted); font-size: 12px; font-weight: 600; }
 /* Agent replies read as neutral gray bubbles, with the sender above them. */
+.web-agent-reply > .prose {
+  padding: 8px 14px;
+  border-radius: var(--reply-radius, 17px);
+  border-end-start-radius: 7px;
+  border: var(--reply-line, 0);
+  background: var(--reply-fill, var(--chat-peer));
+  font-weight: var(--reply-weight, 500);
+}
 .web-agent-reply .prose {
-  padding: 10px 16px;
-  border-radius: 18px 18px 18px 7px;
-  background: var(--web-incoming);
+  color: var(--chat-ink);
   font-size: 15px;
   line-height: 1.65;
 }

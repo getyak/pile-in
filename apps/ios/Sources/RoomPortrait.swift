@@ -97,7 +97,7 @@ struct RoomAvatar: View {
                                           ?? content.request.flatMap { store?.cachedPortrait($0) },
                                       isProfile: isProfile)
                 } else {
-                    symbol("sparkle")
+                    symbol("terminal")
                 }
             case .group:
                 groupPortrait
@@ -109,7 +109,7 @@ struct RoomAvatar: View {
         .clipShape(shape)
         .overlay {
             if kind == .agent && !isProfile {
-                Circle().strokeBorder(RoomTheme.accent.opacity(0.35), lineWidth: max(1, size * 0.035))
+                Circle().strokeBorder(RoomTheme.chatLine, lineWidth: 1)
                     .accessibilityHidden(true)
             }
         }

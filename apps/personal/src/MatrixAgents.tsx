@@ -586,7 +586,7 @@ export function MatrixAgentChat({ target, groupTitle, owner, callerAccount, call
         {call.state !== "succeeded" && <p className="matrix-agent-delivery" data-approval-state={call.state ?? undefined} role="status">
           {callDeliveryText(call)}
         </p>}
-        {call.result && <ChatBubble incoming label={t("matrixagents.chat.replyLabel", { name: call.agentName })} testId="im-message" messageId={`${call.id}-reply`} contactId={targetKey}
+        {call.result && <ChatBubble incoming author="agent" label={t("matrixagents.chat.replyLabel", { name: call.agentName })} testId="im-message" messageId={`${call.id}-reply`} contactId={targetKey}
           avatar={<button type="button" className="im-peer-message-contact" data-testid="matrix-agent-message-profile"
             aria-label={t("matrixagents.chat.viewProfile", { name: call.agentName })} aria-haspopup="dialog" onClick={event => setProfileAnchor(event.currentTarget)}>{portrait}</button>}
           actions={<MessageTools><CopyMessageButton messageId={call.id + "/reply"} text={call.result} onError={setCopyError} onCopied={() => setCopyError("")} /></MessageTools>}>

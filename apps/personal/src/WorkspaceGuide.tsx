@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
-import { ArrowRight, Check, Monitor, Search, Settings2, Sparkles, UserPlus, Users } from "lucide-react";
+import { ArrowRight, Check, Monitor, Search, Settings2, Bot, UserPlus, Users } from "lucide-react";
 import guidePortrait from "@agentstudio/brand/assets/pile-in-bot.svg?no-inline";
 import { api, key } from "./api";
 import type { Bootstrap } from "./types";
@@ -48,7 +48,7 @@ export function OfficialWelcomeInvitation({ welcome, onOpen }: {
   useI18n();
   if (!welcome || !welcome.room.joined && welcome.phase !== "failed") return null;
   const { room, phase, retry } = welcome;
-  return <ChatBubble incoming label={GUIDE_NAME} testId="workspace-official-welcome">
+  return <ChatBubble incoming author="agent" label={GUIDE_NAME} testId="workspace-official-welcome">
     <p>{room.joined
       ? room.cardSent ? t("workdirs.guide.welcomeAdded", { group: t("timeline.officialGroupName") }) : t("workdirs.guide.welcomeInside", { group: t("timeline.officialGroupName") })
       : t("workdirs.guide.welcomeFailed", { group: t("timeline.officialGroupName") })}</p>
@@ -104,11 +104,11 @@ export function WorkspaceGuide({ data, onTemplate, onDiscover, onLocal, onConnec
     </form> : <p className="kit-guide-saved" data-testid="workspace-guide-completed"><Check size={14} />{t("workdirs.guide.saved")}</p>}
     {error && <p className="im-error" role="alert">{error}</p>}
     <div className="kit-guide-actions">
-      <button type="button" onClick={onTemplate} data-testid="workspace-guide-template"><Sparkles size={19} /><span>{t("agentprofile.bot.explore")}<small>DSH · Skills · MCP</small></span><ArrowRight size={16} /></button>
+      <button type="button" onClick={onTemplate} data-testid="workspace-guide-template"><Bot size={19} /><span>{t("agentprofile.bot.explore")}<small>DSH · Skills · MCP</small></span><ArrowRight size={16} /></button>
       <button type="button" onClick={onDiscover} data-testid="workspace-guide-discover"><Search size={19} /><span>{t("workdirs.guide.knowComputer")}<small>{t("workdirs.guide.knowComputerHint")}</small></span><ArrowRight size={16} /></button>
       <button type="button" onClick={onLocal} data-testid="workspace-guide-local"><UserPlus size={19} /><span>{t("workdirs.guide.addLocal")}<small>{t("workdirs.guide.addLocalHint")}</small></span><ArrowRight size={16} /></button>
       <button type="button" onClick={onConnect} data-testid="workspace-guide-connect"><Settings2 size={19} /><span>{t("workdirs.guide.connectPartner")}<small>{t("workdirs.guide.connectPartnerHint")}</small></span><ArrowRight size={16} /></button>
-      <button type="button" onClick={onRoles} data-testid="workspace-guide-roles"><Sparkles size={19} /><span>{t("workdirs.guide.prepareRoles")}<small>{t("workdirs.guide.prepareRolesHint")}</small></span><ArrowRight size={16} /></button>
+      <button type="button" onClick={onRoles} data-testid="workspace-guide-roles"><Bot size={19} /><span>{t("workdirs.guide.prepareRoles")}<small>{t("workdirs.guide.prepareRolesHint")}</small></span><ArrowRight size={16} /></button>
       {onWorkspaces && <button type="button" onClick={onWorkspaces} data-testid="im-owned-workspaces-open"><Monitor size={19} /><span>{t("profile.home.workspaceName")}<small>{t("workdirs.guide.workspacesHint")}</small></span><ArrowRight size={16} /></button>}
       <button type="button" onClick={onSetup} data-testid="workspace-guide-setup"><Users size={19} /><span>{t("workdirs.guide.setup")}<small>{t("workdirs.guide.setupHint")}</small></span><ArrowRight size={16} /></button>
     </div>

@@ -8,7 +8,7 @@
   --friends-mark: #17664f;
   --friends-mark-surface: #f2fbf6;
   display: flex; gap: 12px; align-items: center; min-width: 0; padding: 14px;
-  background: linear-gradient(108deg, color-mix(in srgb, var(--friends-mark) 12%, var(--im-paper, white)), var(--im-paper, white));
+  background: var(--chat-peer, var(--im-paper, white));
 }
 .friends-share-hero { min-height: 92px; border-bottom: 1px solid var(--friends-border); }
 .friends-share-hero > div, .friends-agent-identity-copy { min-width: 0; overflow-wrap: anywhere; }

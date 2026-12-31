@@ -2,7 +2,7 @@ import { noticeText } from "./workspace-feedback";
 import { Modal } from "./Modal";
 export { Modal } from "./Modal";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Download, FileText, Loader2, ShieldCheck, Trash2 } from "lucide-react";
+import { Download, FileText, History, Loader2, ShieldCheck, ShieldQuestion, Trash2 } from "lucide-react";
 import { api, key, RequestError } from "./api";
 import { desktopBridge } from "./native";
 import { RichText } from "./Markdown";
@@ -523,9 +523,10 @@ export function DecisionView({
       className={`decision${pending ? " decision-pending" : ""}`}
       data-testid="personal-decision"
       data-decision-id={decision.id}
+      data-state={decision.state}
     >
       <div className="decision-heading">
-        <span className="decision-dot" />
+        {pending ? <ShieldQuestion size={16} aria-hidden="true" /> : <History size={16} aria-hidden="true" />}
         <strong>{heading}</strong>
       </div>
       <h3>{decision.title}</h3>

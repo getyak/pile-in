@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Loader2, Sparkles } from "lucide-react";
+import { Check, ChevronRight, Loader2, Bot } from "lucide-react";
 import { activeLocale, t, type MessageId } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 import { api, key } from "./api";
@@ -70,7 +70,7 @@ export function AgentOnboarding({ contacts, onClose, onAdopted, onRefresh }: { c
   const active = running(job), shownSources = context?.sources.filter(s => s.kind === "group" || s.kind === "role").slice(0, 12) || [];
   return <Modal title={t("agentprofile.onboarding.title")} className="im-dialog im-onboarding-dialog" onClose={onClose}>
     <div className="im-form" data-testid="im-onboarding">
-      <div className="im-onboarding-intro"><span className="im-onboarding-mark"><Sparkles size={23} /></span><div><h2>{t("agentprofile.onboarding.introTitle")}</h2><p>{t("agentprofile.onboarding.introBody")}</p></div></div>
+      <div className="im-onboarding-intro"><span className="im-onboarding-mark"><Bot size={23} /></span><div><h2>{t("agentprofile.onboarding.introTitle")}</h2><p>{t("agentprofile.onboarding.introBody")}</p></div></div>
       {loading && <p role="status">{t("agentprofile.onboarding.loading")}</p>}
       {!active && (job?.status !== "completed" || editing) && <>
         <label>{t("agentprofile.onboarding.agentLabel")}<select data-testid="im-onboarding-agent" value={agentId} disabled={Boolean(busy)} onChange={e => { setAgentId(e.target.value); setConfiguration({ modelMode: "follow", thinking: "follow" }); }}>

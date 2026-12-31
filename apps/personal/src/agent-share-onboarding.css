@@ -37,14 +37,14 @@
   .im-conversation-start[data-share-avatar="float"] > .im-avatar { animation: share-card-float 1.75s .35s ease-in-out 2; }
   [data-share-avatar="pulse"] .agent-share-identity > .im-avatar,
   .im-conversation-start[data-share-avatar="pulse"] > .im-avatar { animation: share-card-breathe 1.75s .35s ease-in-out 2; }
-  [data-share-cue="glow"] .share-onboarding-cue { animation: share-card-glow .9s .45s ease-out 2; }
+  [data-share-cue="glow"] .share-onboarding-cue { animation: share-card-outline .9s .45s ease-out 2; }
 }
 
 @keyframes share-card-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes share-card-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes share-card-float { 50% { transform: translateY(-4px); } }
 @keyframes share-card-breathe { 50% { transform: scale(1.06); } }
-@keyframes share-card-glow {
-  0%, 100% { box-shadow: 0 0 0 0 transparent; }
-  45% { box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 32%, transparent); }
+/* Older invitations request a glow. Keep the cue on the button edge. */
+@keyframes share-card-outline {
+  45% { outline: 1px solid currentColor; outline-offset: -4px; }
 }

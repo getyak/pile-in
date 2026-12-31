@@ -5,7 +5,7 @@ import { t } from "@agentstudio/i18n";
 import { useI18n } from "./use-i18n";
 
 export function ChatBubble({ className = "", author, incoming, label, testId, contactId, messageId, group, streaming, avatar, byline, children, actions, reactions }: {
-  className?: string; author?: string; incoming: boolean; label: string; testId?: string; contactId?: string; messageId?: string; group?: boolean; streaming?: boolean;
+  className?: string; author?: "agent" | "user" | "human" | "tool"; incoming: boolean; label: string; testId?: string; contactId?: string; messageId?: string; group?: boolean; streaming?: boolean;
   avatar?: ReactNode; byline?: ReactNode; children: ReactNode; actions?: ReactNode; reactions?: ReactNode;
 }) {
   const bubble = <div className="im-bubble" data-testid="im-message-content">{children}</div>;

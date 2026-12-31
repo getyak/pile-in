@@ -12,7 +12,7 @@ import { MessageActions, ForwardDraft } from "./MessageActions";
 import type { FederatedRemoteAgentCard } from "./federated-agent-contract";
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowDown, ArrowLeft, ChevronRight, Copy, Ellipsis, LockKeyhole, MessageCircle, Reply, Sparkles, UserPlus, Users } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronRight, Copy, Ellipsis, LockKeyhole, MessageCircle, Reply, Bot, UserPlus, Users } from "lucide-react";
 import { t, type MessageId } from "@agentstudio/i18n";
 import { isMatrixInvitation, isMatrixOutgoingRequest, matrixAgentCardBody, matrixContactCardBody, matrixReactionEmoji, type MatrixCommand, type MatrixMessage, type MatrixReactionEmoji, type MatrixRoomSummary, type MatrixSnapshot } from "./matrix-contract";
 import type { PersonalDesktopBridge } from "./desktop-contract";
@@ -253,7 +253,7 @@ function MatrixPreviewNames({ names, open }: { names: string[]; open?(): void })
   useI18n();
   if (!names.length) return null;
   return <section className="matrix-agent-preview" data-testid="matrix-contact-agent-preview" aria-label={t("matrixconversations.preview.sharedAgents")}>
-    <div className="matrix-agent-preview-header"><Sparkles size={16} aria-hidden="true" /><strong>{t("matrixconversations.preview.sharedAgents")}</strong>
+    <div className="matrix-agent-preview-header"><Bot size={16} aria-hidden="true" /><strong>{t("matrixconversations.preview.sharedAgents")}</strong>
       {open && <button type="button" className="friends-text" data-testid="matrix-contact-agent-preview-open" onClick={open}>{t("webworkspace.empty.viewAgents")}</button>}</div>
     <ul>{names.map(name => <li key={name} dir="auto">{name}</li>)}</ul>
   </section>;
@@ -306,7 +306,7 @@ export function MatrixContactCard({ room, account, deviceId, act, bridge, onChat
               room={room} account={account} deviceId={deviceId} act={act} />
             <button className="matrix-contact-agent-link" type="button" data-testid="matrix-contact-agent-directory"
               onClick={() => { setMoreOpen(false); onAgents(); }}>
-              <Sparkles size={15} aria-hidden="true" />{t("matrixconversations.action.sharingAndEncryption")}<ChevronRight size={15} aria-hidden="true" />
+              <Bot size={15} aria-hidden="true" />{t("matrixconversations.action.sharingAndEncryption")}<ChevronRight size={15} aria-hidden="true" />
             </button>
           </Popover.Content>
         </Popover.Root>
@@ -838,7 +838,7 @@ function MatrixChatMessage({ message, room, mxid, ownName, continued, failedAgen
         isGroup ? message.text : <GroupInvitationMessage text={message.text} />}</p>
     </ChatWebLink>;
   return <article className={`im-peer-message ${isGroup ? "matrix-group-message" : "matrix-direct-message"} ${mine ? "mine" : ""} ${continued ? "continued" : ""}`}
-    data-group-message={isGroup ? (mine ? "out" : "in") : undefined} data-testid="matrix-message" data-message-id={message.id} tabIndex={-1} data-continued={continued || undefined}>
+    data-group-message={isGroup ? (mine ? "out" : "in") : undefined} data-testid="matrix-message" data-author={agent ? "agent" : mine ? "user" : "human"} data-message-id={message.id} tabIndex={-1} data-continued={continued || undefined}>
     {continued ? <span className="matrix-avatar-spacer" aria-hidden="true" /> : !mine && !agent && onOpenContact ?
       <button type="button" className="im-peer-message-contact" data-testid="matrix-message-contact"
         aria-label={t("matrixconversations.message.contactInfo", { name: senderName })} aria-haspopup="dialog" onClick={event => onOpenContact(event.currentTarget)}><Avatar contact={portrait} size="small" /></button> :
@@ -1148,7 +1148,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
         })} />
       {contact && <div className="im-header-actions">
         <button className="im-text-button matrix-chat-agents-trigger" type="button" data-testid="matrix-contact-agents-open" aria-haspopup="dialog"
-          onClick={() => setContactDetailsOpen("agents")}><Sparkles size={15} aria-hidden="true" />Agent</button>
+          onClick={() => setContactDetailsOpen("agents")}><Bot size={15} aria-hidden="true" />Agent</button>
         {verificationRequest && <button className="im-text-button matrix-chat-verify-request" type="button" aria-haspopup="dialog" data-testid="matrix-verify-request"
           onClick={() => setContactDetailsOpen("chat")}>{verificationRequest}</button>}
         <button className="im-icon" type="button" aria-label={t("matrixconversations.chat.details")} title={t("matrixconversations.chat.details")} aria-haspopup="dialog"
@@ -1157,7 +1157,7 @@ export function MatrixChat({ roomId, room, official, mxid, deviceId, ownName, ow
       {canSend && isGroup && <WebConversationOptions inHeader title={name}
         requests={chatTimeline.groupRoster?.requests.length} groupActions={[
           { id: "matrix-group-info-open", label: t("timeline.search.groupInfo"), icon: <Users size={16} />, open: () => setGroupInfo(true) },
-          { id: "matrix-group-agent-open", label: t("matrixconversations.agent.groupLabel"), icon: <Sparkles size={16} />, open: () => setGroupAgentsOpen(true) },
+          { id: "matrix-group-agent-open", label: t("matrixconversations.agent.groupLabel"), icon: <Bot size={16} />, open: () => setGroupAgentsOpen(true) },
         ]} />}
     </header>
     {groupInfo && isGroup && room && canSend && <MatrixGroupInfo official={official} room={room} own={mxid} roster={chatTimeline.groupRoster}

@@ -942,17 +942,11 @@ kbd {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: var(--attention);
-  font-size: 10px;
+  color: var(--chat-muted, var(--secondary));
+  font-size: 13px;
 }
-.decision-dot {
-  display: inline-block;
-  background: #b58a38;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
+.decision-heading svg { flex: none; }
+.decision-heading strong { font-weight: 600; }
 .decision h3 {
   font-size: 16px;
   line-height: 1.65;

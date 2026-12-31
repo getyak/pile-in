@@ -213,3 +213,7 @@ CI 只收集焦点检查的截图和焦点揭示审计的报告、截图，排�
 ### Live replies and send receipts
 
 Use a managed evidence directory for `AGENTROOM_EVIDENCE_DIR` and build the personal renderer first. Run `node dev/group-live-replies-acceptance.mjs` to hold three synthetic runs, interleave two replies, settle them in reverse order and silence one participant. The browser checks both desktop and narrow reduced-motion rendering, draft isolation and reply identity. `node dev/personal-pending-send-acceptance.mjs` uses `AGENTSTUDIO_CONVERSATION_EVIDENCE_DIR` and holds a committed response while sending the next message. Run `dev/live-conversation-acceptance.mjs` for direct Pi streaming and `dev/timeline-order-acceptance.mjs` for scroll and late publication.
+
+### 聊天消息与工具状态
+
+构建个人工作区后运行 `node dev/chat-role-acceptance.mjs`。可用 `AGENTROOM_PERSONAL_STATIC_DIR` 和 `AGENTROOM_EVIDENCE_DIR` 分别指定构建与证据目录。合成群聊在 375 和 1180 像素宽度下检查浅色与深色模式、发送者身份、工具失败状态和审批预览。检验 0.5 秒辨认目标时，可随机展示截图 500 毫秒后隐藏，请参与者辨认本人、好友、Agent、工具状态及待决定的请求。分别记录各类的正确率。自动化只验证可见线索和交互。

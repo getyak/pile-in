@@ -211,11 +211,11 @@ export function OwnerAgentActivity({ bridge, account, friendNames, initialConver
           <ol className="owner-activity-turns">
             {turns.map(turn => <li key={turn.id} className="owner-activity-turn">
               <time dateTime={turn.createdAt}>{displayTime(turn.createdAt)}</time>
-              <ChatBubble incoming label={friend} testId="im-message" messageId={turn.id}>
+              <ChatBubble incoming author="human" label={friend} testId="im-message" messageId={turn.id}>
                 <strong>{friend}</strong>
                 <RichText text={turn.prompt} />
               </ChatBubble>
-              {turn.reply ? <ChatBubble incoming label={agent} testId="im-message" messageId={`${turn.id}-reply`}>
+              {turn.reply ? <ChatBubble incoming author="agent" label={agent} testId="im-message" messageId={`${turn.id}-reply`}>
                 <strong>{agent}</strong>
                 <RichText text={turn.reply} />
               </ChatBubble> : <p className="owner-activity-call-state" data-state={turn.state}>

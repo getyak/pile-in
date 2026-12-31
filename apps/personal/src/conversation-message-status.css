@@ -7,10 +7,10 @@
   max-inline-size: min(100%, 29rem);
   margin-inline-end: auto;
   padding: 9px 11px;
-  border: 1px solid var(--pile-line);
-  border-radius: 11px 11px 11px 3px;
-  background: var(--pile-paper);
-  color: var(--pile-ink);
+  border: 1px dashed var(--chat-line);
+  border-radius: 6px;
+  background: var(--chat-agent);
+  color: var(--chat-ink);
   font-size: 13px;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -22,21 +22,22 @@
   width: 25px;
   height: 25px;
   border-radius: 7px;
-  color: var(--pile-muted);
-  background: var(--pile-incoming);
+  color: var(--chat-muted);
+  background: var(--chat-peer);
 }
+.conversation-agent-activity:is([data-status="waiting-input"], [data-status="failed"]) { border-style: solid; }
 .conversation-agent-activity[data-status="failed"] .conversation-agent-activity-icon { color: var(--pile-danger); }
 .conversation-agent-activity-content { min-inline-size: 0; }
 .conversation-agent-activity-name {
   display: block;
   margin-block-end: 1px;
-  color: var(--pile-muted);
+  color: var(--chat-muted);
   font-size: 11px;
 }
 .conversation-agent-activity strong { font-weight: 600; }
 .conversation-agent-activity p {
   margin: 2px 0 0;
-  color: var(--pile-muted);
+  color: var(--chat-muted);
   font-size: 12px;
 }
 .conversation-status-action,
@@ -70,8 +71,8 @@
   margin-top: 4px;
   padding: 3px 6px;
   border-radius: 4px;
-  background: var(--pile-incoming);
-  color: var(--pile-ink);
+  background: var(--chat-peer);
+  color: var(--chat-ink);
   font: 11px/1.5 ui-monospace, monospace;
 }
 .conversation-agent-activity .conversation-agent-activity-error { color: var(--pile-danger); }

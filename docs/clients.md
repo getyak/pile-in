@@ -323,7 +323,7 @@ The existing native window and traffic lights remain. Closing hides it while wor
 | Automatic group portrait / member tiles | `im-group-avatar-editor`, `im-group-avatar-preview`, `im-group-avatar-collage`, `im-group-member-avatar` |
 | Group motif / color | `im-group-motif-<room\|spark\|code\|compass\|leaf\|coffee>`, `im-group-color-<teal\|blue\|violet\|orange\|rose>` |
 | Conversation / contact information / create group | `im-main`, `im-chat-info`, `im-promote-group`, `im-back` |
-| Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
+| Messages / content / actions / running state | `im-timeline`, `im-message` (`data-contact-id`, timeline `data-author` of `user`, `human`, `agent` or `tool`), `im-message-content`, `im-message-actions`, `im-reply-message`, `im-run-status` |
 | Hand a saved MCP outcome back to the Agent that requested it | `im-continue-with-result` under the result message of a settled MCP run (completed, failed or blocked) in a direct chat with that local Agent; the label differs for a failure, and the message names the tool |
 | Group messages | `im-self-avatar` beside the outgoing bubble, with no sender or owner badge. Incoming speakers keep their names; in desktop and Web groups their name and avatar open the member card (local groups use `group-message-sender-contact` for the speaker name). |
 | Saved tool responses | Open `im-results`, then `im-execution-toggle` for `im-receipt-summary` and `im-receipt-raw-toggle`. No `im-open-receipt` link in chat. |
@@ -429,7 +429,8 @@ The shared reader, connection preferences and decision cards retain these IDs:
 | Exact tool or message preview | `personal-decision-preview-open`, `personal-decision-preview` |
 | Readable MCP tool name / readback plan | `personal-decision-tool`, `personal-decision-readback` |
 | Readable arguments. Each value longer than 240 characters has one toggle that keeps focus and its `aria-controls` target when expanding or collapsing | `personal-decision-scope`, `personal-decision-value-expand`, `personal-decision-value-collapse` |
-| Inline decision (same `data-decision-id` as inbox) | `im-inline-decision` |
+| Inline decision (same `data-decision-id` as inbox) | `im-inline-decision`, `personal-decision` (`data-state` records the decision separately from execution) |
+| Tool activity and disclosure | `dsh-trace`, `dsh-trace-summary`, `dsh-evidence` |
 | Repeat authorization disclosure | `personal-decision-reuse-summary` |
 | Exact conversation authorization / status / revoke | `personal-decision-approve-conversation`, `personal-decision-grant`, `personal-decision-revoke` |
 | Original application instruction / real native opener when available | `personal-decision-original`, `personal-decision-open-original` |

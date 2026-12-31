@@ -3,8 +3,9 @@
 .agent-conversation .web-message.im-message { min-width: 0; max-width: min(680px, 86%); }
 .agent-conversation .web-message.incoming .im-bubble {
   padding: 8px 14px;
-  background: var(--im-incoming, color-mix(in srgb, var(--web-ink) 6%, var(--web-panel)));
-  border-radius: 17px 17px 17px 7px;
+  background: var(--chat-agent);
+  border: 1px solid var(--chat-line);
+  border-radius: 10px 10px 10px 7px;
 }
 .agent-conversation .web-message.outgoing { padding: 8px 14px; border-radius: 17px 17px 7px; }
 .agent-conversation .web-message .im-bubble { min-width: 0; overflow-wrap: anywhere; }
@@ -18,8 +19,8 @@
 .agent-notice { display: block; color: var(--im-muted, var(--web-muted)); text-align: center; margin-block: 14px; font-size: 12px; }
 .agent-tool-card {
   display: grid; gap: 10px; max-width: 35rem; min-width: 0;
-  margin: 6px 0 16px; padding: 15px 16px; border-radius: 16px;
-  background: var(--im-paper, var(--web-panel)); border: 1px solid var(--im-line, var(--web-line));
+  margin: 6px 0 16px; padding: 15px 16px; border-radius: 10px;
+  background: var(--chat-agent); border: 1px solid var(--chat-line);
   overflow-wrap: anywhere; font-size: 14px; line-height: 1.5;
 }
 .agent-tool-card small { color: var(--im-muted, var(--web-muted)); font-size: 12px; }
@@ -30,7 +31,7 @@
   color: inherit; border: 0; background: var(--im-hover, var(--web-bg)); padding: 8px 14px;
   border-radius: 10px; font: inherit; cursor: pointer;
 }
-.agent-tool-card .agent-tool-confirm { color: white; background: var(--im-outgoing, var(--web-filled, var(--web-accent))); }
+.agent-tool-card .agent-tool-confirm { color: white; background: var(--chat-own); }
 .agent-tool-card button:disabled { opacity: .55; cursor: default; }
 .agent-tool-card a { color: var(--im-blue, var(--web-accent)); }
 .agent-conversation .web-message { position: relative; }
@@ -72,7 +73,7 @@
 @keyframes im-writing-pulse { 0%, 100% { opacity: .42; } 50% { opacity: 1; } }
 .im-writing:not(.im-group-message):not(:has(+ .im-streaming)) .im-bubble::after {
   content: ""; position: absolute; inset-inline-end: 5px; bottom: 7px; border-radius: 50%;
-  width: 5px; height: 5px; background: var(--im-blue, currentColor); animation: im-writing-pulse 1.3s ease-in-out infinite;
+  width: 5px; height: 5px; background: var(--chat-muted); animation: im-writing-pulse 1.3s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .im-writing:not(.im-group-message):not(:has(+ .im-streaming)) .im-bubble::after { animation: none; }

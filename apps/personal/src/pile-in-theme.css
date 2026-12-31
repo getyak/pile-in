@@ -15,6 +15,12 @@
   --pile-lime: #d5ef63;
   --pile-peach: #ffad90;
   --pile-incoming: #f1eee8;
+  --chat-own: #3c4249;
+  --chat-peer: #eff1f3;
+  --chat-agent: #fff;
+  --chat-line: #d3d8dd;
+  --chat-muted: #535d67;
+  --chat-ink: #252a30;
   --pile-danger: #a13c33;
 }
 
@@ -33,6 +39,31 @@
     --pile-fill: #4548ad;
     --pile-lilac: #393453;
     --pile-incoming: #303045;
+    --chat-own: #505860;
+    --chat-peer: #353b42;
+    --chat-agent: #24282d;
+    --chat-line: #525a63;
+    --chat-muted: #b9c1c9;
+    --chat-ink: #f2f4f6;
     --pile-danger: #ffaba0;
   }
+}
+
+@media (prefers-contrast: more) {
+  :is(.im-app, .web-workspace-page, .friends-page) {
+    --chat-line: var(--chat-ink);
+    --chat-muted: var(--chat-ink);
+    --chat-own: #272b30;
+  }
+}
+
+/* Direction describes ownership. A group can also contain a reply by my Agent. */
+.im-message[data-author="agent"],
+.im-peer-message[data-author="agent"],
+.web-peer-message[data-agent-id],
+.web-agent-reply[data-speaker="agent"] {
+  --reply-fill: var(--chat-agent);
+  --reply-line: 1px solid var(--chat-line);
+  --reply-radius: 10px;
+  --reply-weight: 400;
 }

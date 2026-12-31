@@ -47,14 +47,20 @@
 .im-app .dsh-primary:disabled { opacity: .6; }
 .im-app .dsh-switch { display: flex; gap: 3px; padding: 7px 9px; border-radius: 8px; color: var(--im-muted); font-size: 12px; background: transparent; }
 .dsh-switch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14ch; }
-.dsh-trace { font-size: 12px; color: var(--im-muted); margin-bottom: 7px; text-align: start; }
-.dsh-trace summary, .dsh-evidence summary { cursor: pointer; }
+.dsh-trace {
+  margin-bottom: 9px; padding: 5px 9px; border: 1px dashed var(--chat-line); border-radius: 6px;
+  background: var(--chat-peer); color: var(--chat-muted); font-size: 12px; line-height: 1.6; text-align: start;
+}
+.dsh-trace summary, .dsh-evidence summary { cursor: pointer; font-weight: 550; }
+.dsh-trace summary svg { margin-inline-end: 5px; vertical-align: -2px; }
+.dsh-states { display: inline-flex; flex-wrap: wrap; max-width: 100%; margin-inline-start: 8px; gap: 2px 10px; color: var(--chat-ink); overflow-wrap: anywhere; }
+.dsh-trace[open] summary { border-bottom: 1px solid var(--chat-line); padding-bottom: 4px; }
 .dsh-evidence summary { color: var(--im-muted); font-size: 13px; }
 .dsh-evidence summary code { margin-inline-start: 10px; font-size: 12px; overflow-wrap: anywhere; }
 .dsh-evidence[open] summary { margin-bottom: 10px; }
 .dsh-trace div { display: flex; gap: 16px; justify-content: space-between; padding-top: 4px; }
 .dsh-trace code { overflow-wrap: anywhere; }
-.dsh-trace span { white-space: nowrap; }
+.dsh-trace div span { text-align: end; font-weight: 550; }
 @media (max-width: 620px) {
   .dsh-form { padding: 0 15px; }
   .dsh-switch span { max-width: 8ch; }

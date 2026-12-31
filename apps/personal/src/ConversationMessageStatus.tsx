@@ -1,4 +1,4 @@
-import { CircleAlert, CircleHelp, Clock3, Ellipsis, KeyRound } from "lucide-react";
+import { CircleAlert, CircleHelp, Clock3, KeyRound, LoaderCircle, Pause, ScanSearch, Square } from "lucide-react";
 import { t } from "@agentstudio/i18n";
 import { agentActivityPresentation, type AgentExecutionState } from "./conversation-status";
 import { useI18n } from "./use-i18n";
@@ -20,10 +20,10 @@ const activityIcon = {
   "waiting-login": KeyRound,
   "waiting-agent": Clock3,
   "waiting-input": CircleHelp,
-  running: Ellipsis,
-  verifying: Ellipsis,
-  stopping: null,
-  stopped: null,
+  running: LoaderCircle,
+  verifying: ScanSearch,
+  stopping: Pause,
+  stopped: Square,
   failed: CircleAlert,
   "needs-check": CircleHelp,
 };

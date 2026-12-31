@@ -97,6 +97,7 @@ jobs:
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/model-picker" node dev/model-picker-acceptance.mjs
           node dev/contact-picker-acceptance.mjs
           node dev/group-im-acceptance.mjs
+          AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/chat-roles" node dev/chat-role-acceptance.mjs
           AGENTROOM_EVIDENCE_DIR="$RUNNER_TEMP/agent-work" node dev/agent-work-acceptance.mjs
           node dev/group-avatar-acceptance.mjs
           node dev/agent-profile-ui-acceptance.mjs
