@@ -111,7 +111,7 @@ export type FederatedRoomAgents = {
   showAllFriendProfiles?: boolean;
   ready: boolean; cards: FederatedRemoteAgentCard[]; candidates: FederatedAgentCandidate[];
   shared: FederatedAgentDirectorySnapshot | null; outgoing: FederatedOutgoingCall[];
-  requests: FederatedOwnerRequest[]; grants: FederatedOwnerGrant[];
+  requests: FederatedOwnerRequest[]; grants: (FederatedOwnerGrant & { agentId: string; requesterMxid: string })[];
   artifacts: FederatedArtifactDraft[];
   workspaceEdits?: FederatedWorkspaceEdit[];
   identityRequests: AgentIdentityRequest[]; identityOutbox: AgentIdentityOutbox[];

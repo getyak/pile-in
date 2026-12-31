@@ -2,28 +2,97 @@ import { useEffect, useState } from 'react';
 import { t } from '@agentstudio/i18n';
 import { api, key } from './api';
 import { useI18n } from './use-i18n';
-import { Modal } from './ConversationPanels';
+import { Modal } from './Modal';
+import { PermissionHeader } from './PermissionHeader';
 import type { CapabilityRequest, Contact, OwnerCollaboration } from './types';
 
-export function OwnerPermissionReview({ requestId, contacts, onClose, onChanged, onResolved }: {
-  requestId: string; contacts: Contact[]; onClose: () => void; onChanged: () => Promise<unknown>; onResolved?: (message: string) => void;
+type OwnerScopeProps = {
+  requestId: string; contacts: Contact[]; onChanged: () => Promise<unknown>; onResolved?: (message: string) => void;
+};
+const access = (capability: string) => capability === 'artifact_read' ? 'read' :
+  capability === 'artifact_write' ? 'write' : capability === 'participant' ? 'participant' : 'review';
+const stateLabel = (state: string) => t(state === 'approved' ? 'approvals.status.approved' :
+  state === 'rejected' ? 'approvals.status.rejected' : state === 'revoked' ? 'approvals.status.revoked' : 'approvals.status.pending');
+
+// The timeline contains a redacted summary. Only fetch the private scope after the owner opens it.
+export function InlinePermissionReview({ summary, label, ...props }: OwnerScopeProps & {
+  summary?: CapabilityRequest; label: string;
 }) {
   useI18n();
-  const [request, setRequest] = useState<CapabilityRequest | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const load = async () => setRequest(await api<CapabilityRequest>(`/capability-requests/${requestId}`));
-  useEffect(() => { let live = true; void api<CapabilityRequest>(`/capability-requests/${requestId}`).then(value => live && setRequest(value)).catch(e => live && setError(e.message)); return () => { live = false; }; }, [requestId]);
+  const [open, setOpen] = useState(false);
+  const actor = props.contacts.find(person => person.id === summary?.requestedBy)?.name;
+  return <div data-testid="artifact-permission-card">
+    {open ? <OwnerScope {...props} onCollapse={() => setOpen(false)} /> :
+      <div className="permission-sheet">
+        {summary && <PermissionHeader actor={actor || summary.requestedBy} access={access(summary.capability)}
+          target={t('creation.owner.permissionTitle')} status={stateLabel(summary.state)} />}
+        <div className="permission-actions">
+          <button type="button" data-testid="artifact-permission-review" onClick={() => setOpen(true)}>{label}</button>
+        </div>
+      </div>}
+  </div>;
+}
+
+export function OwnerPermissionReview({ onClose, ...props }: OwnerScopeProps & { onClose: () => void }) {
+  useI18n();
+  return <Modal title={t('creation.owner.permissionTitle')} onClose={onClose}>
+    <OwnerScope key={props.requestId} {...props} />
+  </Modal>;
+}
+
+function OwnerScope({ requestId, contacts, onChanged, onResolved, onCollapse }: OwnerScopeProps & { onCollapse?: () => void }) {
+  useI18n();
+  const [request, setRequest] = useState<CapabilityRequest>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const path = `/capability-requests/${requestId}`;
+  useEffect(() => {
+    let live = true;
+    void api<CapabilityRequest>(path).then(value => live && setRequest(value)).catch(e => live && setError(e.message));
+    return () => { live = false; };
+  }, [path]);
   const name = (id: string) => id === 'self' ? t('creation.scope.you') : contacts.find(item => item.id === id)?.name || id;
-  const decide = async (choice: string) => {
-    if (!request) return;
+  const decide = async (choice: 'approve' | 'reject' | 'revoke') => {
+    if (!request || busy) return;
     setBusy(true);
+    setError('');
     try {
-      await api(`/capability-requests/${requestId}/${choice === 'revoke' ? 'revoke' : 'decision'}`, { ...(choice === 'revoke' ? {} : { choice }), version: request.version, clientId: key() });
+      const result = await api<CapabilityRequest>(`${path}/${choice === 'revoke' ? 'revoke' : 'decision'}`, {
+        ...(choice === 'revoke' ? {} : { choice }), version: request.version, clientId: key(),
+      });
+      setRequest(result);
       onResolved?.(choice === 'revoke' ? t('creation.owner.revoked') : choice === 'approve' ? t('creation.owner.approved') : t('creation.owner.rejected'));
-      const refreshes = await Promise.allSettled([load(), onChanged()]);
-      if (refreshes.some(result => result.status === 'rejected')) setError(t('creation.owner.savedRefreshFailed'));
+      try { await onChanged(); } catch { setError(t('creation.owner.savedRefreshFailed')); }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  return <Modal title={t('creation.owner.permissionTitle')} onClose={onClose}><div className="artifact-records" data-testid="artifact-owner-permission"><p>{t('creation.owner.permissionIntro')}</p>{error && <p className="im-error" role="alert">{error}</p>}{request && <><strong>{name(request.requestedBy)} · {request.capability} · {request.state}</strong><p>{request.reason}</p><dl><dt>{t('creation.owner.artifactAndVersion')}</dt><dd>{t('creation.owner.artifactValue', { artifact: request.artifactId || t('creation.owner.currentArtifact'), revision: request.revisionId || t('creation.owner.noRevision') })}</dd><dt>{t('creation.owner.fileScope')}</dt><dd>{request.paths.join(t('creation.listSeparator'))}</dd><dt>{t('creation.owner.executor')}</dt><dd>{name(request.contactId)}</dd><dt>{t('creation.owner.audience')}</dt><dd data-testid="artifact-permission-audience">{request.audienceIds.map(name).join(t('creation.listSeparator'))}</dd></dl><p>{request.workId ? t('creation.owner.workOnlyNote') : t('creation.owner.readGrantNote')}</p>{request.state === 'pending' && <footer>{['approve', 'reject'].map(choice => <button type="button" key={choice} className={choice === 'approve' ? 'im-primary' : 'im-secondary'} disabled={busy} data-testid={`artifact-permission-${choice}`} onClick={() => void decide(choice)}>{choice === 'approve' ? t('creation.owner.approveScope') : t('creation.owner.denyScope')}</button>)}</footer>}{request.state === 'approved' && request.workId && <button type="button" className="im-secondary" disabled={busy} data-testid="artifact-permission-revoke" onClick={() => void decide('revoke')}>{t('creation.owner.revokeAndStop')}</button>}</>}</div></Modal>;
+  return <section className="permission-sheet" data-testid="artifact-owner-permission" aria-busy={busy}>
+    {request && <>
+      <PermissionHeader actor={name(request.requestedBy)} access={access(request.capability)}
+        target={<bdi>{t('creation.owner.artifactValue', { artifact: request.artifactId || t('creation.owner.currentArtifact'), revision: request.revisionId || t('creation.owner.noRevision') })}</bdi>}
+        status={busy ? t('approvals.decision.recording') : stateLabel(request.state)} />
+      <p>{t('creation.owner.permissionIntro')}</p>
+      <div dir="auto">{request.reason}</div>
+      <dl className="decision-scope">
+        <div><dt>{t('creation.owner.fileScope')}</dt><dd>{request.paths.map(path => <div key={path}><bdi>{path}</bdi></div>)}</dd></div>
+        <div><dt>{t('creation.owner.executor')}</dt><dd>{name(request.contactId)}</dd></div>
+        <div><dt>{t('creation.owner.audience')}</dt><dd data-testid="artifact-permission-audience">{request.audienceIds.map(name).join(t('creation.listSeparator'))}</dd></div>
+      </dl>
+      <p>{request.workId ? t('creation.owner.workOnlyNote') : t('creation.owner.readGrantNote')}</p>
+    </>}
+    {!request && !error && <p role="status">{t('common.loading')}</p>}
+    {error && <p className="friends-error" role="alert">{error}</p>}
+    {(onCollapse || request?.state === 'pending' || request?.state === 'approved' && request.workId) && <div className="permission-footer">
+      {onCollapse && <button type="button" className="im-text-button" data-testid="artifact-permission-close" onClick={onCollapse}>{t('common.close')}</button>}
+      <div className="permission-actions">
+        {request?.state === 'pending' && <>
+          <button type="button" disabled={busy} data-testid="artifact-permission-reject" onClick={() => void decide('reject')}>{t('approvals.sheet.deny')}</button>
+          <button type="button" className="permission-primary" disabled={busy} data-testid="artifact-permission-approve" onClick={() => void decide('approve')}>{t('approvals.sheet.approve')}</button>
+        </>}
+        {request?.state === 'approved' && request.workId && <button type="button" disabled={busy} data-testid="artifact-permission-revoke"
+          onClick={() => void decide('revoke')}>{t('creation.owner.revokeAndStop')}</button>}
+      </div>
+    </div>}
+  </section>;
 }
 
 export function OwnerWorkReview({ workId, contacts, onClose, onChanged }: { workId: string; contacts: Contact[]; onClose: () => void; onChanged: () => Promise<unknown> }) {

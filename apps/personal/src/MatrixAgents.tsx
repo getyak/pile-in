@@ -164,12 +164,9 @@ export function MatrixAgents({ roomId, act, bridge, onOpenAgent, onImported, dir
             data-testid={`matrix-agent-identity-${choice}`} onClick={() => void perform({ action: "agent-identity-review", roomId, proposalId: proposal.id, version: proposal.version, choice })}>
             {choice === "approve" ? t("approvals.relationship.acceptChange") : t("approvals.relationship.rejectChange")}</button>)}</div>}
       </details>)}
-      {view.grants.map(grant => {
-        const request = view.requests.find(item => item.grantId === grant.id);
-        return <MatrixGrantCard key={grant.id} grant={grant} pending={pending} requester={request?.requesterMxid}
-          agentName={view.candidates.find(candidate => candidate.agentId === request?.agentId)?.name ?? request?.agentId}
-          revoke={() => void perform({ action: "agent-revoke", roomId, grantId: grant.id, version: grant.version })} />;
-      })}
+      {view.grants.map(grant => <MatrixGrantCard key={grant.id} grant={grant} pending={pending} requester={grant.requesterMxid}
+        agentName={view.candidates.find(candidate => candidate.agentId === grant.agentId)?.name ?? grant.agentId}
+        revoke={() => void perform({ action: "agent-revoke", roomId, grantId: grant.id, version: grant.version })} />)}
       {view.artifacts.filter(draft => draft.state !== "dismissed").map(draft => <MatrixArtifactCard key={draft.id} draft={draft} pending={pending}
         review={decision => void perform({ action: "agent-artifact-review", roomId, draftId: draft.id, version: draft.version, decision })} />)}
       {view.workspaceEdits?.map(draft => <MatrixWorkspaceEditCard key={`${draft.id}:${draft.version}`} draft={draft} pending={pending}
@@ -261,12 +258,12 @@ function WorkspaceReadScope({ files }: { files?: WorkspaceReference[] }) {
 }
 
 function MatrixGrantCard({ grant, pending, requester, agentName, revoke }: {
-  grant: FederatedOwnerGrant; pending: boolean; requester?: string; agentName?: string; revoke(): void;
+  grant: FederatedOwnerGrant; pending: boolean; requester: string; agentName: string; revoke(): void;
 }) {
   useI18n();
   return <article className="permission-sheet" data-testid="matrix-agent-grant" aria-busy={pending}>
-    <PermissionHeader actor={requester ?? t("approvals.sender.unknown")} access="chat"
-      target={<bdi>{agentName ?? grant.id}</bdi>} status={durationLabel(grant.duration)} />
+    <PermissionHeader actor={requester} access="chat"
+      target={<bdi>{agentName}</bdi>} status={durationLabel(grant.duration)} />
     <small>{grant.expiresAt ? t("matrixagents.grant.validUntil", { date: new Date(grant.expiresAt).toLocaleString() }) : t("matrixagents.grant.validIndefinitely")}{t("connections.run.separator")}{t("matrixagents.grant.usesLeft", { count: grant.usesRemaining })}</small>
     <WorkspaceReadScope files={grant.workspaceFiles} />
     <div className="permission-footer">
@@ -321,9 +318,9 @@ export function MatrixWorkspaceEditCard({ draft, pending, preview, review }: {
     finally { setLoading(false); }
   }
 
-  return <article className="friends-card" data-testid="matrix-agent-workspace-edit">
-    <strong className="matrix-agent-text">{draft.path}</strong>
-    <small>{draft.agentName}{t("connections.run.separator")}{t("matrixagents.workspace.callAction", { requester: draft.requesterMxid })}{t("connections.run.separator")}{t("matrixagents.workspace.basedOn", { revision: draft.baseRevision })}</small>
+  return <article className="permission-sheet" data-testid="matrix-agent-workspace-edit" aria-busy={pending}>
+    <PermissionHeader actor={draft.agentName} access="write" target={<bdi>{draft.path}</bdi>} />
+    <small>{t("matrixagents.workspace.callAction", { requester: draft.requesterMxid })}{t("connections.run.separator")}{t("matrixagents.workspace.basedOn", { revision: draft.baseRevision })}</small>
     {draft.state === "applied" ? <small>{t("matrixagents.workspace.savedAs", { revision: draft.appliedRevision ?? "" })}</small> : <>
       {draft.state === "conflict" && <p role="status" data-testid="matrix-agent-workspace-edit-conflict">
         {draft.currentRevision ? t("matrixagents.workspace.fileMovedOn", { revision: draft.currentRevision }) : t("matrixagents.workspace.revisionChanged")}{t("matrixagents.workspace.keepCurrent")}
@@ -338,10 +335,13 @@ export function MatrixWorkspaceEditCard({ draft, pending, preview, review }: {
           {patch.added.length > 0 && <div><small>{t("matrixagents.workspace.replacementExcerpt")}</small><pre>{patch.added.join("\n")}</pre></div>}
         </div>}
       </details>
-      <div className="friends-actions">
-        {draft.state === "proposed" && <button type="button" className="friends-button primary" data-testid="matrix-agent-workspace-edit-apply"
-          disabled={pending || !patch} onClick={() => review("apply")}>{t("matrixagents.workspace.applyChanges")}</button>}
-        <button type="button" className="friends-text" data-testid="matrix-agent-workspace-edit-dismiss" disabled={pending} onClick={() => review("dismiss")}>{t("matrixagents.artifact.ignore")}</button>
+      <div className="permission-footer">
+        <div className="permission-actions">
+          <button type="button" data-testid="matrix-agent-workspace-edit-dismiss" disabled={pending}
+            onClick={() => review("dismiss")}>{t("matrixagents.artifact.ignore")}</button>
+          {draft.state === "proposed" && <button type="button" className="permission-primary" data-testid="matrix-agent-workspace-edit-apply"
+            disabled={pending || !patch} onClick={() => review("apply")}>{t("matrixagents.workspace.applyChanges")}</button>}
+        </div>
       </div>
     </>}
   </article>;

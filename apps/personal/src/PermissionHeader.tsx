@@ -1,10 +1,10 @@
-import { Eye, FilePenLine, MessageCircle, ShieldQuestion } from "lucide-react";
+import { Eye, FilePenLine, MessageCircle, ShieldQuestion, UserPlus } from "lucide-react";
 import type { ReactNode } from "react";
 import { useI18n } from "./use-i18n";
 import "./permission-sheet.css";
 
 const icons = {
-  read: Eye, write: FilePenLine, mayWrite: ShieldQuestion, declaredRead: Eye,
+  read: Eye, write: FilePenLine, participant: UserPlus, mayWrite: ShieldQuestion, declaredRead: Eye,
   chat: MessageCircle, requestChat: MessageCircle, review: ShieldQuestion,
 };
 

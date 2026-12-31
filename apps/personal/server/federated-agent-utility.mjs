@@ -984,7 +984,9 @@ export class FederatedAgentUtility {
     const requests = this.#deviceRequests(owner, scope, channel, contextRoomId);
     const grants = this.store.list('agent_call_grant').filter(grant => grant.scope.roomId === contextRoomId &&
       this.#matchesDeviceRequest(owner, scope, channel, grant))
-      .map(grant => grantView(this.host.permissions.getGrant(grant.id)))
+      // A live grant can outlast the 100 most recent requests in this view.
+      .map(grant => ({ ...grantView(this.host.permissions.getGrant(grant.id)),
+        agentId: grant.scope.agentId, requesterMxid: grant.scope.callerMxid }))
       .filter(grant => grant.status === 'active' || (grant.status === 'exhausted' && grant.activeCount > 0));
     const matchesRequest = this.#reviewScope(owner, scope, channel, groupRoomId);
     const artifacts = this.host.artifactDrafts?.list(matchesRequest) ?? [];
@@ -1036,12 +1038,10 @@ export class FederatedAgentUtility {
     });
     const reviews = [], grants = [], artifacts = [], workspaceEdits = [];
     for (const [channelRoomId, view] of scoped) {
-      const name = agentId => candidates.find(agent => agent.agentId === agentId)?.name ?? 'Agent';
-      const byGrant = new Map(view.requests.filter(request => request.grantId).map(request => [request.grantId, request]));
+      const name = agentId => candidates.find(agent => agent.agentId === agentId)?.name ?? agentId;
       for (const request of view.requests) if (request.state === 'pending') reviews.push({ channelRoomId, agentName: name(request.agentId), request });
       for (const grant of view.grants) {
-        const request = byGrant.get(grant.id);
-        grants.push({ channelRoomId, agentName: name(request.agentId), requesterMxid: request.requesterMxid, grant });
+        grants.push({ channelRoomId, agentName: name(grant.agentId), requesterMxid: grant.requesterMxid, grant });
       }
       for (const draft of view.artifacts) if (draft.state !== 'dismissed') artifacts.push({ channelRoomId, draft });
       for (const draft of view.workspaceEdits) workspaceEdits.push({ channelRoomId, draft });

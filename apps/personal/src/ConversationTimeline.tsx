@@ -19,7 +19,7 @@ import { agentPair, connectionAvatar, messageSender, pairTitle } from "./AgentDi
 import { canContinueCodexChat, runLabel, runRecovery } from "./ConversationDetails";
 import { conversationRows, type ConversationRow, type PendingConversationMessage } from "./conversation-rows";
 import { CreationTimelineCard } from "./CreationCard";
-import { OwnerPermissionReview, OwnerWorkReview } from "./ArtifactOwnerReview";
+import { OwnerWorkReview } from "./ArtifactOwnerReview";
 import { canDraftToFriend } from "./friend-draft-handoff";
 import { RichText } from "./Markdown";
 import { DecisionView } from "./ConversationPanels";
@@ -122,7 +122,7 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
   useLayoutEffect(() => { windowStart.current = firstKey ? { threadId: thread.id, key: firstKey } : undefined; }, [thread.id, firstKey]);
   const pendingJump = useRef<{ id: string; threadId: string; timeline: HTMLElement } | null>(null);
   const prependAnchor = useRef<{ top: number; row: HTMLElement; timeline: HTMLElement } | null>(null);
-  const [review, setReview] = useState<{ threadId: string; kind: "work" | "permission"; id: string }>();
+  const [review, setReview] = useState<{ threadId: string; kind: "work"; id: string }>();
   const currentReview = review?.threadId === thread.id ? review : undefined;
   const messagesById = useMemo(() => new Map(thread.messages.map(message => [message.id, message])), [thread.messages]);
   useLayoutEffect(() => {
@@ -510,8 +510,6 @@ export function ConversationTimeline({ planDrafts, onChatTools, directTitles, th
         {row.type === "message" && thread.joins?.filter(item => item.afterId === row.message.id).map(item => joinNotice(item))}
       </div>;
     })}
-    {creation && currentReview?.kind === "permission" && <OwnerPermissionReview key={currentReview.id} requestId={currentReview.id}
-      contacts={contacts} onClose={() => setReview(undefined)} onChanged={creation.refresh} />}
     {creation && currentReview?.kind === "work" && <OwnerWorkReview key={currentReview.id} workId={currentReview.id}
       contacts={contacts} onClose={() => setReview(undefined)} onChanged={creation.refresh} />}
   </MessageActions>;
