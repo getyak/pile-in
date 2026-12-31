@@ -85,7 +85,7 @@ const historyKey = (sourceId: string, agentId: string, threadId: string) => JSON
 const persistedHistoryKey = (sourceId: string, agentId: string, threadId: string) => "owned/" + historyKey(sourceId, agentId, threadId);
 const workspaceHistoryLimit = 24;
 
-export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, group, avatarMembers, roster, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
+export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sourceId, sourceName, agentId, initialThreadId, initialTitle, initialDirectory, accountKind, avatarMembers, roster, appearance, indexedVersion, desktopToolbar, localControls, returnToInbox, excerptTargets, onClose, onSessionChanged, onConversationReady }: {
   actorCode: string;
   sourceId: string;
   sourceName?: string;
@@ -95,7 +95,7 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   indexedVersion?: string;
   initialTitle?: string;
   initialDirectory?: string;
-  group?: boolean;
+  accountKind?: import("./web-agent-api").OwnedThreadIndexEntry["accountKind"];
   avatarMembers?: string[];
   roster?: import("./web-agent-api").OwnedThreadIndexEntry["groupMembers"];
   appearance?: SyncedAgentAppearance | null;
@@ -156,7 +156,8 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
     visibleThread.messages.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   }
   const [replyTarget, setReplyTarget] = useState<ReplyTarget>();
-  const isGroup = group ?? indexed?.accountKind === "group";
+  const conversationKind = accountKind ?? indexed?.accountKind;
+  const isGroup = conversationKind === "group";
   const groupMembers = (avatarMembers ?? indexed?.avatarMembers)?.map(code => friendPersonPortrait(code === actorCode ? "self" : code));
   const localGroup = localControls?.group;
   const memberDialog = useRef<HTMLDialogElement>(null);
@@ -545,7 +546,9 @@ export function WebOwnedWorkspaceChat({ onFeedback, deviceDraft, actorCode, sour
   function replyContent(message: OwnedWorkspaceThread["messages"][number]) {
     const sender = authors.get(message.id);
     const profile = sender?.profile;
-    const kind = sender?.contact.kind ?? message.groupAuthor?.kind ?? (isGroup ? undefined : "agent");
+    // Synced direct chats use "assistant" for every reply, including replies from people.
+    const kind = isGroup ? sender?.contact.kind ?? message.groupAuthor?.kind
+      : conversationKind === "human" ? "human" : "agent";
     const bubble = <div key={message.id} data-testid="web-owned-chat-message" data-message-id={message.id} data-author={message.role}
       className="web-message web-agent-reply" data-speaker={kind} tabIndex={-1}>
       {sender && <div className="group-message-sender" dir="auto">{sender.contact.name}{kind === "agent" && <> <span>Agent</span></>}</div>}

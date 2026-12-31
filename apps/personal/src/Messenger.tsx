@@ -3014,7 +3014,7 @@ function Messenger() {
           onBack: () => { pendingReadOpen.current = undefined; setMobileDetail(false); } }} />
       : screen === "chats" && ownedWorkspaceChat && ownedWorkspaceActor ? <DesktopOwnedConversation
         key={JSON.stringify([ownedWorkspaceAccount, ownedWorkspaceChat.sourceId, ownedWorkspaceChat.agentId, ownedWorkspaceChat.threadId])}
-        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} group={ownedWorkspaceEntry?.accountKind === "group"} avatarMembers={ownedWorkspaceEntry?.avatarMembers} roster={ownedWorkspaceEntry?.groupMembers}
+        actorCode={ownedWorkspaceActor} chat={ownedWorkspaceChat} toolbar={focusControl} accountKind={ownedWorkspaceEntry?.accountKind} avatarMembers={ownedWorkspaceEntry?.avatarMembers} roster={ownedWorkspaceEntry?.groupMembers}
         localControls={executionThread ? {
           files: execution && friendsState?.localOwnedWorkspaceId && localAccountIM ? {
             id: execution.id, sourceId: friendsState.localOwnedWorkspaceId, thread: executionDetail, preview: setSource,

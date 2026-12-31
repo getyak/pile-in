@@ -32,6 +32,7 @@ try {
     { id: 'thr_codex', agentId: 'agent_codex', title: 'Codex', appearance: { color: 'violet', icon: 'auto', avatar: null, avatarAgent: 'codex' } },
     { id: 'thr_synced', agentId: 'agent_synced', title: 'Offline Agent', historyVersion: 'synced' },
     { id: 'thr_claude', agentId: 'agent_claude', title: 'Claude Code' },
+    { id: 'thr_human', agentId: 'dialog', accountKind: 'human', title: '林岚' },
   ];
   await page.addInitScript(rows => {
     const sourceId = 'workspace_book';
@@ -189,9 +190,14 @@ try {
   const total = page.getByTestId('im-unread-total');
   await expect(agentRow.getByTestId('im-chat-preview')).toContainText('资料助手 的历史消息');
   await expect(total).toHaveText('1');
+  await row('thr_human').click();
+  const reply = pane.getByTestId('web-owned-chat-message');
+  await expect(reply).toHaveText('林岚 的历史消息');
+  await expect(reply).toHaveAttribute('data-speaker', 'human');
   await page.evaluate(() => { document.hasFocus = () => false; });
   await agentRow.click();
-  await expect(pane.getByTestId('web-owned-chat-message').last()).toBeInViewport();
+  await expect(reply.last()).toBeInViewport();
+  await expect(reply.last()).toHaveAttribute('data-speaker', 'agent');
   const checkAfterPaint = () => page.evaluate(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.agentReadAttempts.length)))));
   assert.equal(await checkAfterPaint(), 0);

@@ -11,7 +11,7 @@ export function ChatBubble({ className = "", author, incoming, label, testId, co
   const bubble = <div className="im-bubble" data-testid="im-message-content">{children}</div>;
   return <article className={`im-message ${className} ${incoming ? "incoming" : "outgoing"} ${group ? "im-group-message" : ""} ${streaming ? "im-streaming" : ""}`}
     data-group-message={group ? (incoming ? "in" : "out") : undefined}
-    aria-label={label} data-author={author} data-testid={testId} data-contact-id={contactId} data-message-id={messageId} tabIndex={-1}>
+    aria-label={label} data-author={author ?? (incoming ? undefined : "user")} data-testid={testId} data-contact-id={contactId} data-message-id={messageId} tabIndex={-1}>
     {avatar}
     {reactions || byline ? <div className="im-bubble-stack">
       {byline}
