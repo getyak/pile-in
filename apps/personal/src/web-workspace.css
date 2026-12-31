@@ -1,6 +1,11 @@
 @import "./pile-in-theme.css";
 @import "./web-friend-thread.css";
 
+.im-app, .web-workspace-page { --web-gutter: clamp(16px, 3vw, 28px); }
+@media (max-width: 760px) {
+  .im-app, .web-workspace-page { --web-gutter: 12px; }
+}
+
 /* The Web workspace shares the Mac surfaces: a neutral chrome, a quiet list
    material and an opaque reading surface. Warm paper tones stay on the brand
    pages; here they would fight the hairline borders and the gray bubbles. */
@@ -8,12 +13,10 @@
   --pile-canvas: #ffffff;
   --pile-paper: #ffffff;
   --pile-sidebar: #f3f5f7;
-  --pile-line: #e3e8ec;
   --pile-incoming: #f2f2f2;
   --web-bg: var(--pile-canvas);
   --web-panel: var(--pile-paper);
   --web-sidebar: var(--pile-sidebar);
-  --web-chrome: color-mix(in srgb, var(--web-sidebar) 86%, var(--web-line));
   --web-line: var(--pile-line);
   --web-well: color-mix(in srgb, var(--web-ink) 5%, transparent);
   --web-incoming: var(--pile-incoming);
@@ -59,7 +62,6 @@
     --pile-canvas: #1d232a;
     --pile-paper: #262e36;
     --pile-sidebar: #232a32;
-    --pile-line: #39434e;
     --pile-incoming: #343434;
     --web-well: rgb(0 0 0 / 15%);
     --web-selection: #35363e;
@@ -135,8 +137,11 @@
   justify-content: center;
   gap: 6px;
   width: fit-content;
-  min-height: 38px;
-  padding: 5px 11px;
+  min-height: var(--pile-control-size);
+  max-width: 100%;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
   color: var(--web-ink);
   background: var(--web-panel);
   border: 1px solid var(--web-line);
@@ -169,7 +174,7 @@
 .web-opening > :last-child { color: var(--web-muted); font-size: 14px; }
 .web-entry-grid {
   display: grid;
-  grid-template-columns: 1.14fr 1fr;
+  grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
   width: min(100%, 920px);
   background: var(--web-panel);
   border: 1px solid var(--web-line);
@@ -184,13 +189,17 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 40px;
-  padding: clamp(24px, 5vw, 46px);
+  padding: clamp(24px, 5vw, 40px);
   background: var(--web-tint);
 }
-.web-entry-copy h1 { max-width: 12em; margin: 0 0 12px; font-size: clamp(27px, 4vw, 46px); line-height: 1.18; font-weight: 680; }
-.web-entry-copy p { max-width: 29em; margin: 0; color: var(--web-muted); }
-.web-entry-account { min-width: 0; align-content: center; padding: clamp(24px, 4.5vw, 42px); }
+.web-entry-copy { min-width: 0; overflow-wrap: anywhere; }
+.web-entry-copy h1 { text-wrap: balance; max-width: 12em; margin: 0 0 12px; font-size: clamp(27px, 4vw, 46px); line-height: 1.18; font-weight: 680; }
+.web-entry-copy p { text-wrap: pretty; max-width: 29em; margin: 0; color: var(--web-muted); }
+.web-entry-account { min-width: 0; align-content: center; padding: clamp(24px, 5vw, 40px); }
 .web-entry-account .friends-card.friends-sign-in { border: 0; padding: 0; background: transparent; }
+
+.web-entry-account .friends-sign-in-header > img { display: none; }
+.web-entry-account .friends-sign-in-header { text-align: start; justify-items: start; text-wrap: pretty; }
 
 .web-workspace {
   height: 100dvh;
@@ -198,7 +207,7 @@
   grid-template-columns: 66px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   padding: 8px 8px 8px 0;
-  background: var(--web-chrome);
+  background: var(--web-sidebar);
   overflow: hidden;
 }
 .web-workspace > :not(.web-topbar) { min-width: 0; grid-column: 2; grid-row: 1; }
@@ -226,8 +235,8 @@
 .web-nav a {
   display: grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: var(--pile-control-size);
+  height: var(--pile-control-size);
   border-radius: 12px;
   color: var(--web-muted);
   text-decoration: none;
@@ -248,7 +257,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.web-account-link > .im-avatar { flex: none; width: 32px; height: 32px; border-radius: 50%; }
+.web-workspace .web-account-link > .im-avatar { --im-small-avatar-size: 32px; flex: none; border-radius: 50%; }
 /* A person's photo fills its circle, as it does in the Mac app's group avatars; a tinted ring around it reads as a halo. */
 .web-workspace-page .im-avatar.im-avatar-human > img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .web-person-mark { background: var(--web-tint); color: var(--web-accent); font-weight: 650; }
@@ -269,12 +278,12 @@
 .web-conversations > .web-conversation-detail {
   border: 0;
   border-radius: 22px;
-  box-shadow: 0 2px 10px rgb(28 36 67 / 5%), 0 0 0 1px rgb(28 36 67 / 4%);
+  box-shadow: 0 0 0 1px var(--web-line);
 }
-.web-inbox { display: flex; flex-direction: column; background: var(--web-sidebar); }
-.web-inbox-header { padding: 16px 12px 10px; }
+.web-inbox { display: flex; flex-direction: column; }
+.web-inbox-header { padding: 12px 8px 8px; }
 .web-inbox h1, .web-page-header h1 { margin: 0; font-size: 21px; line-height: 1.28; font-weight: 690; }
-.web-inbox-heading { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: space-between; min-height: 32px; margin: -4px 0 7px 3px; }
+.web-inbox-heading { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: space-between; min-height: 32px; margin: 0 8px 8px; }
 .web-inbox h1 { font-size: 18px; }
 .web-inbox-heading .web-unread-filter {
   display: inline-flex;
@@ -289,7 +298,7 @@
   background: var(--web-tint);
   color: var(--web-accent);
 }
-.web-inbox-tools { display: flex; align-items: center; gap: 4px; padding: 2px; border-radius: 10px; background: var(--web-well); }
+.web-inbox-tools { display: flex; align-items: center; gap: 0; border-radius: 12px; background: var(--web-well); }
 .web-search {
   min-width: 0;
   display: flex;
@@ -302,12 +311,13 @@
   border: 1px solid var(--web-line);
   border-radius: 10px;
 }
-.web-inbox-tools .web-search { flex: 1; min-height: 32px; background: transparent; border-color: transparent; }
+.web-inbox-tools .web-search { flex: 1; min-height: var(--pile-control-size); background: transparent; border-color: transparent; }
 .web-inbox-tool {
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  flex: none;
+  width: var(--pile-control-size);
+  height: var(--pile-control-size);
   padding: 0;
   color: var(--web-muted);
   background: transparent;
@@ -323,11 +333,13 @@
   border-color: var(--web-accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--web-accent) 16%, transparent);
 }
-.web-search input { width: 100%; min-width: 0; padding: 2px; border: 0; background: transparent; color: var(--web-ink); }
+.web-search input { text-overflow: ellipsis; width: 100%; min-width: 0; padding: 2px; border: 0; background: transparent; color: var(--web-ink); }
 .web-search input:focus-visible { outline: 0; }
 .web-workspace-page :is(.web-search, .friends-field) input::placeholder { color: var(--web-muted); opacity: 1; }
 .web-search svg { flex: none; }
 .web-inbox-items { min-height: 0; overflow: auto; padding: 0 8px 16px; }
+.web-inbox-items > .device-chats { margin: 0 0 8px; }
+.web-inbox-items > .device-chats button { min-height: var(--pile-control-size); }
 .web-inbox-items > p, .web-inbox-items > .web-inline-status { margin: 7px 5px; color: var(--web-muted); overflow-wrap: anywhere; }
 .web-inbox-items h2 { margin: 11px 10px 4px; font-size: 12px; color: var(--web-muted); font-weight: 620; }
 .web-inbox-items ul, .web-agent-catalog ul { list-style: none; padding: 0; margin: 0; }
@@ -360,15 +372,16 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 12px;
+  padding: 8px;
   text-decoration: none;
   border-radius: 10px;
 }
 /* A row that carries an avatar hovers quietly: the tint is the avatar slot's own fill, so a tinted row would
    swallow the slot's edge. The Mac lists hover the same way. */
 .web-agent-catalog li a:hover { background: var(--web-hover); }
-.web-inbox-items li :is(strong, small), .web-agent-catalog li :is(strong, small), .web-guide-row :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.web-agent-catalog li :is(strong, small) { display: block; overflow-wrap: anywhere; text-wrap: pretty; }
+.web-inbox-items li :is(strong, small), .web-guide-row :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .web-inbox-items li strong, .web-agent-catalog li strong, .web-guide-row strong { font-size: 14px; font-weight: 600; }
 .web-inbox-items li small, .web-agent-catalog li small, .web-guide-row small { color: var(--web-muted); font-size: 12px; }
 .web-guide-row img { border-radius: 10px; }
@@ -394,42 +407,43 @@
 .web-workspace-page .web-identity:has(> :is(.im-avatar, .web-official-scout)) { background: transparent; }
 .web-workspace-page .web-identity > :is(.im-avatar, .web-official-scout) { --im-small-avatar-size: 100%; width: 100%; height: 100%; }
 /* Only a person is a circle; every other avatar in a slot keeps the tile's corner, so a row of avatars and icon tiles lines up. */
-.web-workspace-page .web-identity > :is(.im-avatar:not(.im-avatar-human), .web-official-scout) { border-radius: 12px; }
+.web-workspace-page .web-identity > :is(.im-avatar:not(.im-avatar-human), .web-official-scout) { border-radius: inherit; }
 .web-conversation-detail { overflow: hidden; }
 .web-empty { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 100%; padding: 28px; text-align: center; }
 .web-empty p, .web-empty h2 { margin: 0; }
-.web-empty p { color: var(--web-muted); }
+.web-empty p { max-width: 42ch; text-wrap: balance; color: var(--web-muted); }
 .web-empty h2 { font-size: 22px; }
 .web-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; color: var(--web-accent); }
 .web-workspace :is(main, aside) h1:focus, .web-conversation-detail:focus { outline: none; }
 .web-welcome { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .web-welcome-header {
-  min-height: 61px;
+  flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px clamp(14px, 3vw, 28px);
+  gap: 12px;
+  padding: 8px var(--web-gutter);
+  border-bottom: 1px solid var(--web-line);
 }
 .web-welcome-portrait, .web-roo-message-avatar, .web-workspace .agent-portrait { border-radius: 12px; flex: none; }
-.web-welcome-header h2 { font-size: 16px; font-weight: 670; margin: 0; }
-.web-welcome-header > button:last-child { margin-inline-start: auto; border: 0; border-radius: 99px; background: var(--web-tint); color: var(--web-accent); font-size: 13px; }
+.web-welcome-header h2 { min-width: 0; overflow-wrap: anywhere; text-wrap: balance; font-size: 16px; font-weight: 670; margin: 0; }
+.web-welcome-header > button:last-child { margin-inline-start: auto; flex: none; border: 0; background: transparent; color: var(--web-accent); font-size: 13px; }
 .web-welcome-header > button:last-child:hover { background: var(--web-hover); }
 .web-welcome-header h2:focus { outline: 0; }
 .web-welcome-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .web-welcome-thread {
-  width: min(100%, 700px);
+  width: min(100%, 760px);
   margin-inline: auto;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
-  gap: 11px;
-  padding: clamp(14px, 4vh, 38px) clamp(14px, 3vw, 28px) 22px;
+  gap: 12px;
+  padding: 24px var(--web-gutter);
 }
-.web-welcome .web-chat-content { padding: 0 clamp(14px, 3vw, 28px) 16px; }
+.web-welcome .web-chat-content { padding: 0 var(--web-gutter) 16px; }
 .web-chat-content .web-welcome-thread { padding-inline: 0; width: 100%; }
 .web-roo-message { min-width: 0; max-width: 430px; }
 .web-guide-disclosure { margin: 0 6px 8px; font-size: 12px; color: var(--web-muted); text-align: center; }
-.web-guide-answers { max-width: 700px; margin-inline: auto; padding-inline: 16px; }
+.web-guide-answers { max-width: 760px; margin-inline: auto; padding-inline: var(--web-gutter); }
 .web-guide-answers p { width: fit-content; padding: 10px 14px; background: var(--web-incoming); border-radius: 16px; overflow-wrap: anywhere; }
 .web-guide-answers p:first-child { margin-inline-start: auto; background: var(--web-filled); color: white; }
 .web-workspace .chat-composer { border-radius: 22px; }
@@ -441,7 +455,8 @@
 .web-community-header > a { flex: none; }
 .web-workspace .web-inbox-title .web-unread-badge { flex: none; margin-inline-start: auto; }
 @media (max-width: 480px) {
-  .web-welcome-header > button:last-child { max-width: 34%; padding-inline: 9px; }
+  .web-welcome-header { gap: 8px; }
+  .web-welcome-header > button:last-child { max-width: 36%; padding-inline: 8px; }
   .web-welcome-header h2 { font-size: 14px; }
   .web-community-header { flex-wrap: wrap; }
   .web-community-title { flex: 1; }
@@ -452,25 +467,26 @@
 .web-roo-greeting {
   width: fit-content;
   max-width: 100%;
-  padding: 12px 16px 13px;
+  padding: 12px 16px;
   border-radius: 18px 18px 18px 7px;
   background: var(--web-incoming);
   overflow-wrap: anywhere;
 }
 .web-roo-greeting strong { display: block; font-size: 18px; line-height: 1.35; font-weight: 690; }
-.web-roo-greeting p { margin: 5px 0 0; color: var(--web-muted); line-height: 1.58; font-size: 14px; }
-.web-roo-actions { display: grid; gap: 6px; margin-top: 12px; }
+.web-roo-greeting p { margin: 4px 0 0; text-wrap: pretty; color: var(--web-muted); line-height: 1.58; font-size: 14px; }
+.web-roo-actions { display: grid; margin-top: 12px; border: 1px solid var(--web-line); border-radius: 16px; }
 .web-roo-action {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 11px;
-  min-height: 61px;
-  padding: 10px 13px;
-  border-radius: 13px;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px;
   text-decoration: none;
 }
-.web-roo-actions .web-roo-action { background: color-mix(in srgb, var(--web-sidebar) 78%, var(--web-bg)); border-radius: 17px; }
+.web-roo-action + .web-roo-action { border-top: 1px solid var(--web-line); }
+.web-roo-action:first-child { border-radius: 15px 15px 0 0; }
+.web-roo-action:last-child { border-radius: 0 0 15px 15px; }
 /* The welcome card's actions hover like the catalogue rows. */
 .web-roo-actions a.web-roo-action:hover { background: var(--web-hover); }
 .web-roo-action :is(strong, small) { display: block; overflow-wrap: anywhere; }
@@ -480,24 +496,31 @@
 .web-roo-action[data-status] > .web-identity { color: var(--web-muted); background: var(--web-well); }
 
 .web-page, .web-conversation-pane { min-height: 0; overflow: auto; }
-.web-page-inner, .web-conversation-pane { width: min(100%, 820px); margin-inline: auto; padding: clamp(16px, 4vw, 36px); }
-.web-page-header { margin-bottom: 18px; }
-.web-agent-page { display: grid; gap: 14px; }
-.web-agent-page > .web-page-header { margin-bottom: 4px; }
-.web-agent-page > .web-agent-catalog { margin-bottom: 0; }
+.web-page-inner, .web-conversation-pane { width: min(100%, 820px); margin-inline: auto; padding: clamp(16px, 4vw, 32px); }
+.web-page-inner { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.web-page-header, .web-page-inner h2 { overflow-wrap: anywhere; text-wrap: balance; }
+.web-page-inner :is(p, small) { overflow-wrap: anywhere; text-wrap: pretty; }
+.web-page-inner > .friends-panel { gap: 16px; }
+.web-page-inner .friends-panel { --friends-muted: var(--web-muted); --friends-soft: var(--web-tint); }
+.web-page-inner .friends-field { gap: 8px; }
+.web-requests .sent-agent-requests > .friends-actions > label { flex: 1 1 10rem; }
+.web-requests .sent-agent-requests :is(input, select) { width: 100%; min-width: 0; min-height: var(--pile-control-size); }
+.web-page-inner .friends-muted { opacity: 1; color: var(--web-muted); }
+.web-page-inner .friends-button { max-width: 100%; text-wrap: balance; overflow-wrap: anywhere; }
+.web-page-inner .friends-button > svg { flex: none; }
+.web-page-inner .friends-row > input { min-height: var(--pile-control-size); text-overflow: ellipsis; }
 .web-agent-page > .friends-list > .friends-row:first-child { border-top: 0; padding-top: 0; }
 .web-agent-page > .friends-list > .friends-row:first-child > h2 { margin: 0; font-size: 16px; }
-/* The same 13px corner as every other card on the page. */
-.web-runner-area { padding: 14px 5px 2px; }
+.web-runner-area { padding-top: 12px; }
 .web-owned-source-list + .web-runner-area { border-top: 1px solid var(--web-line); }
 .web-runner-area .friends-button { text-decoration: none; }
 .web-runner-area .friends-text { font-size: 13px; }
 .web-runner-area .friends-chat { gap: 12px; }
 .web-runner-area .runner-management-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; }
-.web-devices-heading { display: flex; align-items: center; gap: 11px; }
+.web-devices-heading { display: flex; align-items: center; gap: 12px; }
 .web-devices-heading h3 { margin: 0; font-size: 16px; font-weight: 670; }
-.web-devices-heading p { margin: 3px 0 0; color: var(--web-muted); font-size: 13px; }
-.web-runner-area .runner-setup { padding: 14px; border: 1px solid var(--web-line); border-radius: 11px; background: var(--web-bg); }
+.web-devices-heading p { margin: 4px 0 0; color: var(--web-muted); font-size: 13px; }
+.web-runner-area .runner-setup { padding: 16px; border: 1px solid var(--web-line); border-radius: 12px; }
 .web-runner-area .runner-platform-option { background: var(--web-panel); }
 .web-runner-area .runner-platform-option:has(input:checked) { background: var(--web-tint); }
 .web-runner-area .runner-status-note, .web-runner-area .friends-muted { font-size: 13px; }
@@ -512,7 +535,6 @@
 .web-directory-tools .web-search { flex: 1; min-height: 44px; background: var(--web-well); color: var(--web-muted); }
 .web-directory-tools .web-search input { padding: 0; border: 0; color: var(--web-ink); }
 .web-directory-tools .web-button { min-width: 44px; color: var(--web-accent); }
-.web-received-agents:has(.received-agent-invitations) { margin-bottom: 14px; }
 .web-approval-source h3, .web-approval-source p { margin: 0; }
 .web-approval-source h3 { font-size: 14px; overflow-wrap: anywhere; }
 .web-approval-source ul { list-style: none; margin: 0; padding: 0; }
@@ -532,12 +554,24 @@
 .web-agent-access .web-owned-approval-review dd { white-space: pre-wrap; }
 .web-agent-access select { min-height: 44px; }
 .web-page .friends-panel, .web-conversation-pane .friends-panel { --friends-accent: var(--web-accent); --friends-border: var(--web-line); }
-.web-page .friends-panel > :is(.friends-card, .friends-list), .web-page .friends-panel > .friends-field { background: var(--web-panel); }
-.web-page .friends-panel > .friends-field { border: 1px solid var(--web-line); border-radius: 13px; padding: 12px; }
-/* One card per group: a header or an option list inside a card does not draw its own frame. */
-.web-page .profile-card-header, .web-page .friends-panel .friends-options { border-color: transparent; }
-.web-page .friends-panel .friends-options { padding-inline: 0; }
-.web-page .profile-card-header { background: color-mix(in srgb, var(--web-ink) 4%, var(--web-panel)); }
+/* Separate the page sections once. Keep form fields, selections and nested decisions distinct. */
+.web-page-inner > .friends-panel > :is(.friends-card, .friends-list, .friends-field),
+.web-agent-page > .friends-list, .web-agent-page .cloud-directory > fieldset {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  gap: 12px;
+}
+.web-page-inner > .friends-panel > :is(.friends-card, .friends-list, .friends-field):not(:first-child),
+.web-agent-page > :is(.web-agent-catalog, .friends-panel) + :is(.web-agent-catalog, .friends-panel),
+.web-page-inner > .web-session-list {
+  border-top: 1px solid var(--web-line);
+  padding-top: 16px;
+}
+.web-page .profile-card-header, .web-page .friends-panel .friends-options { border: 0; padding-inline: 0; background: transparent; }
+.web-page .profile-card-header { padding-block: 0; align-items: center; }
+.web-page .profile-card-header .im-avatar { box-shadow: none; }
 /* The first row of a card follows its title, so it is not a divider under the card's own frame. */
 .web-page .friends-panel .friends-list > .friends-row:first-child,
 .web-page .friends-panel .friends-list > :is(h2, h3) + .friends-row { border-top: 0; padding-top: 0; }
@@ -575,18 +609,12 @@
   background: var(--web-panel);
   box-shadow: var(--web-row-shadow);
 }
-.web-agent-catalog, .web-session-list {
-  margin-bottom: 16px;
-  padding: 12px;
-  background: var(--web-panel);
-  border: 1px solid var(--web-line);
-  border-radius: 13px;
-}
-.web-agent-catalog > header, .web-session-list > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 5px; }
+.web-agent-catalog, .web-session-list { min-width: 0; }
+.web-agent-catalog > header, .web-session-list > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .web-agent-catalog h2, .web-session-list h2 { margin: 0; font-size: 16px; }
-.web-agent-catalog p, .web-session-list p { margin: 9px 5px 1px; color: var(--web-muted); }
+.web-agent-catalog p, .web-session-list p { margin: 8px 0 0; color: var(--web-muted); }
 .web-agent-catalog .web-action-error, .web-session-list .web-action-error { color: var(--web-danger); }
-.web-agent-catalog ul { margin-top: 6px; }
+.web-agent-catalog ul { margin-top: 8px; }
 .web-agent-catalog li a { grid-template-columns: auto minmax(0, 1fr) auto; }
 /* A catalogue row discloses like the welcome card and the Mac lists: a quiet chevron, not a link arrow. */
 .web-agent-catalog li a > svg { color: var(--web-muted); }
@@ -627,10 +655,10 @@
 .web-runner-chat .runner-conversation > .friends-row > .friends-text { font-size: 13px; }
 .web-runner-chat .friends-message:not(.mine) { background: var(--web-well); border-color: transparent; }
 .web-runner-chat .friends-message.mine:not(.runner-abandoned-message) { border-color: transparent; }
-.web-session-list { margin-block: 16px 0; }
-.web-session-list ul { list-style: none; padding: 0; margin: 8px 5px 0; }
-.web-session-list li { min-height: 52px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--web-line); }
-.web-session-device { display: flex; align-items: start; gap: 10px; min-width: 0; }
+.web-session-list ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.web-session-list li { min-height: 52px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 8px 0; }
+.web-session-list li + li { border-top: 1px solid var(--web-line); }
+.web-session-device { display: flex; align-items: start; gap: 12px; min-width: 0; }
 .web-session-device > svg { flex: none; margin-top: 2px; color: var(--web-muted); }
 .web-session-name { min-width: 0; overflow-wrap: anywhere; }
 .web-session-name :is(strong, small) { display: block; }
@@ -639,7 +667,7 @@
 .web-session-revoke { color: var(--web-danger); }
 
 .web-chat { min-width: 0; height: 100%; display: flex; flex-direction: column; position: relative; }
-.web-chat-header { min-width: 0; display: flex; align-items: center; gap: 9px; padding: 10px clamp(12px, 3vw, 30px); border-bottom: 1px solid var(--web-line); }
+.web-chat-header { min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px var(--web-gutter); border-bottom: 1px solid var(--web-line); }
 .web-chat-heading { flex: 1; min-width: 0; }
 .web-chat-heading h2 { margin: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .web-chat-heading > span { display: block; font-size: 12px; color: var(--web-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -655,7 +683,7 @@
 }
 /* A toolbar control is the Mac .im-icon: a circle, so its hover wash is a circle too. The composer tools keep
    the Mac composer's 9px square and its 9% wash (chat-composer.css). */
-.web-icon-button { flex: none; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; color: var(--web-muted); background: transparent; border: 1px solid transparent; border-radius: 50%; }
+.web-icon-button { flex: none; display: grid; place-items: center; width: var(--pile-control-size); height: var(--pile-control-size); padding: 0; color: var(--web-muted); background: transparent; border: 1px solid transparent; border-radius: 50%; }
 /* A toolbar control hovers the way every Mac control does: accent ink on the shared hover wash. On a white
    surface the old hairline ring read as a border appearing from nowhere. The Mac owned-workspaces dialog renders
    this class on its back control and its scope remaps --web-accent and --web-hover to the Mac tokens, so the one
@@ -665,7 +693,7 @@
 .web-chat-back[data-exact-thread] { display: inline-flex; }
 .web-message-search { margin: 9px clamp(12px, 3vw, 30px) 0; }
 .web-chat-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
-.web-chat-content { width: min(100%, 746px); margin-inline: auto; padding: 21px clamp(12px, 3vw, 28px); }
+.web-chat-content { width: min(100%, 760px); margin-inline: auto; padding: 24px var(--web-gutter); }
 .web-older { margin: 0 auto 16px; display: flex; }
 .web-empty-line { margin: 14px auto; text-align: center; color: var(--web-muted); }
 .web-hosted-intro { padding-block: 7px 14px; }
@@ -804,7 +832,7 @@
 .web-turn-status .web-button { min-height: 32px; font-size: 13px; }
 .web-turn-note { margin: 6px 0 0; color: var(--web-muted); font-size: 12px; }
 .web-jump { align-self: center; margin: 4px 0; }
-.web-composer { width: min(100%, 746px); margin-inline: auto; padding: 8px clamp(12px, 3vw, 28px) max(14px, env(safe-area-inset-bottom)); }
+.web-composer { width: min(100%, 760px); margin-inline: auto; padding: 8px var(--web-gutter) max(12px, env(safe-area-inset-bottom)); }
 .web-composer :is(.web-action-error, .web-attempt-hint) { margin: 0 0 4px; font-size: 13px; }
 .web-attempt-hint { color: var(--web-muted); }
 .web-hosted-details { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 6px; font-size: 12px; color: var(--web-muted); }
@@ -824,17 +852,17 @@
 .web-chat.agent-conversation .web-action-error { overflow-wrap: anywhere; }
 
 @media (max-width: 760px) {
-  .web-entry-grid { grid-template-columns: 1fr; }
-  .web-inbox-heading { min-height: 44px; margin-block: -8px 4px; }
+  .web-entry { padding: 16px; }
+  .web-entry-grid { grid-template-columns: minmax(0, 1fr); max-width: 480px; }
+  .web-inbox-heading { min-height: 44px; margin-block: -4px 4px; }
   .web-inbox h1 { font-size: 22px; }
-  .web-inbox-tools .web-search, .web-inbox-heading .web-unread-filter { min-height: 44px; }
-  .web-inbox-tool { flex: none; width: 44px; height: 44px; }
+  .web-inbox-heading .web-unread-filter { min-height: 44px; }
   .web-inbox-items li strong, .web-agent-catalog li strong { font-size: 16px; }
   .web-inbox-items li small, .web-agent-catalog li small { font-size: 13px; }
   .web-inbox-items h2 { margin-block-start: 15px; font-size: 13px; }
   .web-workspace-page :is(.web-workspace, .web-entry) :is(input, textarea, select) { font-size: max(16px, 1rem); }
   .web-page :is(.web-button, .friends-button, .friends-text), .web-conversation-option-actions .web-button { min-height: 44px; }
-  .web-entry-intro { min-height: auto; gap: 22px; }
+  .web-entry-intro { min-height: auto; gap: 24px; }
   .web-workspace {
     grid-template-columns: minmax(0, 1fr) minmax(0, auto);
     grid-template-rows: 50px minmax(0, 1fr) auto;
@@ -846,7 +874,7 @@
   .web-home .web-brand img { width: 27px; height: 27px; }
   .web-account-link { grid-area: 1 / 2; gap: 7px; max-width: 42vw; padding-inline: 8px; margin-inline-end: 4px; }
   .web-account-link > strong { position: static; inline-size: auto; block-size: auto; clip-path: none; text-overflow: ellipsis; font-size: 13px; }
-  .web-account-link > .im-avatar { width: 28px; height: 28px; }
+  .web-workspace .web-account-link > .im-avatar { --im-small-avatar-size: 28px; }
   .web-workspace > :not(.web-topbar) { grid-area: 2 / 1 / 3 / -1; }
   .web-nav {
     grid-area: 3 / 1 / 4 / -1;
@@ -870,15 +898,15 @@
   .web-chat-back { display: grid; }
   .web-page .friends-row, .web-conversation-pane .friends-row { flex-wrap: wrap; }
   .web-page .friends-field > .friends-row > input[readonly] { flex: 1 1 11em; }
+  .web-page form.friends-field > .friends-row > input { flex: 1 1 15em; }
   .web-conversation-pane .friends-row textarea { flex: 1 0 55%; }
 }
 
 @media (max-width: 440px) {
   .web-requests .friends-actions { flex-basis: 100%; }
   .web-welcome-thread { gap: 8px; }
-  .web-roo-message-avatar { width: 27px; height: 27px; }
+  .web-roo-message-avatar { width: 28px; height: 28px; border-radius: 8px; }
   .web-roo-action { gap: 8px; padding-inline: 10px; }
-  .web-runner-area .friends-button { min-height: 40px; }
 }
 
 @media (max-height: 440px) and (min-width: 761px) {

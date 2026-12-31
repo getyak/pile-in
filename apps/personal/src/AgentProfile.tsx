@@ -213,7 +213,7 @@ export function AgentProfile({ onTemplate, initialFork, onForked, contact, onClo
         </div>}
       </header>
       {contact.systemRole === "guide" && onTemplate && <button type="button" className="im-agent-basic" data-testid="bot-profile-template" onClick={onTemplate}>
-        <GitFork size={17}/><span>{t("agentprofile.bot.explore")}<small>DSH · Skills · MCP</small></span><ChevronRight size={16}/>
+        <GitFork size={17}/><span>{t("agentprofile.bot.explore")}<small>{t("agentprofile.bot.templateHint")}</small></span><ChevronRight size={16}/>
       </button>}
       {contact.kind === "agent" && (soulWorkspace || contact.binding) && <AgentSoul key={String(soulWorkspace)} contact={contact}
         workspace={soulWorkspace} editing={soulEditing} onEditing={setSoulEditing} onChanged={onChanged} workspaceRevision={workspaceRevision} onWorkspaceSaved={setUpdatedSoul} />}

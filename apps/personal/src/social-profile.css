@@ -25,6 +25,9 @@
   font-weight: 700;
 }
 
+/* The portrait supplies its own shape and background. Initials still need the fallback tile. */
+.social-profile-header .social-person-avatar { width: auto; height: auto; background: transparent; }
+
 .social-person-copy { display: grid; gap: 6px; min-width: 0; }
 .friends-panel .social-person-copy h2 { margin: 0; font-size: clamp(1.35rem, 5vw, 1.8rem); line-height: 1.15; }
 .social-person-copy > p, .social-agent p, .social-profile h2, .social-profile h4 { overflow-wrap: anywhere; }
